@@ -145,6 +145,7 @@ jobs:
   # 서버 리소스팩 테스트 (ServerResourcePackTest). 리소스팩을 요구하는 전용 서버에 접속 → 나가기 → 재접속을 되풀이하며 리소스를 다시 읽은 횟수를 단정한다.
   # 게임을 네 번 켠다: 처음, "게임을 다시 켜도 유지"를 끈 채로, 다시 켠 상황, 독립 FastPack 모드가 있어 잠긴 상황.
   # 실행 폴더(받아 둔 팩, 설정, 마지막 서버 팩 기록)는 실행 사이에 그대로 이어진다.
+  # 단, Gradle 은 이 작업이 처음 돌 때 실행 폴더에 미리 있던 파일을 지운다. 실행 폴더에 넣을 것은 실행 1 이 끝난 다음에 넣는다.
   # 받아 둔 팩의 저장 경로는 팩 주소에서, 기록의 서버 이름은 서버 주소에서 나오므로 두 포트를 실행마다 같게 고정한다.
   serverpack:
     name: productionClientGameTest-serverpack
@@ -193,15 +194,6 @@ jobs:
           test -s "$RUNNER_TEMP/pack-info.txt"
           echo "PACK_URL=$(grep '^URL=' "$RUNNER_TEMP/pack-info.txt" | cut -d= -f2-)" >> "$GITHUB_ENV"
           echo "PACK_SHA1=$(grep '^SHA1=' "$RUNNER_TEMP/pack-info.txt" | cut -d= -f2-)" >> "$GITHUB_ENV"
-
-      # 전용 서버는 실행 폴더의 eula.txt 에 동의가 적혀 있어야 켜진다. build.gradle 의 fabricApi.configureTests { eula = true } 는
-      # 개발 환경 실행 폴더에만 그 파일을 만들어 주므로, 배포 환경 실행 폴더에는 같은 내용을 여기서 넣는다.
-      # build.gradle 에서 그 설정이 빠지면 여기서도 넣지 않고 실패한다 (동의 여부는 build.gradle 한 곳에서 정한다).
-      - name: 전용 서버 실행 준비 (eula.txt)
-        run: |
-          grep -qE "^\s*eula\s*=\s*true\s*$" build.gradle
-          mkdir -p "$RUN_DIR"
-          echo "eula=true" > "$RUN_DIR/eula.txt"
 
       # 실행 1: 기록이 없는 처음 상태. 첫 접속에서만 팩을 올리고, 나가도 남겨 두고, 다시 들어갈 때는 리소스를 다시 읽지 않는다.
       - name: 실행 1 (처음) - 같은 서버에 드나들기

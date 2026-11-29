@@ -60,6 +60,13 @@ tasks.register("runProductionClientGameTest", net.fabricmc.loom.task.prod.Client
 	}
 	jvmArgs.add("-Dfabric.client.gametest")
 	runDir = layout.buildDirectory.dir("run/productionClientGameTest")
+
+	// 전용 서버를 띄우는 테스트(ServerResourcePackTest)는 실행 폴더의 eula.txt 에 동의가 적혀 있어야 서버가 켜진다.
+	// 위 configureTests 의 eula = true 는 개발 환경 실행 폴더에만 그 파일을 만들어 주므로, 같은 내용을 이 실행 폴더에도 넣는다.
+	// 이 작업이 처음 돌 때 Gradle 이 실행 폴더에 미리 있던 파일을 지우기 때문에, 미리 넣어 두지 않고 작업이 시작된 다음에 쓴다.
+	doFirst {
+		new File(runDir.get().asFile, "eula.txt").text = "eula=true\n"
+	}
 }
 
 processResources {
