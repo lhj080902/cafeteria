@@ -22,6 +22,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.IdentifiedLayer;
 import net.fabricmc.fabric.api.client.rendering.v1.TooltipComponentCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -83,7 +84,13 @@ public class CafeteriaClient implements ClientModInitializer {
 				}))))));
 		// 컨테이너 미리보기가 툴팁에 넣은 자료를 실제로 그리는 쪽과 이어 준다.
 		TooltipComponentCallback.EVENT.register(data -> data instanceof ContainerPreviewTooltip preview ? new ContainerPreviewTooltip.Renderer(preview) : null);
-		ClientLifecycleEvents.CLIENT_STOPPING.register(minecraft -> ConfigManager.save());
+		ClientLifecycleEvents.CLIENT_STOPPING.register(minecraft -> {
+			ConfigManager.save();
+			// 런처는 표지가 없어지면 게임이 꺼졌다고 보고 설정 파일을 바꿀 수 있다. 그 순간에는 설정 저장이 끝나 있어야 하므로 저장 다음에 지운다.
+			RunningMarker.stop();
+		});
+		// 게임이 켜져 있다는 것을 Cafeteria 런처가 알 수 있게 표지 파일을 두고 계속 갱신한다.
+		RunningMarker.start(FabricLoader.getInstance().getConfigDir());
 		LOGGER.info("Cafeteria Client 로드 완료 (모듈 {}개)", Modules.ALL.size());
 	}
 
