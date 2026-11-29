@@ -3,6 +3,7 @@
 # 배포용 jar 는 미니맵 모드(Xaero's Minimap, World Map), 렌더링 모드(Sodium)와 함께도 한 번씩 더 돌린다.
 # 배포용 jar 를 id 가 fastpack 인 빈 모드와 함께도 한 번 돌려서, 독립 FastPack 모드가 있을 때 내장 FastPack 이 잠기는지 본다.
 # 서버 리소스팩 작업(serverpack)은 리소스팩을 요구하는 서버에 드나들며 내장 FastPack 이 팩을 남겨 두는지, 게임을 다시 켠 뒤에도 남는지, 잠겼을 때는 손대지 않는지를 게임을 네 번 켜서 본다.
+# 게임이 꺼질 때마다(모든 작업, 서버 리소스팩 작업은 네 번 모두) 모드가 실행 표지 파일(config/cafeteria.running)을 지웠는지도 본다.
 # Linux 에서 소프트웨어 렌더링으로 돌리므로 Windows 전용 동작은 여기서 확인되지 않는다.
 name: 모드 게임 테스트
 
@@ -129,6 +130,14 @@ jobs:
         run: |
           grep -q "CAFETERIA GAMETEST: FastPack 잠금 상태로 검사했습니다" gametest-output.log
 
+      # 게임이 켜져 있는 동안 모드는 실행 표지 파일(config/cafeteria.running)을 두고, 정상으로 꺼질 때 설정을 저장한 다음에 지운다.
+      # 남아 있으면 런처가 꺼진 게임을 20초 동안 켜져 있다고 본다. 게임 테스트는 표지를 켜 둔 채로 끝나므로, 종료 처리가 지우지 않으면 여기서 걸린다.
+      # 폴더 경로가 틀려서 그냥 통과하는 일이 없게 설정 폴더가 있는지부터 본다.
+      - name: 게임이 꺼진 뒤 실행 표지 파일이 지워졌는지 확인
+        run: |
+          test -d "build/run/${{ matrix.run_dir }}/config"
+          test ! -e "build/run/${{ matrix.run_dir }}/config/cafeteria.running"
+
       - name: 스크린샷과 로그 올리기
         if: always()
         uses: actions/upload-artifact@v7
@@ -161,6 +170,9 @@ jobs:
       RUN_DIR: build/run/productionClientGameTest
       RECORD: build/run/productionClientGameTest/config/fastpack-lastpack.properties
       LOADING_MARKER: build/run/productionClientGameTest/config/cafeteria-fastpack-loading
+      # 게임이 켜져 있는 동안 모드가 두는 실행 표지 파일. 게임이 정상으로 꺼지면 모드가 지운다 (남아 있으면 런처가 꺼진 게임을 20초 동안 켜져 있다고 본다).
+      # 실행이 끝날 때마다 없는지 본다. 켤 때마다 다시 쓰는 파일이라, 지난 실행이 남긴 것은 그 실행 바로 뒤에만 가려낼 수 있다.
+      RUNNING_MARKER: build/run/productionClientGameTest/config/cafeteria.running
       SERVER_PORT: "25570"
     steps:
       - uses: actions/checkout@v7
@@ -228,6 +240,8 @@ jobs:
           cat "$RECORD"
           cp "$RECORD" "$RUNNER_TEMP/fastpack-lastpack.properties"
           test ! -e "$LOADING_MARKER"
+          # 게임이 정상으로 꺼졌으므로 실행 표지 파일은 지워져 있어야 한다.
+          test ! -e "$RUNNING_MARKER"
 
       # 팩 서버가 받은 요청 가운데 Range 요청(응답 206)을 센다. 나눠 받지 않았으면 전체 요청(응답 200) 하나뿐이다.
       - name: 리소스팩을 나눠 받았는지 확인
@@ -254,6 +268,8 @@ jobs:
           # 스위치를 끈 채로 켰다고 기록이 지워지면 안 된다.
           cmp "$RECORD" "$RUNNER_TEMP/fastpack-lastpack.properties"
           test ! -e "$LOADING_MARKER"
+          # 게임이 정상으로 꺼졌으므로 실행 표지 파일은 지워져 있어야 한다.
+          test ! -e "$RUNNING_MARKER"
 
       # 실행 3: 게임을 다시 켠 상황. 지난번 서버 팩이 켤 때 이미 불려 있고, 같은 서버의 첫 접속에서도 리소스를 다시 읽지 않는다.
       # 이어서 다른 서버(포트 +1)와 싱글 월드까지 간다. 싱글 월드에서 남겨 둔 팩을 정리하므로 기록도 지워진다.
@@ -269,6 +285,8 @@ jobs:
           # 미리 불러온 채로 게임이 끝까지 켜졌으므로 미리 불러오기 표지는 지워져 있어야 한다.
           test ! -e "$LOADING_MARKER"
           test ! -e "$RECORD"
+          # 게임이 정상으로 꺼졌으므로 실행 표지 파일은 지워져 있어야 한다.
+          test ! -e "$RUNNING_MARKER"
 
       # 실행 4: 독립 FastPack 모드와 id 만 같은 빈 모드를 함께 올린다. 내장 쪽은 잠겨서 바닐라대로 동작하고, 기록 파일을 읽지도 고치지도 않는다.
       - name: 실행 4 (잠금) - 바닐라 동작, 기록 파일은 그대로
@@ -282,6 +300,8 @@ jobs:
           grep -q "PACKTEST 방식: 잠김" packtest-4.log
           cmp "$RECORD" "$RUNNER_TEMP/fastpack-lastpack.properties"
           test ! -e "$LOADING_MARKER"
+          # 게임이 정상으로 꺼졌으므로 실행 표지 파일은 지워져 있어야 한다.
+          test ! -e "$RUNNING_MARKER"
 
       - name: 로그 올리기
         if: always()
