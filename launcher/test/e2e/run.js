@@ -118,7 +118,8 @@ async function main() {
 
   // 운영체제 대화상자는 Playwright 가 누를 수 없다. 메인 프로세스의 dialog 함수를 바꿔치기해서, 정해 둔 답을 돌려주고 불린 것을 적어 두게 한다.
   await app.evaluate(({ dialog }) => {
-    const fake = { save: null, open: null, message: 1, calls: [] };
+    const fake = { save: null, open: null, message: null, calls: [] };
+    const realMessageBox = dialog.showMessageBox;
     globalThis.e2eDialogs = fake;
     dialog.showSaveDialog = async (_window, options) => {
       fake.calls.push({ kind: 'save', title: options.title, defaultPath: options.defaultPath });
@@ -128,12 +129,21 @@ async function main() {
       fake.calls.push({ kind: 'open', title: options.title });
       return fake.open ? { canceled: false, filePaths: [fake.open] } : { canceled: true, filePaths: [] };
     };
-    dialog.showMessageBox = async (_window, options) => {
-      fake.calls.push({ kind: 'message', message: options.message });
+    // Electron 은 화면의 window.confirm 도 이 함수로 띄운다. 그쪽은 Playwright 가 받아서 답하므로(page.on('dialog')),
+    // 답을 정해 두지 않은 동안에는 원래 함수에 맡긴다.
+    dialog.showMessageBox = async (...args) => {
+      if (fake.message === null) {
+        return realMessageBox.apply(dialog, args);
+      }
+
+      fake.calls.push({ kind: 'message', message: args[args.length - 1].message });
       return { response: fake.message };
     };
   });
-  /** 대화상자가 돌려줄 답을 정한다: save(저장할 파일), open(열 파일), message(누를 버튼의 번호). save 와 open 은 null 이면 취소한 것이 된다. */
+  /**
+   * 대화상자가 돌려줄 답을 정한다: save(저장할 파일), open(열 파일), message(확인 상자에서 누를 버튼의 번호).
+   * save 와 open 은 null 이면 취소한 것이 되고, message 는 null 이면 바꿔치기하지 않는다.
+   */
   const answerDialogs = (answers) =>
     app.evaluate((_electron, next) => {
       Object.assign(globalThis.e2eDialogs, next);
@@ -816,6 +826,8 @@ async function main() {
     assert.deepEqual(readJson(clientSettingsFile), otherClientSettings, '설정 파일은 그대로여야 한다');
     await shot('settings-share-game-running');
     fs.rmSync(runningMarker);
+    // 뒤의 검사가 누르는 window.confirm 은 다시 Playwright 가 답하게 한다.
+    await answerDialogs({ message: null });
     await toastGone();
 
     // 키가 생기면 CurseForge 에 실제로 요청한다. (가짜 키라서 서버가 거부하거나, 접속이 막힌 환경이면 연결 오류가 나온다.)
