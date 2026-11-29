@@ -194,6 +194,15 @@ jobs:
           echo "PACK_URL=$(grep '^URL=' "$RUNNER_TEMP/pack-info.txt" | cut -d= -f2-)" >> "$GITHUB_ENV"
           echo "PACK_SHA1=$(grep '^SHA1=' "$RUNNER_TEMP/pack-info.txt" | cut -d= -f2-)" >> "$GITHUB_ENV"
 
+      # 전용 서버는 실행 폴더의 eula.txt 에 동의가 적혀 있어야 켜진다. build.gradle 의 fabricApi.configureTests { eula = true } 는
+      # 개발 환경 실행 폴더에만 그 파일을 만들어 주므로, 배포 환경 실행 폴더에는 같은 내용을 여기서 넣는다.
+      # build.gradle 에서 그 설정이 빠지면 여기서도 넣지 않고 실패한다 (동의 여부는 build.gradle 한 곳에서 정한다).
+      - name: 전용 서버 실행 준비 (eula.txt)
+        run: |
+          grep -qE "^\s*eula\s*=\s*true\s*$" build.gradle
+          mkdir -p "$RUN_DIR"
+          echo "eula=true" > "$RUN_DIR/eula.txt"
+
       # 실행 1: 기록이 없는 처음 상태. 첫 접속에서만 팩을 올리고, 나가도 남겨 두고, 다시 들어갈 때는 리소스를 다시 읽지 않는다.
       - name: 실행 1 (처음) - 같은 서버에 드나들기
         run: |
