@@ -38,6 +38,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.GuiMessage;
@@ -50,6 +51,8 @@ import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
+import net.minecraft.client.gui.screens.social.PlayerSocialManager;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.FogParameters;
 import net.minecraft.client.renderer.FogRenderer;
@@ -73,6 +76,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.inventory.tooltip.BundleTooltip;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.Item;
@@ -101,6 +105,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
@@ -4075,7 +4080,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 멘션 알림: 채팅에 내 닉네임이 낱말로 나오면 종소리 두 음을 낸다. 내가 보낸 메시지, 액션바, 바닐라 안내 줄, 방금 울린 직후에는 울리지 않는다.
+	 * 멘션 알림: 채팅에 내 닉네임이 낱말로 나오면 종소리 두 음을 낸다. 내가 보낸 메시지, 액션바, 바닐라 안내 줄, 화면에 보이지 않는 줄, 방금 울린 직후에는 울리지 않는다.
 	 * CI 에는 소리 장치가 없어서 소리가 실제로 났는지는 볼 수 없다. 모듈이 소리를 내려고 한 횟수와 그때의 음량을 본다.
 	 * "서버 줄"은 서버에서 tellraw 로 보내서 실제 패킷으로 받는 줄이다.
 	 */
@@ -4122,8 +4127,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(Math.abs(mention.lastVolume() - 0.5F) < 0.001F, "음량을 50% 로 바꿨는데 그 음량으로 울리지 않았습니다: " + mention.lastVolume());
 		context.runOnClient(minecraft -> mention.volume.reset());
 
-		// 색 코드가 붙은 닉네임: 색 코드를 떼고 본다 (떼지 않으면 "f닉네임" 으로 보여서 다른 낱말이 된다).
+		// 줄의 글자는 화면에 그려지는 대로 읽는다. 그릴 때는 글 속의 § 와 그 뒤 한 글자가 (색 코드가 아니어도) 빠진다.
+		// 색 코드가 붙은 닉네임: 닉네임만 남는다 (색 코드를 떼지 않으면 "f닉네임" 으로 보여서 다른 낱말이 된다).
 		expectDing(context, () -> server.runCommand("tellraw @a {\"text\":\"\\u00a7f" + me + "\\u00a77: hi\"}"), "색 코드가 붙은 닉네임에 울리지 않았습니다");
+		// 옛 방식으로 적은 16진 색(§x 와, § 를 하나씩 붙인 숫자 여섯 개)이 붙은 닉네임: §x 도 빠져서 닉네임만 남는다.
+		expectDing(context, () -> server.runCommand("tellraw @a {\"text\":\"\\u00a7x\\u00a7f\\u00a7f\\u00a70\\u00a70\\u00a70\\u00a70" + me + ": hi\"}"), "16진 색 코드가 붙은 닉네임에 울리지 않았습니다");
+		// § 바로 뒤에 닉네임을 적은 줄: 닉네임의 첫 글자가 § 와 함께 빠져서 화면에는 닉네임이 없다.
+		expectQuietLine(context, server, "tellraw @a {\"text\":\"hey \\u00a7" + me + "\"}", me, "§ 가 닉네임의 첫 글자를 삼켜서 화면에는 닉네임이 없는 줄에 울렸습니다");
 
 		// 닉네임이 든 줄이 한꺼번에 와도 한 번만 울린다. 다시 울리기까지의 시간이 지나면 또 울린다.
 		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
@@ -4206,6 +4216,55 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		expectDing(context, () -> context.runOnClient(minecraft -> mention.onPlayerChat(calling, other)), "\"서버 메시지도 확인\"을 껐더니 다른 사람의 채팅에도 울리지 않습니다");
 		context.runOnClient(minecraft -> mention.system.reset());
 
+		// 숨긴 사람의 줄: 바닐라는 시스템 메시지에 처음 나오는 "<이름>" 이 숨기거나 차단한 사람이면 그 줄을 채팅창에 올리지 않는다
+		// (채팅 설정 "일치하는 이름 숨기기"가 켜져 있을 때). 올라오지 않은 줄에는 울리지 않는다.
+		UUID hiddenId = UUID.randomUUID();
+		Component fromHidden = Component.literal("<Hidden> hey " + me);
+		boolean hideMatchedNames = context.computeOnClient(minecraft -> minecraft.options.hideMatchedNames().get());
+		context.runOnClient(minecraft -> {
+			minecraft.getPlayerSocialManager().addPlayer(new PlayerInfo(new GameProfile(hiddenId, "Hidden"), false));
+			minecraft.getPlayerSocialManager().hidePlayer(hiddenId);
+			minecraft.options.hideMatchedNames().set(true);
+			minecraft.gui.getChat().clearMessages(false);
+		});
+		expectQuiet(() -> context.runOnClient(minecraft -> minecraft.getChatListener().handleSystemMessage(fromHidden, false)), "바닐라가 채팅창에 올리지 않는 숨긴 사람의 줄에 울렸습니다");
+		check(linesNaming(context, me) == 0, "바닐라가 숨긴 사람의 줄을 채팅창에 올려서 검사할 수 없습니다: " + chatMessages(context));
+		// 보낸 사람 없이 오는 채팅 패킷(서버의 /say)은 바닐라가 이름을 보지 않고 올린다. 같은 글이라도 채팅창에 올라오고, 울린다.
+		expectDing(context, () -> server.runCommand("say <Hidden> hey " + me), "보낸 사람 없이 온 채팅은 바닐라가 숨기지 않는데 울리지 않았습니다");
+		check(linesNaming(context, me) == 1, "숨긴 사람의 이름을 적어 /say 로 한 말이 채팅창에 올라오지 않았습니다: " + chatMessages(context));
+		// "일치하는 이름 숨기기"를 끄면 바닐라가 숨긴 사람의 줄도 올리고, 울린다.
+		context.runOnClient(minecraft -> minecraft.options.hideMatchedNames().set(false));
+		expectDing(context, () -> context.runOnClient(minecraft -> minecraft.getChatListener().handleSystemMessage(fromHidden, false)), "\"일치하는 이름 숨기기\"를 껐는데 숨긴 사람의 줄에 울리지 않았습니다");
+		check(linesNaming(context, me) == 2, "\"일치하는 이름 숨기기\"를 껐는데 숨긴 사람의 줄이 채팅창에 올라오지 않았습니다: " + chatMessages(context));
+		// 되돌린다: 설정, 숨김, 그리고 소셜 관리자가 기억한 이름.
+		context.runOnClient(minecraft -> {
+			minecraft.options.hideMatchedNames().set(hideMatchedNames);
+			minecraft.getPlayerSocialManager().showPlayer(hiddenId);
+			forgetDiscoveredName(minecraft.getPlayerSocialManager(), "Hidden");
+		});
+		check(context.computeOnClient(minecraft -> !minecraft.getPlayerSocialManager().isHidden(hiddenId) && minecraft.getPlayerSocialManager().getDiscoveredUUID("Hidden").equals(Util.NIL_UUID)),
+			"숨긴 사람 검사가 소셜 관리자에 남긴 것을 지우지 못했습니다");
+
+		// 채팅 설정이 "숨김"이면 채팅창이 그려지지 않는다. 보이지 않는 줄에는 서버 줄에도, 다른 사람의 채팅에도 울리지 않는다.
+		// 설정은 클라이언트 작업 하나 안에서 바꿨다가 되돌린다. 저장하지 않으므로 서버에는 알려지지 않는다.
+		int beforeHiddenChat = mention.dings();
+		List<Integer> heardWhileHidden = context.computeOnClient(minecraft -> {
+			ChatVisiblity visibility = minecraft.options.chatVisibility().get();
+			minecraft.options.chatVisibility().set(ChatVisiblity.HIDDEN);
+			minecraft.getChatListener().handleSystemMessage(Component.literal("Other: hey " + me), false);
+			int afterServerLine = mention.dings();
+			mention.onPlayerChat(calling, other);
+			minecraft.options.chatVisibility().set(visibility);
+			return List.of(afterServerLine, mention.dings());
+		});
+		check(heardWhileHidden.get(0) == beforeHiddenChat, "채팅을 숨겨 뒀는데 서버 줄에 울렸습니다: 울린 횟수 " + beforeHiddenChat + " → " + heardWhileHidden.get(0));
+		check(heardWhileHidden.get(1).equals(heardWhileHidden.get(0)), "채팅을 숨겨 뒀는데 다른 사람의 채팅에 울렸습니다: 울린 횟수 " + heardWhileHidden.get(0) + " → " + heardWhileHidden.get(1));
+
+		// 서버가 /say 로 한 말: 보낸 사람 없는 채팅 패킷으로 와서 서버 메시지처럼 다룬다. 채팅 설정이 되돌아와 있으니 채팅창에 올라오고, 울린다.
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		expectDing(context, () -> server.runCommand("say hey " + me), "서버가 /say 로 한 말에 울리지 않았습니다");
+		check(linesNaming(context, me) == 1, "서버가 /say 로 한 말이 채팅창에 올라오지 않았습니다: " + chatMessages(context));
+
 		// 꺼져 있는 동안에도 다시 울리기까지의 시간은 흐른다: 울린 직후에 껐다가 그 시간이 지나서 켜면 바로 울린다.
 		int beforeOff = mention.dings();
 		server.runCommand(called);
@@ -4275,6 +4334,20 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 채팅창에 올라온 줄 가운데 그 닉네임이 든 줄의 수. */
 	private static long linesNaming(ClientGameTestContext context, String name) {
 		return chatMessages(context).stream().filter(line -> line.contains(name)).count();
+	}
+
+	/** 소셜 관리자가 기억한 이름 하나를 지운다. 지우는 함수가 없어서 이름과 UUID 를 짝지어 둔 표를 형식(Map)으로 찾는다. */
+	private static void forgetDiscoveredName(PlayerSocialManager social, String name) {
+		try {
+			for (Field field : PlayerSocialManager.class.getDeclaredFields()) {
+				if (Map.class.isAssignableFrom(field.getType())) {
+					field.setAccessible(true);
+					((Map<?, ?>) field.get(social)).remove(name);
+				}
+			}
+		} catch (IllegalAccessException e) {
+			throw new AssertionError("소셜 관리자가 기억한 이름을 지울 수 없습니다", e);
+		}
 	}
 
 	/**

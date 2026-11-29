@@ -3,18 +3,22 @@ package io.github.lhj080902.cafeteria.module;
 import com.mojang.authlib.GameProfile;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
-import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.StringDecomposer;
+import net.minecraft.world.entity.player.ChatVisiblity;
+import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * 멘션 알림. 채팅에 내 닉네임이 나오면 작은 종소리 두 음("띠링")을 낸다.
  * 내가 보낸 메시지에는 울리지 않는다. 보낸 사람을 아는 채팅은 보낸 사람으로 가리고,
  * 채팅을 서버 메시지로 바꿔 보내는 서버에서는 내가 무언가를 보낸 직후에 처음 오는 닉네임 줄을 내 것으로 본다.
+ * 화면에 보이지 않는 줄(채팅 설정이 "숨김"일 때 오는 줄, 바닐라가 숨긴 사람의 것으로 보고 올리지 않는 줄)에는 울리지 않는다.
  */
 public class MentionModule extends Module {
 	/** 한 번 울린 뒤 다시 울리기까지의 틱. 닉네임이 든 줄이 쏟아져도 소리가 겹쳐 쏟아지지 않게 한다. */
@@ -71,33 +75,43 @@ public class MentionModule extends Module {
 	/** 플레이어가 한 채팅 한 줄 (이름까지 붙은 전체 줄). sender 는 서버가 알려 준 보낸 사람이고, 보낸 사람 없이 온 채팅이면 null 이다. */
 	public void onPlayerChat(Component line, @Nullable GameProfile sender) {
 		if (sender == null) {
-			onSystemMessage(line, false);
-			return;
-		}
-
-		if (!isEnabled()) {
+			// 바닐라는 보낸 사람 없이 온 채팅을 그 안의 이름을 보지 않고 채팅창에 올린다.
+			onServerLine(line, false);
 			return;
 		}
 
 		Minecraft minecraft = Minecraft.getInstance();
 
+		if (!isListening(minecraft)) {
+			return;
+		}
+
 		if (isMe(minecraft, sender)) {
 			// 내 채팅이 돌아왔다. 이 뒤에 오는 서버 메시지는 내 것이 아니다.
 			ownEchoTicks = 0;
-		} else if (mentionsMe(minecraft, line)) {
+		} else if (mentions(shownText(line), minecraft.getUser().getName())) {
 			ding(minecraft);
 		}
 	}
 
 	/** 서버가 보낸 메시지 한 줄. overlay 가 참이면 채팅창이 아니라 핫바 위(액션바)에 뜨는 줄이다. */
 	public void onSystemMessage(Component line, boolean overlay) {
-		if (!isEnabled() || overlay || !system.get() || isGameNotice(line)) {
+		if (!overlay) {
+			onServerLine(line, true);
+		}
+	}
+
+	/** 보낸 사람 없이 채팅창에 오는 줄. hideable 은 바닐라가 숨긴 사람의 것으로 보고 올리지 않을 수 있는 줄(시스템 메시지)인지. */
+	private void onServerLine(Component line, boolean hideable) {
+		Minecraft minecraft = Minecraft.getInstance();
+
+		if (!isListening(minecraft) || !system.get() || isGameNotice(line)) {
 			return;
 		}
 
-		Minecraft minecraft = Minecraft.getInstance();
+		String text = shownText(line);
 
-		if (!mentionsMe(minecraft, line)) {
+		if (!mentions(text, minecraft.getUser().getName()) || hideable && isFromHiddenPlayer(minecraft, text)) {
 			return;
 		}
 
@@ -156,9 +170,30 @@ public class MentionModule extends Module {
 		return sender.getId().equals(minecraft.getUser().getProfileId()) || minecraft.player != null && sender.getId().equals(minecraft.player.getUUID());
 	}
 
-	private static boolean mentionsMe(Minecraft minecraft, Component line) {
-		// 옛 방식의 색 코드(§ 와 글자 하나)가 글 속에 그대로 들어 있는 줄이 있다. 떼지 않으면 닉네임 앞에 글자가 붙은 것으로 보인다.
-		return mentions(ChatFormatting.stripFormatting(line.getString()), minecraft.getUser().getName());
+	/** 켜져 있고 채팅창이 화면에 그려지는지. 채팅 설정이 "숨김"이면 줄이 와도 보이지 않는다. */
+	private boolean isListening(Minecraft minecraft) {
+		return isEnabled() && minecraft.options.chatVisibility().get() != ChatVisiblity.HIDDEN;
+	}
+
+	/**
+	 * 줄의 글자를 화면에 그려지는 대로 읽는다. 그릴 때는 글 속의 § 와 그 뒤 한 글자가 (색 코드가 아니어도) 빠진다.
+	 * 그래서 옛 방식의 색 코드가 붙은 닉네임은 닉네임만 남고, § 바로 뒤에 적힌 닉네임은 첫 글자가 없다.
+	 */
+	private static String shownText(Component line) {
+		return StringDecomposer.getPlainText(line);
+	}
+
+	/**
+	 * 바닐라가 숨기거나 차단한 사람의 것으로 보고 채팅창에 올리지 않는 시스템 메시지인지. 바닐라(ChatListener)가 하는 검사 그대로다:
+	 * 채팅 설정 "일치하는 이름 숨기기"가 켜져 있고, 줄에 처음 나오는 "<이름>" 의 이름이 숨기거나 차단한 사람이면 올리지 않는다.
+	 */
+	private static boolean isFromHiddenPlayer(Minecraft minecraft, String text) {
+		if (!minecraft.options.hideMatchedNames().get()) {
+			return false;
+		}
+
+		String speaker = StringUtils.substringBetween(text, "<", ">");
+		return minecraft.isBlocked(speaker == null ? Util.NIL_UUID : minecraft.getPlayerSocialManager().getDiscoveredUUID(speaker));
 	}
 
 	/**
