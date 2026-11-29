@@ -23,6 +23,12 @@ const { LIMITS, PROFILE_EXTENSION, packProfile, parseProfile, readProfile, readJ
 const RESERVED_MOD_IDS = ['minecraft', 'java', 'fabricloader'];
 /** 프로필의 jar 가 가지면 안 되는 모드 id: 런처가 관리하는 모드, Cafeteria 에 내장된 기능과 겹치는 모드, 게임과 로더. */
 const FORBIDDEN_MOD_IDS = [...BUILTIN_MOD_IDS, ...SUPERSEDED_MOD_IDS, ...RESERVED_MOD_IDS];
+/** 프로필의 jar 를 쓸 수 없는 이유. 내보내기가 안내문에 넣는다 (적용할 때는 파일 이름만 알린다). */
+const JAR_PROBLEMS = {
+  unsafe: '안에 든 파일이나 폴더가 너무 많거나 깊어서 프로필로 나눌 수 없는 모드가 있습니다',
+  forbiddenModId: 'Cafeteria, 게임, Fabric 로더와 모드 id 가 같아서 프로필에 넣을 수 없는 모드가 있습니다',
+  sameModId: '모드 id 가 같은 모드가 둘 이상 있습니다',
+};
 
 /** 적용하는 동안 mods 폴더 안에 만드는 임시 폴더의 이름 앞부분. jar 파일이 아니라서 런처도 게임도 모드로 읽지 않는다. */
 const TEMPORARY_PREFIX = '.cafeteria-profile-tmp-';
@@ -74,6 +80,40 @@ async function readSettingsToExport(gameDir, limits) {
     return data.length <= limits.settingsBytes ? data : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * 내보낼 jar 마다(파일째 넣는 것, 해시만 적는 사이트 모드 모두) 받는 쪽이 적용할 때 하는 검사를 똑같이 한다:
+ * 열어도 안전한 한도(readJarModId), 쓰면 안 되는 모드 id 와 같은 모드 id 가 둘(rejectForbiddenMods).
+ * 걸리는 jar 가 있으면 던진다. 받는 사람 누구도 적용하지 못할 프로필을 만들지 않으려는 것이다.
+ *
+ * @param {{fileName: string, file: string, data?: Buffer}[]} mods data 가 없는 모드(사이트 모드)는 file 을 읽어서 본다.
+ *   크기가 limits.jarBytes 이하인 것은 부르는 쪽이 먼저 확인한다
+ */
+async function checkJarsToExport(mods, limits) {
+  const items = [];
+
+  for (const mod of mods) {
+    const item = { mod };
+    const data = mod.data || (await fsp.readFile(mod.file));
+
+    try {
+      item.modId = readJarModId(data, limits);
+    } catch {
+      reject(item, JAR_PROBLEMS.unsafe);
+    }
+
+    items.push(item);
+  }
+
+  rejectForbiddenMods(items);
+  const [first] = items.filter((item) => item.unavailable);
+
+  if (first) {
+    // 한 번에 한 가지 이유를, 그 이유에 걸린 파일 모두와 함께 알린다.
+    const fileNames = items.filter((item) => item.problem === first.problem).map((item) => item.mod.fileName);
+    throw exportInvalid(`${first.problem}: ${fileNames.join(', ')}`);
   }
 }
 
@@ -148,6 +188,9 @@ async function exportProfile({ modManager, gameDir, filePath, name, includeSetti
     throw error.code === 'BAD_PROFILE' ? exportInvalid(error.message) : error;
   }
 
+  // 읽기 규칙을 지킨 프로필이어도 받는 쪽은 jar 를 하나씩 열어 본다. 모드마다 크기가 한도 안인 것은 위에서 확인됐다.
+  await checkJarsToExport(mods, limits);
+
   try {
     // 임시 이름으로 쓴 뒤 이름을 바꾸므로, 쓰다 실패한 반쪽 파일이 남지 않는다.
     await writeFileAtomic(filePath, content);
@@ -212,6 +255,7 @@ async function scanMods(modManager) {
  * mods 폴더에 없는 모드를 임시 폴더에 준비하고(item.staged) 그 jar 의 모드 id 를 읽는다(item.modId).
  * 준비하지 못한 모드에는 item.unavailable 을 표시하고 나머지를 계속 준비해서, 안 되는 것을 한 번에 알려 줄 수 있게 한다.
  * 준비한 jar 는 남이 만든 것이므로 modManager.readMetadata 에 넘기지 않고, 한도를 보는 readJarModId 로만 연다.
+ * 사이트에서 받을 크기의 합이 limits.downloadBytes 를 넘으면 하나도 받지 않고 던진다.
  */
 async function stageMissingMods({ profile, items, temporary, identifyFiles, download, limits, report }) {
   const missing = items.filter((item) => !item.present);
@@ -224,6 +268,17 @@ async function stageMissingMods({ profile, items, temporary, identifyFiles, down
     } catch (error) {
       throw lookupFailed(error);
     }
+  }
+
+  // 하나씩은 한도 안이어도 300개면 수십 GB 가 된다. 받기 전에 Modrinth 가 알려 준 크기를 더해 본다.
+  // 모드 하나의 한도보다 크다는 파일은 아래에서 받지 않으므로 세지 않고, 크기를 알려 주지 않은 파일은 세지 못한다.
+  const downloadBytes = remote.reduce((sum, item) => {
+    const found = findModrinthFile(identified, item.mod.sha1);
+    return sum + (found && found.file.size <= limits.jarBytes ? found.file.size : 0);
+  }, 0);
+
+  if (downloadBytes > limits.downloadBytes) {
+    throw new LauncherError('PROFILE_TOO_LARGE', '프로필이 받으려는 모드가 너무 큽니다. 적용하지 않았습니다.');
   }
 
   for (const [index, item] of missing.entries()) {
@@ -285,6 +340,12 @@ async function stageMissingMods({ profile, items, temporary, identifyFiles, down
   }
 }
 
+/** 프로필의 jar 를 쓸 수 없는 것으로 표시한다. 이유는 처음 걸린 것을 남긴다. */
+function reject(item, problem) {
+  item.unavailable = true;
+  item.problem = item.problem || problem;
+}
+
 /** 게임에 넣으면 안 되는 구성을 찾아 unavailable 로 표시한다: 쓰면 안 되는 모드 id, 프로필 안에서 서로 같은 모드 id. */
 function rejectForbiddenMods(items) {
   const byModId = new Map();
@@ -296,7 +357,7 @@ function rejectForbiddenMods(items) {
     }
 
     if (FORBIDDEN_MOD_IDS.includes(item.modId)) {
-      item.unavailable = true;
+      reject(item, JAR_PROBLEMS.forbiddenModId);
     }
 
     byModId.set(item.modId, [...(byModId.get(item.modId) || []), item]);
@@ -306,7 +367,7 @@ function rejectForbiddenMods(items) {
     // 같은 모드가 둘이면 게임이 켜지지 않는다. 어느 쪽을 쓸지 런처가 고르지 않는다.
     if (group.length > 1) {
       for (const item of group) {
-        item.unavailable = true;
+        reject(item, JAR_PROBLEMS.sameModId);
       }
     }
   }

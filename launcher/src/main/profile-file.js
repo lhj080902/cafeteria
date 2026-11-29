@@ -37,6 +37,8 @@ const LIMITS = {
   jarDepth: 32,
   jarFolders: 20000,
   jarMetadataBytes: 1024 * 1024,
+  // 프로필 하나를 적용하면서 사이트에서 받는 모드 파일 크기의 합
+  downloadBytes: 2 * 1024 * 1024 * 1024,
 };
 
 const FILE_FORMAT = 1;
@@ -394,31 +396,20 @@ async function readProfile(filePath, limits) {
  * 프로필로 들어온 jar(파일째 든 것, 사이트에서 받은 것)의 모드 id 를 읽는다. mods.js 의 readMetadata 와 같은 값을 돌려주지만
  * 한도부터 본다: readMetadata 는 jar 를 그대로 adm-zip 에 넘기므로, 작게 꾸민 jar 하나로 런처가 멈추거나 죽는다 (openZip 의 설명).
  *
- * zip 으로는 열리는데 런처가 끝까지 읽지 못하는 jar 도 받지 않는다. 런처(adm-zip, JSON.parse)는 못 읽어도 게임(Java)은 읽는 jar 가 있어서
- * (같은 이름의 항목이 둘, 틀린 CRC, fabric.mod.json 뒤에 덧붙인 글자 등), 그런 jar 를 "모드 id 가 없는 파일"로 치면 쓰면 안 되는 모드 id 검사를 빠져나간다.
+ * 한도 안인데 읽지 못하는 jar(같은 이름의 항목이 둘, 틀린 CRC, JSON 이 아닌 fabric.mod.json 등)는 거절하지 않고, 런처의 모드 목록과 똑같이
+ * 모드 id 가 없는 것으로 본다. 그런 jar 가운데에는 게임(Java)이 읽어 내는 것도 있어서 쓰면 안 되는 모드 id 검사를 빠져나갈 수 있다. 알고 둔 한계다:
+ * 그 검사는 손으로 고친 프로필과 실수를 막는 것이지 일부러 꾸민 jar 를 막는 것이 아니다. 프로필에 든 jar 는 어차피 실행되는 코드이고,
+ * 런처와 Java 가 zip 을 다르게 읽는 틈을 전부 막을 수는 없으며, 같은 이름의 항목이 둘인 jar 는 멀쩡한 모드에도 있다.
  *
  * @param {Buffer} data jar 의 내용
  * @param {typeof LIMITS} limits
- * @returns {string | undefined} fabric.mod.json 의 id. zip 이 아니거나 fabric.mod.json 이 없는 파일(Fabric 모드가 아닌 파일)이면 undefined
- * @throws {UnsafeZipError} 한도를 넘거나 끝까지 읽지 못한 jar. 이런 jar 는 mods 폴더에 넣지 않는다
+ * @returns {string | undefined} fabric.mod.json 의 id. Fabric 모드가 아니거나 읽을 수 없는 파일이면 undefined
+ * @throws {UnsafeZipError} 한도를 넘는 jar. 이런 jar 는 mods 폴더에 넣지 않는다 (넣으면 모드 목록이 그것을 한도 없이 연다)
  */
 function readJarModId(data, limits) {
-  let zip;
-
   try {
-    zip = openZip(data, { entries: limits.jarEntries, depth: limits.jarDepth, nameLength: limits.jarNameLength, folders: limits.jarFolders });
-  } catch (error) {
-    if (error instanceof UnsafeZipError) {
-      throw error;
-    }
+    const zip = openZip(data, { entries: limits.jarEntries, depth: limits.jarDepth, nameLength: limits.jarNameLength, folders: limits.jarFolders });
 
-    // zip 이 아닌 파일. readMetadata 도 이런 파일을 모드 id 가 없는 것으로 본다.
-    return undefined;
-  }
-
-  let metadata;
-
-  try {
     // 모드 목록은 fabric.mod.json 말고도 그것이 가리키는 아이콘을 꺼낸다. 어느 항목이든 크기를 속였으면 받지 않는다.
     if (zip.getEntries().some(liesAboutSize)) {
       throw new UnsafeZipError('적힌 크기와 들어 있는 크기가 다른 항목이 있는 jar');
@@ -435,13 +426,16 @@ function readJarModId(data, limits) {
       throw new UnsafeZipError('fabric.mod.json 이 너무 큰 jar');
     }
 
-    metadata = JSON.parse(extractEntry(entry).toString('utf8'));
+    const { id } = JSON.parse(extractEntry(entry).toString('utf8'));
+    return typeof id === 'string' ? id : undefined;
   } catch (error) {
-    throw error instanceof UnsafeZipError ? error : new UnsafeZipError('항목 목록이나 fabric.mod.json 을 읽지 못한 jar');
-  }
+    if (error instanceof UnsafeZipError) {
+      throw error;
+    }
 
-  const id = isPlainObject(metadata) ? metadata.id : undefined;
-  return typeof id === 'string' ? id : undefined;
+    // zip 이 아니거나 읽지 못하는 jar. readMetadata 도 이런 파일을 모드 id 가 없는 것으로 본다.
+    return undefined;
+  }
 }
 
 module.exports = { PROFILE_EXTENSION, LIMITS, packProfile, parseProfile, readProfile, readJarModId };

@@ -1246,10 +1246,13 @@ test('읽지 못할 프로필은 내보내지 않는다', async (t) => {
   withImpostor.jar('cafeteria-client-fan.jar', { id: 'fan', name: 'Fan', version: '1.0' });
   await refused(withImpostor, ['cafeteria-client-fan.jar']);
 
-  // 받는 쪽이 받지 않을 만큼 큰 사이트 모드
+  // 받는 쪽이 받지 않을 만큼 큰 사이트 모드. 그런 파일은 열어 보려고 통째로 읽지도 않는다.
   const withLarge = senderWorld(t);
   fs.rmSync(withLarge.files.b);
+  const readFile = t.mock.method(fsp, 'readFile');
   await refused(withLarge, ['alpha-1.0.jar'], { limits: { ...LIMITS, jarBytes: sizeOf(withLarge.files.a) - 1 } });
+  assert.equal(readFile.mock.calls.some((call) => String(call.arguments[0]) === withLarge.files.a), false);
+  readFile.mock.restore();
 
   // 켜 둔 모드가 한도보다 많다. Modrinth 에 묻기 전에 알린다.
   const withMany = senderWorld(t);
@@ -1289,9 +1292,91 @@ test('합이 너무 크면 jar 를 읽기 전에 거절한다', async (t) => {
   assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
   readFile.mock.resetCalls();
 
-  // 넘지 않으면 둘 다 읽어서 넣는다.
+  // 넘지 않으면 둘 다 읽어서 넣는다. 사이트 모드(A)는 넣지는 않지만 받는 쪽처럼 열어 보려고 한 번 읽는다.
   assert.deepEqual((await exportFrom(sender)).embedded, ['beta-2.0.jar', 'local-1.0.jar']);
-  assert.deepEqual(jarsRead().map((file) => path.basename(file)).sort(), ['beta-2.0.jar', 'local-1.0.jar']);
+  assert.deepEqual(jarsRead().map((file) => path.basename(file)).sort(), ['alpha-1.0.jar', 'beta-2.0.jar', 'local-1.0.jar']);
+});
+
+test('받는 쪽이 거절할 jar 가 있으면 내보내지 않는다', async (t) => {
+  // 받는 쪽은 프로필의 jar 를 하나씩 열어 본다 (열어도 안전한 한도, 쓰면 안 되는 모드 id, 같은 모드 id 가 둘).
+  // 내보낼 때 같은 검사를 하지 않으면 받는 사람 누구도 적용하지 못하는 프로필이 만들어진다.
+  const refused = async (sender, include, exclude, options) => {
+    await assert.rejects(
+      exportFrom(sender, options),
+      errorWith('PROFILE_EXPORT_INVALID', { include: ['지금 모드 구성으로는 프로필을 만들 수 없습니다. ', ...include], exclude }),
+    );
+    // 내보낸 파일도, 쓰다 만 임시 파일도 없다.
+    assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
+  };
+
+  /** 폴더 깊이가 depth 인 항목이 든 jar 를 mods 폴더에 만든다. */
+  const nestedJar = (sender, fileName, id, depth) => {
+    const zip = new AdmZip();
+    zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ id, name: id, version: '1.0' })));
+    zip.addFile(`${'d/'.repeat(depth)}C.class`, Buffer.from('x'));
+    const file = path.join(sender.manager.modsDir, fileName);
+    zip.writeZip(file);
+    return file;
+  };
+
+  // 안내문에서 세 가지 이유를 가르는 말
+  const UNSAFE = '너무 많거나 깊어서';
+  const FORBIDDEN = 'Fabric 로더와 모드 id 가 같아서';
+  const SAME = '모드 id 가 같은 모드가 둘 이상';
+
+  // (a) 폴더 깊이가 한도를 넘는 jar. 파일째 넣을 모드일 때
+  const withDeep = senderWorld(t);
+  nestedJar(withDeep, 'deep-1.0.jar', 'deep', LIMITS.jarDepth + 1);
+  await refused(withDeep, [UNSAFE, 'deep-1.0.jar'], ['alpha-1.0.jar', 'beta-2.0.jar']);
+
+  // 사이트에 있는 모드(해시만 적을 모드)일 때도 같다. 받는 쪽은 받은 jar 를 똑같이 열어 본다.
+  const withDeepOnSite = senderWorld(t);
+  withDeepOnSite.site.add(nestedJar(withDeepOnSite, 'deep-1.0.jar', 'deep', LIMITS.jarDepth + 1), { projectId: 'PD', versionId: 'VD' });
+  await refused(withDeepOnSite, [UNSAFE, 'deep-1.0.jar'], ['alpha-1.0.jar', 'beta-2.0.jar']);
+
+  // (b) 게임 자신의 모드 id 를 쓰는 jar
+  const withReserved = senderWorld(t);
+  withReserved.jar('disguised-1.0.jar', { id: 'minecraft', name: 'Disguised', version: '1.0' });
+  await refused(withReserved, [FORBIDDEN, 'disguised-1.0.jar'], ['alpha-1.0.jar', 'beta-2.0.jar']);
+
+  // 그런 jar 가 둘이면 서로 모드 id 가 같기도 하지만, 먼저 걸린 이유(둘 다 빼야 한다)로 알린다.
+  withReserved.jar('disguised-2.0.jar', { id: 'minecraft', name: 'Disguised', version: '2.0' });
+  await refused(withReserved, [FORBIDDEN, 'disguised-1.0.jar', 'disguised-2.0.jar'], [SAME, 'beta-2.0.jar']);
+
+  // (c) 모드 id 가 같은 jar 둘이 켜져 있다. 어느 둘인지 알려 준다.
+  const withRivals = senderWorld(t);
+  withRivals.jar('beta-1.9.jar', { id: 'beta', name: 'Beta', version: '1.9' });
+  await refused(withRivals, [SAME, 'beta-1.9.jar', 'beta-2.0.jar'], ['alpha-1.0.jar']);
+
+  // 걸린 이유가 여럿이면 한 번에 한 가지를, 그 이유에 걸린 파일만 알린다.
+  nestedJar(withRivals, 'deep-1.0.jar', 'deep', LIMITS.jarDepth + 1);
+  await assert.rejects(exportFrom(withRivals), (error) => {
+    assert.equal(error.code, 'PROFILE_EXPORT_INVALID');
+    assert.notEqual(error.message.includes('deep-1.0.jar'), error.message.includes('beta-1.9.jar'), error.message);
+    assert.equal(error.message.includes('beta-1.9.jar'), error.message.includes('beta-2.0.jar'), error.message);
+    return true;
+  });
+
+  // 받는 쪽이 받는 것은 내보낸다: 한도에 꼭 맞는 jar, 꺼 둔 같은 모드, 런처가 읽지 못해 모드 id 가 없는 jar(같은 이름의 항목이 둘).
+  const sender = senderWorld(t);
+  nestedJar(sender, 'edge-1.0.jar', 'edge', LIMITS.jarDepth);
+  sender.jar('beta-1.9.jar.disabled', { id: 'beta', name: 'Beta', version: '1.9' });
+  const twoEntries = new AdmZip();
+  twoEntries.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ id: 'beta', name: 'Beta', version: '3.0' })));
+  twoEntries.addFile('fabric.mod.jsoX', Buffer.from('{}'));
+  const unreadable = twoEntries.toBuffer();
+  renameZipEntry(unreadable, 'fabric.mod.jsoX', 'fabric.mod.json');
+  fs.writeFileSync(path.join(sender.manager.modsDir, 'two-entries.jar'), unreadable);
+
+  // 한도는 받는 쪽과 마찬가지로 넘겨받은 값으로 본다.
+  await refused(sender, [UNSAFE, 'edge-1.0.jar'], ['beta-2.0.jar', 'two-entries.jar'], { limits: { ...LIMITS, jarDepth: LIMITS.jarDepth - 1 } });
+
+  const exported = await exportFrom(sender);
+  assert.equal(exported.mods, 4);
+  assert.deepEqual(exported.embedded.sort(), ['beta-2.0.jar', 'edge-1.0.jar', 'two-entries.jar']);
+
+  const receiver = receiverWorld(t);
+  assert.deepEqual((await applyTo(receiver, sender)).installed.sort(), ['alpha-1.0.jar', 'beta-2.0.jar', 'edge-1.0.jar', 'two-entries.jar']);
 });
 
 test('해시를 구한 뒤 jar 가 바뀌면 실제로 넣은 내용의 해시와 크기를 적는다', async (t) => {
@@ -1342,6 +1427,65 @@ test('사이트가 알려 준 크기가 너무 크면 받지 않는다', async (
   const another = receiverWorld(t);
   const exact = await applyTo(another, profile, { limits: { ...LIMITS, jarBytes: sizeOf(profile.files.a) } });
   assert.deepEqual(exact.installed.sort(), ['alpha-1.0.jar', 'beta-2.0.jar']);
+});
+
+test('받을 모드의 크기 합이 너무 크면 받지 않는다', async (t) => {
+  const stash = tempDir(t);
+  const site = fakeModrinth();
+  const jar = (id) => makeJar(path.join(stash, `${id}-1.0.jar`), { id, name: id, version: '1.0' });
+  const onSite = (id, options) => {
+    const file = jar(id);
+    site.add(file, { projectId: id, versionId: id, ...options });
+    return file;
+  };
+  const one = onSite('one');
+  const two = onSite('two');
+  // 크기를 알려 주지 않은 파일은 세지 못한다 (받은 뒤에 크기를 본다). 나머지는 그대로 센다.
+  const unsized = onSite('unsized', { size: null });
+  // 받는 쪽에 이미 있는 모드와 파일째 든 모드는 받지 않으므로 세지 않는다.
+  const have = onSite('have');
+  const local = jar('local');
+  // 프로필에 적힌 크기가 아니라 Modrinth 가 알려 준 크기를 더한다.
+  const remote = (file) => ({ jar: file, kind: 'modrinth', size: 1 });
+  const filePath = craftProfile(path.join(stash, `받은 프로필.${PROFILE_EXTENSION}`), {
+    mods: [remote(one), remote(two), remote(unsized), remote(have), { jar: local }],
+  });
+  const sum = sizeOf(one) + sizeOf(two);
+
+  const receiver = receiverWorld(t);
+  fs.copyFileSync(have, path.join(receiver.modsDir, 'have-1.0.jar'));
+  const apply = (target, profilePath, downloadBytes) =>
+    applyProfile({
+      filePath: profilePath,
+      modManager: target.manager,
+      gameDir: target.gameDir,
+      identifyFiles: site.identifyFiles,
+      download: site.download,
+      limits: { ...LIMITS, downloadBytes },
+    });
+
+  // 1바이트 넘으면 하나도 받지 않는다.
+  await assertRefused(receiver, () => apply(receiver, filePath, sum - 1), {
+    code: 'PROFILE_TOO_LARGE',
+    message: '프로필이 받으려는 모드가 너무 큽니다. 적용하지 않았습니다.',
+  });
+  assert.deepEqual(site.downloads, []);
+
+  // 합이 한도와 꼭 같으면 받는다.
+  const result = await apply(receiver, filePath, sum);
+  assert.deepEqual(result.installed.sort(), ['local-1.0.jar', 'one-1.0.jar', 'two-1.0.jar', 'unsized-1.0.jar']);
+  assert.equal(result.present, 1);
+  assert.equal(site.downloads.length, 3);
+
+  // 모드 하나의 한도(jarBytes)보다 크다고 알려 준 파일은 어차피 받지 않으므로 합에 넣지 않는다. 그 모드를 받을 수 없다고 알린다.
+  const huge = onSite('huge', { size: LIMITS.jarBytes + 1 });
+  const withHuge = craftProfile(path.join(stash, `큰 모드가 든 프로필.${PROFILE_EXTENSION}`), { mods: [remote(one), remote(two), remote(huge)] });
+  const another = receiverWorld(t);
+  await assertRefused(
+    another,
+    () => apply(another, withHuge, sum),
+    errorWith('PROFILE_MODS_UNAVAILABLE', { include: ['huge-1.0.jar'], exclude: ['one-1.0.jar', 'two-1.0.jar'] }),
+  );
 });
 
 test('열기 위험한 jar 는 받지 않는다', async (t) => {
@@ -1509,10 +1653,13 @@ test('파일째 든 모드의 크기 합이 너무 크면 거절한다', async (
   assert.deepEqual((await applyProfile(options(50000))).installed.sort(), ['one.jar', 'remote-1.0.jar', 'two.jar']);
 });
 
-test('런처는 못 읽고 게임은 읽는 jar 를 받지 않는다', async (t) => {
-  // 런처가 읽지 못한 jar 를 "모드 id 가 없는 파일"로 치면, 게임(Java)은 읽을 수 있는 jar 가 쓰면 안 되는 모드 id 검사를 빠져나간다.
+test('런처가 못 읽는 jar 는 모드 id 가 없는 것으로 본다', async (t) => {
+  // 알려진 한계를 고정하는 테스트. 아래 jar 가운데에는 게임(Java)이 읽어 내는 것도 있어서, 쓰면 안 되는 모드 id 검사를 빠져나간다.
+  // 그래도 거절하지 않는다: 그 검사는 손으로 고친 프로필과 실수를 막는 것이고, 프로필에 든 jar 는 어차피 실행되는 코드이며,
+  // 같은 이름의 항목이 둘인 jar 는 멀쩡한 모드에도 있어서 거절하면 그 모드를 프로필로 나눌 수 없다.
   const filePath = path.join(tempDir(t), `받은 프로필.${PROFILE_EXTENSION}`);
   const metadata = JSON.stringify({ schemaVersion: 1, id: 'cafeteria', name: 'Cafeteria Client', version: '9.9.9' });
+  const bom = String.fromCharCode(0xfeff);
 
   const jarOf = (entries) => {
     const zip = new AdmZip();
@@ -1530,30 +1677,30 @@ test('런처는 못 읽고 게임은 읽는 jar 를 받지 않는다', async (t)
   renameZipEntry(twoEntries, 'fabric.mod.jsoX', 'fabric.mod.json');
 
   const jars = {
-    'fabric.mod.json 의 CRC 가 틀림': wrongCrc,
-    '같은 이름의 항목이 둘': twoEntries,
-    // 게임은 닫는 중괄호까지만 읽고, 맨 앞의 BOM 은 건너뛴다. 런처의 JSON.parse 는 둘 다 읽지 못한다.
-    'fabric.mod.json 뒤에 글자가 더 있음': jarOf({ 'fabric.mod.json': `${metadata}x` }),
-    'fabric.mod.json 이 BOM 으로 시작함': jarOf({ 'fabric.mod.json': `﻿${metadata}` }),
+    'wrong-crc.jar': wrongCrc,
+    'two-entries.jar': twoEntries,
+    'bom.jar': jarOf({ 'fabric.mod.json': bom + metadata }),
+    'trailing.jar': jarOf({ 'fabric.mod.json': `${metadata}x` }),
+    'null-metadata.jar': jarOf({ 'fabric.mod.json': 'null' }),
+    // zip 이 아닌 파일과 fabric.mod.json 이 없는 jar 는 게임도 모드로 읽지 못한다.
+    'not-a-zip.jar': Buffer.from('zip 이 아닌 내용'),
+    'no-metadata.jar': jarOf({ 'dummy.txt': 'Fabric 모드가 아닌 jar' }),
   };
   const receiver = receiverWorld(t);
   const apply = () => applyProfile({ filePath, modManager: receiver.manager, gameDir: receiver.gameDir });
 
-  for (const [name, data] of Object.entries(jars)) {
-    craftProfile(filePath, { mods: [{ data, fileName: 'sneaky.jar' }] });
-    await assertRefused(receiver, apply, errorWith('PROFILE_MODS_UNAVAILABLE', { include: ['sneaky.jar'] }), name);
-  }
+  // 읽히는 jar 였다면 모드 id 때문에 받지 않는다.
+  craftProfile(filePath, { mods: [{ data: jarOf({ 'fabric.mod.json': metadata }), fileName: 'readable.jar' }] });
+  await assertRefused(receiver, apply, errorWith('PROFILE_MODS_UNAVAILABLE', { include: ['readable.jar'] }));
 
-  // zip 이 아닌 파일과 fabric.mod.json 이 없는 jar 는 게임도 모드로 읽지 못한다. 지금처럼 모드 id 가 없는 파일로 받는다.
-  // fabric.mod.json 이 읽히기는 하는데 객체가 아닌 jar 도 그렇다 (게임도 거기서 모드 id 를 얻지 못한다).
-  craftProfile(filePath, {
-    mods: [
-      { data: Buffer.from('zip 이 아닌 내용'), fileName: 'not-a-zip.jar' },
-      { data: jarOf({ 'dummy.txt': 'Fabric 모드가 아닌 jar' }), fileName: 'no-metadata.jar' },
-      { data: jarOf({ 'fabric.mod.json': 'null' }), fileName: 'null-metadata.jar' },
-    ],
-  });
-  assert.deepEqual((await apply()).installed.sort(), ['no-metadata.jar', 'not-a-zip.jar', 'null-metadata.jar']);
+  craftProfile(filePath, { mods: Object.entries(jars).map(([fileName, data]) => ({ data, fileName })) });
+  assert.deepEqual((await apply()).installed.sort(), Object.keys(jars).sort());
+
+  // 런처의 모드 목록도 이 파일들에서 모드 id 를 읽지 못한다.
+  for (const fileName of Object.keys(jars)) {
+    const file = path.join(receiver.modsDir, fileName);
+    assert.equal(receiver.manager.readMetadata(file, fs.statSync(file)).id, undefined, fileName);
+  }
 });
 
 test('내용이 같은 파일이 둘 켜져 있으면 하나만 남긴다', async (t) => {
