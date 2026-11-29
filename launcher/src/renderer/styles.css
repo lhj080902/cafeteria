@@ -204,6 +204,22 @@ input {
   gap: 8px;
 }
 
+/* 버튼이 많은 줄("내 모드"). 설명 옆에 버튼이 다 들어가지 않으면 버튼 줄이 설명 아래로 내려가고, 그래도 넘치면 버튼끼리 줄을 바꾼다. */
+.view-header.wrap {
+  flex-wrap: wrap;
+}
+
+.view-header.wrap > :first-child {
+  flex: 1 1 320px;
+}
+
+.view-header.wrap .actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+  margin-left: auto;
+}
+
 /* ── 공통 부품 ───────────────────────────────── */
 
 .button {
