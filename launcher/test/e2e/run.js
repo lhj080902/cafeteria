@@ -429,6 +429,8 @@ async function main() {
 
     assert.ok(header.overflow <= 0, '화면이 가로로 넘치면 안 된다');
     assert.ok(header.title.width >= 320, '버튼에 밀려 제목과 설명이 좁아지면 안 된다');
+    // 스크린샷에 제목과 버튼 줄이 다 나오게 맨 위로 올린다.
+    await page.locator('#view-mods').evaluate((view) => view.parentElement.scrollTo(0, 0));
     await shot('mods-minimum-window');
     await resizeWindow(...fullSize);
 

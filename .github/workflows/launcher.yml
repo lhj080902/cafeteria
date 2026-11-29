@@ -65,7 +65,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth fonts-noto-cjk
 
-      # Ubuntu 24.04 는 권한 없는 사용자 네임스페이스를 막아 둬서, 그대로는 Electron(Chromium) 샌드박스가 뜨지 못한다.
+      # Ubuntu 는 24.04 부터 권한 없는 사용자 네임스페이스를 막아 둬서, 그대로는 Electron(Chromium) 샌드박스가 뜨지 못한다.
       - name: Electron 샌드박스가 쓸 사용자 네임스페이스 허용
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
