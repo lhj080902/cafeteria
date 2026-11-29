@@ -17,6 +17,8 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudLayerRegistrationCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.IdentifiedLayer;
 import net.fabricmc.fabric.api.client.rendering.v1.TooltipComponentCallback;
@@ -84,6 +86,12 @@ public class CafeteriaClient implements ClientModInitializer {
 				}))))));
 		// 컨테이너 미리보기가 툴팁에 넣은 자료를 실제로 그리는 쪽과 이어 준다.
 		TooltipComponentCallback.EVENT.register(data -> data instanceof ContainerPreviewTooltip preview ? new ContainerPreviewTooltip.Renderer(preview) : null);
+		// 멘션 알림에 받은 채팅 줄과, 내가 채팅이나 명령어를 보낸 때를 알려 준다.
+		// 바닐라에서는 넷 다 클라이언트 스레드에서 불린다 (받은 줄은 패킷 처리가 클라이언트 스레드로 넘긴 뒤에, 보내기는 채팅 화면에서).
+		ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> Modules.MENTION.onPlayerChat(message, sender));
+		ClientReceiveMessageEvents.GAME.register(Modules.MENTION::onSystemMessage);
+		ClientSendMessageEvents.CHAT.register(message -> Modules.MENTION.onSent());
+		ClientSendMessageEvents.COMMAND.register(command -> Modules.MENTION.onSent());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(minecraft -> {
 			ConfigManager.save();
 			// 런처는 표지가 없어지면 게임이 꺼졌다고 보고 설정 파일을 바꿀 수 있다. 그 순간에는 설정 저장이 끝나 있어야 하므로 저장 다음에 지운다.

@@ -20,6 +20,7 @@ import io.github.lhj080902.cafeteria.hud.InventoryHud;
 import io.github.lhj080902.cafeteria.module.ContainerPreviewModule;
 import io.github.lhj080902.cafeteria.module.FastPackModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
+import io.github.lhj080902.cafeteria.module.MentionModule;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.module.NoFogModule;
 import io.github.lhj080902.cafeteria.module.ScreenshotModule;
@@ -177,6 +178,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				testFastPackState(context);
 			}
 
+			testMention(context, input, server);
 			testRunningMarker(context);
 			testConfig(context);
 		}
@@ -4070,6 +4072,209 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		return count;
+	}
+
+	/**
+	 * 멘션 알림: 채팅에 내 닉네임이 낱말로 나오면 종소리 두 음을 낸다. 내가 보낸 메시지, 액션바, 바닐라 안내 줄, 방금 울린 직후에는 울리지 않는다.
+	 * CI 에는 소리 장치가 없어서 소리가 실제로 났는지는 볼 수 없다. 모듈이 소리를 내려고 한 횟수와 그때의 음량을 본다.
+	 * "서버 줄"은 서버에서 tellraw 로 보내서 실제 패킷으로 받는 줄이다.
+	 */
+	private static void testMention(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		MentionModule mention = Modules.MENTION;
+		String me = context.computeOnClient(minecraft -> minecraft.getUser().getName());
+		UUID myId = context.computeOnClient(minecraft -> minecraft.getUser().getProfileId());
+		String called = "tellraw @a {\"text\":\"Other: hey " + me + "\"}";
+		int dingsAtStart = mention.dings();
+		int notesAtStart = mention.notes();
+
+		// 기본값은 새로 만든 모듈에서 본다. 설정 파일에는 음량과 "서버 메시지도 확인"이 이 순서로 들어간다.
+		MentionModule fresh = new MentionModule();
+		check(!fresh.isEnabled() && exactly(fresh.volume.get(), 30.0) && fresh.system.get(), "멘션 알림의 기본값이 다릅니다: " + fresh.toJson());
+		check(List.copyOf(fresh.toJson().getAsJsonObject("settings").keySet()).equals(List.of("mention_volume", "mention_system")), "멘션 알림의 설정 목록이 다릅니다: " + fresh.toJson());
+		check(mention.toJson().equals(fresh.toJson()), "앞 검사가 멘션 알림을 기본 상태가 아닌 채로 두고 끝났습니다: " + mention.toJson());
+
+		// 낱말 경계: 닉네임 앞뒤에 닉네임에 쓰는 글자(영문, 숫자, 밑줄)가 붙어 있으면 다른 낱말이다. 대소문자는 가리지 않는다.
+		for (String text : List.of("x" + me, me + "x", me + "_2", "9" + me)) {
+			check(!MentionModule.mentions(text, me), "닉네임이 다른 낱말의 일부인데 불린 것으로 봤습니다: " + text);
+		}
+
+		for (String text : List.of(me, me.toUpperCase(Locale.ROOT), me.toLowerCase(Locale.ROOT), "@" + me, me + "님", "(" + me + ")", "hi " + me + ", yo", "x" + me + " " + me)) {
+			check(MentionModule.mentions(text, me), "닉네임이 낱말로 나왔는데 불린 것으로 보지 않았습니다: " + text);
+		}
+
+		check(!MentionModule.mentions("hi " + me, ""), "닉네임이 비어 있는데 불린 것으로 봤습니다");
+
+		// 꺼져 있으면 닉네임이 나와도 울리지 않는다.
+		expectQuietLine(context, server, called, me, "모듈이 꺼져 있는데 울렸습니다");
+
+		// 켜면 울린다. 첫 음은 바로 내고, 둘째 음은 조금 뒤에 첫 음과 같은 음량으로 낸다 (그 사이에 음량 설정을 바꿔도).
+		context.runOnClient(minecraft -> mention.setEnabled(true));
+		server.runCommand(called);
+		awaitDing(context, dingsAtStart, "모듈을 켰는데 닉네임이 든 서버 줄에 울리지 않았습니다");
+		check(mention.notes() == notesAtStart + 1 && Math.abs(mention.lastVolume() - 0.3F) < 0.001F,
+			"울린 직후에는 기본 음량(30%)으로 첫 음만 나 있어야 합니다: 음 " + (mention.notes() - notesAtStart) + "개, 음량 " + mention.lastVolume());
+		context.runOnClient(minecraft -> mention.volume.set(50.0));
+		context.waitTicks(MentionModule.SECOND_NOTE_TICKS + 1);
+		check(mention.notes() == notesAtStart + 2 && Math.abs(mention.lastVolume() - 0.3F) < 0.001F,
+			"둘째 음이 나지 않았거나 첫 음과 음량이 다릅니다: 음 " + (mention.notes() - notesAtStart) + "개, 음량 " + mention.lastVolume());
+		context.waitTicks(MentionModule.COOLDOWN_TICKS + 1);
+		expectDing(context, () -> server.runCommand(called), "두 번째로 닉네임이 불렸는데 울리지 않았습니다");
+		check(Math.abs(mention.lastVolume() - 0.5F) < 0.001F, "음량을 50% 로 바꿨는데 그 음량으로 울리지 않았습니다: " + mention.lastVolume());
+		context.runOnClient(minecraft -> mention.volume.reset());
+
+		// 색 코드가 붙은 닉네임: 색 코드를 떼고 본다 (떼지 않으면 "f닉네임" 으로 보여서 다른 낱말이 된다).
+		expectDing(context, () -> server.runCommand("tellraw @a {\"text\":\"\\u00a7f" + me + "\\u00a77: hi\"}"), "색 코드가 붙은 닉네임에 울리지 않았습니다");
+
+		// 닉네임이 든 줄이 한꺼번에 와도 한 번만 울린다. 다시 울리기까지의 시간이 지나면 또 울린다.
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		expectDing(context, () -> server.runOnServer(minecraftServer -> {
+			minecraftServer.getCommands().performPrefixedCommand(minecraftServer.createCommandSourceStack(), called);
+			minecraftServer.getCommands().performPrefixedCommand(minecraftServer.createCommandSourceStack(), called);
+		}), "닉네임이 든 줄이 연달아 둘 왔을 때 한 번 울리지 않았습니다");
+		check(linesNaming(context, me) == 2, "연달아 보낸 두 줄이 다 오지 않아서 검사할 수 없습니다: " + chatMessages(context));
+		expectDing(context, () -> server.runCommand(called), "다시 울리기까지의 시간이 지났는데 울리지 않았습니다");
+
+		// 바닐라의 안내 줄(접속, 사망, 발전 과제, 관리자에게 보이는 명령어 결과)은 닉네임이 있어도 울리지 않는다. 번역 키로 온 줄이라도 채팅 형식이면 울린다.
+		for (String notice : List.of(
+			"{\"translate\":\"multiplayer.player.joined\",\"with\":[\"" + me + "\"]}",
+			"{\"translate\":\"death.attack.player\",\"with\":[\"" + me + "\",\"Other\"]}",
+			"{\"translate\":\"chat.type.advancement.task\",\"with\":[\"" + me + "\",\"Stone Age\"]}",
+			"{\"translate\":\"chat.type.admin\",\"with\":[\"Other\",\"gave " + me + " an item\"]}")) {
+			expectQuietLine(context, server, "tellraw @a " + notice, me, "바닐라 안내 줄에 울렸습니다 " + notice);
+		}
+
+		expectDing(context, () -> server.runCommand("tellraw @a {\"translate\":\"chat.type.text\",\"with\":[\"Other\",\"hey " + me + "\"]}"), "채팅 형식(chat.type.text)으로 온 서버 줄에 울리지 않았습니다");
+
+		// 액션바(핫바 위에 뜨는 줄)는 채팅이 아니다.
+		expectQuiet(() -> context.runOnClient(minecraft -> minecraft.getChatListener().handleSystemMessage(Component.literal(me), true)), "액션바에 뜨는 줄에 울렸습니다");
+
+		// 내가 한 채팅: 돌아온 줄에 내 닉네임이 있지만(줄 앞의 "<닉네임>" 과 내용) 보낸 사람이 나라서 울리지 않는다.
+		int beforeOwnChat = mention.dings();
+		context.runOnClient(minecraft -> {
+			minecraft.gui.getChat().clearMessages(false);
+			minecraft.player.connection.sendChat("hello " + me);
+		});
+		context.waitTicks(20);
+		check(chatMessages(context).stream().anyMatch(line -> line.endsWith("<" + me + "> hello " + me)), "보낸 채팅이 20틱 안에 돌아오지 않아서 검사할 수 없습니다: " + chatMessages(context));
+		check(mention.dings() == beforeOwnChat, "내가 한 채팅에 울렸습니다: 울린 횟수 " + beforeOwnChat + " → " + mention.dings());
+		// 내 채팅이 돌아왔으므로 "보낸 직후"는 거기서 끝났다. 이어서 오는 서버 줄은 다른 사람의 것이다.
+		expectDing(context, () -> server.runCommand(called), "내 채팅이 돌아온 뒤에 온 서버 줄에 울리지 않았습니다");
+
+		// 보낸 직후 규칙 (채팅을 서버 메시지로 바꿔 보내는 서버): 무언가를 보낸 뒤 처음 오는 닉네임 줄 하나만 내 것으로 본다.
+		context.runOnClient(minecraft -> mention.onSent());
+		expectQuietLine(context, server, called, me, "내가 보낸 직후에 온 첫 서버 줄에 울렸습니다");
+		expectDing(context, () -> server.runCommand(called), "내가 보낸 직후에 온 둘째 서버 줄에 울리지 않았습니다");
+		// 보낸 지 오래됐으면 내 것으로 보지 않는다.
+		context.runOnClient(minecraft -> mention.onSent());
+		context.waitTicks(MentionModule.OWN_ECHO_TICKS + 1);
+		expectDing(context, () -> server.runCommand(called), "보낸 지 한참 지나서 온 서버 줄에 울리지 않았습니다");
+
+		// 실제로 채팅이나 명령어를 보내도 같다 (보내기 이벤트가 모듈에 이어져 있다). 보낸 그 자리에서 닉네임 줄을 받게 해서, 돌아오는 내 채팅보다 먼저 오게 한다.
+		// 뒤따라 오는 줄(돌아온 내 채팅, /list 의 결과)에도 내 닉네임이 있지만 내가 보낸 사람이거나 명령어 결과라서 울리지 않는다.
+		for (String sent : List.of("hello", "/list")) {
+			int beforeSent = mention.dings();
+			context.runOnClient(minecraft -> {
+				minecraft.gui.getChat().clearMessages(false);
+
+				if (sent.startsWith("/")) {
+					minecraft.player.connection.sendCommand(sent.substring(1));
+				} else {
+					minecraft.player.connection.sendChat(sent);
+				}
+
+				minecraft.getChatListener().handleSystemMessage(Component.literal("Other: hey " + me), false);
+			});
+			context.waitTicks(20);
+			check(linesNaming(context, me) == 2, "\"" + sent + "\" 을 보낸 뒤 따라오는 줄이 20틱 안에 오지 않아서 검사할 수 없습니다: " + chatMessages(context));
+			check(mention.dings() == beforeSent, "\"" + sent + "\" 을 보낸 직후에 온 닉네임 줄이나 뒤따라 온 줄에 울렸습니다: 울린 횟수 " + beforeSent + " → " + mention.dings());
+			expectDing(context, () -> server.runCommand(called), "\"" + sent + "\" 을 보낸 뒤 둘째로 온 닉네임 줄에 울리지 않았습니다");
+		}
+
+		// 보낸 사람을 아는 채팅 (모듈의 처리 함수를 바로 부른다): 다른 사람이 내 닉네임을 부르면 울리고, 부르지 않았거나 보낸 사람이 나면 울리지 않는다.
+		GameProfile other = new GameProfile(UUID.randomUUID(), "Other");
+		Component calling = Component.literal("<Other> hey " + me);
+		expectDing(context, () -> context.runOnClient(minecraft -> mention.onPlayerChat(calling, other)), "다른 사람이 닉네임을 불렀는데 울리지 않았습니다");
+		expectQuiet(() -> context.runOnClient(minecraft -> mention.onPlayerChat(Component.literal("<Other> hello"), other)), "닉네임이 없는 채팅에 울렸습니다");
+		expectQuiet(() -> context.runOnClient(minecraft -> mention.onPlayerChat(Component.literal("<" + me + "> hey " + me), new GameProfile(myId, me))), "보낸 사람이 나인 채팅에 울렸습니다");
+		// 보낸 사람 없이 온 채팅은 서버 메시지처럼 다룬다.
+		expectDing(context, () -> context.runOnClient(minecraft -> mention.onPlayerChat(calling, null)), "보낸 사람 없이 온 채팅에 울리지 않았습니다");
+
+		// "서버 메시지도 확인"을 끄면 보낸 사람을 아는 채팅에만 울린다.
+		context.runOnClient(minecraft -> mention.system.set(false));
+		expectQuietLine(context, server, called, me, "\"서버 메시지도 확인\"을 껐는데 서버 줄에 울렸습니다");
+		expectQuiet(() -> context.runOnClient(minecraft -> mention.onPlayerChat(calling, null)), "\"서버 메시지도 확인\"을 껐는데 보낸 사람 없이 온 채팅에 울렸습니다");
+		expectDing(context, () -> context.runOnClient(minecraft -> mention.onPlayerChat(calling, other)), "\"서버 메시지도 확인\"을 껐더니 다른 사람의 채팅에도 울리지 않습니다");
+		context.runOnClient(minecraft -> mention.system.reset());
+
+		// 꺼져 있는 동안에도 다시 울리기까지의 시간은 흐른다: 울린 직후에 껐다가 그 시간이 지나서 켜면 바로 울린다.
+		int beforeOff = mention.dings();
+		server.runCommand(called);
+		awaitDing(context, beforeOff, "모듈을 끄기 전의 서버 줄에 울리지 않았습니다");
+		context.runOnClient(minecraft -> mention.setEnabled(false));
+		context.waitTicks(MentionModule.COOLDOWN_TICKS + 1);
+		context.runOnClient(minecraft -> mention.setEnabled(true));
+		expectDing(context, () -> server.runCommand(called), "모듈을 꺼 둔 동안 다시 울리기까지의 시간이 흐르지 않았습니다");
+
+		int dings = mention.dings() - dingsAtStart;
+		int notes = mention.notes() - notesAtStart;
+		check(notes == dings * 2, "한 번 울릴 때마다 두 음을 내야 합니다: " + dings + "번 울리고 음 " + notes + "개");
+
+		// 설정 화면: 음량과 "서버 메시지도 확인". 커서는 구석으로 치워 둔다.
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		input.setCursorPos(2, 2);
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.MENTION));
+		context.takeScreenshot("settings-mention");
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+
+		context.runOnClient(minecraft -> {
+			mention.resetSettings();
+			mention.setEnabled(false);
+		});
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 멘션 알림 — 닉네임 {} 으로 검사했습니다. {}번 울리고 음 {}개를 냈습니다", me, dings, notes);
+	}
+
+	/** 멘션 알림이 울린 횟수가 before 에서 하나 늘 때까지 기다린다 (최대 40틱). */
+	private static void awaitDing(ClientGameTestContext context, int before, String message) {
+		for (int tick = 0; tick < 40 && Modules.MENTION.dings() == before; tick++) {
+			context.waitTick();
+		}
+
+		check(Modules.MENTION.dings() == before + 1, message + ": 울린 횟수 " + before + " → " + Modules.MENTION.dings());
+	}
+
+	/**
+	 * trigger 가 멘션 알림을 한 번 울리는지 본다. 그 뒤 다시 울리기까지의 시간을 넘겨 기다려서, 다음 검사가 그 시간 때문에 조용한 일이 없게 한다.
+	 * 기다리는 동안 더 울려도 안 된다.
+	 */
+	private static void expectDing(ClientGameTestContext context, Runnable trigger, String message) {
+		int before = Modules.MENTION.dings();
+		trigger.run();
+		awaitDing(context, before, message);
+		context.waitTicks(MentionModule.COOLDOWN_TICKS + 1);
+		check(Modules.MENTION.dings() == before + 1, message + " (한 번만 울려야 합니다): 울린 횟수 " + before + " → " + Modules.MENTION.dings());
+	}
+
+	/** trigger 가 멘션 알림을 울리지 않는지 본다. 모듈이 줄을 그 자리에서 처리하는 trigger 에만 쓴다 (패킷으로 오는 줄은 expectQuietLine). */
+	private static void expectQuiet(Runnable trigger, String message) {
+		int before = Modules.MENTION.dings();
+		trigger.run();
+		check(Modules.MENTION.dings() == before, message + ": 울린 횟수 " + before + " → " + Modules.MENTION.dings());
+	}
+
+	/** 서버 명령어로 보낸 줄에 10틱이 지나도 멘션 알림이 울리지 않는지 본다. 줄이 오지 않아서 조용했던 것이 아닌지는 채팅창에 올라온 닉네임으로 확인한다. */
+	private static void expectQuietLine(ClientGameTestContext context, TestServerContext server, String command, String name, String message) {
+		int before = Modules.MENTION.dings();
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		server.runCommand(command);
+		context.waitTicks(10);
+		check(linesNaming(context, name) == 1, message + " (서버 줄이 10틱 안에 오지 않아서 검사할 수 없습니다): " + chatMessages(context));
+		check(Modules.MENTION.dings() == before, message + ": 울린 횟수 " + before + " → " + Modules.MENTION.dings());
+	}
+
+	/** 채팅창에 올라온 줄 가운데 그 닉네임이 든 줄의 수. */
+	private static long linesNaming(ClientGameTestContext context, String name) {
+		return chatMessages(context).stream().filter(line -> line.contains(name)).count();
 	}
 
 	/**
