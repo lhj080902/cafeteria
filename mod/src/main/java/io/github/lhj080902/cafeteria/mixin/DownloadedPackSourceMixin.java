@@ -35,6 +35,7 @@ import java.util.concurrent.CompletableFuture;
  *   <li>나가면서 팩을 내리는 적용: 건너뛰고 팩을 그대로 둔다 ("남겨 둔 팩").</li>
  *   <li>들어와서 이미 적용돼 있는 것과 똑같은 팩(같은 파일들)을 올리는 적용: 건너뛴다.</li>
  *   <li>다른 팩, 다른 서버, 싱글 월드: 바닐라처럼 다시 적용한다 (남겨 둔 팩은 정리).</li>
+ *   <li>서버 리소스팩을 받지 않기로 한 서버(서버 목록의 "사용 안 함", 받겠느냐는 물음에 "아니요"): 남겨 둔 팩을 정리한다.</li>
  *   <li>게임을 다시 켤 때: 마지막으로 적용했던 서버 팩을 처음 리소스 읽기에 같이 넣어 둔다.</li>
  * </ul>
  * 건너뛸 때도 바닐라와 똑같이 적용 성공 처리를 불러서, 게임 내부 상태와 서버에 보내는 "적용 성공" 응답은 정상으로 처리된다.
@@ -70,9 +71,12 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	/** 지금 접속한 서버 주소. */
 	@Unique
 	private volatile String cafeteria$current;
-	/** 바닐라의 적용이 성공하면 "마지막 서버 팩"으로 적어 둘 내용. */
+	/** 바닐라에 맡긴 적용이 진행 중이다. 성공하면 실제로 올라간 목록으로 loaded 를 맞춘다. */
 	@Unique
-	private List<PackReloadConfig.IdAndPath> cafeteria$pendingSave;
+	private boolean cafeteria$applying;
+	/** 그 적용이 성공하면 올라간 팩을 "마지막 서버 팩"으로 적어 둘지. */
+	@Unique
+	private boolean cafeteria$saveApplied;
 
 	@Shadow
 	private static RepositorySource configureSource(List<Pack> packs) {
@@ -150,12 +154,10 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 			return;
 		}
 
-		List<PackReloadConfig.IdAndPath> wantPacks;
 		List<String> want;
 
 		try {
-			wantPacks = callbacks.packsToLoad();
-			want = cafeteria$key(wantPacks);
+			want = cafeteria$key(callbacks.packsToLoad());
 		} catch (Throwable t) {
 			// 모르면 바닐라대로.
 			cafeteria$loaded = null;
@@ -170,12 +172,14 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 			cafeteria$kept = false;
 			cafeteria$keptFor = null;
 			cafeteria$loaded = want;
-			cafeteria$pendingSave = null;
+			cafeteria$applying = true;
+			cafeteria$saveApplied = false;
 			return;
 		}
 
 		// 1) 서버에서 나가며 팩을 내리는 적용: 건너뛰고 남겨 둔다.
-		if (leaving && want.isEmpty() && cafeteria$loaded != null && !cafeteria$loaded.isEmpty()) {
+		// 접속한 서버가 없으면(싱글 월드에 든 팩을 내리는 적용) 남기지 않는다. 어느 서버의 팩인지 모르는 채로 남으면 다음 접속에서 엉뚱하게 정리된다.
+		if (leaving && want.isEmpty() && cafeteria$current != null && cafeteria$loaded != null && !cafeteria$loaded.isEmpty()) {
 			cafeteria$kept = true;
 			cafeteria$keptFor = cafeteria$current;
 			FastPack.log("서버에서 나가도 리소스팩을 남겨 둡니다 (같은 서버에 다시 들어가면 바로 적용)");
@@ -194,7 +198,8 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		// 3) 그 밖에는 바닐라대로 다시 적용한다 (남겨 둔 팩도 이걸로 정리된다). 성공하면 "마지막 서버 팩"으로 적어 둔다.
 		cafeteria$kept = false;
 		cafeteria$loaded = want;
-		cafeteria$pendingSave = new ArrayList<>(wantPacks);
+		cafeteria$applying = true;
+		cafeteria$saveApplied = true;
 	}
 
 	/** 리소스를 다시 읽지 않고, 바닐라가 적용을 끝냈을 때와 똑같이 성공 처리한다. */
@@ -205,17 +210,40 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		ci.cancel();
 	}
 
-	/** 바닐라의 적용이 성공했다: 서버 팩이면 다음에 게임을 켤 때 미리 불러오도록 적어 둔다. */
+	/**
+	 * 바닐라에 맡긴 적용이 성공했다: 무엇이 적용돼 있는지를 실제로 올라간 목록으로 맞추고, 서버 팩이면 다음에 게임을 켤 때 미리 불러오도록 적어 둔다.
+	 *
+	 * <p>요청한 팩 가운데 깨진 것이 있으면 바닐라는 그 요청을 버리고 이미 쓰던 팩만 올린다. 그래서 요청한 목록이 아니라 바닐라가 이 시점에 "올렸다"고 하는 목록을 쓴다.
+	 * 요청한 목록을 그대로 믿으면 올라가지도 않은 팩을 다음 접속에서 "이미 적용돼 있다"며 건너뛰고 서버에 적용됐다고 알리게 된다.
+	 */
 	@Inject(method = "onReloadSuccess", at = @At("HEAD"), require = 0)
 	private void cafeteria$saveAfterReload(CallbackInfo ci) {
 		if (FastPack.standalonePresent()) {
 			return;
 		}
 
-		List<PackReloadConfig.IdAndPath> save = cafeteria$pendingSave;
-		cafeteria$pendingSave = null;
+		boolean applying = cafeteria$applying;
+		boolean saveApplied = cafeteria$saveApplied;
+		cafeteria$applying = false;
+		cafeteria$saveApplied = false;
 
-		if (save == null) {
+		// 다시 읽지 않고 끝낸 적용(finishWithoutReload)이나 서버 팩과 상관없는 다시 읽기면 맞출 것이 없다.
+		if (!applying || this.pendingReload == null) {
+			return;
+		}
+
+		List<PackReloadConfig.IdAndPath> save;
+
+		try {
+			save = this.pendingReload.packsToLoad();
+			cafeteria$loaded = cafeteria$key(save);
+		} catch (Throwable t) {
+			// 모르면 바닐라대로.
+			cafeteria$loaded = null;
+			return;
+		}
+
+		if (!saveApplied) {
 			return;
 		}
 
@@ -252,7 +280,8 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 
 		cafeteria$loaded = null;
 		cafeteria$kept = false;
-		cafeteria$pendingSave = null;
+		cafeteria$applying = false;
+		cafeteria$saveApplied = false;
 		FastPackState.clear();
 	}
 
@@ -266,7 +295,7 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	}
 
 	/**
-	 * 서버에 들어갈 때: 다른 서버면 남겨 둔 팩을 정리한다.
+	 * 서버에 들어갈 때: 다른 서버거나, 서버 리소스팩을 받지 않기로 해 둔 서버면 남겨 둔 팩을 정리한다.
 	 *
 	 * <p>바닐라는 이 메서드를 게임 스레드가 아니라 접속용 스레드("Server Connector")에서 부른다.
 	 * 여기서는 어느 서버인지만 알아내고, 상태를 바꾸거나 리소스를 다시 읽는 일은 게임 스레드로 넘긴다.
@@ -279,19 +308,43 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		}
 
 		String server = FastPackServer.current(connection);
-		this.minecraft.execute(() -> cafeteria$joinedServer(server));
+		boolean declined = status == ServerPackManager.PackPromptStatus.DECLINED;
+		this.minecraft.execute(() -> cafeteria$joinedServer(server, declined));
 	}
 
+	/** declined: 서버 목록에서 이 서버의 "서버 리소스팩"을 사용 안 함으로 해 두었다. */
 	@Unique
-	private void cafeteria$joinedServer(String server) {
+	private void cafeteria$joinedServer(String server, boolean declined) {
 		cafeteria$leaving = false;
 		cafeteria$current = server;
 
-		if (cafeteria$kept && !Objects.equals(server, cafeteria$keptFor)) {
+		if (!cafeteria$kept) {
+			return;
+		}
+
+		if (!Objects.equals(server, cafeteria$keptFor)) {
 			FastPack.notice("다른 서버라서 남겨 둔 리소스팩을 정리했습니다 (" + cafeteria$keptFor + " → " + server + ")",
 				Component.translatable("cafeteria.fastpack.notice.other_server", String.valueOf(cafeteria$keptFor), String.valueOf(server)));
 			cafeteria$dropKept();
+		} else if (declined) {
+			// 바닐라는 이때 서버가 보내는 팩을 받지 않고 거절했다고만 알린다. 남겨 둔 팩을 그대로 두면 사용자가 끈 팩이 계속 보인다.
+			FastPack.log("서버 리소스팩을 받지 않기로 해 둔 서버라서 남겨 둔 리소스팩을 정리합니다");
+			cafeteria$dropKept();
 		}
+	}
+
+	/**
+	 * 서버 리소스팩을 받겠느냐는 물음에 "아니요"를 골랐다: 남겨 둔 팩도 내린다 (기록도 지워져 게임을 다시 켜도 돌아오지 않는다).
+	 * 물음 화면의 버튼에서만 불리므로 게임 스레드다. 접속할 때의 거절은 바닐라가 이 메서드를 거치지 않으므로 위에서 따로 본다.
+	 */
+	@Inject(method = "rejectServerPacks", at = @At("HEAD"), require = 0)
+	private void cafeteria$onRejectPacks(CallbackInfo ci) {
+		if (FastPack.standalonePresent() || !cafeteria$kept) {
+			return;
+		}
+
+		FastPack.log("서버 리소스팩을 받지 않기로 해서 남겨 둔 리소스팩을 정리합니다");
+		cafeteria$dropKept();
 	}
 
 	/** 싱글 월드(월드에 리소스팩이 들어 있는 경우)에 들어갈 때: 남겨 둔 서버 팩을 정리한다. */

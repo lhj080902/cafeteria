@@ -40,6 +40,11 @@ public final class FastPackState {
 		return FabricLoader.getInstance().getConfigDir();
 	}
 
+	/** 게임이 받은 서버 팩을 두는 곳 (게임 폴더의 downloads). 기록에 적힌 경로는 이 아래여야 한다. */
+	private static Path downloadsDir() {
+		return FabricLoader.getInstance().getGameDir().resolve("downloads").toAbsolutePath().normalize();
+	}
+
 	/** 게임을 켤 때 한 번 부른다: 미리 불러올 마지막 서버 팩. 없거나 "게임을 다시 켜도 유지"가 동작하지 않으면 null. */
 	public static Saved load() {
 		return FastPack.restart() ? load(configDir()) : null;
@@ -85,7 +90,9 @@ public final class FastPackState {
 
 		try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
 			properties.load(reader);
-		} catch (IOException e) {
+		} catch (IOException | IllegalArgumentException e) {
+			// 형식이 깨진 기록(잘못된 유니코드 표기 등)은 없는 것으로 본다.
+			FastPack.log("마지막 서버 팩 기록을 읽지 못해 쓰지 않습니다: " + e);
 			return null;
 		}
 
@@ -103,6 +110,7 @@ public final class FastPackState {
 		}
 
 		List<Entry> packs = new ArrayList<>();
+		Path downloads = downloadsDir();
 
 		for (int i = 0; i < count; i++) {
 			String id = properties.getProperty("pack." + i + ".id");
@@ -113,7 +121,15 @@ public final class FastPackState {
 			}
 
 			try {
-				packs.add(new Entry(UUID.fromString(id), Path.of(path)));
+				Path normalized = Path.of(path).toAbsolutePath().normalize();
+
+				// 게임이 받아 둔 팩이 아닌 파일은 팩으로 올리지 않는다 (손으로 고친 기록이 아무 파일이나 가리킬 수 있다).
+				if (!normalized.startsWith(downloads)) {
+					FastPack.log("마지막 서버 팩 기록에 받은 팩 폴더(downloads) 밖의 경로가 있어 그 기록을 쓰지 않습니다");
+					return null;
+				}
+
+				packs.add(new Entry(UUID.fromString(id), normalized));
 			} catch (Exception e) {
 				return null;
 			}
@@ -145,7 +161,8 @@ public final class FastPackState {
 			try (Writer writer = Files.newBufferedWriter(dir.resolve(STATE_FILE), StandardCharsets.UTF_8)) {
 				properties.store(writer, "Cafeteria FastPack: 마지막으로 적용한 서버 리소스팩 (자동 생성)");
 			}
-		} catch (IOException ignored) {
+		} catch (IOException e) {
+			FastPack.log("마지막 서버 팩 기록을 쓰지 못했습니다: " + e);
 		}
 	}
 
@@ -174,7 +191,8 @@ public final class FastPackState {
 	private static void delete(Path file) {
 		try {
 			Files.deleteIfExists(file);
-		} catch (IOException ignored) {
+		} catch (IOException e) {
+			FastPack.log("FastPack 파일(" + file.getFileName() + ")을 지우지 못했습니다: " + e);
 		}
 	}
 }

@@ -34,15 +34,19 @@ public abstract class MinecraftMixin {
 			return;
 		}
 
-		PackKeeper keeper = FastPack.keeper();
-		CompletableFuture<Void> cleanup = keeper == null ? null : keeper.cafeteria$enterLocalWorld();
+		Minecraft self = (Minecraft) (Object) this;
+
+		if (!(self.getDownloadedPackSource() instanceof PackKeeper keeper)) {
+			return;
+		}
+
+		CompletableFuture<Void> cleanup = keeper.cafeteria$enterLocalWorld();
 
 		if (cleanup == null) {
 			return;
 		}
 
 		ci.cancel();
-		Minecraft self = (Minecraft) (Object) this;
 		// 정리가 실패해도 월드에는 들어가야 하므로 결과와 상관없이 이어서 부른다 (두 번째에는 정리할 것이 없어 그대로 진행된다).
 		cleanup.whenComplete((ok, error) -> self.execute(() -> self.doWorldLoad(access, packs, stem, newWorld)));
 	}
