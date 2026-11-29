@@ -146,5 +146,22 @@
 	"cafeteria.setting.health_bar_armor": "Armor",
 	"cafeteria.setting.health_bar_scale": "Size",
 	"cafeteria.setting.health_bar_offset": "Height offset",
-	"cafeteria.setting.health_bar_distance": "Distance"
+	"cafeteria.setting.health_bar_distance": "Distance",
+	"cafeteria.module.fastpack": "FastPack",
+	"cafeteria.module.fastpack.desc": "Keeps server resource packs applied",
+	"cafeteria.setting.fastpack_rejoin": "Keep on rejoin",
+	"cafeteria.setting.fastpack_rejoin.desc": "Keeps the server resource pack loaded when you leave, and skips the reload when you rejoin the same server with the same pack. It is removed when you join another server or a singleplayer world.",
+	"cafeteria.setting.fastpack_restart": "Keep across restarts",
+	"cafeteria.setting.fastpack_restart.desc": "Remembers the last server resource pack and loads it while the game starts. Needs \"Keep on rejoin\".",
+	"cafeteria.setting.fastpack_reapply_on_done": "Reapply on Done",
+	"cafeteria.setting.fastpack_reapply_on_done.desc": "On: resources reload every time you press Done on the resource pack screen. Off: they reload only when the pack list actually changed.",
+	"cafeteria.setting.fastpack_parallel": "Parallel download",
+	"cafeteria.setting.fastpack_parallel.desc": "Downloads server resource packs over 8 MB in several parts at once. Falls back to the normal download if that fails.",
+	"cafeteria.setting.fastpack_chat": "Chat notices",
+	"cafeteria.setting.fastpack_chat.desc": "Tells you in chat (only you see it) when a resource pack reload was skipped.",
+	"cafeteria.action.fastpack_cleanup": "Remove kept pack now",
+	"cafeteria.fastpack.kept": "Kept pack: %s",
+	"cafeteria.fastpack.kept_none": "Kept pack: none",
+	"cafeteria.locked.fastpack": "Locked: FastPack mod installed",
+	"cafeteria.locked.fastpack.desc": "The standalone FastPack mod is installed, so the built-in one stays off. Remove that mod to use it."
 }

@@ -3,6 +3,7 @@ package io.github.lhj080902.cafeteria;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
+import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.gui.CafeteriaScreen;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.hud.CombatTracker;
@@ -110,5 +111,6 @@ public class CafeteriaClient implements ClientModInitializer {
 		}
 
 		CombatTracker.tick(minecraft);
+		FastPack.flushNotices(minecraft);
 	}
 }

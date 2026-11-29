@@ -141,7 +141,13 @@ public class CafeteriaScreen extends Screen {
 			int x = cardX(i);
 			int y = cardY(i);
 			boolean hovered = mouseInList && mouseX >= x && mouseX < x + cardWidth && mouseY >= y && mouseY < y + CARD_HEIGHT;
-			renderCard(graphics, cards.get(i).module(), x, y, hovered);
+			Module module = cards.get(i).module();
+			renderCard(graphics, module, x, y, hovered);
+
+			// 잠긴 카드에는 왜 잠겼고 어떻게 풀 수 있는지를 툴팁으로 알려 준다.
+			if (hovered && module.isLocked()) {
+				setTooltipForNextRenderPass(font.split(Component.translatable(module.lockedReason() + ".desc"), 200));
+			}
 		}
 
 		graphics.disableScissor();
@@ -166,21 +172,32 @@ public class CafeteriaScreen extends Screen {
 
 	private void renderCard(GuiGraphics graphics, Module module, int x, int y, boolean hovered) {
 		graphics.fill(x, y, x + cardWidth, y + CARD_HEIGHT, hovered ? 0xFF3A3A3A : 0xFF2A2A2A);
+		boolean locked = module.isLocked();
+		// 잠긴 모듈은 저장된 켜짐 값과 상관없이 꺼진 모양으로 그린다.
+		boolean on = module.isEnabled() && !locked;
 
-		if (module.isEnabled()) {
+		if (on) {
 			graphics.fill(x, y, x + 2, y + CARD_HEIGHT, ACCENT);
 		}
 
-		graphics.drawString(font, module.name(), x + 8, y + 7, 0xFFFFFFFF);
-		Component settingsHint = Component.translatable("cafeteria.screen.settings");
-		int hintWidth = font.width(settingsHint);
-		String description = ellipsize(module.description().getString(), cardWidth - 16 - hintWidth - 6);
-		graphics.drawString(font, description, x + 8, y + 22, 0xFF9A9A9A, false);
-		graphics.drawString(font, settingsHint, x + cardWidth - 8 - hintWidth, y + 22, hovered ? ACCENT : 0xFF6E6E6E, false);
+		graphics.drawString(font, module.name(), x + 8, y + 7, locked ? 0xFF8A8A8A : 0xFFFFFFFF);
+
+		if (locked) {
+			// 설명 자리에 잠긴 까닭을 적는다. 설정을 열 수 없으므로 "설정 ›" 표시는 없다.
+			String reason = ellipsize(Component.translatable(module.lockedReason()).getString(), cardWidth - 16);
+			graphics.drawString(font, reason, x + 8, y + 22, 0xFF9A9A9A, false);
+		} else {
+			Component settingsHint = Component.translatable("cafeteria.screen.settings");
+			int hintWidth = font.width(settingsHint);
+			String description = ellipsize(module.description().getString(), cardWidth - 16 - hintWidth - 6);
+			graphics.drawString(font, description, x + 8, y + 22, 0xFF9A9A9A, false);
+			graphics.drawString(font, settingsHint, x + cardWidth - 8 - hintWidth, y + 22, hovered ? ACCENT : 0xFF6E6E6E, false);
+		}
+
 		int switchX = switchX(x);
 		int switchY = y + 6;
-		graphics.fill(switchX, switchY, switchX + SWITCH_WIDTH, switchY + SWITCH_HEIGHT, module.isEnabled() ? ACCENT : 0xFF555555);
-		int knobX = module.isEnabled() ? switchX + SWITCH_WIDTH - 11 : switchX + 1;
+		graphics.fill(switchX, switchY, switchX + SWITCH_WIDTH, switchY + SWITCH_HEIGHT, on ? ACCENT : 0xFF555555);
+		int knobX = on ? switchX + SWITCH_WIDTH - 11 : switchX + 1;
 		graphics.fill(knobX, switchY + 1, knobX + 10, switchY + SWITCH_HEIGHT - 1, 0xFFFFFFFF);
 	}
 
@@ -221,6 +238,12 @@ public class CafeteriaScreen extends Screen {
 			}
 
 			Module module = cards.get(i).module();
+
+			// 잠긴 모듈은 켜고 끌 수도, 설정을 열 수도 없다.
+			if (module.isLocked()) {
+				return true;
+			}
+
 			// 스위치 주변(카드 오른쪽 위)을 왼쪽 클릭하면 켜고 끄기, 그 밖의 곳이나 오른쪽 클릭은 세부 설정.
 			boolean onSwitch = mouseX >= switchX(x) - 4 && mouseY < y + 6 + SWITCH_HEIGHT + 4;
 			minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));

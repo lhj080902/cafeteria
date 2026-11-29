@@ -1,9 +1,12 @@
 package io.github.lhj080902.cafeteria.test;
 
+import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
+import io.github.lhj080902.cafeteria.fastpack.FastPack;
+import io.github.lhj080902.cafeteria.fastpack.PackKeeper;
 import io.github.lhj080902.cafeteria.gui.CafeteriaScreen;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
@@ -13,9 +16,12 @@ import io.github.lhj080902.cafeteria.hud.CombatTracker;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.hud.InventoryHud;
 import io.github.lhj080902.cafeteria.module.ContainerPreviewModule;
+import io.github.lhj080902.cafeteria.module.FastPackModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
+import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.module.NoFogModule;
 import io.github.lhj080902.cafeteria.module.ScreenshotModule;
+import io.github.lhj080902.cafeteria.module.setting.Setting;
 import io.github.lhj080902.cafeteria.render.HealthBarRenderer;
 import io.github.lhj080902.cafeteria.util.ScreenshotClipboard;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -31,10 +37,12 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.GuiMessage;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.FogParameters;
 import net.minecraft.client.renderer.FogRenderer;
@@ -44,6 +52,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ParticleStatus;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.resources.ReloadableResourceManager;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Unit;
@@ -86,6 +97,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 실제 클라이언트를 띄워서 Cafeteria 모듈이 게임 안에서 동작하는지 확인한다.
@@ -144,6 +156,18 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testInventoryHud(context, server);
 			testContainerPreview(context, input, server);
 			testHealthBar(context, input, server);
+
+			// id 가 fastpack 인 모드가 함께 올라와 있으면 내장 FastPack 은 잠긴다. 그때는 잠금 상태의 검사를 돈다 (CI 의 fastpack-stub 작업).
+			// 어느 쪽을 돌지는 모드 목록에서 직접 구한다. 잠금 판단이 틀렸으면 여기서 걸린다.
+			boolean standalone = FabricLoader.getInstance().isModLoaded("fastpack");
+			check(FastPack.standalonePresent() == standalone, "독립 FastPack 모드가 있는지를 잘못 알고 있습니다: 모드 목록 " + standalone + ", FastPack " + FastPack.standalonePresent());
+
+			if (standalone) {
+				testFastPackLocked(context, input);
+			} else {
+				testFastPack(context, input);
+			}
+
 			testConfig(context);
 		}
 
@@ -1164,6 +1188,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("settings-keystrokes");
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.NO_FOG));
 		context.takeScreenshot("settings-no-fog");
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.HEALTH_BAR));
+		context.takeScreenshot("settings-health-bar");
 
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
@@ -3452,6 +3478,442 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	private static boolean isMagenta(int[] color) {
 		return color[0] > 200 && color[2] > 200 && color[1] < 80;
+	}
+
+	/**
+	 * FastPack (독립 FastPack 모드가 없을 때): 세부 스위치, 리소스팩 화면의 "변경 없이 완료", 설정 화면의 설명 툴팁·동작 버튼·상태 줄, 메뉴 카드, 채팅 알림.
+	 * 서버 리소스팩을 실제로 남겨 두는 동작은 여기서 보지 않는다 (ServerResourcePackTest 가 본다).
+	 */
+	private static void testFastPack(ClientGameTestContext context, TestInput input) {
+		// 기본값은 새로 만든 모듈에서 본다.
+		FastPackModule fresh = new FastPackModule();
+		check(fresh.isEnabled() && fresh.rejoin.get() && fresh.restart.get() && !fresh.reapplyOnDone.get() && fresh.parallel.get() && fresh.chat.get(),
+			"FastPack 의 기본값이 다릅니다: " + fresh.toJson());
+		check(Modules.FASTPACK.toJson().equals(fresh.toJson()), "앞 검사가 FastPack 을 기본 상태가 아닌 채로 두고 끝났습니다: " + Modules.FASTPACK.toJson());
+		check(!Modules.FASTPACK.isLocked() && Modules.FASTPACK.lockedReason() == null, "독립 FastPack 모드가 없는데 잠겨 있습니다");
+		check(FastPack.active() && FastPack.rejoin() && FastPack.restart() && FastPack.parallel(), "기본 상태인데 FastPack 이 동작하지 않는 것으로 나옵니다");
+
+		// 설정 파일에는 켜짐과 스위치 값만 이 순서로 들어간다. 서버 주소나 팩 경로 같은 기기별 정보가 들어가면 설정을 공유할 때 새어 나간다.
+		JsonObject json = Modules.FASTPACK.toJson();
+		check(json.keySet().equals(Set.of("enabled", "settings")), "FastPack 의 저장 내용에 켜짐과 설정 말고 다른 것이 있습니다: " + json);
+		JsonObject saved = json.getAsJsonObject("settings");
+		check(List.copyOf(saved.keySet()).equals(List.of("fastpack_rejoin", "fastpack_restart", "fastpack_reapply_on_done", "fastpack_parallel", "fastpack_chat")),
+			"FastPack 의 설정 목록이 다릅니다: " + saved);
+		check(saved.entrySet().stream().allMatch(entry -> entry.getValue().isJsonPrimitive() && entry.getValue().getAsJsonPrimitive().isBoolean()),
+			"FastPack 의 설정에 켜고 끄는 값이 아닌 것이 있습니다: " + saved);
+
+		// "게임을 다시 켜도 유지"는 "서버 재접속 때 유지"가 켜져 있어야 하고, 모듈을 끄면 모두 꺼진 것으로 본다.
+		context.runOnClient(minecraft -> Modules.FASTPACK.rejoin.set(false));
+		check(FastPack.active() && !FastPack.rejoin() && !FastPack.restart() && FastPack.parallel(), "\"서버 재접속 때 유지\"만 껐을 때의 상태가 다릅니다");
+		context.runOnClient(minecraft -> {
+			Modules.FASTPACK.rejoin.set(true);
+			Modules.FASTPACK.restart.set(false);
+			Modules.FASTPACK.parallel.set(false);
+		});
+		check(FastPack.rejoin() && !FastPack.restart() && !FastPack.parallel(), "\"게임을 다시 켜도 유지\"와 \"나눠 받기\"를 껐을 때의 상태가 다릅니다");
+		context.runOnClient(minecraft -> {
+			Modules.FASTPACK.resetSettings();
+			Modules.FASTPACK.setEnabled(false);
+		});
+		check(!FastPack.active() && !FastPack.rejoin() && !FastPack.restart() && !FastPack.parallel(), "모듈을 껐는데 FastPack 이 동작하는 것으로 나옵니다");
+		context.runOnClient(minecraft -> Modules.FASTPACK.setEnabled(true));
+
+		check(FastPack.samePacks(List.of("a", "b"), List.of("a", "b")), "같은 팩 목록을 다르다고 봅니다");
+		check(!FastPack.samePacks(List.of("a", "b"), List.of("b", "a")), "순서가 다른 팩 목록을 같다고 봅니다");
+		check(!FastPack.samePacks(List.of("a", "b"), List.of("a")) && !FastPack.samePacks(List.of("a"), List.of("a", "b")), "길이가 다른 팩 목록을 같다고 봅니다");
+
+		AtomicInteger reloads = countReloads(context);
+		checkFastPackDone(context, reloads);
+		checkFastPackSettingsScreen(context, reloads);
+		checkFastPackKeeper(context);
+		checkFastPackCard(context, input);
+		checkFastPackNotices(context);
+
+		// 설정과 켜짐을 기본으로 돌려놓고 저장한다 (화면은 위 검사들이 닫았다).
+		context.runOnClient(minecraft -> {
+			Modules.FASTPACK.resetSettings();
+			Modules.FASTPACK.setEnabled(true);
+			minecraft.setScreen(null);
+			ConfigManager.save();
+		});
+		context.waitFor(minecraft -> minecraft.screen == null);
+	}
+
+	/**
+	 * 리소스팩 화면의 "변경 없이 완료". 바닐라는 설정에 저장해 둔 팩 목록과 지금 선택된 팩 목록이 다르면 리소스를 다시 읽는다.
+	 * 모드가 넣는 숨은 팩은 저장해 둔 목록에 없어서, 게임을 켠 뒤 처음 누르는 완료는 바꾼 것이 없어도 다시 읽게 된다.
+	 * FastPack 은 실제로 읽혀 있는 팩과 선택된 팩을 비교해서 이것을 막는다.
+	 */
+	private static void checkFastPackDone(ClientGameTestContext context, AtomicInteger reloads) {
+		// 1) 바닐라라면 다시 읽을 상황인지 먼저 확인한다. 아니라면 아래의 "다시 읽지 않았다"가 아무것도 증명하지 못한다.
+		openPackScreen(context);
+		List<List<String>> first = packListsVanillaCompares(context);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: FastPack — 첫 완료 전에 바닐라가 비교할 목록: 저장해 둔 팩 {} / 선택된 팩 {}", first.get(0), first.get(1));
+		check(!first.get(0).equals(first.get(1)), "바닐라가 리소스를 다시 읽을 상황이 아니라서 \"변경 없이 완료\"를 검사할 수 없습니다: " + first);
+
+		// 2) 바꾼 것이 없으므로 다시 읽지 않는다. 바닐라의 처리 자체는 끝까지 돌아서 저장해 둔 목록이 선택된 목록과 같아진다.
+		clickDoneOnPackScreen(context);
+		check(reloads.get() == 0, "바꾼 것 없이 완료를 눌렀는데 리소스를 다시 읽었습니다: " + reloads.get() + "번");
+		List<List<String>> synced = packListsVanillaCompares(context);
+		check(synced.get(0).equals(synced.get(1)), "완료를 눌렀는데 저장해 둔 팩 목록이 선택된 팩 목록으로 바뀌지 않았습니다: " + synced);
+
+		// 3) "변경 없이 완료 시 재적용"을 켜면 바꾼 것이 없어도 다시 읽는다.
+		context.runOnClient(minecraft -> Modules.FASTPACK.reapplyOnDone.set(true));
+		openPackScreen(context);
+		clickDoneOnPackScreen(context);
+		check(reloads.get() == 1, "\"변경 없이 완료 시 재적용\"을 켜고 완료를 눌렀는데 리소스를 한 번 다시 읽지 않았습니다: " + reloads.get() + "번");
+
+		// 4) 다시 끄면 다시 읽지 않는다.
+		context.runOnClient(minecraft -> Modules.FASTPACK.reapplyOnDone.set(false));
+		openPackScreen(context);
+		clickDoneOnPackScreen(context);
+		check(reloads.get() == 1, "\"변경 없이 완료 시 재적용\"을 껐는데 완료에서 리소스를 다시 읽었습니다: " + reloads.get() + "번");
+
+		// 팩 구성을 실제로 바꾸고 누른 완료는 다시 읽는다 (진짜 변경까지 "변경 없음"으로 삼키면 안 된다). 내용이 없는 팩을 하나 만들어 켰다가 끈다.
+		String packName = "cafeteria-test-pack";
+		Path packFolder = context.computeOnClient(minecraft -> minecraft.getResourcePackDirectory().resolve(packName));
+
+		try {
+			Files.createDirectories(packFolder);
+			Files.writeString(packFolder.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":46,\"description\":\"Cafeteria test pack\"}}", StandardCharsets.UTF_8);
+		} catch (java.io.IOException e) {
+			throw new AssertionError("테스트용 리소스팩을 만들 수 없습니다: " + packFolder, e);
+		}
+
+		boolean added = context.computeOnClient(minecraft -> {
+			minecraft.getResourcePackRepository().reload();
+			return minecraft.getResourcePackRepository().addPack("file/" + packName);
+		});
+		check(added, "테스트용 리소스팩을 켤 수 없어 비교할 수 없습니다");
+		openPackScreen(context);
+		clickDoneOnPackScreen(context);
+		check(reloads.get() == 2, "리소스팩을 하나 켜고 완료를 눌렀는데 리소스를 다시 읽지 않았습니다: " + reloads.get() + "번");
+		check(context.computeOnClient(minecraft -> minecraft.getResourcePackRepository().removePack("file/" + packName)), "테스트용 리소스팩이 켜져 있지 않습니다");
+		openPackScreen(context);
+		clickDoneOnPackScreen(context);
+		check(reloads.get() == 3, "리소스팩을 하나 끄고 완료를 눌렀는데 리소스를 다시 읽지 않았습니다: " + reloads.get() + "번");
+
+		try {
+			Files.delete(packFolder.resolve("pack.mcmeta"));
+			Files.delete(packFolder);
+		} catch (java.io.IOException e) {
+			throw new AssertionError("테스트용 리소스팩을 지울 수 없습니다: " + packFolder, e);
+		}
+
+		// 5) 모듈을 끄면 바닐라의 판단 그대로다. 저장해 둔 목록에 없는 팩 이름을 끼워 넣어 바닐라가 다시 읽을 상황을 만들면, 읽혀 있는 팩이 그대로여도 다시 읽는다.
+		String missing = "cafeteria-test-missing-pack";
+		context.runOnClient(minecraft -> {
+			Modules.FASTPACK.setEnabled(false);
+			minecraft.options.resourcePacks.add(missing);
+		});
+		openPackScreen(context);
+		List<List<String>> stale = packListsVanillaCompares(context);
+		check(!stale.get(0).equals(stale.get(1)), "없는 팩 이름을 끼워 넣었는데 바닐라가 다시 읽을 상황이 되지 않았습니다: " + stale);
+		clickDoneOnPackScreen(context);
+		check(reloads.get() == 4, "모듈을 껐는데 바닐라가 다시 읽을 완료에서 다시 읽지 않았습니다: " + reloads.get() + "번");
+
+		// 6) 똑같은 상황에서 모듈이 켜져 있으면 다시 읽지 않는다.
+		context.runOnClient(minecraft -> {
+			Modules.FASTPACK.setEnabled(true);
+			minecraft.options.resourcePacks.add(missing);
+		});
+		openPackScreen(context);
+		clickDoneOnPackScreen(context);
+		check(reloads.get() == 4, "모듈을 다시 켰는데 바꾼 것 없는 완료에서 리소스를 다시 읽었습니다: " + reloads.get() + "번");
+		check(!context.computeOnClient(minecraft -> minecraft.options.resourcePacks.contains(missing)), "끼워 넣은 팩 이름이 저장해 둔 목록에 남아 있습니다");
+	}
+
+	/** 리소스를 다시 읽을 때마다 올라가는 수를 단다 (ServerResourcePackTest 와 같은 방식). 단 뒤에 일어난 것만 센다. */
+	private static AtomicInteger countReloads(ClientGameTestContext context) {
+		AtomicInteger reloads = new AtomicInteger();
+		context.runOnClient(minecraft -> ((ReloadableResourceManager) minecraft.getResourceManager())
+			.registerReloadListener((ResourceManagerReloadListener) manager -> reloads.incrementAndGet()));
+		return reloads;
+	}
+
+	/** 리소스팩 화면을 연다. 완료를 눌렀을 때의 처리는 바닐라의 설정 화면이 넘기는 것과 같다 (고른 팩을 적용하고 화면을 닫는다). */
+	private static void openPackScreen(ClientGameTestContext context) {
+		context.runOnClient(minecraft -> minecraft.setScreen(new PackSelectionScreen(minecraft.getResourcePackRepository(), repository -> {
+			minecraft.options.updateResourcePacks(repository);
+			minecraft.setScreen(null);
+		}, minecraft.getResourcePackDirectory(), Component.translatable("resourcePack.title"))));
+		context.waitForScreen(PackSelectionScreen.class);
+	}
+
+	/** 열려 있는 리소스팩 화면의 완료를 누른다. 리소스를 다시 읽기 시작했으면 끝날 때까지 기다린다. */
+	private static void clickDoneOnPackScreen(ClientGameTestContext context) {
+		context.clickScreenButton("gui.done");
+		context.waitTicks(20);
+		context.waitFor(minecraft -> minecraft.getOverlay() == null, 2400);
+		context.waitTicks(5);
+		check(context.computeOnClient(minecraft -> minecraft.screen == null), "완료를 눌렀는데 리소스팩 화면이 닫히지 않았습니다");
+	}
+
+	/**
+	 * 바닐라가 완료에서 비교하는 두 목록: 설정에 저장해 둔 팩 목록과, 지금 선택된 팩 중 자리가 고정되지 않은 것.
+	 * 둘이 다르면 바닐라는 리소스를 다시 읽는다.
+	 */
+	private static List<List<String>> packListsVanillaCompares(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> List.of(
+			List.copyOf(minecraft.options.resourcePacks),
+			minecraft.getResourcePackRepository().getSelectedPacks().stream().filter(pack -> !pack.isFixedPosition()).map(Pack::getId).toList()));
+	}
+
+	/** 설정 화면: 스위치마다 설명 툴팁이 달리고, 그 아래에 동작 버튼과 상태 줄이 나온다. */
+	private static void checkFastPackSettingsScreen(ClientGameTestContext context, AtomicInteger reloads) {
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.FASTPACK));
+		context.waitTicks(3);
+		context.takeScreenshot("settings-fastpack");
+
+		for (Setting<?> setting : Modules.FASTPACK.settings()) {
+			boolean described = context.computeOnClient(minecraft -> {
+				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
+				return widget != null && widget.getTooltip() != null;
+			});
+			check(described, "설정 화면에서 " + setting.id() + " 의 위젯이나 설명 툴팁을 찾을 수 없습니다");
+		}
+
+		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget("fastpack_no_such_setting") == null), "없는 설정의 위젯이 나옵니다");
+
+		// 남겨 둔 팩이 없으므로 상태 줄은 "없음"이고, 정리 버튼을 눌러도 아무 일도 일어나지 않는다.
+		String status = context.computeOnClient(minecraft -> Modules.FASTPACK.status().getString());
+		String none = context.computeOnClient(minecraft -> Component.translatable("cafeteria.fastpack.kept_none").getString());
+		check(status.equals(none), "남겨 둔 팩이 없는데 상태 줄이 \"없음\"이 아닙니다: " + status);
+		int before = reloads.get();
+		context.clickScreenButton("cafeteria.action.fastpack_cleanup");
+		context.waitTicks(20);
+		check(reloads.get() == before && context.computeOnClient(minecraft -> minecraft.getOverlay() == null && minecraft.screen instanceof ModuleSettingsScreen),
+			"남겨 둔 팩이 없는데 정리 버튼이 리소스를 다시 읽거나 화면을 바꿨습니다");
+
+		// 설명 번역이 없는 설정에는 툴팁이 달리지 않는다.
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ZOOM));
+		boolean plain = context.computeOnClient(minecraft -> {
+			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.ZOOM.factor.id());
+			return widget != null && widget.getTooltip() == null;
+		});
+		check(plain, "설명 번역이 없는 설정(줌 배율)의 위젯이 없거나 툴팁이 달려 있습니다");
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+	}
+
+	/**
+	 * 남겨 둔 팩을 다루는 쪽(PackKeeper)과의 연결. 실제로 남겨 두는 코드 대신, 남겨 둔 팩이 있다고 답하고 정리 요청을 세는 가짜를 끼워서 본다:
+	 * 상태 줄, 정리 버튼, 그리고 "서버 재접속 때 유지"나 모듈을 끄는 순간의 정리.
+	 */
+	private static void checkFastPackKeeper(ClientGameTestContext context) {
+		String server = "pack.example.org";
+		AtomicInteger drops = new AtomicInteger();
+		PackKeeper real = FastPack.keeper();
+		PackKeeper fake = new PackKeeper() {
+			@Override
+			public String cafeteria$keptServer() {
+				return server;
+			}
+
+			@Override
+			public boolean cafeteria$dropKeptNow() {
+				drops.incrementAndGet();
+				return true;
+			}
+
+			@Override
+			public CompletableFuture<Void> cafeteria$enterLocalWorld() {
+				return null;
+			}
+		};
+		context.runOnClient(minecraft -> FastPack.setKeeper(fake));
+		context.waitTicks(3);
+		check(drops.get() == 0, "아무것도 끄지 않았는데 남겨 둔 팩을 정리했습니다: " + drops.get() + "번");
+		check(server.equals(FastPack.keptServer()), "남겨 둔 팩의 서버 주소가 다릅니다: " + FastPack.keptServer());
+		String status = context.computeOnClient(minecraft -> Modules.FASTPACK.status().getString());
+		check(status.contains(server), "상태 줄에 남겨 둔 팩의 서버 주소가 없습니다: " + status);
+		check(!Modules.FASTPACK.toJson().toString().contains(server), "남겨 둔 팩의 서버 주소가 설정 저장 내용에 들어갑니다: " + Modules.FASTPACK.toJson());
+
+		// "게임을 다시 켜도 유지"만 끄면 남겨 둔 팩은 그대로 둔다.
+		context.runOnClient(minecraft -> Modules.FASTPACK.restart.set(false));
+		context.waitTicks(3);
+		check(drops.get() == 0, "\"게임을 다시 켜도 유지\"만 껐는데 남겨 둔 팩을 정리했습니다: " + drops.get() + "번");
+
+		// "서버 재접속 때 유지"를 끄는 순간 한 번 정리한다. 꺼져 있는 동안 되풀이하지 않고, 다시 켤 때에는 하지 않는다.
+		context.runOnClient(minecraft -> Modules.FASTPACK.rejoin.set(false));
+		context.waitTicks(5);
+		check(drops.get() == 1, "\"서버 재접속 때 유지\"를 껐는데 남겨 둔 팩을 한 번 정리하지 않았습니다: " + drops.get() + "번");
+		context.runOnClient(minecraft -> Modules.FASTPACK.rejoin.set(true));
+		context.waitTicks(3);
+		check(drops.get() == 1, "\"서버 재접속 때 유지\"를 다시 켰는데 남겨 둔 팩을 정리했습니다: " + drops.get() + "번");
+
+		// 모듈을 끄는 것도 "서버 재접속 때 유지"를 끄는 것과 같다.
+		context.runOnClient(minecraft -> Modules.FASTPACK.setEnabled(false));
+		context.waitTicks(5);
+		check(drops.get() == 2, "모듈을 껐는데 남겨 둔 팩을 한 번 정리하지 않았습니다: " + drops.get() + "번");
+		context.runOnClient(minecraft -> {
+			Modules.FASTPACK.setEnabled(true);
+			Modules.FASTPACK.restart.reset();
+		});
+		context.waitTicks(3);
+		check(drops.get() == 2, "모듈을 다시 켰는데 남겨 둔 팩을 정리했습니다: " + drops.get() + "번");
+
+		// 설정 화면: 상태 줄에 서버 주소가 나오고, 정리 버튼이 정리를 요청한다.
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.FASTPACK));
+		context.waitTicks(3);
+		context.takeScreenshot("settings-fastpack-kept");
+		context.clickScreenButton("cafeteria.action.fastpack_cleanup");
+		check(drops.get() == 3, "정리 버튼을 눌렀는데 남겨 둔 팩을 정리하지 않았습니다: " + drops.get() + "번");
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+		context.runOnClient(minecraft -> FastPack.setKeeper(real));
+	}
+
+	/** 메뉴 카드: 스위치로 켜고 끄고, 카드를 누르면 설정 화면이 열린다. */
+	private static void checkFastPackCard(ClientGameTestContext context, TestInput input) {
+		int[] card = openMenuAt(context, Modules.FASTPACK);
+		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(card[2], card[1] + 12, 0));
+		check(!Modules.FASTPACK.isEnabled(), "스위치를 눌러도 FastPack 이 꺼지지 않았습니다");
+		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(card[2], card[1] + 12, 0));
+		check(Modules.FASTPACK.isEnabled(), "스위치를 다시 눌러도 FastPack 이 켜지지 않았습니다");
+
+		// 커서를 구석으로 치워서 카드가 평소 모습으로 찍히게 한다.
+		input.setCursorPos(2, 2);
+		context.waitTicks(3);
+		context.takeScreenshot("menu-fastpack");
+
+		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(card[0] + 60, card[1] + 17, 0));
+		context.waitForScreen(ModuleSettingsScreen.class);
+		String title = context.computeOnClient(minecraft -> minecraft.screen.getTitle().getString());
+		check(title.equals(context.computeOnClient(minecraft -> Modules.FASTPACK.name().getString())), "FastPack 카드를 눌렀는데 다른 설정 화면이 열렸습니다: " + title);
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+	}
+
+	/**
+	 * 메뉴를 열고 그 모듈의 카드가 목록 안에 다 보이도록 굴린다. 돌려주는 값은 카드의 왼쪽 X, 위 Y, 스위치 가운데 X.
+	 * 목록은 화면 위아래 6픽셀과 머리·바닥 30픽셀씩을 뺀 곳이고 카드 높이는 35픽셀이다 (testScreens 와 같은 계산).
+	 */
+	private static int[] openMenuAt(ClientGameTestContext context, Module module) {
+		int index = Modules.ALL.indexOf(module);
+		context.setScreen(() -> new CafeteriaScreen(null));
+		int listTop = 6 + 30;
+		int listBottom = context.computeOnClient(minecraft -> minecraft.screen.height) - 6 - 30;
+		int hidden = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(index));
+
+		if (hidden + 35 > listBottom) {
+			context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, -(hidden + 35 - listBottom) / 16.0));
+		}
+
+		int[] card = context.computeOnClient(minecraft -> {
+			CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
+			return new int[] {screen.cardX(index), screen.cardY(index), screen.switchCenterX(index)};
+		});
+		check(card[1] >= listTop && card[1] + 35 <= listBottom, "메뉴를 굴려도 " + module.id() + " 카드가 목록 안에 들어오지 않습니다: " + Arrays.toString(card));
+		return card;
+	}
+
+	/** 채팅 알림: 나만 보이는 채팅으로 나오고, "채팅 알림"을 끄면 나오지 않으며, 한꺼번에 밀려도 최근 20개까지만 나온다. */
+	private static void checkFastPackNotices(ClientGameTestContext context) {
+		context.runOnClient(minecraft -> {
+			minecraft.gui.getChat().clearMessages(false);
+			FastPack.notice("게임 테스트 알림", Component.literal("게임 테스트 알림"));
+		});
+		context.waitTicks(2);
+		List<String> shown = chatMessages(context);
+		// 채팅 시간 모듈이 앞에 시각을 붙인다.
+		check(shown.size() == 1 && shown.get(0).endsWith("[FastPack] 게임 테스트 알림"), "FastPack 알림이 채팅에 나오지 않았습니다: " + shown);
+
+		context.runOnClient(minecraft -> {
+			minecraft.gui.getChat().clearMessages(false);
+			Modules.FASTPACK.chat.set(false);
+			FastPack.notice("채팅 알림을 끈 동안의 알림", Component.literal("채팅 알림을 끈 동안의 알림"));
+			Modules.FASTPACK.chat.set(true);
+		});
+		context.waitTicks(2);
+		check(chatMessages(context).isEmpty(), "\"채팅 알림\"을 껐는데 알림이 채팅에 나왔습니다: " + chatMessages(context));
+
+		context.runOnClient(minecraft -> {
+			for (int i = 1; i <= 25; i++) {
+				FastPack.notice("밀린 알림 " + i + "번", Component.literal("밀린 알림 " + i + "번"));
+			}
+		});
+		context.waitTicks(2);
+		List<String> capped = chatMessages(context);
+		check(capped.size() == 20 && capped.get(0).endsWith("밀린 알림 25번") && capped.get(19).endsWith("밀린 알림 6번"), "한꺼번에 밀린 알림이 최근 20개만 나오지 않았습니다: " + capped);
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+	}
+
+	/**
+	 * FastPack 잠금: id 가 fastpack 인 모드가 함께 올라와 있으면 내장 FastPack 은 저장된 값과 상관없이 동작하지 않고, 메뉴에서 켜고 끄거나 설정을 열 수 없다.
+	 * CI 의 fastpack-stub 작업이 이름만 같은 빈 모드를 함께 올려서 이 검사를 돈다.
+	 */
+	private static void testFastPackLocked(ClientGameTestContext context, TestInput input) {
+		check(FastPack.standalonePresent() && Modules.FASTPACK.isLocked() && "cafeteria.locked.fastpack".equals(Modules.FASTPACK.lockedReason()),
+			"독립 FastPack 모드가 있는데 내장 FastPack 이 잠기지 않았습니다: " + Modules.FASTPACK.lockedReason());
+		check(!FastPack.active() && !FastPack.rejoin() && !FastPack.restart() && !FastPack.parallel(), "잠겨 있는데 FastPack 이 동작하는 것으로 나옵니다");
+		// 잠금은 저장된 값을 바꾸지 않는다. 독립 모드를 빼면 쓰던 그대로 돌아온다.
+		check(Modules.FASTPACK.isEnabled() && Modules.FASTPACK.toJson().equals(new FastPackModule().toJson()), "잠금이 저장된 값을 바꿨습니다: " + Modules.FASTPACK.toJson());
+
+		// 메뉴: 스위치 자리나 카드를 눌러도(오른쪽 클릭 포함) 켜고 끌 수 없고 설정 화면도 열리지 않는다.
+		int[] card = openMenuAt(context, Modules.FASTPACK);
+		input.setCursorPos(2, 2);
+		context.waitTicks(3);
+		int plainFrame = tooltipFramePixels(readImage(context.takeScreenshot("menu-fastpack-locked")));
+		context.runOnClient(minecraft -> {
+			minecraft.screen.mouseClicked(card[2], card[1] + 12, 0);
+			minecraft.screen.mouseClicked(card[0] + 60, card[1] + 17, 0);
+			minecraft.screen.mouseClicked(card[0] + 60, card[1] + 17, 1);
+		});
+		context.waitTicks(2);
+		check(Modules.FASTPACK.isEnabled(), "잠긴 FastPack 카드를 눌렀는데 켜짐 값이 바뀌었습니다");
+		check(context.computeOnClient(minecraft -> minecraft.screen instanceof CafeteriaScreen), "잠긴 FastPack 카드를 눌렀는데 화면이 바뀌었습니다");
+
+		// 카드에 커서를 올리면 잠긴 까닭을 풀어 쓴 툴팁이 뜬다. 메뉴에는 바닐라 툴팁 테두리의 보라색이 없으므로 그 색의 픽셀 수로 본다.
+		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
+		input.setCursorPos((card[0] + 60) * scale, (card[1] + 17) * scale);
+		context.waitTicks(3);
+		int hoverFrame = tooltipFramePixels(readImage(context.takeScreenshot("menu-fastpack-locked-tooltip")));
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: FastPack 잠금 — 툴팁 테두리 색 픽셀: 커서를 치웠을 때 {}, 카드에 올렸을 때 {}", plainFrame, hoverFrame);
+		check(hoverFrame >= plainFrame + 300, "잠긴 FastPack 카드에 커서를 올렸는데 툴팁이 뜨지 않았습니다: " + plainFrame + " → " + hoverFrame + "픽셀");
+		input.setCursorPos(2, 2);
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+
+		// 완료 처리는 바닐라 그대로다: 바닐라가 다시 읽을 상황(testFastPack 과 같은 확인)에서 완료를 누르면 다시 읽는다. 내장 쪽 고침이 끼어들지 않는다.
+		AtomicInteger reloads = countReloads(context);
+		openPackScreen(context);
+		List<List<String>> first = packListsVanillaCompares(context);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: FastPack 잠금 — 첫 완료 전에 바닐라가 비교할 목록: 저장해 둔 팩 {} / 선택된 팩 {}", first.get(0), first.get(1));
+		check(!first.get(0).equals(first.get(1)), "바닐라가 리소스를 다시 읽을 상황이 아니라서 잠금 상태의 완료를 검사할 수 없습니다: " + first);
+		clickDoneOnPackScreen(context);
+		check(reloads.get() == 1, "잠겨 있는데 바닐라가 다시 읽을 완료에서 한 번 다시 읽지 않았습니다 (내장 FastPack 이 끼어들었습니다): " + reloads.get() + "번");
+
+		// "변경 없이 완료 시 재적용"이 켜진 채로 잠겨도 끼어들지 않는다: 바닐라가 다시 읽지 않을 완료(방금 두 목록이 같아졌다)에서는 다시 읽지 않는다.
+		context.runOnClient(minecraft -> Modules.FASTPACK.reapplyOnDone.set(true));
+		openPackScreen(context);
+		List<List<String>> synced = packListsVanillaCompares(context);
+		check(synced.get(0).equals(synced.get(1)), "완료를 한 번 눌렀는데 저장해 둔 팩 목록이 선택된 팩 목록과 다릅니다: " + synced);
+		clickDoneOnPackScreen(context);
+		check(reloads.get() == 1, "잠겨 있는데 \"변경 없이 완료 시 재적용\"이 리소스를 다시 읽게 했습니다: " + reloads.get() + "번");
+		context.runOnClient(minecraft -> Modules.FASTPACK.reapplyOnDone.reset());
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: FastPack 잠금 상태로 검사했습니다");
+	}
+
+	/** 바닐라 툴팁 테두리(어두운 바탕 위의 반투명한 보라색)처럼 보이는 픽셀 수: 파랑이 빨강보다 뚜렷이 크고 초록은 거의 없다. */
+	private static int tooltipFramePixels(BufferedImage image) {
+		int count = 0;
+
+		for (int y = 0; y < image.getHeight(); y++) {
+			for (int x = 0; x < image.getWidth(); x++) {
+				int rgb = image.getRGB(x, y);
+				int red = rgb >> 16 & 0xFF;
+				int green = rgb >> 8 & 0xFF;
+				int blue = rgb & 0xFF;
+
+				if (blue >= 40 && green <= 15 && blue >= red + 20) {
+					count++;
+				}
+			}
+		}
+
+		return count;
 	}
 
 	private static void testConfig(ClientGameTestContext context) {

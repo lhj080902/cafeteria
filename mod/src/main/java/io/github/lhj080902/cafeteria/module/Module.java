@@ -56,6 +56,28 @@ public abstract class Module {
 		setEnabled(!enabled);
 	}
 
+	/**
+	 * 지금은 쓸 수 없게 잠긴 모듈이면 그 까닭의 번역 키, 아니면 null.
+	 * 메뉴 카드에는 이 키를, 카드에 마우스를 올린 툴팁에는 "<키>.desc" 를 보여 준다. 잠금은 저장된 켜짐 값과 설정을 바꾸지 않는다.
+	 */
+	public String lockedReason() {
+		return null;
+	}
+
+	public final boolean isLocked() {
+		return lockedReason() != null;
+	}
+
+	/** 설정 화면에서 설정 아래에 버튼으로 보여 줄 동작. */
+	public List<ModuleAction> actions() {
+		return List.of();
+	}
+
+	/** 설정 화면 아래쪽에 보여 줄 한 줄. 없으면 null. */
+	public Component status() {
+		return null;
+	}
+
 	/** 클라이언트 틱마다(초당 20번) 호출된다. */
 	public void tick(Minecraft minecraft) {
 	}

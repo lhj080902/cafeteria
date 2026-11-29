@@ -19,6 +19,8 @@ import java.nio.file.StandardCopyOption;
 /** 모듈 켜짐 상태와 설정을 config/cafeteria.json 에 저장하고 불러온다. */
 public final class ConfigManager {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+	/** load() 를 한 번이라도 불렀는지. 게임 스레드가 아닌 곳에서도 물을 수 있어 volatile 로 둔다. */
+	private static volatile boolean loaded;
 
 	private ConfigManager() {
 	}
@@ -27,7 +29,19 @@ public final class ConfigManager {
 		return FabricLoader.getInstance().getConfigDir().resolve("cafeteria.json");
 	}
 
+	/**
+	 * 아직 설정을 읽은 적이 없으면 읽는다.
+	 * Fabric 진입점보다 먼저 도는 코드(게임이 켜지는 도중에 만들어지는 바닐라 객체에 붙인 믹스인)가 설정을 봐야 할 때 쓴다.
+	 */
+	public static void ensureLoaded() {
+		if (!loaded) {
+			load();
+		}
+	}
+
+	/** 불릴 때마다 설정 파일을 다시 읽는다. */
 	public static void load() {
+		loaded = true;
 		Path file = file();
 
 		if (!Files.isRegularFile(file)) {

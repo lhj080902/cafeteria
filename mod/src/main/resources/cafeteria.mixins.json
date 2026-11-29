@@ -15,6 +15,7 @@
 		"LightTextureMixin",
 		"MinecraftMixin",
 		"MouseHandlerMixin",
+		"OptionsMixin",
 		"ScreenEffectRendererMixin",
 		"ScreenMixin",
 		"ScreenshotMixin",

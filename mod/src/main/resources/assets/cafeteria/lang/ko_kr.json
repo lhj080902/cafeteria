@@ -146,5 +146,22 @@
 	"cafeteria.setting.health_bar_armor": "방어도",
 	"cafeteria.setting.health_bar_scale": "크기",
 	"cafeteria.setting.health_bar_offset": "높이 조정",
-	"cafeteria.setting.health_bar_distance": "표시 거리"
+	"cafeteria.setting.health_bar_distance": "표시 거리",
+	"cafeteria.module.fastpack": "FastPack",
+	"cafeteria.module.fastpack.desc": "재접속 때 서버 팩 유지",
+	"cafeteria.setting.fastpack_rejoin": "서버 재접속 때 유지",
+	"cafeteria.setting.fastpack_rejoin.desc": "서버에서 나가도 리소스팩을 내리지 않고, 같은 서버에 같은 팩으로 다시 들어오면 리소스를 다시 읽지 않습니다. 다른 서버나 싱글 월드에 들어가면 정리합니다.",
+	"cafeteria.setting.fastpack_restart": "게임을 다시 켜도 유지",
+	"cafeteria.setting.fastpack_restart.desc": "마지막 서버 리소스팩을 기억해 두었다가 게임을 켤 때 미리 불러옵니다. \"서버 재접속 때 유지\"가 켜져 있어야 동작합니다.",
+	"cafeteria.setting.fastpack_reapply_on_done": "변경 없이 완료 시 재적용",
+	"cafeteria.setting.fastpack_reapply_on_done.desc": "켜면 리소스팩 화면에서 완료를 누를 때마다 리소스를 다시 읽습니다. 끄면 팩 구성이 실제로 바뀌었을 때만 다시 읽습니다.",
+	"cafeteria.setting.fastpack_parallel": "나눠 받기",
+	"cafeteria.setting.fastpack_parallel.desc": "8MB 가 넘는 서버 리소스팩을 여러 조각으로 나눠 동시에 받습니다. 안 되면 원래 방식으로 받습니다.",
+	"cafeteria.setting.fastpack_chat": "채팅 알림",
+	"cafeteria.setting.fastpack_chat.desc": "리소스팩을 다시 적용하지 않았을 때 등을 나만 보이는 채팅으로 알려 줍니다.",
+	"cafeteria.action.fastpack_cleanup": "남겨 둔 팩 지금 정리",
+	"cafeteria.fastpack.kept": "남겨 둔 팩: %s",
+	"cafeteria.fastpack.kept_none": "남겨 둔 팩: 없음",
+	"cafeteria.locked.fastpack": "FastPack 모드가 있어 잠김",
+	"cafeteria.locked.fastpack.desc": "FastPack 모드가 따로 설치돼 있어 내장 기능은 쓰지 않습니다. 그 모드를 빼면 켤 수 있습니다."
 }

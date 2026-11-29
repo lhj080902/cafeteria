@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.gui;
 
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.module.Module;
+import io.github.lhj080902.cafeteria.module.ModuleAction;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import io.github.lhj080902.cafeteria.module.setting.ModeSetting;
@@ -13,22 +14,29 @@ import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** 모듈 하나의 세부 설정 화면. 설정 종류에 맞는 바닐라 위젯(버튼·슬라이더)을 두 줄로 배치한다. */
 public class ModuleSettingsScreen extends Screen {
 	private static final int WIDGET_WIDTH = 150;
+	private static final int ACTION_WIDTH = 200;
 	private static final int GAP = 8;
 	private static final int ROW = 24;
 	private static final int TOP = 52;
 
 	private final Screen parent;
 	private final Module module;
+	private final Map<String, AbstractWidget> settingWidgets = new HashMap<>();
+	private int statusY;
 
 	public ModuleSettingsScreen(Screen parent, Module module) {
 		super(module.name());
@@ -41,13 +49,39 @@ public class ModuleSettingsScreen extends Screen {
 		List<Setting<?>> settings = module.settings();
 		int columns = settings.size() > 1 ? 2 : 1;
 		int left = (width - (columns * WIDGET_WIDTH + (columns - 1) * GAP)) / 2;
+		settingWidgets.clear();
 
 		for (int i = 0; i < settings.size(); i++) {
-			addRenderableWidget(createWidget(settings.get(i), left + i % columns * (WIDGET_WIDTH + GAP), TOP + i / columns * ROW));
+			Setting<?> setting = settings.get(i);
+			AbstractWidget widget = createWidget(setting, left + i % columns * (WIDGET_WIDTH + GAP), TOP + i / columns * ROW);
+			// 설명 번역이 있는 설정은 마우스를 올리면 설명이 뜬다.
+			String description = "cafeteria.setting." + setting.id() + ".desc";
+
+			if (I18n.exists(description)) {
+				widget.setTooltip(Tooltip.create(Component.translatable(description)));
+			}
+
+			settingWidgets.put(setting.id(), widget);
+			addRenderableWidget(widget);
 		}
 
 		int rows = (settings.size() + columns - 1) / columns;
-		int buttonY = Math.min(height - 26, TOP + rows * ROW + 12);
+		// 설정 아래에 차례로: 모듈의 동작 버튼을 한 줄에 하나씩 가운데에, 상태 한 줄, 그리고 "기본값으로"·"완료".
+		int y = TOP + rows * ROW;
+
+		for (ModuleAction action : module.actions()) {
+			addRenderableWidget(Button.builder(action.label(), button -> action.run().run()).bounds((width - ACTION_WIDTH) / 2, y, ACTION_WIDTH, 20).build());
+			y += ROW;
+		}
+
+		statusY = y;
+
+		// 상태 줄이 있는 모듈은 그 한 줄만큼 아래 버튼을 내린다.
+		if (module.status() != null) {
+			y += 12;
+		}
+
+		int buttonY = Math.min(height - 26, y + 12);
 		addRenderableWidget(Button.builder(Component.translatable("cafeteria.screen.reset"), button -> {
 			module.resetSettings();
 			rebuildWidgets();
@@ -84,6 +118,17 @@ public class ModuleSettingsScreen extends Screen {
 		super.render(graphics, mouseX, mouseY, partialTick);
 		graphics.drawCenteredString(font, title, width / 2, 18, 0xFFFFFFFF);
 		graphics.drawCenteredString(font, module.description(), width / 2, 32, 0xFFA0A0A0);
+		// 상태는 버튼을 누른 결과로 바뀔 수 있으므로 그릴 때마다 다시 구한다.
+		Component status = module.status();
+
+		if (status != null) {
+			graphics.drawCenteredString(font, status, width / 2, statusY, 0xFFA0A0A0);
+		}
+	}
+
+	/** 그 설정의 위젯. 없으면 null. (게임 테스트용) */
+	public AbstractWidget settingWidget(String settingId) {
+		return settingWidgets.get(settingId);
 	}
 
 	@Override
