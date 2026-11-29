@@ -188,6 +188,12 @@ async function exportProfile({ modManager, gameDir, filePath, name, includeSetti
     throw error.code === 'BAD_PROFILE' ? exportInvalid(error.message) : error;
   }
 
+  // 받는 쪽은 사이트에서 받을 크기의 합이 한도를 넘으면 적용하지 않는다. 받는 쪽이 받을 양은 여기 적는 사이트 모드의 합을 넘지 않는다.
+  // 파일째 넣는 모드는 세지 않는다 (그쪽은 위에서 fileBytes 로 봤다).
+  if (mods.reduce((sum, mod) => sum + (mod.kind === 'modrinth' ? mod.size : 0), 0) > limits.downloadBytes) {
+    throw exportInvalid('사이트에서 받을 모드의 크기 합이 너무 큽니다.');
+  }
+
   // 읽기 규칙을 지킨 프로필이어도 받는 쪽은 jar 를 하나씩 열어 본다. 모드마다 크기가 한도 안인 것은 위에서 확인됐다.
   await checkJarsToExport(mods, limits);
 

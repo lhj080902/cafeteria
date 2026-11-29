@@ -1379,6 +1379,33 @@ test('받는 쪽이 거절할 jar 가 있으면 내보내지 않는다', async (
   assert.deepEqual((await applyTo(receiver, sender)).installed.sort(), ['alpha-1.0.jar', 'beta-2.0.jar', 'edge-1.0.jar', 'two-entries.jar']);
 });
 
+test('받을 양이 너무 큰 프로필은 내보내지 않는다', async (t) => {
+  // 받는 쪽은 사이트에서 받을 크기의 합이 한도를 넘으면 적용하지 않는다. 그런 프로필은 처음부터 만들지 않는다.
+  const sender = senderWorld(t);
+  const second = sender.jar('delta-1.0.jar', { id: 'delta', name: 'Delta', version: '1.0' });
+  sender.site.add(second, { projectId: 'PD', versionId: 'VD' });
+  // 사이트 모드 둘(A, delta)의 합. 파일째 넣는 B 의 크기는 넣지 않는다 (그쪽은 fileBytes 로 본다).
+  const sum = sizeOf(sender.files.a) + sizeOf(second);
+
+  // 1바이트 넘으면 내보내지 않는다.
+  await assert.rejects(exportFrom(sender, { limits: { ...LIMITS, downloadBytes: sum - 1 } }), {
+    code: 'PROFILE_EXPORT_INVALID',
+    message: '지금 모드 구성으로는 프로필을 만들 수 없습니다. 사이트에서 받을 모드의 크기 합이 너무 큽니다.',
+  });
+  // 내보낸 파일도, 쓰다 만 임시 파일도 없다.
+  assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
+
+  // 합이 한도와 꼭 같으면 내보낸다.
+  const limits = { ...LIMITS, downloadBytes: sum };
+  assert.deepEqual(await exportFrom(sender, { limits }), { mods: 3, embedded: ['beta-2.0.jar'], hasSettings: false });
+
+  // 그렇게 내보낸 프로필은 같은 한도의 받는 쪽이 읽고, 아무것도 없는 폴더에도 적용한다 (받을 크기의 합에 걸리지 않는다).
+  const receiver = receiverWorld(t);
+  const info = await inspectProfile({ filePath: sender.filePath, modManager: receiver.manager, limits });
+  assert.deepEqual(info.mods.map((mod) => `${mod.kind} ${mod.fileName}`).sort(), ['file beta-2.0.jar', 'modrinth alpha-1.0.jar', 'modrinth delta-1.0.jar']);
+  assert.deepEqual((await applyTo(receiver, sender, { limits })).installed.sort(), ['alpha-1.0.jar', 'beta-2.0.jar', 'delta-1.0.jar']);
+});
+
 test('해시를 구한 뒤 jar 가 바뀌면 실제로 넣은 내용의 해시와 크기를 적는다', async (t) => {
   const sender = senderWorld(t);
   const changed = Buffer.from('해시를 구한 뒤에 바뀐 내용');
