@@ -146,7 +146,8 @@ jobs:
   # 게임을 네 번 켠다: 처음, "게임을 다시 켜도 유지"를 끈 채로, 다시 켠 상황, 독립 FastPack 모드가 있어 잠긴 상황.
   # 실행 폴더(받아 둔 팩, 설정, 마지막 서버 팩 기록)는 실행 사이에 그대로 이어진다.
   # 단, Gradle 은 이 작업이 처음 돌 때 실행 폴더에 미리 있던 파일을 지운다. 실행 폴더에 넣을 것은 실행 1 이 끝난 다음에 넣는다.
-  # 받아 둔 팩의 저장 경로는 팩 주소에서, 기록의 서버 이름은 서버 주소에서 나오므로 두 포트를 실행마다 같게 고정한다.
+  # 기록의 서버 이름은 서버 주소에서 나오므로 전용 서버 포트를 실행마다 같게 고정한다 (받아 둔 팩의 저장 경로는 테스트가 고정한 팩 id 와 팩의 해시에서 나온다).
+  # 실행 1 과 3 은 같은 주소의 서버를 다시 띄워 가며 팩을 거절한 경우, 서버가 팩을 바꾼 경우, 깨진 팩을 보낸 경우도 본다. 거기에 쓸 팩 둘은 따로 내보낸다.
   serverpack:
     name: productionClientGameTest-serverpack
     runs-on: ubuntu-24.04
@@ -178,30 +179,47 @@ jobs:
             libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1
 
       # 작업이 끝날 때까지 켜 둔다. 12MB 라서 나눠 받기 대상이다 (8MB 이상).
+      # 둘째는 내용이 바뀐 팩(바꿔 놓는 글이 다르다), 셋째는 게임이 읽지 못하는 깨진 팩이다. 둘 다 1MB 라서 나눠 받지 않는다.
       - name: 리소스팩을 내보낼 웹 서버 켜기
         run: |
           python3 tools/pack_server.py --size-mb 12 --port 18765 --info "$RUNNER_TEMP/pack-info.txt" > pack-server.log 2>&1 &
+          python3 tools/pack_server.py --size-mb 1 --seed 2 --marker "CAFETERIA PACK TEST 2" --port 18766 --info "$RUNNER_TEMP/pack-changed-info.txt" > pack-server-changed.log 2>&1 &
+          python3 tools/pack_server.py --size-mb 1 --seed 3 --broken --port 18767 --info "$RUNNER_TEMP/pack-broken-info.txt" > pack-server-broken.log 2>&1 &
 
           for i in $(seq 1 30); do
-            if [ -s "$RUNNER_TEMP/pack-info.txt" ]; then
+            if [ -s "$RUNNER_TEMP/pack-info.txt" ] && [ -s "$RUNNER_TEMP/pack-changed-info.txt" ] && [ -s "$RUNNER_TEMP/pack-broken-info.txt" ]; then
               break
             fi
 
             sleep 1
           done
 
-          cat pack-server.log
+          cat pack-server.log pack-server-changed.log pack-server-broken.log
           test -s "$RUNNER_TEMP/pack-info.txt"
-          echo "PACK_URL=$(grep '^URL=' "$RUNNER_TEMP/pack-info.txt" | cut -d= -f2-)" >> "$GITHUB_ENV"
-          echo "PACK_SHA1=$(grep '^SHA1=' "$RUNNER_TEMP/pack-info.txt" | cut -d= -f2-)" >> "$GITHUB_ENV"
+          test -s "$RUNNER_TEMP/pack-changed-info.txt"
+          test -s "$RUNNER_TEMP/pack-broken-info.txt"
+          value() {
+            grep "^$2=" "$RUNNER_TEMP/$1" | cut -d= -f2-
+          }
+
+          echo "PACK_URL=$(value pack-info.txt URL)" >> "$GITHUB_ENV"
+          echo "PACK_SHA1=$(value pack-info.txt SHA1)" >> "$GITHUB_ENV"
+          # 실행 1 과 3 에 더 넘기는 인수: 같은 서버가 보낼 다른 팩 둘.
+          echo "OTHER_PACKS=-Dcafeteria.test.changedPackUrl=$(value pack-changed-info.txt URL) -Dcafeteria.test.changedPackSha1=$(value pack-changed-info.txt SHA1) -Dcafeteria.test.brokenPackUrl=$(value pack-broken-info.txt URL) -Dcafeteria.test.brokenPackSha1=$(value pack-broken-info.txt SHA1)" >> "$GITHUB_ENV"
 
       # 실행 1: 기록이 없는 처음 상태. 첫 접속에서만 팩을 올리고, 나가도 남겨 두고, 다시 들어갈 때는 리소스를 다시 읽지 않는다.
+      # 이어서 팩을 거절한 경우, 서버가 팩을 바꾼 경우, 깨진 팩을 보낸 경우를 보고 처음 팩을 남겨 둔 상태로 돌아와 끝난다.
       - name: 실행 1 (처음) - 같은 서버에 드나들기
         run: |
-          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.sameServerOnly=true" --console=plain 2>&1 | tee packtest-1.log
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.sameServerOnly=true $OTHER_PACKS" --console=plain 2>&1 | tee packtest-1.log
           grep -q "PACKTEST 완료" packtest-1.log
           # 단정 없이 기록만 남기는 방식으로 돌고 통과로 끝나는 일을 막는다.
           grep -q "PACKTEST 방식: 내장 FastPack" packtest-1.log
+          # 인수가 빠져서 아래 단계들을 건너뛰고 통과로 끝나는 일을 막는다.
+          grep -qF "PACKTEST 거절(물음에 아니요) 뒤 다시 허용 나가기" packtest-1.log
+          grep -qF "PACKTEST 바뀐 팩: 나가기" packtest-1.log
+          grep -qF "PACKTEST 깨진 팩 2번째: 나가기" packtest-1.log
+          grep -qF "PACKTEST 처음 팩으로 돌아옴 나가기" packtest-1.log
 
       # 다음에 게임을 켤 때 미리 불러올 기록이 남아 있어야 한다. 사본은 잠금 실행(실행 4)에서 다시 쓴다.
       - name: 실행 1 뒤 - 마지막 서버 팩 기록이 남았는지 확인
@@ -241,9 +259,13 @@ jobs:
       # 이어서 다른 서버(포트 +1)와 싱글 월드까지 간다. 싱글 월드에서 남겨 둔 팩을 정리하므로 기록도 지워진다.
       - name: 실행 3 (게임을 다시 켠 상황) - 미리 불러온 팩, 다른 서버, 싱글 월드
         run: |
-          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.expectKept=true" --console=plain 2>&1 | tee packtest-3.log
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.expectKept=true $OTHER_PACKS" --console=plain 2>&1 | tee packtest-3.log
           grep -q "PACKTEST 완료" packtest-3.log
           grep -q "PACKTEST 방식: 내장 FastPack" packtest-3.log
+          grep -qF "PACKTEST 거절(물음에 아니요) 뒤 다시 허용 나가기" packtest-3.log
+          grep -qF "PACKTEST 바뀐 팩: 나가기" packtest-3.log
+          grep -qF "PACKTEST 깨진 팩 2번째: 나가기" packtest-3.log
+          grep -qF "PACKTEST 처음 팩으로 돌아옴 나가기" packtest-3.log
           # 미리 불러온 채로 게임이 끝까지 켜졌으므로 미리 불러오기 표지는 지워져 있어야 한다.
           test ! -e "$LOADING_MARKER"
           test ! -e "$RECORD"
@@ -268,7 +290,7 @@ jobs:
           name: productionClientGameTest-serverpack
           path: |
             mod/packtest-*.log
-            mod/pack-server.log
+            mod/pack-server*.log
             mod/build/run/productionClientGameTest/logs/
             mod/build/run/productionClientGameTest/crash-reports/
           if-no-files-found: warn
