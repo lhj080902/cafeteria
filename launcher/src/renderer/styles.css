@@ -704,6 +704,10 @@ input[type="range"] {
   background: var(--bg-hover);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
   white-space: pre-line;
+  /* 오류 안내문에는 띄어쓰기 없는 긴 파일 이름이 들어 있을 수 있다. 어디서든 줄을 바꾸고, 그래도 길면 알림 안에서 스크롤한다. */
+  max-height: 60vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .toast.error {
@@ -863,4 +867,109 @@ input[type="range"] {
 .chip.update {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* ── 창 (모드 프로필 내보내기·가져오기) ───────── */
+
+.dialog {
+  width: min(460px, calc(100vw - 48px));
+  /* 제목 표시줄(창을 끄는 곳)을 덮지 않는 높이까지만 커진다. */
+  max-height: calc(100vh - 2 * var(--titlebar-height) - 24px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  /* 프로필에 적힌 이름은 길고 띄어쓰기가 없을 수 있다. 창 밖으로 나가지 않게 어디서든 줄을 바꾼다. */
+  overflow-wrap: anywhere;
+}
+
+.dialog.wide {
+  width: min(600px, calc(100vw - 48px));
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog::backdrop {
+  background: rgba(10, 8, 6, 0.65);
+}
+
+.dialog-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 20px;
+  /* 창이 작아서 목록을 줄여도 다 들어가지 않을 때만 창 전체가 스크롤된다. */
+  overflow-y: auto;
+}
+
+.dialog-title {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.dialog-field input {
+  flex: none;
+  font-weight: 400;
+}
+
+.dialog-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.dialog-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+
+/* 모드가 300개까지 올 수 있다. 목록 칸 안에서 스크롤한다. */
+.dialog-list {
+  flex: 1 1 auto;
+  min-height: 96px;
+  overflow-y: auto;
+}
+
+.dialog-list .row {
+  flex: none;
+}
+
+.dialog .notice {
+  margin-top: 0;
+}
+
+/* 경고에 붙는 파일 이름들. 많으면 이 칸 안에서 스크롤한다. */
+.dialog-files {
+  max-height: 64px;
+  margin-top: 6px;
+  overflow-y: auto;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.dialog-actions {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 8px;
 }

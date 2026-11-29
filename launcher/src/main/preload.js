@@ -50,6 +50,15 @@ contextBridge.exposeInMainWorld('cafeteria', {
   /** 내보낸 Cafeteria 설정 파일을 골라 게임 폴더에 넣는다. 취소하면 null, 아니면 { modules, backedUp }. */
   importClientSettings: () => invoke('clientSettings:import'),
 
+  /** 켜 둔 모드 구성을 프로필 파일로 내보낸다. 저장할 곳을 고르지 않으면 null, 아니면 { mods, embedded, hasSettings }. */
+  exportProfile: (name, includeSettings) => invoke('profile:export', name, includeSettings),
+  /** 가져올 프로필 파일을 고르게 하고 그 안에 든 것의 요약을 돌려준다 (취소하면 null). 고른 파일은 메인 프로세스가 기억한다. */
+  chooseProfile: () => invoke('profile:choose'),
+  /** 방금 요약을 본 프로필을 게임 폴더에 적용한다. */
+  applyProfile: (disableOthers, applySettings) => invoke('profile:apply', disableOthers, applySettings),
+  /** 요약을 본 프로필을 적용하지 않고 그만둔다. */
+  cancelProfile: () => invoke('profile:cancel'),
+
   checkForUpdates: () => invoke('update:check'),
   installUpdate: () => invoke('update:install'),
 

@@ -1,0 +1,366 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { test } = require('node:test');
+const { LauncherError } = require('../../src/main/errors');
+const { ModManager } = require('../../src/main/mods');
+const { PROFILE_EXTENSION, exportProfile } = require('../../src/main/profile');
+const { createProfileImport, exportFlow } = require('../../src/main/profile-flow');
+const { makeJar, tempDir } = require('./helpers');
+
+const SETTINGS = { modules: { zoom: { enabled: true, settings: { zoom_factor: 6 } } } };
+
+/** 대화상자 대신 넣는 가짜 함수. 정해 둔 답을 돌려주고, 불릴 때마다 받은 인수를 적어 둔다. */
+function recorder(answer) {
+  const calls = [];
+  const fn = async (...args) => {
+    calls.push(args);
+    return answer;
+  };
+
+  fn.calls = calls;
+  return fn;
+}
+
+/** main.js 의 exclusive 처럼 한 번에 하나만 돌린다. */
+function exclusiveLock() {
+  let running = false;
+
+  const exclusive = async (task) => {
+    if (running) {
+      throw new LauncherError('BUSY', '이미 준비하고 있습니다. 잠시만 기다려 주세요.');
+    }
+
+    running = true;
+
+    try {
+      return await task();
+    } finally {
+      running = false;
+    }
+  };
+
+  exclusive.running = () => running;
+  return exclusive;
+}
+
+/** 다른 작업이 돌고 있어서 아무것도 시작하지 못하는 exclusive. */
+async function busy() {
+  throw new LauncherError('BUSY', '이미 준비하고 있습니다. 잠시만 기다려 주세요.');
+}
+
+/** 어떤 파일도 모르는 Modrinth. 내보내는 모드가 전부 파일째 들어간다. */
+const unknownToModrinth = async () => ({});
+
+/** 보내는 쪽 게임 폴더: 켜 둔 모드 하나(이름이 jarName 인 jar)와 저장된 Cafeteria 설정. */
+function senderWorld(t, { jarName = 'alpha-1.0.jar', id = 'alpha', title = 'Alpha' } = {}) {
+  const gameDir = tempDir(t);
+  const manager = new ModManager(gameDir);
+  const jar = makeJar(path.join(manager.modsDir, jarName), { id, name: title, version: '1.0' });
+  fs.mkdirSync(path.join(gameDir, 'config'), { recursive: true });
+  fs.writeFileSync(path.join(gameDir, 'config', 'cafeteria.json'), JSON.stringify(SETTINGS));
+
+  return { gameDir, manager, jar, jarName };
+}
+
+/** sender 의 구성을 (설정까지 넣어) 프로필 파일로 내보내 둔다. */
+async function exportedProfile(t, sender, name = '내 PvP 세팅') {
+  const filePath = path.join(tempDir(t), `받은 프로필.${PROFILE_EXTENSION}`);
+  await exportProfile({ modManager: sender.manager, gameDir: sender.gameDir, filePath, name, includeSettings: true, appVersion: '1.5.0', identifyFiles: unknownToModrinth });
+  return filePath;
+}
+
+/** 받는 쪽 게임 폴더: 프로필에 없는 모드 하나(delta)가 켜져 있다. */
+function receiverWorld(t) {
+  const gameDir = tempDir(t);
+  const manager = new ModManager(gameDir);
+  makeJar(path.join(manager.modsDir, 'delta-1.0.jar'), { id: 'delta', name: 'Delta', version: '1.0' });
+
+  return { gameDir, manager, modsDir: manager.modsDir };
+}
+
+/** 받는 쪽 게임 폴더에 대고 가져오기 흐름을 만든다. 진행 상황은 progress 에 쌓인다. */
+function importInto(receiver, overrides = {}) {
+  const progress = [];
+  const flow = createProfileImport({
+    modManager: () => receiver.manager,
+    gameDir: () => receiver.gameDir,
+    identifyFiles: unknownToModrinth,
+    isGameRunning: async () => false,
+    exclusive: exclusiveLock(),
+    onProgress: (step) => progress.push(step),
+    ...overrides,
+  });
+
+  return { flow, progress };
+}
+
+const modFiles = (receiver) => fs.readdirSync(receiver.modsDir).sort();
+const settingsOf = (world) => path.join(world.gameDir, 'config', 'cafeteria.json');
+const NO_PROFILE = { code: 'NO_PROFILE', message: '적용할 프로필을 먼저 골라 주세요.' };
+
+test('내보내기 흐름: 이름이 글자가 아니면 저장할 곳을 묻지 않고 거절한다', async (t) => {
+  const sender = senderWorld(t);
+
+  for (const name of [undefined, null, 42, ['이름'], { toString: () => '이름' }]) {
+    const chooseFile = recorder(path.join(tempDir(t), `out.${PROFILE_EXTENSION}`));
+
+    await assert.rejects(
+      exportFlow({ name, includeSettings: true, chooseFile, exclusive: exclusiveLock(), modManager: sender.manager, gameDir: sender.gameDir, appVersion: '1.5.0', identifyFiles: unknownToModrinth }),
+      { code: 'BAD_REQUEST' },
+      String(name),
+    );
+    assert.equal(chooseFile.calls.length, 0, String(name));
+  }
+});
+
+test('내보내기 흐름: 저장 대화상자에 프로필 이름으로 만든 파일 이름을 미리 넣는다', async (t) => {
+  const sender = senderWorld(t);
+  const cases = [
+    ['내 모드 구성', '내 모드 구성.cafeteria-profile'],
+    // 파일 이름에 쓸 수 없는 글자는 뺀다.
+    ['a/b\\c:d*e?f"g<h>i|j', 'abcdefghij.cafeteria-profile'],
+    ['..\\..\\밖으로', '....밖으로.cafeteria-profile'],
+    ['줄\n바꿈\t탭', '줄바꿈탭.cafeteria-profile'],
+    ['  앞뒤 공백  ', '앞뒤 공백.cafeteria-profile'],
+    // 남는 글자가 없으면 정해 둔 이름을 쓴다.
+    ['', 'Cafeteria-프로필.cafeteria-profile'],
+    ['   ', 'Cafeteria-프로필.cafeteria-profile'],
+    ['???', 'Cafeteria-프로필.cafeteria-profile'],
+    // 화면의 입력 칸은 60자까지지만, 그보다 긴 이름이 와도 60자에서 끊는다.
+    ['가'.repeat(200), `${'가'.repeat(60)}.cafeteria-profile`],
+  ];
+
+  for (const [name, expected] of cases) {
+    const chooseFile = recorder(null);
+    await exportFlow({ name, includeSettings: false, chooseFile, exclusive: exclusiveLock(), modManager: sender.manager, gameDir: sender.gameDir, appVersion: '1.5.0', identifyFiles: unknownToModrinth });
+    assert.deepEqual(chooseFile.calls, [[expected]], JSON.stringify(name));
+  }
+});
+
+test('내보내기 흐름: 저장할 곳을 고르지 않으면 내보내지 않는다', async (t) => {
+  const sender = senderWorld(t);
+  const exclusive = recorder('불리면 안 된다');
+
+  for (const answer of [null, undefined, '']) {
+    const result = await exportFlow({ name: '내 모드 구성', includeSettings: true, chooseFile: recorder(answer), exclusive, modManager: sender.manager, gameDir: sender.gameDir, appVersion: '1.5.0', identifyFiles: unknownToModrinth });
+    assert.equal(result, null);
+  }
+
+  assert.equal(exclusive.calls.length, 0);
+});
+
+test('내보내기 흐름: 고른 곳에 프로필을 만든다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = path.join(tempDir(t), `out.${PROFILE_EXTENSION}`);
+  const receiver = receiverWorld(t);
+
+  const result = await exportFlow({ name: '내 PvP 세팅', includeSettings: true, chooseFile: recorder(filePath), exclusive: exclusiveLock(), modManager: sender.manager, gameDir: sender.gameDir, appVersion: '1.5.0', identifyFiles: unknownToModrinth });
+  assert.deepEqual(result, { mods: 1, embedded: ['alpha-1.0.jar'], hasSettings: true });
+
+  // 만든 파일을 가져오기 흐름으로 읽어 본다: 이름과 설정이 들어 있다.
+  const summary = await importInto(receiver).flow.choose(recorder(filePath));
+  assert.equal(summary.name, '내 PvP 세팅');
+  assert.equal(summary.hasSettings, true);
+});
+
+test('내보내기 흐름: 설정은 true 를 받았을 때만 넣는다', async (t) => {
+  const sender = senderWorld(t);
+
+  for (const includeSettings of ['true', 1, {}, undefined, false]) {
+    const filePath = path.join(tempDir(t), `out.${PROFILE_EXTENSION}`);
+    const result = await exportFlow({ name: '내 모드 구성', includeSettings, chooseFile: recorder(filePath), exclusive: exclusiveLock(), modManager: sender.manager, gameDir: sender.gameDir, appVersion: '1.5.0', identifyFiles: unknownToModrinth });
+    assert.equal(result.hasSettings, false, JSON.stringify(includeSettings));
+  }
+});
+
+test('내보내기 흐름: 다른 작업이 돌고 있으면 파일을 만들지 않는다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = path.join(tempDir(t), `out.${PROFILE_EXTENSION}`);
+
+  await assert.rejects(
+    exportFlow({ name: '내 모드 구성', includeSettings: true, chooseFile: recorder(filePath), exclusive: busy, modManager: sender.manager, gameDir: sender.gameDir, appVersion: '1.5.0', identifyFiles: unknownToModrinth }),
+    { code: 'BUSY' },
+  );
+  assert.equal(fs.existsSync(filePath), false);
+});
+
+test('가져오기 흐름: 파일을 고르지 않으면 기억하는 프로필이 없다', async (t) => {
+  const receiver = receiverWorld(t);
+  const { flow } = importInto(receiver);
+
+  assert.equal(await flow.choose(recorder(null)), null);
+  assert.equal(flow.isPending(), false);
+  await assert.rejects(flow.apply(true, true), NO_PROFILE);
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
+});
+
+test('가져오기 흐름: 고른 프로필의 요약을 돌려주되 경로와 지문은 넘기지 않는다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = await exportedProfile(t, sender);
+  const receiver = receiverWorld(t);
+  const { flow } = importInto(receiver);
+
+  assert.equal(flow.isPending(), false);
+  const summary = await flow.choose(recorder(filePath));
+
+  // 통째로 비교한다: 적힌 것 말고 다른 값(fingerprint, 파일 경로)이 딸려 가면 실패한다.
+  assert.deepEqual(summary, {
+    name: '내 PvP 세팅',
+    createdWith: '1.5.0',
+    hasSettings: true,
+    mods: [{ title: 'Alpha', version: '1.0', fileName: 'alpha-1.0.jar', kind: 'file', size: fs.statSync(sender.jar).size, present: false }],
+  });
+  assert.equal(JSON.stringify(summary).includes(path.basename(filePath)), false);
+  assert.equal(flow.isPending(), true);
+  // 요약만 봤을 뿐이다.
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
+});
+
+test('가져오기 흐름: 읽지 못하는 파일은 기억하지 않는다', async (t) => {
+  const receiver = receiverWorld(t);
+  const { flow } = importInto(receiver);
+  const filePath = path.join(tempDir(t), `엉뚱한 파일.${PROFILE_EXTENSION}`);
+  fs.writeFileSync(filePath, 'zip 이 아니다');
+
+  await assert.rejects(flow.choose(recorder(filePath)), { code: 'BAD_PROFILE' });
+  assert.equal(flow.isPending(), false);
+  await assert.rejects(flow.apply(true, true), NO_PROFILE);
+});
+
+test('가져오기 흐름: 적용하면 고른 프로필이 게임 폴더에 들어가고, 적용한 프로필은 잊는다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = await exportedProfile(t, sender);
+  const receiver = receiverWorld(t);
+  const { flow, progress } = importInto(receiver);
+
+  await flow.choose(recorder(filePath));
+  const result = await flow.apply(true, true);
+
+  assert.deepEqual(result, { installed: ['alpha-1.0.jar'], present: 0, replaced: [], disabled: ['delta-1.0.jar'], settingsApplied: true });
+  assert.deepEqual(modFiles(receiver), ['alpha-1.0.jar', 'delta-1.0.jar.disabled']);
+  assert.deepEqual(fs.readFileSync(path.join(receiver.modsDir, 'alpha-1.0.jar')), fs.readFileSync(sender.jar));
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsOf(receiver), 'utf8')), SETTINGS);
+  assert.deepEqual(progress.at(-1), { message: '프로필을 적용했습니다.', fraction: 1 });
+
+  assert.equal(flow.isPending(), false);
+  await assert.rejects(flow.apply(true, true), NO_PROFILE);
+});
+
+test('가져오기 흐름: 체크 값은 true 를 받았을 때만 켠다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = await exportedProfile(t, sender);
+
+  for (const [disableOthers, applySettings] of [['true', 1], [{}, 'yes'], [undefined, undefined], [false, false]]) {
+    const receiver = receiverWorld(t);
+    const { flow } = importInto(receiver);
+
+    await flow.choose(recorder(filePath));
+    const result = await flow.apply(disableOthers, applySettings);
+
+    assert.deepEqual(result.disabled, [], JSON.stringify(disableOthers));
+    assert.equal(result.settingsApplied, false, JSON.stringify(applySettings));
+    assert.deepEqual(modFiles(receiver), ['alpha-1.0.jar', 'delta-1.0.jar']);
+    assert.equal(fs.existsSync(settingsOf(receiver)), false);
+  }
+});
+
+test('가져오기 흐름: 게임이 켜져 있으면 적용하지 않고, 고른 프로필도 잊는다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = await exportedProfile(t, sender);
+  const receiver = receiverWorld(t);
+  // 요약을 볼 때는 꺼져 있다가 적용을 누르기 전에 켜졌다.
+  let running = false;
+  const { flow } = importInto(receiver, { isGameRunning: async () => running });
+
+  await flow.choose(recorder(filePath));
+  running = true;
+
+  await assert.rejects(flow.apply(true, true), { code: 'GAME_RUNNING', message: '게임이 실행 중입니다. 게임을 끈 뒤 다시 시도해 주세요.' });
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
+  assert.equal(fs.existsSync(settingsOf(receiver)), false);
+  assert.equal(flow.isPending(), false);
+});
+
+test('가져오기 흐름: 게임이 켜져 있는지는 다른 작업을 막아 둔 채로 확인한다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = await exportedProfile(t, sender);
+  const receiver = receiverWorld(t);
+  const exclusive = exclusiveLock();
+  const lockedWhenChecked = [];
+  const { flow } = importInto(receiver, {
+    exclusive,
+    isGameRunning: async () => {
+      lockedWhenChecked.push(exclusive.running());
+      return false;
+    },
+  });
+
+  await flow.choose(recorder(filePath));
+  await flow.apply(false, false);
+
+  // 확인한 뒤 적용을 시작하기 전에 플레이가 끼어들 틈이 없어야 한다.
+  assert.deepEqual(lockedWhenChecked, [true]);
+});
+
+test('가져오기 흐름: 다른 작업이 돌고 있으면 적용하지 않는다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = await exportedProfile(t, sender);
+  const receiver = receiverWorld(t);
+  const { flow } = importInto(receiver, { exclusive: busy });
+
+  await flow.choose(recorder(filePath));
+
+  await assert.rejects(flow.apply(true, true), { code: 'BUSY' });
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
+  assert.equal(flow.isPending(), false);
+});
+
+test('가져오기 흐름: 요약을 본 뒤에 파일이 바뀌면 적용하지 않는다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = await exportedProfile(t, sender);
+  const receiver = receiverWorld(t);
+  const { flow } = importInto(receiver);
+
+  const summary = await flow.choose(recorder(filePath));
+  assert.deepEqual(summary.mods.map((mod) => mod.fileName), ['alpha-1.0.jar']);
+
+  // 같은 자리에 다른 프로필(다른 모드가 든 올바른 프로필)을 바꿔 놓는다.
+  const other = senderWorld(t, { jarName: 'omega-9.9.jar', id: 'omega', title: 'Omega' });
+  fs.copyFileSync(await exportedProfile(t, other), filePath);
+
+  await assert.rejects(flow.apply(true, true), { code: 'PROFILE_CHANGED' });
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
+  assert.equal(flow.isPending(), false);
+});
+
+test('가져오기 흐름: 적용하지 않고 그만두면 고른 프로필을 잊는다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = await exportedProfile(t, sender);
+  const receiver = receiverWorld(t);
+  const { flow } = importInto(receiver);
+
+  await flow.choose(recorder(filePath));
+  flow.cancel();
+
+  assert.equal(flow.isPending(), false);
+  await assert.rejects(flow.apply(true, true), NO_PROFILE);
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
+});
+
+test('가져오기 흐름: 다시 고르면 마지막에 요약을 본 프로필을 적용한다', async (t) => {
+  const first = await exportedProfile(t, senderWorld(t));
+  const second = await exportedProfile(t, senderWorld(t, { jarName: 'omega-9.9.jar', id: 'omega', title: 'Omega' }), '두 번째');
+  const receiver = receiverWorld(t);
+  const { flow } = importInto(receiver);
+
+  await flow.choose(recorder(first));
+  const summary = await flow.choose(recorder(second));
+  assert.equal(summary.name, '두 번째');
+
+  const result = await flow.apply(false, false);
+  assert.deepEqual(result.installed, ['omega-9.9.jar']);
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar', 'omega-9.9.jar']);
+});

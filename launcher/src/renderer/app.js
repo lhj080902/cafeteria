@@ -76,8 +76,25 @@ function toast(message, kind = 'info') {
   setTimeout(() => node.remove(), kind === 'error' ? 9000 : 5000);
 }
 
+/** 오류 알림 하나에 보여 줄 목록의 최대 길이 (줄 수, 한 줄 안에서는 쉼표로 이은 항목 수). */
+const MAX_ERROR_ITEMS = 10;
+
+/**
+ * 오류 안내문이 화면을 넘치지 않게 줄인다. 프로필 오류의 안내문에는 파일 이름이 수백 개 들어 있을 수 있다.
+ * 줄마다 하나씩 적힌 목록은 처음 10줄만, 한 줄에 쉼표로 이어 적힌 목록은 처음 10개만 남기고 나머지는 개수로 알린다.
+ */
+function clampErrorMessage(message) {
+  const clamp = (items, separator) =>
+    (items.length > MAX_ERROR_ITEMS ? [...items.slice(0, MAX_ERROR_ITEMS), `… 외 ${items.length - MAX_ERROR_ITEMS}개`] : items).join(separator);
+
+  return clamp(
+    message.split('\n').map((line) => clamp(line.split(', '), ', ')),
+    '\n',
+  );
+}
+
 function showError(error) {
-  toast(error.message, 'error');
+  toast(clampErrorMessage(String(error.message)), 'error');
 }
 
 function formatSize(bytes) {
@@ -843,6 +860,166 @@ function browseRow(item) {
   ]);
 }
 
+/* ── 모드 프로필 ───────────────────────────────── */
+
+/**
+ * 창(<dialog>)이 일하는 동안 안의 버튼과 입력을 막고, Esc 로도 닫히지 않게 한다.
+ * cancel 이벤트를 막는 것(bindProfileEvents)만으로는 Esc 를 연달아 누르면 닫힌다: 브라우저는 그 사이에 다른 조작이 없으면
+ * 두 번째 cancel 을 막지 못하게 한다. 그래서 일하는 동안에는 closedby="none" 으로 닫는 길 자체를 없앤다.
+ */
+function setDialogBusy(dialog, busy) {
+  dialog.classList.toggle('busy', busy);
+
+  if (busy) {
+    dialog.setAttribute('closedby', 'none');
+  } else {
+    dialog.removeAttribute('closedby');
+  }
+
+  for (const control of dialog.querySelectorAll('button, input')) {
+    control.disabled = busy;
+  }
+}
+
+/** 가져오기 창의 모드 한 줄. 프로필에 적힌 이름·버전·파일 이름은 남이 쓴 글자라서 textContent 로만 넣는다 (el). */
+function profileModRow(mod) {
+  const title = el('div', { className: 'row-title', text: mod.title || mod.fileName });
+
+  if (mod.version) {
+    title.append(el('span', { className: 'muted', text: `  ${mod.version}` }));
+  }
+
+  let tag = el('span', { className: 'chip warn', text: '파일째 들어 있음' });
+
+  if (mod.present) {
+    tag = el('span', { className: 'chip ok', text: '이미 있음' });
+  } else if (mod.kind === 'modrinth') {
+    tag = el('span', { className: 'chip', text: '사이트에서 받음' });
+  }
+
+  return el('div', { className: 'row' }, [
+    el('div', { className: 'row-body' }, [title, el('div', { className: 'row-meta', text: `${mod.fileName} · ${formatSize(mod.size)}` })]),
+    tag,
+  ]);
+}
+
+/** 고른 프로필의 요약을 가져오기 창에 채운다. 체크는 열 때마다 기본값(켬)으로 되돌린다. */
+function renderProfileSummary(profile) {
+  $('#profile-import-name').textContent = profile.name;
+  $('#profile-import-mods').replaceChildren(
+    ...(profile.mods.length > 0 ? profile.mods.map(profileModRow) : [el('div', { className: 'empty', text: '이 프로필에는 모드가 없습니다.' })]),
+  );
+  $('#profile-import-disable-others').checked = true;
+  $('#profile-import-settings').checked = true;
+  $('#profile-import-settings-row').hidden = !profile.hasSettings;
+
+  // 파일째 들어 있고 아직 없는 모드: 적용하면 모드 사이트를 거치지 않은 파일이 새로 들어온다.
+  const embedded = profile.mods.filter((mod) => mod.kind === 'file' && !mod.present);
+  $('#profile-import-warning').hidden = embedded.length === 0;
+  $('#profile-import-warning-files').textContent = embedded.map((mod) => mod.fileName).join('\n');
+
+  $('#profile-import-progress').hidden = true;
+  $('#profile-import-progress-text').textContent = '';
+  $('#profile-import-progress-fill').style.width = '0';
+}
+
+function bindProfileEvents() {
+  const exportDialog = $('#profile-export-dialog');
+  const importDialog = $('#profile-import-dialog');
+  /** 가져오기 창에서 적용을 눌렀는지. 누르지 않고 창이 닫히면 메인 프로세스가 기억해 둔 프로필을 잊게 한다. */
+  let applyRequested = false;
+
+  for (const dialog of [exportDialog, importDialog]) {
+    dialog.addEventListener('cancel', (event) => {
+      if (dialog.classList.contains('busy')) {
+        event.preventDefault();
+      }
+    });
+  }
+
+  // 내보내기
+  $('#profile-export').addEventListener('click', () => exportDialog.showModal());
+  $('#profile-export-cancel').addEventListener('click', () => exportDialog.close());
+  $('#profile-export-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submit = $('#profile-export-confirm');
+    const name = $('#profile-export-name').value;
+    const includeSettings = $('#profile-export-settings').checked;
+    // 내보내는 동안 창을 그대로 둬서 뒤의 화면(모드 켜기·끄기, 삭제)을 누를 수 없게 한다.
+    setDialogBusy(exportDialog, true);
+    submit.textContent = '내보내는 중...';
+
+    try {
+      const result = await unwrap(api.exportProfile(name, includeSettings));
+
+      // 저장할 곳을 고르지 않았으면(null) 창을 그대로 둔다. 이름을 고치거나 취소할 수 있다.
+      if (result) {
+        exportDialog.close();
+        const embedded = result.embedded.length > 0 ? `, 그중 파일째 넣은 모드 ${result.embedded.length}개` : '';
+        toast(`프로필을 저장했습니다. (모드 ${result.mods}개${embedded})`, 'success');
+      }
+    } catch (error) {
+      // 알림은 창 뒤에 깔리므로 창을 닫고 보여 준다.
+      exportDialog.close();
+      showError(error);
+    } finally {
+      setDialogBusy(exportDialog, false);
+      submit.textContent = '내보내기';
+    }
+  });
+
+  // 가져오기
+  $('#profile-import').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+
+    try {
+      const profile = await unwrap(api.chooseProfile());
+
+      // 파일을 고르지 않았으면 null 이 온다.
+      if (profile) {
+        renderProfileSummary(profile);
+        applyRequested = false;
+        importDialog.showModal();
+      }
+    } catch (error) {
+      showError(error);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $('#profile-import-cancel').addEventListener('click', () => importDialog.close());
+  // 취소 버튼이든 Esc 든, 적용하지 않고 닫혔으면 알린다.
+  importDialog.addEventListener('close', () => {
+    if (!applyRequested) {
+      unwrap(api.cancelProfile()).catch(showError);
+    }
+  });
+  $('#profile-import-apply').addEventListener('click', async () => {
+    const disableOthers = $('#profile-import-disable-others').checked;
+    const applySettings = !$('#profile-import-settings-row').hidden && $('#profile-import-settings').checked;
+    applyRequested = true;
+    // 적용하는 동안 창을 그대로 둬서 뒤의 화면(모드 켜기·끄기, 삭제, 설치)을 누를 수 없게 한다.
+    setDialogBusy(importDialog, true);
+    $('#profile-import-progress').hidden = false;
+
+    try {
+      const result = await unwrap(api.applyProfile(disableOthers, applySettings));
+      importDialog.close();
+      const disabled = result.disabled.length > 0 ? `, 끈 모드 ${result.disabled.length}개` : '';
+      const settings = result.settingsApplied ? ', Cafeteria 설정 적용' : '';
+      toast(`프로필을 적용했습니다. 새로 넣은 모드 ${result.installed.length}개, 이미 있던 모드 ${result.present}개${disabled}${settings}`, 'success');
+    } catch (error) {
+      importDialog.close();
+      showError(error);
+      // 성공했을 때는 메인 프로세스가 목록을 다시 그리게 알려 준다. 실패했을 때도 mods 폴더가 그대로인지 보여 준다.
+      refreshMods();
+    } finally {
+      setDialogBusy(importDialog, false);
+    }
+  });
+}
+
 /* ── 이벤트 연결 ───────────────────────────────── */
 
 function bindEvents() {
@@ -878,6 +1055,10 @@ function bindEvents() {
       if (state.repairing) {
         $('#setting-repair').textContent = `복구 중... ${Math.round(progress.fraction * 100)}%`;
       }
+    } else if (progress.scope === 'profile') {
+      // 안내 문구에는 프로필에 적힌 모드 이름이 들어 있다. textContent 로만 넣는다.
+      $('#profile-import-progress-text').textContent = progress.message;
+      $('#profile-import-progress-fill').style.width = `${Math.round(Math.min(1, Math.max(0, progress.fraction)) * 100)}%`;
     } else if (state.installButtons.has(progress.scope)) {
       state.installButtons.get(progress.scope).textContent = `${Math.round(progress.fraction * 100)}%`;
     }
@@ -909,6 +1090,7 @@ function bindEvents() {
   $('#mods-update-all').addEventListener('click', updateAllMods);
   $('#mods-add').addEventListener('click', () => unwrap(api.addModFiles()).then(reportAdded).catch(showError));
   $('#mods-open-folder').addEventListener('click', () => unwrap(api.openModsFolder()).catch(showError));
+  bindProfileEvents();
 
   const modsView = $('#view-mods');
   const overlay = $('#drop-overlay');

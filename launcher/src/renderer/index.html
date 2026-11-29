@@ -85,6 +85,8 @@
             <p class="muted">여기에 넣은 모드는 Cafeteria 프로필에서만 쓰입니다. jar 파일을 끌어다 놓아도 됩니다.</p>
           </div>
           <div class="actions">
+            <button id="profile-export" type="button" class="button">프로필 내보내기</button>
+            <button id="profile-import" type="button" class="button">프로필 가져오기</button>
             <button id="mods-check-updates" type="button" class="button">업데이트 확인</button>
             <button id="mods-open-folder" type="button" class="button">폴더 열기</button>
             <button id="mods-add" type="button" class="button primary">모드 파일 추가</button>
@@ -335,6 +337,45 @@
       </section>
     </main>
   </div>
+
+  <!-- 모드 프로필 내보내기 -->
+  <dialog id="profile-export-dialog" class="dialog" aria-labelledby="profile-export-title">
+    <form id="profile-export-form" class="dialog-body">
+      <div id="profile-export-title" class="dialog-title">프로필 내보내기</div>
+      <label class="dialog-field">
+        <span>프로필 이름</span>
+        <input id="profile-export-name" type="text" maxlength="60" value="내 모드 구성" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="dialog-check"><input id="profile-export-settings" type="checkbox" checked><span>Cafeteria 설정도 넣기</span></label>
+      <p class="muted">모드 사이트(Modrinth)에 없는 모드는 파일째로 들어갑니다. 다른 사람에게 줘도 되는 모드인지 확인하세요.</p>
+      <div class="dialog-actions">
+        <button id="profile-export-cancel" type="button" class="button">취소</button>
+        <button id="profile-export-confirm" type="submit" class="button primary">내보내기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 모드 프로필 가져오기: 고른 프로필의 요약을 보여 주고 적용할지 묻는다. 이름과 모드 목록은 app.js 가 채운다. -->
+  <dialog id="profile-import-dialog" class="dialog wide" aria-labelledby="profile-import-name">
+    <div class="dialog-body">
+      <div>
+        <div class="muted">프로필 가져오기</div>
+        <div id="profile-import-name" class="dialog-title"></div>
+      </div>
+      <div id="profile-import-mods" class="list dialog-list"></div>
+      <label class="dialog-check"><input id="profile-import-disable-others" type="checkbox" checked><span>프로필에 없는 내 모드는 끄기 (삭제하지 않습니다)</span></label>
+      <label id="profile-import-settings-row" class="dialog-check" hidden><input id="profile-import-settings" type="checkbox" checked><span>Cafeteria 설정도 적용 (기존 설정은 cafeteria.json.bak 으로 남깁니다)</span></label>
+      <div id="profile-import-warning" class="notice error" hidden><div>모드는 내 PC 에서 실행되는 프로그램입니다. 믿을 수 있는 사람이 준 프로필만 적용하세요.</div><div id="profile-import-warning-files" class="dialog-files"></div></div>
+      <div id="profile-import-progress" hidden>
+        <div id="profile-import-progress-text" class="muted"></div>
+        <div class="progress"><div id="profile-import-progress-fill" class="progress-fill"></div></div>
+      </div>
+      <div class="dialog-actions">
+        <button id="profile-import-cancel" type="button" class="button">취소</button>
+        <button id="profile-import-apply" type="button" class="button primary">적용</button>
+      </div>
+    </div>
+  </dialog>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <script src="app.js"></script>

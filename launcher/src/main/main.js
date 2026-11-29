@@ -21,6 +21,8 @@ const { ModManager, baseName } = require('./mods');
 const { isOfficialLauncherRunning, launchOfficialLauncher } = require('./official-launcher');
 const paths = require('./paths');
 const { playDirect, repairDirect } = require('./play-direct');
+const { PROFILE_EXTENSION } = require('./profile');
+const profileFlow = require('./profile-flow');
 const { SettingsStore } = require('./settings');
 const { UpdateManager, createAttemptStore } = require('./updater');
 const curseforge = require('./sources/curseforge');
@@ -125,10 +127,23 @@ function trackGame(child) {
 const isGameRunning = createGameRunningCheck({ gameDir, child: () => game });
 
 /**
+ * 모드 프로필 가져오기 흐름. 사용자가 가져오기 창에서 요약을 보고 있는 프로필의 경로와 지문을 기억한다 (화면에는 넘기지 않는다).
+ * 요약을 보고 있는 동안에는 런처가 업데이트를 설치하려고 스스로 다시 시작하지 않는다 (createUpdateManager 의 isBusy).
+ */
+const profileImport = profileFlow.createProfileImport({
+  modManager,
+  gameDir,
+  identifyFiles: modrinth.identifyFiles,
+  isGameRunning,
+  exclusive,
+  onProgress: (progress) => sendProgress('profile', progress),
+});
+
+/**
  * 자동 업데이트 관리자를 만든다. 설치 파일로 설치한 Windows 런처에서만 스스로 설치까지 하고,
  * 압축본으로 실행 중이면 새 버전이 있다는 것만 알려 준다.
- * 다 받은 업데이트는 자동 업데이트가 켜져 있고 런처가 하는 일이 없을 때(처리 중인 요청, 플레이 준비, 로그인, 켜져 있는 게임이 없고
- * 이번 실행에서 공식 런처를 띄운 적도 없을 때) 스스로 다시 시작해서 설치한다.
+ * 다 받은 업데이트는 자동 업데이트가 켜져 있고 런처가 하는 일이 없을 때(처리 중인 요청, 플레이 준비, 로그인, 켜져 있는 게임,
+ * 가져오기 창에서 요약을 보고 있는 프로필이 없고 이번 실행에서 공식 런처를 띄운 적도 없을 때) 스스로 다시 시작해서 설치한다.
  */
 function createUpdateManager() {
   const supported = app.isPackaged && process.platform === 'win32';
@@ -144,7 +159,7 @@ function createUpdateManager() {
       : '설치 파일로 설치한 Windows 런처에서만 자동 업데이트를 지원합니다.',
     onChange: (state) => send('update', state),
     autoInstall: () => settings.get('autoUpdate'),
-    isBusy: () => inFlight.active() > 0 || playing || loggingIn || game !== null || officialLaunched,
+    isBusy: () => inFlight.active() > 0 || playing || loggingIn || game !== null || officialLaunched || profileImport.isPending(),
     attempts: createAttemptStore(path.join(app.getPath('userData'), 'update-state.json')),
     log: (message, code) => console.error('[update]', message, code),
   });
@@ -654,6 +669,59 @@ function registerHandlers() {
       },
     }),
   );
+
+  // 순서와 검사는 profile-flow.js 에 있다. 여기서는 대화상자를 대고, 적용한 뒤 화면에 알린다.
+  handle('profile:export', (name, includeSettings) =>
+    profileFlow.exportFlow({
+      name,
+      includeSettings,
+      exclusive,
+      modManager: modManager(),
+      gameDir: gameDir(),
+      appVersion: app.getVersion(),
+      identifyFiles: modrinth.identifyFiles,
+      chooseFile: async (suggestedName) => {
+        const result = await dialog.showSaveDialog(window, {
+          title: '모드 프로필 내보내기',
+          defaultPath: suggestedName,
+          filters: [{ name: 'Cafeteria 프로필', extensions: [PROFILE_EXTENSION] }],
+        });
+
+        return result.canceled ? null : result.filePath;
+      },
+    }),
+  );
+
+  handle('profile:choose', () =>
+    profileImport.choose(async () => {
+      const result = await dialog.showOpenDialog(window, {
+        title: '가져올 프로필 파일 선택',
+        filters: [{ name: 'Cafeteria 프로필', extensions: [PROFILE_EXTENSION] }],
+        properties: ['openFile'],
+      });
+
+      return result.canceled ? null : result.filePaths[0];
+    }),
+  );
+
+  // 프로필을 적용하는 동안 다른 모드 작업(켜기·끄기, 삭제, 추가, 설치)이 끼어들면 안 된다. exclusive 는 플레이, 복구, 모드 업데이트만 막는다.
+  // 나머지는 화면이 막는다: 적용하는 동안 가져오기 창이 showModal() 로 떠 있어서 그 뒤의 화면을 누를 수 없다.
+  handle('profile:apply', async (disableOthers, applySettings) => {
+    const result = await profileImport.apply(disableOthers, applySettings);
+
+    // 모드 파일이 여럿 바뀌었다. 보관해 둔 업데이트 목록은 예전 파일 기준이므로 버리고, 런처를 켤 때처럼 다시 확인해 둔다.
+    setModUpdates({ updates: [], checked: 0, unknown: [], notes: [], checkedAt: null });
+
+    if (settings.get('modUpdateCheck')) {
+      refreshModUpdates().catch((error) => console.error('[mods:checkUpdates]', error.message));
+    }
+
+    send('mods-updated');
+    return result;
+  });
+
+  // 화면이 가져오기 창을 적용 없이 닫을 때 부른다.
+  handle('profile:cancel', () => profileImport.cancel());
 
   handle('account:login', async () => {
     if (loggingIn) {
