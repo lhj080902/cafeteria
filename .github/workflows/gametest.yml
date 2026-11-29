@@ -1,6 +1,7 @@
 # 모드 게임 테스트: 실제 게임을 가상 화면(xvfb)에 띄워서 모듈 동작을 검사한다.
 # 개발 환경(runClientGameTest)과 배포용 jar(runProductionClientGameTest)를 따로 돌리고,
 # 배포용 jar 는 미니맵 모드(Xaero's Minimap, World Map), 렌더링 모드(Sodium)와 함께도 한 번씩 더 돌린다.
+# 배포용 jar 를 id 가 fastpack 인 빈 모드와 함께도 한 번 돌려서, 독립 FastPack 모드가 있을 때 내장 FastPack 이 잠기는지 본다.
 # Linux 에서 소프트웨어 렌더링으로 돌리므로 Windows 전용 동작은 여기서 확인되지 않는다.
 name: 모드 게임 테스트
 
@@ -45,6 +46,12 @@ jobs:
             run_dir: productionClientGameTest
             extra_mods: sodium
             loaded_mod: "- sodium 0.6.13"
+          # 독립 FastPack 모드가 있으면 내장 FastPack 은 잠긴다. 그 모드와 id 만 같은 빈 모드를 만들어 함께 올리고 잠금 상태의 검사를 돈다.
+          - name: productionClientGameTest-fastpack-stub
+            task: runProductionClientGameTest
+            run_dir: productionClientGameTest
+            extra_mods: fastpack-stub
+            loaded_mod: "- fastpack 0.0.0"
     defaults:
       run:
         # bash 를 적어 줘야 pipefail 이 켜진다. 없으면 "gradlew | tee" 에서 gradlew 의 실패가 가려진다.
@@ -92,6 +99,12 @@ jobs:
           SUMS
           echo "EXTRA_MODS=-PextraMods=$PWD/sodium-fabric-0.6.13+mc1.21.4.jar" >> "$GITHUB_ENV"
 
+      - name: 함께 돌릴 모드 만들기 (id 가 fastpack 인 빈 모드)
+        if: matrix.extra_mods == 'fastpack-stub'
+        run: |
+          python3 tools/stub_mod.py fastpack "$RUNNER_TEMP/fastpack-stub.jar"
+          echo "EXTRA_MODS=-PextraMods=$RUNNER_TEMP/fastpack-stub.jar" >> "$GITHUB_ENV"
+
       - name: 게임 테스트
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -108,6 +121,12 @@ jobs:
         if: matrix.extra_mods
         run: |
           grep -qF -- "${{ matrix.loaded_mod }}" gametest-output.log
+
+      # 빈 모드가 올라갔는데도 잠기지 않아서 평소 검사가 돌고 통과로 끝나는 일을 막는다.
+      - name: FastPack 잠금 상태로 검사했는지 확인
+        if: matrix.extra_mods == 'fastpack-stub'
+        run: |
+          grep -q "CAFETERIA GAMETEST: FastPack 잠금 상태로 검사했습니다" gametest-output.log
 
       - name: 스크린샷과 로그 올리기
         if: always()
