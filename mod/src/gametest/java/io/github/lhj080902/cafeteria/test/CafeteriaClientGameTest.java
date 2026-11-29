@@ -21,6 +21,9 @@ import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.module.NoFogModule;
 import io.github.lhj080902.cafeteria.module.ScreenshotModule;
+import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
+import io.github.lhj080902.cafeteria.module.setting.ModeSetting;
+import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
 import io.github.lhj080902.cafeteria.module.setting.Setting;
 import io.github.lhj080902.cafeteria.render.HealthBarRenderer;
 import io.github.lhj080902.cafeteria.util.ScreenshotClipboard;
@@ -3675,6 +3678,27 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget("fastpack_no_such_setting") == null), "없는 설정의 위젯이 나옵니다");
 
+		// 스위치의 값을 바꾼 뒤에도 설명 툴팁이 남는다: 눌러서 켜고, 휠을 굴려서 다시 끈다.
+		// 바닐라의 이 버튼은 값이 바뀔 때마다 툴팁을 다시 정하므로, 화면을 연 직후에만 보면 사라지는 것을 놓친다.
+		String switchId = Modules.FASTPACK.reapplyOnDone.id();
+		boolean keptAfterClick = context.computeOnClient(minecraft -> {
+			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(switchId);
+			double x = widget.getX() + widget.getWidth() / 2.0;
+			double y = widget.getY() + widget.getHeight() / 2.0;
+			minecraft.screen.mouseClicked(x, y, 0);
+			minecraft.screen.mouseReleased(x, y, 0);
+			return widget.getTooltip() != null;
+		});
+		check(Modules.FASTPACK.reapplyOnDone.get(), "설정 화면에서 스위치를 눌렀는데 값이 바뀌지 않았습니다");
+		check(keptAfterClick, "스위치를 누른 뒤 설명 툴팁이 사라졌습니다");
+		boolean keptAfterScroll = context.computeOnClient(minecraft -> {
+			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(switchId);
+			minecraft.screen.mouseScrolled(widget.getX() + widget.getWidth() / 2.0, widget.getY() + widget.getHeight() / 2.0, 0, -1);
+			return widget.getTooltip() != null;
+		});
+		check(!Modules.FASTPACK.reapplyOnDone.get(), "설정 화면에서 스위치에 휠을 굴렸는데 값이 돌아오지 않았습니다");
+		check(keptAfterScroll, "스위치에 휠을 굴린 뒤 설명 툴팁이 사라졌습니다");
+
 		// 남겨 둔 팩이 없으므로 상태 줄은 "없음"이고, 정리 버튼을 눌러도 아무 일도 일어나지 않는다.
 		String status = context.computeOnClient(minecraft -> Modules.FASTPACK.status().getString());
 		String none = context.computeOnClient(minecraft -> Component.translatable("cafeteria.fastpack.kept_none").getString());
@@ -3692,6 +3716,37 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			return widget != null && widget.getTooltip() == null;
 		});
 		check(plain, "설명 번역이 없는 설정(줌 배율)의 위젯이 없거나 툴팁이 달려 있습니다");
+
+		// 선택지 버튼·슬라이더·색 버튼의 설명 툴팁도 값을 바꾼 뒤에 남는다.
+		// 설명 번역이 있는 그런 설정은 아직 없어서, 설명이 있는 설정의 id 를 빌린 임시 모듈(어디에도 등록되지 않는다)의 설정 화면으로 본다.
+		List<Setting<?>> described = Modules.FASTPACK.settings();
+		Module borrowed = new Module("gametest_tooltips", false) {
+			{
+				add(new ModeSetting(described.get(0).id(), "left", "left", "right"));
+				add(new NumberSetting(described.get(1).id(), 0.0, 0.0, 10.0, 1.0, ""));
+				add(new ColorSetting(described.get(2).id(), ColorSetting.PALETTE[0]));
+			}
+		};
+		context.setScreen(() -> new ModuleSettingsScreen(null, borrowed));
+
+		for (Setting<?> setting : borrowed.settings()) {
+			String kind = setting.getClass().getSimpleName();
+			String oldValue = setting.toJson().toString();
+			boolean[] tooltips = context.computeOnClient(minecraft -> {
+				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
+				boolean atOpen = widget.getTooltip() != null;
+				double x = widget.getX() + widget.getWidth() / 2.0;
+				double y = widget.getY() + widget.getHeight() / 2.0;
+				minecraft.screen.mouseClicked(x, y, 0);
+				minecraft.screen.mouseReleased(x, y, 0);
+				return new boolean[] {atOpen, widget.getTooltip() != null};
+			});
+			check(tooltips[0], kind + " 의 위젯에 설명 툴팁이 달리지 않았습니다");
+			check(!setting.toJson().toString().equals(oldValue), kind + " 의 위젯을 눌렀는데 값이 바뀌지 않았습니다: " + oldValue);
+			check(tooltips[1], kind + " 의 위젯을 누른 뒤 설명 툴팁이 사라졌습니다");
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 설정 화면 — 값을 바꾼 뒤에도 설명 툴팁이 남아 있습니다 (스위치 클릭·휠, 선택지 버튼, 슬라이더, 색 버튼)");
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
 	}
@@ -3995,6 +4050,40 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		check(near(Modules.ZOOM.factor.get(), 6.0), "깨진 설정 파일을 읽은 뒤 값이 바뀌었습니다");
+
+		// 설정 파일이 없는 지금은 load 가 아무 값도 바꾸지 않으므로 다른 스레드에서 불러 봐도 된다.
+		checkWaitsForConfigLock("ensureLoaded", ConfigManager::ensureLoaded);
+		checkWaitsForConfigLock("load", ConfigManager::load);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 설정 읽기 잠금 — 다른 스레드의 ensureLoaded·load 가 기다렸다가 끝났습니다");
+	}
+
+	/**
+	 * 한 스레드가 설정을 읽는 동안 다른 스레드의 load·ensureLoaded 가 그 읽기가 끝날 때까지 기다리는지 본다 (덜 읽힌 값을 보지 않게).
+	 * 읽는 쪽이 잡는 ConfigManager 클래스 잠금을 테스트가 대신 잡고서, 다른 스레드의 호출이 그 앞에서 막혀 있다가 잠금을 놓으면 끝나는지 확인한다.
+	 */
+	private static void checkWaitsForConfigLock(String name, Runnable call) {
+		Thread caller = new Thread(call, "cafeteria-gametest-config-" + name);
+		caller.setDaemon(true);
+
+		try {
+			synchronized (ConfigManager.class) {
+				caller.start();
+				long deadline = System.nanoTime() + 2_000_000_000L;
+
+				// 잠금을 잡지 않는 호출이면 곧바로 끝나서 스레드가 죽고, 잡는 호출이면 잠금 앞에서 막힌다.
+				while (caller.isAlive() && caller.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
+					Thread.sleep(5);
+				}
+
+				check(caller.getState() == Thread.State.BLOCKED, "설정을 읽는 잠금이 잡혀 있는데 ConfigManager." + name + " 가 기다리지 않았습니다: " + caller.getState());
+			}
+
+			caller.join(5000);
+		} catch (InterruptedException e) {
+			throw new AssertionError("ConfigManager." + name + " 의 잠금 검사를 기다리다가 끊겼습니다", e);
+		}
+
+		check(!caller.isAlive(), "잠금을 놓았는데 ConfigManager." + name + " 가 끝나지 않았습니다");
 	}
 
 	private static double zoomFactor(ClientGameTestContext context) {

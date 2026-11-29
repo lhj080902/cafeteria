@@ -53,14 +53,10 @@ public class ModuleSettingsScreen extends Screen {
 
 		for (int i = 0; i < settings.size(); i++) {
 			Setting<?> setting = settings.get(i);
-			AbstractWidget widget = createWidget(setting, left + i % columns * (WIDGET_WIDTH + GAP), TOP + i / columns * ROW);
 			// 설명 번역이 있는 설정은 마우스를 올리면 설명이 뜬다.
 			String description = "cafeteria.setting." + setting.id() + ".desc";
-
-			if (I18n.exists(description)) {
-				widget.setTooltip(Tooltip.create(Component.translatable(description)));
-			}
-
+			Tooltip tooltip = I18n.exists(description) ? Tooltip.create(Component.translatable(description)) : null;
+			AbstractWidget widget = createWidget(setting, left + i % columns * (WIDGET_WIDTH + GAP), TOP + i / columns * ROW, tooltip);
 			settingWidgets.put(setting.id(), widget);
 			addRenderableWidget(widget);
 		}
@@ -90,24 +86,36 @@ public class ModuleSettingsScreen extends Screen {
 			.bounds(width / 2 + GAP / 2, buttonY, 100, 20).build());
 	}
 
-	private AbstractWidget createWidget(Setting<?> setting, int x, int y) {
+	/**
+	 * 설정 종류에 맞는 위젯을 만든다. tooltip 은 그 설정의 설명이고 없으면 null 이다.
+	 * 바닐라 CycleButton 은 값이 바뀔 때마다 툴팁을 만들 때 받은 함수로 다시 정한다. 그래서 켜고 끄는 버튼과 선택지 버튼의 설명은
+	 * setTooltip 이 아니라 그 함수로 넘긴다 (setTooltip 으로 달면 처음 누르는 순간 사라진다).
+	 */
+	private AbstractWidget createWidget(Setting<?> setting, int x, int y, Tooltip tooltip) {
 		if (setting instanceof BooleanSetting toggle) {
-			return CycleButton.onOffBuilder(toggle.get()).create(x, y, WIDGET_WIDTH, 20, setting.label(), (button, value) -> toggle.set(value));
+			return CycleButton.onOffBuilder(toggle.get())
+				.withTooltip(value -> tooltip)
+				.create(x, y, WIDGET_WIDTH, 20, setting.label(), (button, value) -> toggle.set(value));
 		}
 
 		if (setting instanceof ModeSetting mode) {
 			return CycleButton.<String>builder(value -> Component.translatable("cafeteria.mode." + value))
 				.withValues(mode.options())
 				.withInitialValue(mode.get())
+				.withTooltip(value -> tooltip)
 				.create(x, y, WIDGET_WIDTH, 20, setting.label(), (button, value) -> mode.set(value));
 		}
 
 		if (setting instanceof NumberSetting number) {
-			return new NumberSlider(x, y, number);
+			NumberSlider slider = new NumberSlider(x, y, number);
+			slider.setTooltip(tooltip);
+			return slider;
 		}
 
 		if (setting instanceof ColorSetting color) {
-			return new ColorButton(x, y, color);
+			ColorButton button = new ColorButton(x, y, color);
+			button.setTooltip(tooltip);
+			return button;
 		}
 
 		throw new IllegalStateException("위젯이 없는 설정 종류: " + setting.getClass().getName());

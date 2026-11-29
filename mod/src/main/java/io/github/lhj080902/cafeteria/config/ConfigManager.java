@@ -19,8 +19,8 @@ import java.nio.file.StandardCopyOption;
 /** 모듈 켜짐 상태와 설정을 config/cafeteria.json 에 저장하고 불러온다. */
 public final class ConfigManager {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-	/** load() 를 한 번이라도 불렀는지. 게임 스레드가 아닌 곳에서도 물을 수 있어 volatile 로 둔다. */
-	private static volatile boolean loaded;
+	/** load() 를 한 번이라도 시작했는지. load 와 ensureLoaded 가 잡는 잠금(이 클래스) 안에서만 읽고 쓴다. */
+	private static boolean loaded;
 
 	private ConfigManager() {
 	}
@@ -32,15 +32,21 @@ public final class ConfigManager {
 	/**
 	 * 아직 설정을 읽은 적이 없으면 읽는다.
 	 * Fabric 진입점보다 먼저 도는 코드(게임이 켜지는 도중에 만들어지는 바닐라 객체에 붙인 믹스인)가 설정을 봐야 할 때 쓴다.
+	 * load 와 같은 잠금을 잡는다: 다른 스레드가 설정을 읽고 있으면 그 읽기가 끝날 때까지 기다렸다가 돌아오므로 덜 읽힌 값을 보지 않는다.
+	 * 읽고 있는 스레드가 그 도중에 스스로 부른 경우에는 기다리지 않고 바로 돌아온다 (다시 읽지도 않는다).
 	 */
-	public static void ensureLoaded() {
+	public static synchronized void ensureLoaded() {
 		if (!loaded) {
 			load();
 		}
 	}
 
-	/** 불릴 때마다 설정 파일을 다시 읽는다. */
-	public static void load() {
+	/**
+	 * 불릴 때마다 설정 파일을 다시 읽는다. 한 번에 한 스레드만 읽고, 그동안 다른 스레드의 load·ensureLoaded 는 기다린다.
+	 * 보장은 거기까지다: 모듈의 켜짐과 설정 값을 꺼내 보는 쪽은 잠금 없이 읽으므로, ensureLoaded 가 돌아온 뒤에 다른 스레드가 다시 읽기 시작하면 바뀌는 도중의 값을 볼 수 있다.
+	 */
+	public static synchronized void load() {
+		// 먼저 표시해 둔다. 읽는 도중에 같은 스레드가 ensureLoaded 를 불러도 다시 읽지 않게.
 		loaded = true;
 		Path file = file();
 
