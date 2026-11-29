@@ -1,6 +1,7 @@
 package io.github.lhj080902.cafeteria.module;
 
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
+import io.github.lhj080902.cafeteria.fastpack.FastPackState;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -68,12 +69,14 @@ public class FastPackModule extends Module {
 		lastRestart = restartNow;
 	}
 
-	/** "서버 재접속 때 유지"가 꺼졌다 (모듈을 끈 것도 포함). 남겨 둔 팩이 있으면 내린다. */
+	/** "서버 재접속 때 유지"가 꺼졌다 (모듈을 끈 것도 포함). 남겨 둔 팩이 있으면 내리고, 다음에 게임을 켤 때 미리 불러올 기록도 지운다. */
 	protected void onRejoinOff() {
 		FastPack.dropKeptNow();
+		FastPackState.clear();
 	}
 
-	/** "서버 재접속 때 유지"는 켜진 채로 "게임을 다시 켜도 유지"만 꺼졌다. */
+	/** "서버 재접속 때 유지"는 켜진 채로 "게임을 다시 켜도 유지"만 꺼졌다. 다음에 게임을 켤 때 미리 불러올 기록을 지운다. */
 	protected void onRestartOff() {
+		FastPackState.clear();
 	}
 }

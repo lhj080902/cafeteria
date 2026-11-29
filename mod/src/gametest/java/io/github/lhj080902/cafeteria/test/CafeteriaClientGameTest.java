@@ -6,6 +6,7 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
+import io.github.lhj080902.cafeteria.fastpack.FastPackState;
 import io.github.lhj080902.cafeteria.fastpack.PackKeeper;
 import io.github.lhj080902.cafeteria.gui.CafeteriaScreen;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
@@ -44,6 +45,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
 import net.minecraft.client.player.RemotePlayer;
@@ -169,6 +171,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				testFastPackLocked(context, input);
 			} else {
 				testFastPack(context, input);
+				testFastPackState(context);
 			}
 
 			testConfig(context);
@@ -3634,8 +3637,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return reloads;
 	}
 
-	/** 리소스팩 화면을 연다. 완료를 눌렀을 때의 처리는 바닐라의 설정 화면이 넘기는 것과 같다 (고른 팩을 적용하고 화면을 닫는다). */
-	private static void openPackScreen(ClientGameTestContext context) {
+	/** 리소스팩 화면을 연다. 완료를 눌렀을 때의 처리는 바닐라의 설정 화면이 넘기는 것과 같다 (고른 팩을 적용하고 화면을 닫는다). ServerResourcePackTest 도 쓴다. */
+	static void openPackScreen(ClientGameTestContext context) {
 		context.runOnClient(minecraft -> minecraft.setScreen(new PackSelectionScreen(minecraft.getResourcePackRepository(), repository -> {
 			minecraft.options.updateResourcePacks(repository);
 			minecraft.setScreen(null);
@@ -3643,20 +3646,23 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitForScreen(PackSelectionScreen.class);
 	}
 
-	/** 열려 있는 리소스팩 화면의 완료를 누른다. 리소스를 다시 읽기 시작했으면 끝날 때까지 기다린다. */
-	private static void clickDoneOnPackScreen(ClientGameTestContext context) {
+	/**
+	 * 열려 있는 리소스팩 화면의 완료를 누른다. 리소스를 다시 읽기 시작했으면 끝날 때까지 기다린다.
+	 * 월드 안에서는 화면이 닫히고, 월드 밖에서는 바닐라가 타이틀 화면으로 돌려보낸다. ServerResourcePackTest 도 쓴다.
+	 */
+	static void clickDoneOnPackScreen(ClientGameTestContext context) {
 		context.clickScreenButton("gui.done");
 		context.waitTicks(20);
 		context.waitFor(minecraft -> minecraft.getOverlay() == null, 2400);
 		context.waitTicks(5);
-		check(context.computeOnClient(minecraft -> minecraft.screen == null), "완료를 눌렀는데 리소스팩 화면이 닫히지 않았습니다");
+		check(context.computeOnClient(minecraft -> minecraft.level == null ? minecraft.screen instanceof TitleScreen : minecraft.screen == null), "완료를 눌렀는데 리소스팩 화면이 닫히지 않았습니다");
 	}
 
 	/**
 	 * 바닐라가 완료에서 비교하는 두 목록: 설정에 저장해 둔 팩 목록과, 지금 선택된 팩 중 자리가 고정되지 않은 것.
-	 * 둘이 다르면 바닐라는 리소스를 다시 읽는다.
+	 * 둘이 다르면 바닐라는 리소스를 다시 읽는다. ServerResourcePackTest 도 쓴다.
 	 */
-	private static List<List<String>> packListsVanillaCompares(ClientGameTestContext context) {
+	static List<List<String>> packListsVanillaCompares(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> List.of(
 			List.copyOf(minecraft.options.resourcePacks),
 			minecraft.getResourcePackRepository().getSelectedPacks().stream().filter(pack -> !pack.isFixedPosition()).map(Pack::getId).toList()));
@@ -3892,6 +3898,67 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		List<String> capped = chatMessages(context);
 		check(capped.size() == 20 && capped.get(0).endsWith("밀린 알림 25번") && capped.get(19).endsWith("밀린 알림 6번"), "한꺼번에 밀린 알림이 최근 20개만 나오지 않았습니다: " + capped);
 		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+	}
+
+	/**
+	 * FastPack 의 "마지막 서버 팩" 기록 파일과, 미리 불러오다 게임이 죽는 일이 되풀이되지 않게 막는 표지 파일.
+	 * 실행 폴더 아래에 만든 임시 폴더에서만 읽고 쓴다. 설정 폴더에 있는 진짜 기록은 건드리지 않는다.
+	 */
+	private static void testFastPackState(ClientGameTestContext context) {
+		Path dir = context.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("cafeteria-test-fastpack-state").toAbsolutePath().normalize());
+		Path record = dir.resolve("fastpack-lastpack.properties");
+		Path marker = dir.resolve("cafeteria-fastpack-loading");
+		Path realRecord = FabricLoader.getInstance().getConfigDir().resolve("fastpack-lastpack.properties");
+		Path realMarker = FabricLoader.getInstance().getConfigDir().resolve("cafeteria-fastpack-loading");
+		// 주소의 ':' 는 기록 파일 형식에서 따로 적어야 하는 글자다. 그런 글자와 빈칸이 든 경로가 그대로 되돌아오는지도 본다.
+		FastPackState.Saved saved = new FastPackState.Saved("pack.example.org:25565", List.of(
+			new FastPackState.Entry(UUID.fromString("0e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b"), dir.resolve("downloads").resolve("pack-one")),
+			new FastPackState.Entry(UUID.fromString("5b4a3f2e-1d0c-4b9a-8f6e-5d4c3b2a1f0e"), dir.resolve("downloads").resolve("pack two"))));
+
+		try {
+			byte[] realRecordBefore = Files.exists(realRecord) ? Files.readAllBytes(realRecord) : null;
+			boolean realMarkerBefore = Files.exists(realMarker);
+			Files.createDirectories(dir);
+			// 지난 실행이 도중에 실패해서 남긴 것이 있으면 치우고 시작한다.
+			Files.deleteIfExists(record);
+			Files.deleteIfExists(marker);
+
+			// 기록이 없을 때: 돌려줄 것이 없고 표지도 만들지 않는다.
+			check(FastPackState.load(dir) == null, "기록이 없는데 마지막 서버 팩을 돌려줍니다");
+			check(!Files.exists(marker), "기록이 없는데 미리 불러오기 표지를 만들었습니다");
+
+			// 저장한 것을 그대로 돌려주고, 돌려주면서 표지를 남긴다. 게임이 다 켜지면 표지를 지운다 (기록은 그대로).
+			FastPackState.save(dir, saved);
+			check(Files.isRegularFile(record), "저장했는데 기록 파일이 없습니다: " + record);
+			FastPackState.Saved loaded = FastPackState.load(dir);
+			check(saved.equals(loaded), "저장한 마지막 서버 팩과 불러온 것이 다릅니다: 저장 " + saved + ", 불러옴 " + loaded);
+			check(Files.exists(marker), "기록을 돌려줬는데 미리 불러오기 표지가 없습니다");
+			FastPackState.startupFinished(dir);
+			check(!Files.exists(marker), "게임이 다 켜졌다고 알렸는데 표지가 남아 있습니다");
+			check(Files.isRegularFile(record), "게임이 다 켜졌다고 알렸더니 기록 파일까지 지워졌습니다");
+
+			// 표지가 남은 채로(지난번에 미리 불러오다 게임이 끝까지 켜지지 못했다) 다시 읽으면: 돌려주지 않고 기록과 표지를 둘 다 지운다.
+			check(saved.equals(FastPackState.load(dir)) && Files.exists(marker), "두 번째로 읽을 때 기록을 돌려주지 않았거나 표지를 남기지 않았습니다");
+			check(FastPackState.load(dir) == null, "표지가 남아 있는데 마지막 서버 팩을 돌려줍니다 (게임이 켜지다 죽는 일이 되풀이됩니다)");
+			check(!Files.exists(record) && !Files.exists(marker), "표지가 남아 있던 뒤에 기록이나 표지가 지워지지 않았습니다: 기록 " + Files.exists(record) + ", 표지 " + Files.exists(marker));
+			check(FastPackState.load(dir) == null && !Files.exists(marker), "기록을 지운 다음에도 무언가를 돌려주거나 표지를 만듭니다");
+
+			// 지우기는 기록을 지운다. 지울 것이 없어도 문제없다.
+			FastPackState.save(dir, saved);
+			check(Files.isRegularFile(record), "다시 저장했는데 기록 파일이 없습니다");
+			FastPackState.clear(dir);
+			check(!Files.exists(record), "지웠는데 기록 파일이 남아 있습니다");
+			FastPackState.clear(dir);
+			FastPackState.startupFinished(dir);
+
+			Files.delete(dir);
+			byte[] realRecordAfter = Files.exists(realRecord) ? Files.readAllBytes(realRecord) : null;
+			check(Arrays.equals(realRecordBefore, realRecordAfter) && Files.exists(realMarker) == realMarkerBefore, "임시 폴더로 한 검사가 설정 폴더의 진짜 기록이나 표지를 건드렸습니다");
+		} catch (java.io.IOException e) {
+			throw new AssertionError("FastPack 기록 검사에 쓸 임시 폴더를 다룰 수 없습니다: " + dir, e);
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: FastPack 기록 — 저장·불러오기·지우기와 미리 불러오기 표지를 임시 폴더에서 확인했습니다");
 	}
 
 	/**

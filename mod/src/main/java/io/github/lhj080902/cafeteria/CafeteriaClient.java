@@ -111,6 +111,7 @@ public class CafeteriaClient implements ClientModInitializer {
 		}
 
 		CombatTracker.tick(minecraft);
+		FastPack.afterStartup(minecraft);
 		FastPack.flushNotices(minecraft);
 	}
 }

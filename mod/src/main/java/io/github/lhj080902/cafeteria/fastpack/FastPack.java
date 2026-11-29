@@ -33,6 +33,8 @@ public final class FastPack {
 	/** 아직 채팅에 내보내지 못한 알림. 리소스팩을 받는 스레드에서도 넣을 수 있어 이 큐를 잠그고 쓴다. */
 	private static final Deque<Notice> NOTICES = new ArrayDeque<>();
 	private static volatile PackKeeper keeper;
+	/** 게임이 처음으로 다 켜진 것을 이미 알렸는지 (afterStartup). 게임 스레드에서만 읽고 쓴다. */
+	private static boolean startupFinished;
 
 	private FastPack() {
 	}
@@ -117,7 +119,20 @@ public final class FastPack {
 		}
 	}
 
-	/** 남겨 둔 팩을 다루는 쪽. 아직 연결되지 않았으면 null. */
+	/**
+	 * 틱마다 부른다. 게임이 처음으로 다 켜졌을 때(첫 리소스 읽기가 끝나 로딩 화면이 걷힌 첫 틱) 한 번, 미리 불러오기 표지를 지운다.
+	 * 지난번 서버 팩을 미리 불러온 채로 게임이 끝까지 켜졌다는 뜻이다 (FastPackState). 잠겨 있으면 아무것도 하지 않는다.
+	 */
+	public static void afterStartup(Minecraft minecraft) {
+		if (STANDALONE_PRESENT || startupFinished || minecraft.getOverlay() != null) {
+			return;
+		}
+
+		startupFinished = true;
+		FastPackState.startupFinished();
+	}
+
+	/** 남겨 둔 팩을 다루는 쪽. 잠겨 있거나 아직 연결되지 않았으면 null. */
 	public static PackKeeper keeper() {
 		return keeper;
 	}

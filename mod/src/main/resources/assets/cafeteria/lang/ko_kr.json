@@ -162,6 +162,9 @@
 	"cafeteria.action.fastpack_cleanup": "남겨 둔 팩 지금 정리",
 	"cafeteria.fastpack.kept": "남겨 둔 팩: %s",
 	"cafeteria.fastpack.kept_none": "남겨 둔 팩: 없음",
+	"cafeteria.fastpack.notice.same_pack": "같은 리소스팩이 이미 적용돼 있어 다시 적용하지 않았습니다",
+	"cafeteria.fastpack.notice.other_server": "다른 서버라서 남겨 둔 리소스팩을 정리했습니다 (%s → %s)",
+	"cafeteria.fastpack.notice.parallel": "리소스팩을 %s개 연결로 나눠 받았습니다 (%s MB, %s초)",
 	"cafeteria.locked.fastpack": "FastPack 모드가 있어 잠김",
 	"cafeteria.locked.fastpack.desc": "FastPack 모드가 따로 설치돼 있어 내장 기능은 쓰지 않습니다. 그 모드를 빼면 켤 수 있습니다."
 }
