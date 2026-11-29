@@ -423,10 +423,14 @@ async function swapMods({ items, existing, modsDir, temporary, disableOthers, jo
     changes.installed.push(item.target);
   }
 
-  // 이미 있는 프로필 모드와 모드 id 가 같은, 프로필에 없는 켜진 파일. 한 모드 id 에 켜진 파일이 둘이면 게임이 어느 쪽을 쓸지 알 수 없다.
-  // 같은 모드의 다른 버전일 뿐이므로 지우지 않고 끈다 (disableOthers 와 상관없이).
+  // 이미 있는 프로필 모드와 겹치는 다른 켜진 파일: 모드 id 가 같은 파일(같은 모드의 다른 버전)과, 내용이 똑같은 두 번째 파일.
+  // 한 모드에 켜진 파일이 둘이면 게임이 어느 쪽을 쓸지 알 수 없으므로 프로필이 쓰는 파일 하나만 남긴다.
+  // 지우지 않고 끈다 (disableOthers 와 상관없이).
+  const kept = new Set(items.map((item) => item.present).filter(Boolean));
   const presentModIds = new Set(items.filter((item) => item.present).map((item) => item.modId).filter(Boolean));
-  const rivals = existing.filter((file) => file.enabled && !moved.has(file) && !profileHashes.has(file.sha1) && presentModIds.has(file.modId));
+  const rivals = existing.filter(
+    (file) => file.enabled && !moved.has(file) && !kept.has(file) && (profileHashes.has(file.sha1) || presentModIds.has(file.modId)),
+  );
   // 끌 파일이 프로필 모드를 켤 이름을 쓰고 있으면 임시 폴더에 잠깐 두었다가, 그 모드를 켠 뒤에 끈 이름으로 돌려놓는다.
   const parked = new Map();
 
@@ -517,8 +521,10 @@ async function applyProfile({
   const existing = await scanMods(modManager);
   const items = profile.mods.map((mod) => {
     const same = existing.filter((file) => file.sha1 === mod.sha1);
-    // 같은 내용의 파일이 여럿이면 켜져 있는 것을 쓴다.
-    const present = same.find((file) => file.enabled) || same[0] || null;
+    const enabled = same.filter((file) => file.enabled);
+    // 같은 내용의 파일이 여럿이면 켜져 있는 것을 쓰고, 켜진 것도 여럿이면 프로필에 적힌 이름의 파일을 쓴다.
+    // 켜져 있는 나머지는 swapMods 가 끈다.
+    const present = enabled.find((file) => sameName(file.fileName, mod.fileName)) || enabled[0] || same[0] || null;
 
     return { mod, present, modId: present ? present.modId : undefined };
   });
@@ -558,7 +564,11 @@ async function applyProfile({
       } catch {
         // 옮겨 둔 원래 파일이 임시 폴더에 남아 있으므로 지우지 않고, 어디 있는지 알려 준다.
         keepTemporary = true;
-        throw new LauncherError('PROFILE_ROLLBACK_FAILED', `모드 파일을 바꾸다 멈췄고 되돌리지 못했습니다. mods 폴더의 ${path.basename(temporary)} 안에 원래 파일이 있습니다.`);
+        throw new LauncherError(
+          'PROFILE_ROLLBACK_FAILED',
+          `모드 파일을 바꾸다 멈췄고 되돌리지 못했습니다. mods 폴더의 ${path.basename(temporary)} 안에 원래 파일이 있습니다.`,
+          { cause: error.code },
+        );
       }
 
       throw IN_USE_CODES.includes(error.code)

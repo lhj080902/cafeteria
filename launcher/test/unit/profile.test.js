@@ -264,8 +264,8 @@ function renameZipEntry(buffer, from, to) {
   assert.equal(count, 2, '로컬 머리와 중앙 머리에 한 번씩 있어야 한다');
 }
 
-/** zip 항목 하나의 로컬 머리와 중앙 머리에 적힌 "풀린 크기"를 고친다 (주석이 없는 zip). */
-function patchUncompressedSize(buffer, entryName, size) {
+/** zip 항목 하나의 중앙 머리가 시작하는 자리 (주석이 없는 zip). */
+function centralHeaderOf(buffer, entryName) {
   const end = buffer.length - 22;
   const count = buffer.readUInt16LE(end + 10);
   let position = buffer.readUInt32LE(end + 16);
@@ -274,15 +274,28 @@ function patchUncompressedSize(buffer, entryName, size) {
     const nameLength = buffer.readUInt16LE(position + 28);
 
     if (buffer.toString('utf8', position + 46, position + 46 + nameLength) === entryName) {
-      buffer.writeUInt32LE(size, position + 24);
-      buffer.writeUInt32LE(size, buffer.readUInt32LE(position + 42) + 22);
-      return;
+      return position;
     }
 
     position += 46 + nameLength + buffer.readUInt16LE(position + 30) + buffer.readUInt16LE(position + 32);
   }
 
   throw new Error(`zip 에 ${entryName} 항목이 없다`);
+}
+
+/** zip 항목 하나의 로컬 머리와 중앙 머리에 적힌 "풀린 크기"를 고친다. */
+function patchUncompressedSize(buffer, entryName, size) {
+  const position = centralHeaderOf(buffer, entryName);
+  buffer.writeUInt32LE(size, position + 24);
+  buffer.writeUInt32LE(size, buffer.readUInt32LE(position + 42) + 22);
+}
+
+/** zip 항목 하나의 로컬 머리와 중앙 머리에 적힌 CRC 를 틀린 값으로 고친다. */
+function corruptCrc(buffer, entryName) {
+  const position = centralHeaderOf(buffer, entryName);
+  const wrong = (buffer.readUInt32LE(position + 16) ^ 0xffffffff) >>> 0;
+  buffer.writeUInt32LE(wrong, position + 16);
+  buffer.writeUInt32LE(wrong, buffer.readUInt32LE(position + 42) + 14);
 }
 
 /**
@@ -749,6 +762,9 @@ test('악성 프로필을 거절한다', async (t) => {
   // 다른 Minecraft 버전용이면 그 버전을 알려 준다.
   craftProfile(filePath, { manifest: { minecraft: '1.20.1' } });
   await assert.rejects(inspectProfile({ filePath, modManager: receiver.manager }), errorWith('BAD_PROFILE', { include: ['1.20.1'] }));
+  // 적힌 버전을 안내문에 넣을 때도 제어 문자는 뺀다.
+  craftProfile(filePath, { manifest: { minecraft: '1.20\n\u0000.1' } });
+  await assert.rejects(inspectProfile({ filePath, modManager: receiver.manager }), errorWith('BAD_PROFILE', { include: ['Minecraft 1.20.1 용'], exclude: ['\n', '\u0000'] }));
 
   // 쓸 수 없는 파일 이름은 어느 것인지 알려 주되, 줄바꿈 같은 제어 문자는 빼고 255자에서 자른다.
   craftProfile(filePath, { mods: [listed({ fileName: 'evil\n\u0000name.jar' })] });
@@ -802,6 +818,16 @@ test('너무 큰 프로필 파일은 메모리에 올리지 않는다', async (t
 
   await inspectProfile({ filePath, modManager: receiver.manager });
   assert.equal(readsOfProfile(), 1, '읽을 수 있는 크기면 한 번만 읽는다');
+
+  // 크기를 본 뒤에 파일이 커졌으면 읽은 바이트 수로 거절한다.
+  const content = fs.readFileSync(filePath);
+  readFile.mock.mockImplementationOnce(async () => Buffer.concat([content, Buffer.alloc(1)]));
+  await assert.rejects(
+    inspectProfile({ filePath, modManager: receiver.manager, limits: { ...LIMITS, fileBytes: content.length } }),
+    errorWith('BAD_PROFILE', { include: ['프로필 파일이 너무 큽니다'] }),
+  );
+  // 한도와 꼭 같은 크기는 읽는다.
+  assert.deepEqual((await inspectProfile({ filePath, modManager: receiver.manager, limits: { ...LIMITS, fileBytes: content.length } })).mods, []);
 });
 
 test('항목이 아주 많거나 폴더가 아주 깊은 zip 은 읽지 않는다', async (t) => {
@@ -829,6 +855,14 @@ test('항목이 아주 많거나 폴더가 아주 깊은 zip 은 읽지 않는�
   assert.deepEqual((await inspect()).mods, []);
 
   craftProfile(filePath, { entries: deep(9) });
+  await assert.rejects(inspect(), { code: 'BAD_PROFILE' });
+  await assertRefused(receiver, apply, { code: 'BAD_PROFILE' });
+
+  // 읽지 않는 항목이라도 이름은 jar 의 항목 이름과 같은 길이까지만 된다.
+  craftProfile(filePath, { entries: { ['n'.repeat(LIMITS.jarNameLength)]: '읽지 않는 항목' } });
+  assert.deepEqual((await inspect()).mods, []);
+
+  craftProfile(filePath, { entries: { ['n'.repeat(LIMITS.jarNameLength + 1)]: '읽지 않는 항목' } });
   await assert.rejects(inspect(), { code: 'BAD_PROFILE' });
   await assertRefused(receiver, apply, { code: 'BAD_PROFILE' });
 });
@@ -1073,6 +1107,8 @@ test('되돌리기도 실패하면 원래 파일이 있는 곳을 알려 준다'
   );
 
   assert.equal(error.code, 'PROFILE_ROLLBACK_FAILED');
+  // 바꾸다 멈춘 원래 까닭도 남긴다.
+  assert.deepEqual(error.details, { cause: 'EBUSY' });
   const [temporary] = fs.readdirSync(receiver.modsDir).filter((name) => name.startsWith(TEMP_PREFIX));
   assert.ok(temporary, '임시 폴더가 남아 있어야 한다');
   assert.ok(error.message.includes(temporary), error.message);
@@ -1434,6 +1470,138 @@ test('jar 를 여는 한도는 그 값까지 받는다', async (t) => {
   // 꼭 맞는 jar 는 받고, 모드 id 도 읽어 낸다 (같은 모드의 예전 버전이 바뀐다).
   const result = await apply(receiver, jarOf([longest, 'd/x', 'q']));
   assert.deepEqual(result, { installed: ['edge-1.0.jar'], present: 0, replaced: ['edge-0.9.jar → edge-1.0.jar'], disabled: [], settingsApplied: false });
+});
+
+test('파일째 든 모드의 크기 합이 너무 크면 거절한다', async (t) => {
+  // 압축이 잘 되는 내용으로 꾸미면 작은 프로필이 아주 크게 풀린다. 프로필 파일의 크기 한도만으로는 막지 못한다.
+  const stash = tempDir(t);
+  const filePath = path.join(stash, `받은 프로필.${PROFILE_EXTENSION}`);
+  const remote = makeJar(path.join(stash, 'remote-1.0.jar'), { id: 'remote', name: 'Remote', version: '1.0' });
+  const site = fakeModrinth();
+  site.add(remote);
+  craftProfile(filePath, {
+    mods: [
+      { data: Buffer.alloc(20000, 'a'), fileName: 'one.jar' },
+      { data: Buffer.alloc(30000, 'b'), fileName: 'two.jar' },
+      // 사이트에서 받을 모드의 크기는 이 합에 넣지 않는다.
+      { jar: remote, kind: 'modrinth' },
+    ],
+  });
+  assert.ok(sizeOf(filePath) < 5000, '프로필 파일 자체는 한도보다 훨씬 작다');
+
+  const receiver = receiverWorld(t);
+  const options = (fileBytes) => ({
+    filePath,
+    modManager: receiver.manager,
+    gameDir: receiver.gameDir,
+    identifyFiles: site.identifyFiles,
+    download: site.download,
+    limits: { ...LIMITS, fileBytes },
+  });
+
+  // 1바이트 넘으면 거절한다.
+  await assert.rejects(inspectProfile(options(49999)), errorWith('BAD_PROFILE', { include: ['파일째'] }));
+  await assertRefused(receiver, () => applyProfile(options(49999)), errorWith('BAD_PROFILE', { include: ['파일째'] }));
+  assert.deepEqual(site.lookups, []);
+
+  // 합이 한도와 꼭 같으면 받아들인다.
+  assert.equal((await inspectProfile(options(50000))).mods.length, 3);
+  assert.deepEqual((await applyProfile(options(50000))).installed.sort(), ['one.jar', 'remote-1.0.jar', 'two.jar']);
+});
+
+test('런처는 못 읽고 게임은 읽는 jar 를 받지 않는다', async (t) => {
+  // 런처가 읽지 못한 jar 를 "모드 id 가 없는 파일"로 치면, 게임(Java)은 읽을 수 있는 jar 가 쓰면 안 되는 모드 id 검사를 빠져나간다.
+  const filePath = path.join(tempDir(t), `받은 프로필.${PROFILE_EXTENSION}`);
+  const metadata = JSON.stringify({ schemaVersion: 1, id: 'cafeteria', name: 'Cafeteria Client', version: '9.9.9' });
+
+  const jarOf = (entries) => {
+    const zip = new AdmZip();
+
+    for (const [name, content] of Object.entries(entries)) {
+      zip.addFile(name, Buffer.from(content));
+    }
+
+    return zip.toBuffer();
+  };
+
+  const wrongCrc = jarOf({ 'fabric.mod.json': metadata });
+  corruptCrc(wrongCrc, 'fabric.mod.json');
+  const twoEntries = jarOf({ 'fabric.mod.json': metadata, 'fabric.mod.jsoX': '{}' });
+  renameZipEntry(twoEntries, 'fabric.mod.jsoX', 'fabric.mod.json');
+
+  const jars = {
+    'fabric.mod.json 의 CRC 가 틀림': wrongCrc,
+    '같은 이름의 항목이 둘': twoEntries,
+    // 게임은 닫는 중괄호까지만 읽고, 맨 앞의 BOM 은 건너뛴다. 런처의 JSON.parse 는 둘 다 읽지 못한다.
+    'fabric.mod.json 뒤에 글자가 더 있음': jarOf({ 'fabric.mod.json': `${metadata}x` }),
+    'fabric.mod.json 이 BOM 으로 시작함': jarOf({ 'fabric.mod.json': `﻿${metadata}` }),
+  };
+  const receiver = receiverWorld(t);
+  const apply = () => applyProfile({ filePath, modManager: receiver.manager, gameDir: receiver.gameDir });
+
+  for (const [name, data] of Object.entries(jars)) {
+    craftProfile(filePath, { mods: [{ data, fileName: 'sneaky.jar' }] });
+    await assertRefused(receiver, apply, errorWith('PROFILE_MODS_UNAVAILABLE', { include: ['sneaky.jar'] }), name);
+  }
+
+  // zip 이 아닌 파일과 fabric.mod.json 이 없는 jar 는 게임도 모드로 읽지 못한다. 지금처럼 모드 id 가 없는 파일로 받는다.
+  // fabric.mod.json 이 읽히기는 하는데 객체가 아닌 jar 도 그렇다 (게임도 거기서 모드 id 를 얻지 못한다).
+  craftProfile(filePath, {
+    mods: [
+      { data: Buffer.from('zip 이 아닌 내용'), fileName: 'not-a-zip.jar' },
+      { data: jarOf({ 'dummy.txt': 'Fabric 모드가 아닌 jar' }), fileName: 'no-metadata.jar' },
+      { data: jarOf({ 'fabric.mod.json': 'null' }), fileName: 'null-metadata.jar' },
+    ],
+  });
+  assert.deepEqual((await apply()).installed.sort(), ['no-metadata.jar', 'not-a-zip.jar', 'null-metadata.jar']);
+});
+
+test('내용이 같은 파일이 둘 켜져 있으면 하나만 남긴다', async (t) => {
+  const profile = await exportedProfile(t);
+  const hashOfA = sha1OfFile(profile.files.a);
+  const builtin = [CAFETERIA_JAR, FABRIC_API_JAR];
+
+  // 프로필의 파일 이름과 같은 이름이 있으면 그것을 남긴다 (이름순으로 앞선 것이 아니라). disableOthers 와는 상관없다.
+  for (const disableOthers of [false, true]) {
+    const receiver = receiverWorld(t);
+    fs.copyFileSync(profile.files.a, path.join(receiver.modsDir, 'aaa-copy.jar'));
+    fs.copyFileSync(profile.files.a, path.join(receiver.modsDir, 'alpha-1.0.jar'));
+
+    const result = await applyTo(receiver, profile, { disableOthers });
+
+    assert.deepEqual(result, { installed: ['beta-2.0.jar'], present: 1, replaced: [], disabled: ['aaa-copy.jar'], settingsApplied: false }, `disableOthers: ${disableOthers}`);
+    assert.deepEqual(Object.keys(tree(receiver.modsDir)), ['aaa-copy.jar.disabled', 'alpha-1.0.jar', 'beta-2.0.jar', ...builtin]);
+    assert.equal(sha1OfFile(path.join(receiver.modsDir, 'aaa-copy.jar.disabled')), hashOfA);
+  }
+
+  // 같은 이름이 없으면 켜져 있던 것 가운데 하나가 남는다. 꺼져 있던 것은 그대로 둔다.
+  const nameless = receiverWorld(t);
+
+  for (const name of ['copy-1.jar', 'copy-2.jar', 'copy-3.jar.disabled']) {
+    fs.copyFileSync(profile.files.a, path.join(nameless.modsDir, name));
+  }
+
+  const result = await applyTo(nameless, profile);
+  const copies = Object.keys(tree(nameless.modsDir)).filter((name) => name.startsWith('copy-'));
+  assert.equal(result.present, 1);
+  assert.equal(result.disabled.length, 1);
+  assert.deepEqual(copies.filter((name) => name.endsWith('.jar')).length, 1);
+  assert.deepEqual(copies.map((name) => name.replace('.disabled', '')), ['copy-1.jar', 'copy-2.jar', 'copy-3.jar']);
+
+  // 모드 id 가 없는 파일(Fabric 모드가 아닌 jar)도 같다.
+  const stash = tempDir(t);
+  const plain = makeJar(path.join(stash, 'plain.jar'), null);
+  const filePath = craftProfile(path.join(stash, `받은 프로필.${PROFILE_EXTENSION}`), { mods: [{ jar: plain }] });
+  const plainWorld = receiverWorld(t);
+  fs.copyFileSync(plain, path.join(plainWorld.modsDir, 'plain.jar'));
+  fs.copyFileSync(plain, path.join(plainWorld.modsDir, 'plain-again.jar'));
+  const apply = (options) => applyProfile({ filePath, modManager: plainWorld.manager, gameDir: plainWorld.gameDir, ...options });
+
+  // 끄다가 실패하면 그대로 돌아온다.
+  await assertRefused(plainWorld, () => apply({ rename: failingRename({ at: 1 }) }), { code: 'FILE_IN_USE' });
+
+  assert.deepEqual(await apply(), { installed: [], present: 1, replaced: [], disabled: ['plain-again.jar'], settingsApplied: false });
+  assert.deepEqual(Object.keys(tree(plainWorld.modsDir)), [...builtin, 'plain-again.jar.disabled', 'plain.jar']);
 });
 
 test('이미 있는 프로필 모드와 id 가 같은 다른 파일을 끈다', async (t) => {
