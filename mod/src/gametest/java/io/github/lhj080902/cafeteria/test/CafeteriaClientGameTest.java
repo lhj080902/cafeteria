@@ -638,6 +638,34 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(chatInput(context).equals("안녕하세ㅇ"), "지우기가 조합 중인 글자를 되돌리지 않았습니다: " + chatInput(context));
 		input.typeChars(" 1");
 		context.takeScreenshot("korean-chat");
+
+		// 실제 키보드처럼 글자마다 "키 눌림" 다음 "글자 입력"이 와도 조합된다 (키 눌림이 조합을 끊으면 ㅇㅏㄴ 처럼 낱자로 나온다).
+		context.runOnClient(minecraft -> {
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+					box.setValue("");
+				}
+			}
+		});
+
+		for (char key : "dkssud".toCharArray()) {
+			input.pressKey(GLFW.GLFW_KEY_A + (key - 'a'));
+			input.typeChar(key);
+		}
+
+		check(chatInput(context).equals("안녕"), "키 눌림과 글자 입력이 함께 오면 조합이 끊깁니다: " + chatInput(context));
+		// 한/영 키(스캔코드로만 오는 경우)로도 바뀐다.
+		context.runOnClient(minecraft -> minecraft.screen.keyPressed(GLFW.GLFW_KEY_UNKNOWN, 0xF2, 0));
+		check(!Modules.KOREAN_CHAT.isKorean(), "한/영 키(스캔코드)로 영문으로 바뀌지 않았습니다");
+		context.runOnClient(minecraft -> minecraft.screen.keyPressed(GLFW.GLFW_KEY_UNKNOWN, 0xF2, 0));
+		check(Modules.KOREAN_CHAT.isKorean(), "한/영 키(스캔코드)로 한글로 바뀌지 않았습니다");
+		context.runOnClient(minecraft -> {
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+					box.setValue("안녕하세ㅇ 1");
+				}
+			}
+		});
 		input.holdControl();
 		input.pressKey(GLFW.GLFW_KEY_SPACE);
 		input.releaseControl();

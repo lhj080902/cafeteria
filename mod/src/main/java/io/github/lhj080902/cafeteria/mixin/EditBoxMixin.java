@@ -26,6 +26,8 @@ public abstract class EditBoxMixin {
 	private int cafeteria$cursor = -1;
 	@Unique
 	private String cafeteria$value;
+	@Unique
+	private static int cafeteria$unknownKeysLogged;
 
 	@Inject(method = "charTyped", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$composeHangul(char character, int modifiers, CallbackInfoReturnable<Boolean> cir) {
@@ -72,9 +74,12 @@ public abstract class EditBoxMixin {
 			}
 		}
 
-		// Shift 같은 조합 키만 누른 것이 아니면 조합을 끝낸다 (방향키, Enter, 지우기 등).
-		if (!cafeteria$isModifierKey(keyCode)) {
-			cafeteria$composer.reset();
+		// 글자 키는 "키 눌림" 다음에 "글자 입력"이 오므로 여기서 조합을 끝내면 안 된다 (끝내면 ㅇㅏㄴ 처럼 낱자로 나온다).
+		// 커서를 옮기거나 내용을 바꾸는 키(방향키, Enter, 붙여 넣기 등)는 다음 글자에서 cafeteria$inSync 가 알아채고 새로 시작한다.
+		if (keyCode == GLFW.GLFW_KEY_UNKNOWN && cafeteria$unknownKeysLogged < 5) {
+			// 한/영 키가 자판마다 다른 신호로 와서, 알 수 없는 키의 스캔코드를 몇 번 남겨 둔다 (전환 키 추가에 쓴다).
+			cafeteria$unknownKeysLogged++;
+			io.github.lhj080902.cafeteria.CafeteriaClient.LOGGER.info("[한글 채팅] 전환 키로 알 수 없는 키: scancode={}", scanCode);
 		}
 	}
 
@@ -109,10 +114,4 @@ public abstract class EditBoxMixin {
 		cafeteria$value = cafeteria$self().getValue();
 	}
 
-	@Unique
-	private static boolean cafeteria$isModifierKey(int keyCode) {
-		return keyCode == GLFW.GLFW_KEY_LEFT_SHIFT || keyCode == GLFW.GLFW_KEY_RIGHT_SHIFT
-			|| keyCode == GLFW.GLFW_KEY_LEFT_CONTROL || keyCode == GLFW.GLFW_KEY_RIGHT_CONTROL
-			|| keyCode == GLFW.GLFW_KEY_LEFT_ALT || keyCode == GLFW.GLFW_KEY_CAPS_LOCK;
-	}
 }

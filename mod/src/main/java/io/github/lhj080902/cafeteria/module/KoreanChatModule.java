@@ -38,7 +38,8 @@ public class KoreanChatModule extends Module {
 			return true;
 		}
 
-		if (keyCode == GLFW.GLFW_KEY_UNKNOWN && (scanCode == 0x1F2 || scanCode == 0x172)) {
+		// 한/영 키: 자판과 드라이버에 따라 스캔코드가 다르게 온다 (0x72, 0xF2 와 확장 키 표시가 붙은 값).
+		if (keyCode == GLFW.GLFW_KEY_UNKNOWN && (scanCode == 0x72 || scanCode == 0xF2 || scanCode == 0x172 || scanCode == 0x1F2)) {
 			return true;
 		}
 
