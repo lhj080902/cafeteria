@@ -1130,6 +1130,23 @@ test('바꾸기 직전의 확인(beforeSwap)이 던지면 아무것도 바꾸지
   assert.deepEqual(applied.checks, whenChecked);
 });
 
+test('임시 폴더는 잠깐 잡혀 있어도 지워지게 다시 시도하며 지운다', async (t) => {
+  const profile = await exportedProfile(t);
+  const receiver = await busyReceiver(t, profile);
+  // 실제로 지우되, 어떻게 지우라고 했는지 적어 둔다. 방금 옮긴 jar 를 백신이 잡고 있는 상황은 테스트에서 만들 수 없다.
+  const rm = t.mock.method(fsp, 'rm');
+
+  await applyTo(receiver, profile, { disableOthers: true });
+
+  const removals = rm.mock.calls.map((call) => call.arguments).filter(([target]) => path.basename(target).startsWith(TEMP_PREFIX));
+  assert.equal(removals.length, 1);
+  assert.equal(path.dirname(removals[0][0]), receiver.modsDir);
+  // maxRetries: 지우다 EBUSY, EPERM, ENOTEMPTY 가 나면 Node 가 조금씩 더 기다리며 그 횟수만큼 다시 해 본다.
+  assert.deepEqual(removals[0][1], { recursive: true, force: true, maxRetries: 5 });
+  // 자리를 내준 예전 B 가 든 임시 폴더가 남지 않았다.
+  assert.deepEqual(fs.readdirSync(receiver.modsDir).filter((name) => name.startsWith(TEMP_PREFIX)), []);
+});
+
 test('파일이 잠긴 것이 아닌 실패는 되돌린 뒤 그대로 알린다', async (t) => {
   const profile = await exportedProfile(t);
   const receiver = await busyReceiver(t, profile);

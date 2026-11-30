@@ -672,9 +672,10 @@ async function applyProfile({
       settingsApplied,
     };
   } finally {
-    // 자리를 내준 예전 파일은 이때 실제로 지워진다. 지우지 못해도(백신이 잡고 있는 경우 등) 적용 결과는 그대로다.
+    // 자리를 내준 예전 파일은 이때 실제로 지워진다. 방금 옮긴 jar 를 백신이 잠깐 잡고 있을 수 있어서 몇 번 다시 해 본다 (maxRetries).
+    // 그래도 지우지 못하면 적용 결과는 그대로 두고 넘어간다.
     if (!keepTemporary) {
-      await fsp.rm(temporary, { recursive: true, force: true }).catch(() => {});
+      await fsp.rm(temporary, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
     }
   }
 }
