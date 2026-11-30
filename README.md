@@ -139,7 +139,7 @@ PvP에 필요한 기능만 기본으로 넣고, 나머지는 런처에서 원하
 내보내기 ("내 모드 → 프로필 내보내기"):
 
 - 켜져 있는 모드만 들어갑니다. 기본 모드(Cafeteria Client, Fabric API)와 Cafeteria 에 내장된 기능과 겹치는 모드는 넣지 않습니다. 받는 쪽 런처가 스스로 갖추거나 막는 것들입니다.
-- Modrinth 에 올라와 있는 모드는 파일을 넣지 않고 이름과 해시만 적습니다. 받는 쪽 런처가 그 해시로 Modrinth 에서 직접 내려받습니다. Modrinth 에 없는 모드(CurseForge 에만 있는 모드, 직접 만든 모드)는 jar 파일째 프로필에 들어갑니다.
+- Modrinth 에 올라와 있는 모드는 파일을 넣지 않고 이름과 해시만 적습니다. 받는 쪽 런처가 그 해시로 Modrinth 에서 직접 내려받습니다. Modrinth 에 없는 모드(CurseForge 에만 있는 모드, 직접 만든 모드)는 jar 파일째 프로필에 들어갑니다. 내보내기 창에도 적혀 있듯이, 다른 사람에게 줘도 되는 모드인지는 직접 확인하세요.
 - "Cafeteria 설정도 넣기"(기본 켜짐)를 켜면 게임 안 Cafeteria 설정(`config/cafeteria.json`)이 함께 들어갑니다.
 - 계정과 로그인 토큰, CurseForge API 키, 런처 설정, `options.txt`, 서버 목록, 다른 모드의 설정은 들어가지 않습니다.
 
@@ -295,6 +295,7 @@ npm run build:win
 - `node test/e2e/run.js` – 런처를 실제로 띄워 설치 → 플레이 → 모드 설치/삭제/업데이트 → 프로필 내보내기·가져오기 → 겹치는 모드 끄기 → 설정과 설정 공유까지 확인합니다 (화면 흐름 검사, E2E. Playwright 필요, 진짜 `.minecraft` 와 게임 폴더는 건드리지 않고 임시 폴더를 씀). `CAFETERIA_E2E_EXECUTABLE` 에 빌드된 실행 파일 경로를 주면 패키징된 런처를 대상으로 검사합니다.
   - 저장소에 `launcher/` 가 바뀐 커밋을 올리면 GitHub Actions 가 단위 테스트와 이 검사를 Linux 에서 돌리고 스크린샷을 실행 결과에 붙입니다 (`.github/workflows/launcher.yml`). Windows 전용 동작과 운영체제의 진짜 대화상자(파일 고르기, 저장, 확인)는 여기서 확인되지 않습니다. 대화상자는 정해 둔 답을 돌려주는 것으로 바꿔치기합니다.
   - 모드 검색·설치·업데이트와 프로필 내보내기·가져오기 검사는 Modrinth 실제 서버에 접속합니다. Modrinth 가 느리거나 응답하지 않으면 실패할 수 있고, 그럴 때는 다시 돌립니다.
+  - 드물게 맨 마지막 단계(창 닫기 버튼을 누르는 검사)에서, 런처가 테스트 도구의 예상보다 먼저 꺼져서 실패하는 일이 있습니다. 런처의 문제가 아니라 테스트의 타이밍 문제이고, 이때도 다시 돌리면 됩니다 (2026-11-30 에 GitHub Actions 에서 한 번 나왔고 다시 돌려 통과했습니다. 테스트는 아직 고치지 않았습니다).
   - `CAFETERIA_E2E_REAL_MOD` 에 실제 모드 jar(Xaero's Minimap) 경로를 주면 "이름을 바꿔 넣은 모드도 이름·아이콘이 나오는지"를 더 검사합니다. 이 구간은 GitHub Actions 에서는 돌지 않습니다.
 - `npm run build:win` – `launcher/dist/` 에 설치 파일 `Cafeteria-Setup-1.5.0.exe`, 압축본 `Cafeteria-1.5.0-win-x64.zip`, 자동 업데이트용 `latest.yml` 과 `.blockmap` 을 만듭니다. Linux 와 Windows 에서 빌드를 확인했습니다 (macOS 에서는 확인하지 못했습니다).
   - Windows 가 아닌 곳에서 설치 파일을 만들려면 원래 Wine 이 필요하지만, `scripts/build-win.js` 가 electron-builder 에 들어 있는 "실행하지 않고 언인스톨러를 꺼내는" 구현을 쓰도록 해서 Wine 없이 빌드합니다. 이 때문에 electron-builder 버전은 고정해 두었습니다.

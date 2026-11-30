@@ -44,7 +44,7 @@ npm run build:win       # dist/ 에 Setup.exe, zip, latest.yml, .blockmap
 ```
 
 - GitHub Actions(`.github/workflows/launcher.yml`)가 `launcher/` 가 바뀐 push 마다 단위 테스트와 E2E 를 돌린다 (Linux, xvfb. 모드를 먼저 빌드해서 런처에 넣는다). E2E 스크린샷은 `launcher-e2e` 아티팩트로 올라간다. 런처 창을 띄울 수 없는 PC 에서는 이것으로 확인한다.
-- 단위 테스트와 E2E 는 Modrinth·Fabric 실제 서버에 묻는다. 네트워크나 그쪽 서버 문제로 가끔 실패할 수 있다. 그럴 때는 코드를 고치지 말고 다시 돌린다.
+- 단위 테스트와 E2E 는 Modrinth·Fabric 실제 서버에 묻는다. 네트워크나 그쪽 서버 문제로 가끔 실패할 수 있다. 그럴 때는 코드를 고치지 말고 다시 돌린다. E2E 의 맨 마지막 단계(창 닫기 버튼)도 드물게 타이밍 때문에 실패한다 (`docs/HANDOFF.md` 3번).
 - E2E 의 `CAFETERIA_E2E_REAL_MOD` 구간(그 환경 변수에 실제 모드 jar 의 경로를 주면, 이름을 바꿔 넣은 모드도 이름·아이콘이 나오는지 더 검사한다)은 CI 에서 돌지 않는다.
 
 ## 지켜야 할 것
