@@ -5,6 +5,7 @@ import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -17,6 +18,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * HUD 위치 편집 화면.
@@ -27,6 +29,7 @@ import java.util.Set;
  *   <li>방향키: 선택한 요소를 1픽셀씩 이동 (Shift 와 함께 누르면 10픽셀).</li>
  *   <li>꼭짓점 손잡이를 끌기: 크기 조절 (1% 단위). 반대쪽 꼭짓점은 제자리에 있다.</li>
  *   <li>휠: 크기 조절 (10% 단위). 오른쪽 클릭: 그 요소의 설정 열기.</li>
+ *   <li>위치 초기화 버튼: 선택한 요소가 있으면 그것들만, 없으면 전부 기본 위치로. R: 선택한 요소만 기본 위치로. 크기는 그대로 둔다.</li>
  *   <li>옮길 수 없는 요소(채팅): 눌렀다 떼면 그것만 선택된다. 다른 요소와 함께 선택되지 않고, 박스 선택·Ctrl+A·Ctrl+클릭에 들어가지 않는다.
  *       그 위에서 끌면 빈 곳처럼 박스 선택이 된다.</li>
  * </ul>
@@ -98,8 +101,15 @@ public class HudEditScreen extends Screen {
 		// 이 화면이 떠 있는 동안에는 비어 있는 요소(콤보, 갑옷 등)도 예시 내용으로 보여서 위치를 잡을 수 있다.
 		HudElement.setEditing(true);
 		int y = height - 28;
-		addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.reset"), button -> Modules.HUD.forEach(HudElement::resetPosition))
-			.bounds(width / 2 - 104, y, 100, 20).build());
+		// 이름은 그때그때 선택이 있는지에 따라 정한다.
+		Button reset = new Button(width / 2 - 114, y, 110, 20, resetLabel(), button -> resetPositions(), Supplier::get) {
+			@Override
+			public Component getMessage() {
+				return resetLabel();
+			}
+		};
+		reset.setTooltip(Tooltip.create(Component.translatable("cafeteria.hud_edit.reset.desc")));
+		addRenderableWidget(reset);
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
 			.bounds(width / 2 + 4, y, 100, 20).build());
 	}
@@ -111,6 +121,20 @@ public class HudEditScreen extends Screen {
 		resizing = null;
 		boxSelecting = false;
 		clickSelect = null;
+	}
+
+	/** 선택한 요소가 있으면 그것들만, 없으면 모든 요소를 기본 위치로 되돌린다. */
+	private void resetPositions() {
+		(selection.isEmpty() ? Modules.HUD : List.copyOf(selection)).forEach(HudElement::resetPosition);
+	}
+
+	private Component resetLabel() {
+		return Component.translatable(selection.isEmpty() ? "cafeteria.hud_edit.reset" : "cafeteria.hud_edit.reset_selected");
+	}
+
+	/** 선택을 모두 푼다. */
+	public void clearSelection() {
+		selection.clear();
 	}
 
 	/** 지금 선택돼 있는 요소들 (선택한 순서). */
@@ -684,6 +708,11 @@ public class HudEditScreen extends Screen {
 		}
 
 		if (!selection.isEmpty() && dragging == null && resizing == null) {
+			if (keyCode == GLFW.GLFW_KEY_R) {
+				resetPositions();
+				return true;
+			}
+
 			int step = hasShiftDown() ? 10 : 1;
 			int deltaX = keyCode == GLFW.GLFW_KEY_LEFT ? -step : keyCode == GLFW.GLFW_KEY_RIGHT ? step : 0;
 			int deltaY = keyCode == GLFW.GLFW_KEY_UP ? -step : keyCode == GLFW.GLFW_KEY_DOWN ? step : 0;

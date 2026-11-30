@@ -178,6 +178,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testInventoryHud(context, server);
 			testContainerPreview(context, input, server);
 			testHealthBar(context, input, server);
+			testEntityLimit(context, server);
 
 			// id 가 fastpack 인 모드가 함께 올라와 있으면 내장 FastPack 은 잠긴다. 그때는 잠금 상태의 검사를 돈다 (CI 의 fastpack-stub 작업).
 			// 어느 쪽을 돌지는 모드 목록에서 직접 구한다. 잠금 판단이 틀렸으면 여기서 걸린다.
@@ -762,6 +763,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/** HUD 편집 화면에서 지금 선택된 요소들. */
+	/** HUD 편집 화면에서 선택을 푼 뒤 "위치 초기화"를 눌러 모든 요소를 기본 위치로 돌린다. */
+	private static void clickResetAll(ClientGameTestContext context) {
+		context.runOnClient(minecraft -> ((HudEditScreen) minecraft.screen).clearSelection());
+		context.clickScreenButton("cafeteria.hud_edit.reset");
+	}
+
 	private static Set<HudElement> selection(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> Set.copyOf(((HudEditScreen) minecraft.screen).selection()));
 	}
@@ -854,7 +861,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(selection(context).size() == 3, "Ctrl+A 로 전부 선택되지 않았습니다: " + names(selection(context)));
 		context.takeScreenshot("hud-edit-select-all");
 
-		context.clickScreenButton("cafeteria.hud_edit.reset");
+		clickResetAll(context);
 		context.clickScreenButton("gui.done");
 		context.waitFor(minecraft -> minecraft.screen == null);
 		// 기본 상태로 되돌린다.
@@ -1365,7 +1372,32 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.clickScreenButton("gui.done");
 		context.waitForScreen(HudEditScreen.class);
 
-		context.clickScreenButton("cafeteria.hud_edit.reset");
+		// 9) 개별 초기화: 선택한 요소만 기본 위치로 돌아가고 크기는 그대로다. R 키도 같다.
+		context.runOnClient(minecraft -> {
+			((HudEditScreen) minecraft.screen).clearSelection();
+			minecraft.screen.mouseClicked(153, 63, 0);
+			minecraft.screen.mouseReleased(153, 63, 0);
+		});
+		check(selection(context).equals(Set.of(Modules.FPS)), "FPS 만 선택되지 않았습니다: " + names(selection(context)));
+		int[] cpsMoved = position(context, Modules.CPS);
+		context.clickScreenButton("cafeteria.hud_edit.reset_selected");
+		int[] fpsReset = position(context, Modules.FPS);
+		check(fpsReset[0] == start[0] && fpsReset[1] == start[1], "선택 위치 초기화 후 FPS 가 원래 자리가 아닙니다: " + fpsReset[0] + ", " + fpsReset[1]);
+		check(java.util.Arrays.equals(position(context, Modules.CPS), cpsMoved), "선택하지 않은 CPS 까지 초기화됐습니다");
+		check(near(Modules.FPS.scale.get(), 1.2), "위치 초기화가 크기까지 바꿨습니다: " + Modules.FPS.scale.get());
+		context.runOnClient(minecraft -> {
+			((HudEditScreen) minecraft.screen).clearSelection();
+			minecraft.screen.mouseClicked(cpsMoved[0] + 3, cpsMoved[1] + 3, 0);
+			minecraft.screen.mouseReleased(cpsMoved[0] + 3, cpsMoved[1] + 3, 0);
+		});
+		check(selection(context).equals(Set.of(Modules.CPS)), "CPS 만 선택되지 않았습니다: " + names(selection(context)));
+		input.pressKey(GLFW.GLFW_KEY_R);
+		int[] cpsReset = position(context, Modules.CPS);
+		check(!java.util.Arrays.equals(cpsReset, cpsMoved), "R 키로 CPS 위치가 초기화되지 않았습니다");
+		context.runOnClient(minecraft -> Modules.CPS.resetPosition());
+		check(java.util.Arrays.equals(position(context, Modules.CPS), cpsReset), "R 키로 돌아간 자리가 CPS 기본 위치가 아닙니다");
+
+		clickResetAll(context);
 		context.runOnClient(minecraft -> Modules.FPS.scale.reset());
 		int[] reset = position(context, Modules.FPS);
 		check(reset[0] == start[0] && reset[1] == start[1], "위치 초기화 후 원래 자리가 아닙니다: " + reset[0] + ", " + reset[1]);
@@ -1499,7 +1531,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.FPS.scale.reset();
 			Modules.CPS.scale.reset();
 		});
-		context.clickScreenButton("cafeteria.hud_edit.reset");
+		clickResetAll(context);
 		context.clickScreenButton("gui.done");
 		context.waitFor(minecraft -> minecraft.screen == null);
 		// 기본 상태로 되돌린다.
@@ -1821,7 +1853,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			"왼쪽 아래를 끌었는데 오른쪽 위가 움직였습니다: " + java.util.Arrays.toString(before) + " → " + java.util.Arrays.toString(dragged));
 		context.waitTicks(3);
 		check(inside(markerBounds(context, "hud-edit-scoreboard-resized"), dragged), "끌어서 키운 스코어보드가 요소 상자 밖에 그려졌습니다");
-		context.clickScreenButton("cafeteria.hud_edit.reset");
+		clickResetAll(context);
 		check(!Modules.SCOREBOARD.isMoved(), "위치 초기화를 눌렀는데 바닐라 자리로 돌아가지 않았습니다");
 		context.runOnClient(minecraft -> Modules.SCOREBOARD.scale.reset());
 		context.clickScreenButton("gui.done");
@@ -2336,7 +2368,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 휠도 채팅 배율을 바꾸고, 위치 초기화는 채팅을 건드리지 않는다.
 		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(insideX, insideY, 0, 1));
 		check(Math.abs(Modules.CHAT.scale.get() - 1.3) < 0.02, "휠로 채팅 배율이 바뀌지 않았습니다: " + Modules.CHAT.scale.get());
-		context.clickScreenButton("cafeteria.hud_edit.reset");
+		clickResetAll(context);
 		int[] afterReset = elementBox(context, Modules.CHAT);
 		check(Math.abs(Modules.CHAT.scale.get() - 1.3) < 0.02 && afterReset[0] == 0 && afterReset[1] + afterReset[3] == chatBottom, "위치 초기화가 채팅을 건드렸습니다");
 		context.clickScreenButton("gui.done");
@@ -2946,6 +2978,58 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 * 스크린샷은 찍을 때 한 프레임을 새로 그리므로, 찍은 직후의 lastDrawn 이 바로 그 그림에 그려진 자리다.
 	 * 검사 처음에 세워 둔 주민을 쓴다. 플레이어는 블록 한가운데에서 남쪽을 보고 주민은 정확히 남쪽 3칸에 둔 채로 검사하고, 끝나면 둘 다 되돌린다.
 	 */
+	/** 화면에 그린 엔티티 수 (F3 의 "E: 그린 수/전체"). */
+	private static int visibleEntities(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> {
+			String statistics = minecraft.levelRenderer.getEntityStatistics();
+			return Integer.parseInt(statistics.substring(3, statistics.indexOf('/')));
+		});
+	}
+
+	/** 엔티티·입자 제한: 정한 수를 넘는 먼 엔티티는 그리지 않고, 입자는 정한 수까지만 생긴다. 꺼져 있으면 그대로 다 그린다. */
+	private static void testEntityLimit(ClientGameTestContext context, TestServerContext server) {
+		check(!Modules.ENTITY_LIMIT.isEnabled(), "엔티티·입자 제한은 기본으로 꺼져 있어야 합니다");
+		server.runCommand("execute as @a at @s run tp @s ~ ~ ~ 0 5");
+
+		for (int i = 0; i < 40; i++) {
+			server.runCommand("execute as @a at @s run summon minecraft:pig ^" + (i % 8 - 4) + " ^ ^" + (6 + i / 8) + " {NoAI:1b,Silent:1b,Tags:[\"cafeteria_limit\"]}");
+		}
+
+		context.waitTicks(10);
+		int before = visibleEntities(context);
+		check(before >= 40, "제한을 켜기 전인데 돼지 40마리가 다 그려지지 않았습니다: " + before);
+
+		context.runOnClient(minecraft -> {
+			Modules.ENTITY_LIMIT.maxEntities.set(20.0);
+			Modules.ENTITY_LIMIT.setEnabled(true);
+		});
+		context.waitTicks(3);
+		int limited = visibleEntities(context);
+		check(Modules.ENTITY_LIMIT.hiddenCount() >= 20, "숨긴 엔티티 수가 너무 적습니다: " + Modules.ENTITY_LIMIT.hiddenCount());
+		check(limited <= 20, "제한을 켰는데 20마리보다 많이 그렸습니다: " + limited);
+		context.takeScreenshot("entity-limit-20");
+
+		// 입자: 한꺼번에 2000개를 뿌려도 정한 수(100개)를 넘지 않는다.
+		context.runOnClient(minecraft -> {
+			Modules.ENTITY_LIMIT.maxParticles.set(100.0);
+			minecraft.particleEngine.setLevel(minecraft.level);
+		});
+		server.runCommand("execute as @a at @s run particle minecraft:end_rod ^ ^1 ^4 1 1 1 0 2000 force");
+		context.waitTicks(3);
+		int particles = context.computeOnClient(minecraft -> Integer.parseInt(minecraft.particleEngine.countParticles()));
+		check(particles > 0 && particles <= 100, "입자 제한을 넘었거나 입자가 없습니다: " + particles);
+
+		context.runOnClient(minecraft -> {
+			Modules.ENTITY_LIMIT.setEnabled(false);
+			Modules.ENTITY_LIMIT.resetSettings();
+			minecraft.particleEngine.setLevel(minecraft.level);
+		});
+		context.waitTicks(3);
+		check(visibleEntities(context) >= 40, "제한을 껐는데 다시 다 그려지지 않았습니다: " + visibleEntities(context));
+		server.runCommand("kill @e[tag=cafeteria_limit]");
+		context.waitTicks(2);
+	}
+
 	private static void testHealthBar(ClientGameTestContext context, TestInput input, TestServerContext server) {
 		// 기본값은 새로 만든 모듈에서 본다.
 		HealthBarModule fresh = new HealthBarModule();
