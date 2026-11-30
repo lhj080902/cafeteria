@@ -156,6 +156,48 @@ test('"다른 모드 설정"은 다른 PC의 Cafeteria 설정을 덮어쓰지 �
   assert.deepEqual(listFiles(gameDir), ['config/sodium-options.json']);
 });
 
+test('"다른 모드 설정"은 Cafeteria 모드가 게임 폴더마다 따로 두는 파일을 가져오지 않는다', async (t) => {
+  // 켜져 있다는 표지, FastPack 이 팩을 불러오는 중이라는 표지, 마지막으로 받은 서버 팩의 기록, 서버 팩 순서.
+  const stateFiles = ['cafeteria.running', 'cafeteria-fastpack-loading', 'fastpack-lastpack.properties', 'cafeteria-server-pack-order.json'];
+  const listed = {};
+  const copied = {};
+  const overwritten = {};
+
+  // 이름 하나씩 따로 본다: 넷 가운데 어느 것이 새는지 알 수 있다.
+  for (const name of stateFiles) {
+    const { minecraft, gameDir, options } = setup(t);
+    write(minecraft, `config/${name}`, '다른 게임 폴더의 것');
+    write(gameDir, `config/${name}`, '내 것');
+
+    const { sources } = await importer.findSources(options);
+    const modConfig = sources[0].items.find((item) => item.id === 'mod-config');
+    listed[name] = modConfig.paths.includes(path.join('config', name));
+    assert.deepEqual(modConfig.paths.filter((relative) => relative !== path.join('config', name)), [path.join('config', 'sodium-options.json')], name);
+
+    // 덮어쓰기를 켜도 내 것은 그대로이고, 다른 모드의 설정은 그대로 가져온다.
+    const result = await importer.importItems({ sourceDirectory: minecraft, itemIds: ['mod-config'], gameDir, overwrite: true });
+    copied[name] = result.copied;
+    overwritten[name] = fs.readFileSync(path.join(gameDir, 'config', name), 'utf8') !== '내 것';
+    assert.ok(listFiles(gameDir).includes('config/sodium-options.json'), name);
+  }
+
+  const none = Object.fromEntries(stateFiles.map((name) => [name, false]));
+  assert.deepEqual(listed, none, '가져올 수 있는 것으로 보여 주지 않는다');
+  assert.deepEqual(overwritten, none, '내 게임 폴더의 것을 바꾸지 않는다');
+  assert.deepEqual(copied, Object.fromEntries(stateFiles.map((name) => [name, 1])), '다른 모드의 설정 하나만 복사한다');
+
+  // 받는 쪽에 아직 없을 때도 만들지 않는다. Windows 에서는 대소문자만 다른 이름도 같은 파일이다.
+  const { minecraft, gameDir } = setup(t);
+  fs.rmSync(path.join(minecraft, 'config', 'cafeteria.json'));
+
+  for (const name of ['Cafeteria.JSON', 'CAFETERIA.RUNNING', 'Cafeteria-FastPack-Loading', 'FastPack-LastPack.properties', 'Cafeteria-Server-Pack-Order.json']) {
+    write(minecraft, `config/${name}`, '다른 게임 폴더의 것');
+  }
+
+  await importer.importItems({ sourceDirectory: minecraft, itemIds: ['mod-config'], gameDir });
+  assert.deepEqual(listFiles(gameDir), ['config/sodium-options.json']);
+});
+
 test('모드 파일과 스크린샷처럼 목록에 없는 것은 가져오지 않는다', async (t) => {
   const { minecraft, gameDir } = setup(t);
   await importer.importItems({ sourceDirectory: minecraft, itemIds: importer.ITEMS.map((item) => item.id), gameDir });
