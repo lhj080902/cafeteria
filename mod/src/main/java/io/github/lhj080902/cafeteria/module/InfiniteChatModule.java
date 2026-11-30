@@ -2,7 +2,7 @@ package io.github.lhj080902.cafeteria.module;
 
 /**
  * 무한 채팅. 바닐라는 채팅창에 최근 100줄만 남기고 지우는데, 이 제한을 사실상 없애서 한참 전 채팅까지 올려 볼 수 있게 한다.
- * 메모리를 끝없이 쓰지 않도록 아주 큰 상한은 둔다.
+ * 메모리를 끝없이 쓰지 않도록 아주 큰 상한은 둔다. 서버에서 나갔다 들어와도 게임을 끌 때까지 채팅이 남는다 (GuiMixin).
  */
 public class InfiniteChatModule extends Module {
 	/** 켜져 있을 때 보관하는 최대 줄 수. */

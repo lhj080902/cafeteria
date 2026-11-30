@@ -195,7 +195,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testMention(context, input, server);
 			testRunningMarker(context);
 			testConfig(context);
+			prepareChatKeptAfterLeaving(context);
 		}
+
+		testChatKeptAfterLeaving(context);
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 모든 검사를 통과했습니다");
 	}
@@ -549,6 +552,27 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.INFINITE_CHAT.setEnabled(true);
 		});
 		check(chatMessages(context).size() == 100, "모듈을 껐는데 100줄로 줄지 않았습니다: " + chatMessages(context).size());
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+	}
+
+	/** 월드에서 나가기 직전에 채팅 한 줄과 보낸 채팅 기록 한 줄을 남긴다. 나간 뒤에 testChatKeptAfterLeaving 이 확인한다. */
+	private static void prepareChatKeptAfterLeaving(ClientGameTestContext context) {
+		check(Modules.INFINITE_CHAT.isEnabled(), "무한 채팅이 켜져 있어야 합니다");
+		context.runOnClient(minecraft -> {
+			minecraft.gui.getChat().addMessage(Component.literal("나가기 전의 채팅"));
+			minecraft.gui.getChat().addRecentChat("나가기 전에 보낸 채팅");
+		});
+	}
+
+	/** 무한 채팅: 월드(서버)에서 나가도 채팅과 보낸 채팅 기록이 지워지지 않고, 맨 아래에 구분선이 붙는다. */
+	private static void testChatKeptAfterLeaving(ClientGameTestContext context) {
+		List<String> messages = chatMessages(context);
+		check(messages.size() >= 2, "나간 뒤 채팅이 지워졌습니다: " + messages);
+		String separator = context.computeOnClient(minecraft -> Component.translatable("cafeteria.chat.disconnected").getString());
+		check(messages.get(0).contains(separator), "나간 자리에 구분선이 없습니다: " + messages.get(0));
+		check(messages.get(1).endsWith("나가기 전의 채팅"), "나가기 전의 채팅이 남지 않았습니다: " + messages);
+		List<String> sent = context.computeOnClient(minecraft -> List.copyOf(minecraft.gui.getChat().getRecentChat()));
+		check(!sent.isEmpty() && sent.get(sent.size() - 1).equals("나가기 전에 보낸 채팅"), "보낸 채팅 기록이 지워졌습니다: " + sent);
 		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
 	}
 

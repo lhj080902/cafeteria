@@ -42,7 +42,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | --- | --- | --- |
 | `inventory` (HUD) | `background`(켜짐) | `hud/InventoryHud.java`. 믹스인 없음. 핫바를 뺀 27칸(인벤토리 9~35번 칸)을 9×3 으로 그리고, 모두 비어 있으면 숨는다 |
 | `container_preview` | 없음 | `module/ContainerPreviewModule.java`, `gui/ContainerPreviewTooltip.java`. `ItemStackMixin` 이 툴팁에 그림 자료를 넣고, 툴팁이 실제로 우리 격자를 보여 줄 때만 `ShulkerBoxBlockMixin` 이 같은 내용의 바닐라 글자 줄을 숨긴다. 그리는 쪽은 Fabric `TooltipComponentCallback` 으로 잇는다 |
-| `health_bar` | `health_bar_target`(`players` / `living`), `health_bar_name`·`health_bar_number`·`health_bar_armor`(켜짐), `health_bar_scale`(1.0, 0.5~3.0), `health_bar_offset`(0, -0.5~1.5), `health_bar_distance`(32, 8~64), `background`(켜짐) | `module/HealthBarModule.java`, `render/HealthBarRenderer.java`. 믹스인 없음 (Fabric `WorldRenderEvents.END` 와 HUD 레이어) |
+| `health_bar` | `health_bar_target`(`players` / `living`), `health_bar_name`·`health_bar_number`·`health_bar_armor`(켜짐), `health_bar_scale`(1.0, 0.5~3.0), `health_bar_offset`(0, -3.0~2.0), `health_bar_distance`(32, 8~64), `background`(켜짐) | `module/HealthBarModule.java`, `render/HealthBarRenderer.java`. 믹스인 없음 (Fabric `WorldRenderEvents.END` 와 HUD 레이어) |
 | `fastpack` | `fastpack_rejoin`(켜짐), `fastpack_restart`(켜짐), `fastpack_reapply_on_done`(꺼짐), `fastpack_parallel`(켜짐), `fastpack_chat`(켜짐), `fastpack_server_order`(꺼짐) | `module/FastPackModule.java`, `fastpack/` 의 여섯 파일. 믹스인 `DownloadedPackSourceMixin`, `ConnectScreenMixin`, `HttpUtilMixin`, `OptionsMixin`, `PackMixin`, `PackRepositoryMixin`, 그리고 `MinecraftMixin` 의 `doWorldLoad` |
 | `mention` | `mention_volume`(30, 5~100), `mention_system`(켜짐) | `module/MentionModule.java`. 믹스인 없음 (Fabric `ClientReceiveMessageEvents`, `ClientSendMessageEvents`) |
 

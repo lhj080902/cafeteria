@@ -107,6 +107,7 @@
 	"cafeteria.mode.hm12": "오전/오후",
 	"cafeteria.module.infinite_chat": "무한 채팅",
 	"cafeteria.module.infinite_chat.desc": "지난 채팅을 100줄 넘게 보관",
+	"cafeteria.chat.disconnected": "━━━━━ 접속 종료 ━━━━━",
 	"cafeteria.module.mention": "멘션 알림",
 	"cafeteria.module.mention.desc": "내 닉네임이 불리면 알림음",
 	"cafeteria.setting.mention_volume": "음량",

@@ -2,10 +2,13 @@ package io.github.lhj080902.cafeteria.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.lhj080902.cafeteria.Modules;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.scores.Objective;
 import org.spongepowered.asm.mixin.Mixin;
@@ -62,5 +65,21 @@ public abstract class GuiMixin {
 		if (Modules.POTIONS.hidesVanillaIcons()) {
 			ci.cancel();
 		}
+	}
+
+	/**
+	 * 무한 채팅: 서버(또는 싱글플레이 월드)에서 나갈 때 바닐라는 채팅과 보낸 채팅 기록을 모두 지운다.
+	 * 무한 채팅이 켜져 있으면 지우지 않고 구분선 한 줄만 남겨, 게임을 끌 때까지 지난 채팅을 올려 볼 수 있게 한다.
+	 * 나간 서버에서 아직 화면에 올리지 않은 채팅(채팅 지연 설정)은 버린다.
+	 */
+	@WrapOperation(method = "onDisconnected", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;clearMessages(Z)V"), require = 0)
+	private void cafeteria$keepChat(ChatComponent chat, boolean clearSent, Operation<Void> original) {
+		if (!Modules.INFINITE_CHAT.isEnabled()) {
+			original.call(chat, clearSent);
+			return;
+		}
+
+		Minecraft.getInstance().getChatListener().clearQueue();
+		chat.addMessage(Component.translatable("cafeteria.chat.disconnected"));
 	}
 }

@@ -18,7 +18,7 @@ public class HealthBarModule extends Module {
 	public final BooleanSetting showArmor = add(new BooleanSetting("health_bar_armor", true));
 	public final NumberSetting scale = add(new NumberSetting("health_bar_scale", 1.0, 0.5, 3.0, 0.1, "x"));
 	/** 기준점을 위아래로 옮기는 거리(블록). 이름 아래에 점수를 띄우는 서버에서는 바닐라 이름이 더 위에 있어서 이것으로 맞춘다. */
-	public final NumberSetting offset = add(new NumberSetting("health_bar_offset", 0.0, -0.5, 1.5, 0.05, ""));
+	public final NumberSetting offset = add(new NumberSetting("health_bar_offset", 0.0, -3.0, 2.0, 0.05, ""));
 	public final NumberSetting distance = add(new NumberSetting("health_bar_distance", 32.0, 8.0, 64.0, 1.0, ""));
 	public final BooleanSetting background = add(new BooleanSetting("background", true));
 
