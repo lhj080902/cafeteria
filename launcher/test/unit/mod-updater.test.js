@@ -121,6 +121,26 @@ test('받은 모드와 직접 넣은 모드의 새 버전을 찾고, 사이트�
   assert.deepEqual(result.notes, []);
 });
 
+test('Cafeteria 에 내장된 기능과 겹치는 모드는 새 버전을 확인하지 않는다', async (t) => {
+  // 켜져 있든, 플레이할 때 런처가 꺼 뒀든 마찬가지다. 꺼진 것은 다시 켤 수도, 새 jar 를 넣어 바꿀 수도 없다.
+  for (const fileName of ['fastpack-1.0.0.jar.disabled', 'fastpack-1.0.0.jar']) {
+    const { manager, fetch } = await setup(t);
+    const jar = makeJar(path.join(manager.modsDir, fileName), { id: 'fastpack', name: 'FastPack', version: '1.0.0' });
+    const result = await checkModUpdates({ modManager: manager, curseforgeKey: 'test-key' });
+
+    // "모드 사이트에 없는 모드"로 세지 않는다 (새 jar 를 넣으면 바뀐다는 안내가 이 모드에는 맞지 않는다).
+    assert.deepEqual(result.unknown, ['내가 만든 모드'], fileName);
+    assert.equal(result.checked, 3, fileName);
+    assert.deepEqual(result.notes, [], fileName);
+    assert.equal(result.updates.some((update) => update.fileName === fileName), false, fileName);
+
+    // Modrinth 에 묻지도 않는다.
+    const asked = fetch.calls.filter((call) => call.url === `${MODRINTH}/version_files`).flatMap((call) => JSON.parse(call.body).hashes);
+    assert.equal(asked.length, 3, fileName);
+    assert.equal(asked.includes(sha1OfFile(jar)), false, fileName);
+  }
+});
+
 test('CurseForge 키가 없으면 CurseForge 에서 받은 모드는 확인하지 못했다고 알려 준다', async (t) => {
   const { manager, fetch } = await setup(t);
   const result = await checkModUpdates({ modManager: manager });
