@@ -31,6 +31,8 @@ const fs = require('node:fs');
  * @property {'off'|'waiting'|'failed'} [auto] 'ready' 일 때만 있다. 스스로 설치하는 일이 어떻게 돼 있는지:
  *   'off' 는 하지 않음(자동 업데이트를 껐거나 스스로 설치할 수 없는 런처), 'waiting' 은 하던 일이 끝나면 함,
  *   'failed' 는 이 버전을 이미 한 번 시도함(시도 기록을 읽거나 쓰지 못한 때와, 버튼으로 설치를 시작했는데 런처가 꺼지지 않은 때도 이렇게 본다)
+ * @property {boolean} [restarting] 'ready' 일 때만 있다. "재시작해서 설치" 버튼으로 설치를 시작해서 런처가 곧 꺼진다.
+ *   이때의 안내문은 auto 가 아니라 이것을 따른다. 런처가 꺼지지 않으면 버튼을 다시 누를 수 있게 status 는 'ready' 로 둔다
  * @property {boolean} canInstall 이 런처가 스스로 설치까지 할 수 있는지
  */
 
@@ -40,6 +42,9 @@ const READY_MESSAGES = {
   waiting: (version) => `새 버전 ${version} 준비 완료. 하던 일이 끝나면 자동으로 설치합니다.`,
   failed: (version) => `새 버전 ${version} 준비 완료. 자동 설치가 끝나지 않았습니다. "재시작해서 설치"를 눌러 주세요.`,
 };
+
+/** 곧 다시 시작한다는 안내문. 스스로 설치한다고 알릴 때('installing')와 버튼으로 설치를 시작한 뒤(restarting)에 쓴다. */
+const restartMessage = (version) => `새 버전 ${version} 을 설치합니다. 런처가 곧 다시 시작됩니다.`;
 
 class UpdateManager {
   /**
@@ -168,9 +173,12 @@ class UpdateManager {
 
   /**
    * 받아 둔 버전의 'ready' 상태. auto 와 안내문은 지금 조건에 맞춘다.
+   * @param {string} version
+   * @param {boolean} [restarting] 버튼으로 설치를 시작했는지. 정하지 않으면 지금 상태에 있는 것을 이어 간다.
+   *   상태에만 두므로, 설치를 시작하지 못해 'ready' 를 벗어나면(error) 함께 사라진다
    * @returns {UpdateState}
    */
-  readyState(version) {
+  readyState(version, restarting = this.state.restarting === true && this.state.version === version) {
     let auto = 'waiting';
 
     if (!this.canInstall || !this.autoInstall()) {
@@ -178,6 +186,11 @@ class UpdateManager {
     } else if (this.alreadyAttempted(version)) {
       // 한 번 시도했는데 같은 버전으로 다시 켜졌다. 끝없이 다시 시작하지 않게 버튼에 맡긴다.
       auto = 'failed';
+    }
+
+    if (restarting) {
+      // 런처가 꺼지는 중이다. 방금 누른 버튼을 누르라고 하지 않는다.
+      return { status: 'ready', version, auto, restarting: true, message: restartMessage(version) };
     }
 
     return { status: 'ready', version, auto, message: READY_MESSAGES[auto](version) };
@@ -232,7 +245,7 @@ class UpdateManager {
   /** 곧 다시 시작한다고 알리고(이미 알렸으면 생략), delayMs 뒤에 설치하도록 타이머를 건다. */
   scheduleInstall(version) {
     if (this.state.status !== 'installing') {
-      this.set({ status: 'installing', version, message: `새 버전 ${version} 을 설치합니다. 런처가 곧 다시 시작됩니다.` });
+      this.set({ status: 'installing', version, message: restartMessage(version) });
     }
 
     const timer = { handle: null };
@@ -285,10 +298,14 @@ class UpdateManager {
       return false;
     }
 
+    const { version } = this.state;
     this.cancelInstallTimer();
     // 이번 실행에서는 이 버전을 스스로 다시 설치하지 않는다. quitAndInstall 을 두 번 부르면 electron-updater 는 런처가 꺼질 때
-    // 설치 프로그램을 한 번 더 띄운다. 런처가 꺼지지 않으면 다음 reconsider() 가 버튼이 보이는 'ready' 로 돌려놓는다.
-    this.noRetryVersion = this.state.version;
+    // 설치 프로그램을 한 번 더 띄운다.
+    this.noRetryVersion = version;
+    // 런처가 꺼지기까지 화면에는 곧 다시 시작한다고 알린다. 꺼지지 않으면 다시 누를 수 있게 버튼이 보이는 'ready' 로 둔다.
+    // quitAndInstall 보다 먼저 알린다: 설치를 시작하지 못하면 그 안에서 바로 error 가 나오고, 그 상태가 이것을 덮어써야 한다.
+    this.set(this.readyState(version, true));
     this.autoUpdater.quitAndInstall(false, true);
     return true;
   }

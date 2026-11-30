@@ -173,6 +173,19 @@ function autoManager(overrides = {}) {
   return { updater, updates, world, states, timers, cleared, logs };
 }
 
+/**
+ * 스스로 설치할 수 있는 런처에서 "재시작해서 설치" 버튼으로 9.9.9 의 설치를 시작한 뒤에 화면이 받는 상태.
+ * 버튼이 보이는 ready 이고(런처가 꺼지지 않으면 다시 누를 수 있다), 안내문은 곧 다시 시작한다는 것이다.
+ */
+const RESTARTING = {
+  status: 'ready',
+  version: '9.9.9',
+  auto: 'failed',
+  restarting: true,
+  message: '새 버전 9.9.9 을 설치합니다. 런처가 곧 다시 시작됩니다.',
+  canInstall: true,
+};
+
 test('한가하면 3초 뒤 스스로 설치한다', () => {
   // 예전 버전을 시도한 기록은 새 버전을 막지 않는다.
   const { updater, updates, world, timers } = autoManager({ attempted: '9.9.8' });
@@ -461,20 +474,17 @@ test('버튼으로 설치를 시작한 뒤에는 런처가 꺼지지 않아도 �
     const { updater, updates, world, states, timers, cleared } = autoManager();
     updater.emit('update-downloaded', { version: '9.9.9' });
     assert.equal(updates.install(), true);
-    assert.equal(updates.state.status, 'installing');
     assert.deepEqual(cleared, [timers[0]]);
-
-    // 설치 요청이 끝나서 다시 판단하게 돼도 타이머를 다시 걸지 않는다. "설치 중"에 멈춰 있지 않게 버튼이 보이는 ready 로 간다.
-    updates.reconsider();
-    assert.equal(updates.state.status, 'ready');
-    assert.equal(updates.state.auto, 'failed');
+    // "설치 중"에 멈춰 있지 않게 버튼이 보이는 ready 로 가고, 곧 다시 시작한다고 알린다.
+    assert.deepEqual(updates.state, RESTARTING);
     assert.deepEqual(states.at(-1), updates.state, '바뀐 상태를 화면에 알린다');
-    assert.equal(timers.length, 1);
 
-    // 몇 번을 다시 판단해도 그대로다.
+    // 설치 요청이 끝나서 다시 판단하게 돼도 타이머를 다시 걸지 않고, 알린 것도 그대로다. 몇 번을 다시 판단해도 같다.
     const notified = states.length;
     updates.reconsider();
     updates.reconsider();
+    updates.reconsider();
+    assert.deepEqual(updates.state, RESTARTING);
     assert.equal(states.length, notified);
     assert.equal(timers.length, 1);
     assert.deepEqual(updater.installed, [[false, true]]);
@@ -490,13 +500,79 @@ test('버튼으로 설치를 시작한 뒤에는 런처가 꺼지지 않아도 �
     updater.emit('update-downloaded', { version: '9.9.9' });
     assert.equal(updates.state.auto, 'waiting');
     assert.equal(updates.install(), true);
+    assert.deepEqual(updates.state, RESTARTING);
 
     world.busy = false;
     updates.reconsider();
-    assert.equal(updates.state.status, 'ready');
-    assert.equal(updates.state.auto, 'failed');
+    assert.deepEqual(updates.state, RESTARTING);
     assert.equal(timers.length, 0);
     assert.deepEqual(updater.installed, [[false, true]]);
+  }
+});
+
+test('버튼으로 설치를 시작하면 방금 누른 버튼을 누르라고 하지 않고 곧 다시 시작한다고 알린다', () => {
+  const pressAgain = '새 버전 9.9.9 준비 완료. 자동 설치가 끝나지 않았습니다. "재시작해서 설치"를 눌러 주세요.';
+
+  // (a) 스스로 설치하는 것이 끝나지 않아서 버튼을 누르라고 안내하던 중에 눌렀다
+  {
+    const { updater, updates, states, timers } = autoManager({ attempted: '9.9.9' });
+    updater.emit('update-downloaded', { version: '9.9.9' });
+    assert.equal(updates.state.message, pressAgain);
+
+    assert.equal(updates.install(), true);
+    assert.deepEqual(updates.state, RESTARTING);
+    assert.deepEqual(states.at(-1), updates.state, '화면에 알린다');
+
+    // 런처가 꺼지지 않은 채로 다시 판단하게 돼도 그대로다. 버튼은 status 가 ready 인 동안 보인다.
+    updates.reconsider();
+    assert.deepEqual(updates.state, RESTARTING);
+    assert.equal(timers.length, 0);
+    assert.deepEqual(updater.installed, [[false, true]]);
+  }
+
+  // (b) 자동 업데이트를 꺼 둔 런처에서 눌렀다
+  {
+    const { updater, updates } = autoManager({ autoInstall: false });
+    updater.emit('update-downloaded', { version: '9.9.9' });
+    assert.equal(updates.install(), true);
+    assert.deepEqual(updates.state, { ...RESTARTING, auto: 'off' });
+
+    updates.reconsider();
+    assert.deepEqual(updates.state, { ...RESTARTING, auto: 'off' });
+  }
+
+  // (c) 누른 뒤에 자동 업데이트 설정이 바뀌어도 알린 것은 그대로다
+  {
+    const { updater, updates, world, states, timers } = autoManager({ busy: true });
+    updater.emit('update-downloaded', { version: '9.9.9' });
+    assert.equal(updates.install(), true);
+
+    world.autoInstall = false;
+    updates.reconsider();
+    assert.deepEqual(updates.state, { ...RESTARTING, auto: 'off' });
+    assert.deepEqual(states.at(-1), updates.state);
+
+    world.autoInstall = true;
+    world.busy = false;
+    updates.reconsider();
+    assert.deepEqual(updates.state, RESTARTING);
+    assert.equal(timers.length, 0);
+    assert.deepEqual(updater.installed, [[false, true]]);
+  }
+
+  // (d) 설치를 시작하지 못했다: electron-updater 는 받아 둔 설치 파일이 없으면 quitAndInstall 안에서 바로 error 를 낸다.
+  //     곧 다시 시작한다는 말을 남겨 두지 않고, 나중에 같은 버전을 다시 받아도 그 말이 되살아나지 않는다.
+  {
+    const { updater, updates, timers } = autoManager({ attempted: '9.9.9' });
+    updater.emit('update-downloaded', { version: '9.9.9' });
+    updater.quitAndInstall = () => updater.emit('error', new Error("No update filepath provided, can't quit and install"));
+
+    assert.equal(updates.install(), true);
+    assert.deepEqual(updates.state, { status: 'idle', canInstall: true });
+
+    updater.emit('update-downloaded', { version: '9.9.9' });
+    assert.deepEqual(updates.state, { status: 'ready', version: '9.9.9', auto: 'failed', message: pressAgain, canInstall: true });
+    assert.equal(timers.length, 0);
   }
 });
 

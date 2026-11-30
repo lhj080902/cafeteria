@@ -229,8 +229,14 @@ function renderUpdate(update) {
     $('#update-text').textContent = `새 버전 ${update.version} 받는 중 ${update.percent || 0}%`;
     $('#update-progress-fill').style.width = `${update.percent || 0}%`;
   } else if (update.status === 'ready') {
-    $('#update-text').textContent =
-      update.auto === 'waiting' ? `새 버전 ${update.version} 준비 완료 (하던 일이 끝나면 자동으로 설치)` : `새 버전 ${update.version} 준비 완료`;
+    if (update.restarting) {
+      // 방금 버튼으로 설치를 시작했다. 런처가 꺼지기 전까지 보이는 문구다. 꺼지지 않으면 다시 누를 수 있게 버튼은 그대로 둔다.
+      $('#update-text').textContent = `새 버전 ${update.version} 설치 중... 곧 다시 시작합니다`;
+    } else {
+      $('#update-text').textContent =
+        update.auto === 'waiting' ? `새 버전 ${update.version} 준비 완료 (하던 일이 끝나면 자동으로 설치)` : `새 버전 ${update.version} 준비 완료`;
+    }
+
     action.textContent = '재시작해서 설치';
   } else if (update.status === 'installing') {
     $('#update-text').textContent = `새 버전 ${update.version} 설치 중... 곧 다시 시작합니다`;
