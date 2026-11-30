@@ -1212,6 +1212,19 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		input.pressKey(CafeteriaClient.menuKey);
 		context.waitForScreen(HudEditScreen.class);
 		context.takeScreenshot("menu-layout-first");
+		// 배치 화면의 버튼은 화면 아래(핫바·체력)를 가리지 않도록 위쪽 절반에 있어야 한다.
+		int[] settingsButton = context.computeOnClient(minecraft -> {
+			String label = Component.translatable("cafeteria.hud_edit.settings").getString();
+
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.Button button && button.getMessage().getString().equals(label)) {
+					return new int[] {button.getY(), button.getHeight(), minecraft.screen.height};
+				}
+			}
+
+			return null;
+		});
+		check(settingsButton != null && settingsButton[0] + settingsButton[1] < settingsButton[2] / 2, "배치 화면의 [설정] 버튼이 화면 아래쪽에 있습니다: " + Arrays.toString(settingsButton));
 		context.clickScreenButton("cafeteria.hud_edit.settings");
 		context.waitForScreen(CafeteriaScreen.class);
 		context.takeScreenshot("menu-english");

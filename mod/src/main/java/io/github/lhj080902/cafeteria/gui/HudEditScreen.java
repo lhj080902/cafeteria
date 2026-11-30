@@ -42,6 +42,8 @@ public class HudEditScreen extends Screen {
 	private static final int BOX_FILL = 0x33F2A65A;
 	/** 안내문의 위쪽 좌표. 화면 맨 위 가운데는 보스바 자리라서 그 아래에 둔다. */
 	private static final int HINT_TOP = 22;
+	/** 버튼 줄의 위쪽 좌표: 세 줄짜리 안내문 상자 바로 아래. */
+	private static final int BUTTONS_TOP = HINT_TOP + 5 + 3 * 11 + 3;
 	/** 꼭짓점 손잡이의 한 변(픽셀). 테두리의 꼭짓점을 가운데에 두고 그리며, 그려진 네모가 곧 누를 수 있는 영역이다. */
 	private static final int HANDLE_SIZE = 5;
 	/** 꼭짓점의 방향 (가로, 세로). -1 은 왼쪽·위, 1 은 오른쪽·아래. */
@@ -52,6 +54,8 @@ public class HudEditScreen extends Screen {
 	private final Screen parent;
 	/** 선택 위치 초기화 버튼. 선택한 요소가 있을 때만 보인다. */
 	private Button resetSelectedButton;
+	private Button settingsButton;
+	private Button doneButton;
 	/** 선택한 요소들 (선택한 순서). */
 	private final Set<HudElement> selection = new LinkedHashSet<>();
 
@@ -103,14 +107,16 @@ public class HudEditScreen extends Screen {
 	protected void init() {
 		// 이 화면이 떠 있는 동안에는 비어 있는 요소(콤보, 갑옷 등)도 예시 내용으로 보여서 위치를 잡을 수 있다.
 		HudElement.setEditing(true);
-		int y = height - 28;
+		// 버튼은 화면 아래(핫바·체력)를 가리지 않도록 위쪽 안내문 바로 아래에 둔다.
+		// [설정]·[완료]는 가운데에, 선택 위치 초기화는 선택했을 때만 그 왼쪽에 나타난다.
+		int y = BUTTONS_TOP;
 		resetSelectedButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.reset_selected"), button -> resetPositions())
 			.tooltip(Tooltip.create(Component.translatable("cafeteria.hud_edit.reset.desc")))
-			.bounds(width / 2 - 162, y, 110, 20).build());
-		addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.settings"), button -> minecraft.setScreen(new CafeteriaScreen(this)))
-			.bounds(width / 2 - 48, y, 100, 20).build());
-		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
-			.bounds(width / 2 + 56, y, 100, 20).build());
+			.bounds(width / 2 - 84 - 104, y, 100, 20).build());
+		settingsButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.settings"), button -> minecraft.setScreen(new CafeteriaScreen(this)))
+			.bounds(width / 2 - 84, y, 100, 20).build());
+		doneButton = addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
+			.bounds(width / 2 + 20, y, 64, 20).build());
 	}
 
 	@Override
@@ -165,11 +171,14 @@ public class HudEditScreen extends Screen {
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-		resetSelectedButton.visible = !selection.isEmpty();
+		// 끌거나 크기를 바꾸거나 박스로 고르는 동안에는 버튼을 숨겨서 아래 요소가 보이게 한다.
+		boolean busy = dragging != null || resizing != null || boxSelecting;
+		resetSelectedButton.visible = !busy && !selection.isEmpty();
+		settingsButton.visible = !busy;
+		doneButton.visible = !busy;
 		super.render(graphics, mouseX, mouseY, partialTick);
 		renderHint(graphics);
 		selection.removeIf(element -> !element.isEnabled());
-		boolean busy = dragging != null || boxSelecting || resizing != null;
 		List<HudElement> elements = enabledElements();
 
 		for (HudElement element : elements) {
@@ -371,7 +380,10 @@ public class HudEditScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		if (super.mouseClicked(mouseX, mouseY, button)) {
+		// HUD 요소를 버튼 자리로 옮겨 놓았으면 요소를 먼저 잡는다 (버튼이 요소를 가려 다시 옮길 수 없게 되지 않도록).
+		boolean onHud = (button == 0 && handleAt(mouseX, mouseY) != null) || elementAt(mouseX, mouseY) != null;
+
+		if (!onHud && super.mouseClicked(mouseX, mouseY, button)) {
 			return true;
 		}
 
