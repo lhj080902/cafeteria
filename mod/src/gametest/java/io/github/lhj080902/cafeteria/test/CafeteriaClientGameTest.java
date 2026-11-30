@@ -785,13 +785,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		check(Modules.MACRO.macros().get(0).text.equals("/가아"), "매크로 입력칸에서 한글이 조합되지 않았습니다: " + Modules.MACRO.macros().get(0).text);
 
-		// 명령어 자동완성: "/ti" 를 치면 /time 등이 제안되고 Tab 으로 채워진다.
+		// 명령어 자동완성: "/hel" 을 치면 /help 가 제안되고 Tab 으로 채워진다 (테스트 월드의 플레이어는 관리자가 아니라 누구나 쓰는 명령어로 본다).
 		context.runOnClient(minecraft -> {
 			Modules.KOREAN_CHAT.setKorean(false);
 
 			for (var child : minecraft.screen.children()) {
 				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
-					box.setValue("/ti");
+					box.setValue("/hel");
 				}
 			}
 		});
@@ -803,7 +803,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		input.pressKey(GLFW.GLFW_KEY_TAB);
 		context.waitTicks(2);
 		String completed = Modules.MACRO.macros().get(0).text;
-		check(completed.startsWith("/ti") && completed.length() > 3, "Tab 으로 명령어가 채워지지 않았습니다: " + completed);
+		check(completed.equals("/help"), "Tab 으로 명령어가 채워지지 않았습니다: " + completed);
 		context.takeScreenshot("macro-screen");
 		context.runOnClient(minecraft -> {
 			Modules.KOREAN_CHAT.setKorean(false);

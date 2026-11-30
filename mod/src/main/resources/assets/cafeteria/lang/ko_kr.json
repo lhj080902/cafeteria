@@ -197,7 +197,7 @@
 	"cafeteria.action.hud_reset_position": "위치 초기화",
 	"cafeteria.macro.count": "매크로 %s개",
 	"cafeteria.macro.title": "매크로 편집",
-	"cafeteria.macro.help": "키 버튼을 누르고 쓸 키를 누르세요. Ctrl·Shift·Alt 와 함께 누르면 조합 키 (Esc: 비우기). / 로 시작하면 명령어",
+	"cafeteria.macro.help": "키 버튼을 누르고 키 입력 (Ctrl·Shift·Alt 조합 가능, Esc: 비우기) · / 로 시작하면 명령어",
 	"cafeteria.macro.text": "보낼 채팅",
 	"cafeteria.macro.hint": "예: /spawn 또는 안녕하세요",
 	"cafeteria.macro.delete": "삭제",
