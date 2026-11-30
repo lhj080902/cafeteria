@@ -674,6 +674,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(5);
 		int[] food = context.computeOnClient(minecraft -> new int[] {minecraft.player.getFoodData().getFoodLevel(), FoodInfoModule.foodAfterEating(minecraft.player)});
 		check(food[1] == Math.min(20, food[0] + 8), "익힌 소고기를 먹었을 때의 배고픔 계산이 다릅니다: " + Arrays.toString(food));
+		// 테두리는 배고픔 아이콘(닭다리) 모양에서 잘라 낸다: 픽셀이 있되 아이콘 전체(네모)보다는 적다.
+		int[] outline = context.computeOnClient(minecraft -> new int[] {Modules.FOOD_INFO.outlinePixels(minecraft),
+			minecraft.getGuiSprites().getSprite(net.minecraft.resources.ResourceLocation.withDefaultNamespace("hud/food_full")).contents().width()});
+		check(outline[0] > 4 && outline[0] < outline[1] * outline[1] - 4, "포화도 테두리가 닭다리 모양이 아닙니다: 픽셀 " + outline[0]);
+		String tooltip = context.computeOnClient(minecraft -> {
+			Component line = Modules.FOOD_INFO.tooltipLine(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COOKED_BEEF));
+			return line == null ? null : line.getString();
+		});
+		check(tooltip != null && tooltip.contains("8") && tooltip.contains("12.8"), "익힌 소고기 툴팁의 배고픔·포화도가 다릅니다: " + tooltip);
 		context.takeScreenshot("food-info");
 		server.runCommand("item replace entity @a weapon.mainhand with minecraft:air");
 		server.runCommand("effect give @a minecraft:saturation 1 255 true");

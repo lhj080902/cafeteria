@@ -6,10 +6,11 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 ## 1. 지금 상태
 
 - 저장소: https://github.com/lhj080902/cafeteria (`main`, 공개)
-- 릴리스된 최신 버전: **1.7.0** (모드와 런처가 같은 번호를 쓴다)
-- 릴리스: [v1.7.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.7.0) – `Cafeteria-Setup-1.7.0.exe`, `.blockmap`, `latest.yml` 세 파일. 이전: [v1.6.1](https://github.com/lhj080902/cafeteria/releases/tag/v1.6.1), [v1.6.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.6.0), [v1.5.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.5.0), [v1.4.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.4.0) – `Cafeteria-Setup-1.4.0.exe`, `.blockmap`, `latest.yml` 세 파일이 올라가 있다. 릴리스에서 받은 `latest.yml` 이 빌드 결과와 같고, 그 해시·크기가 설치 파일과 일치하며, 올라간 세 파일의 sha256 이 빌드 결과와 같은 것을 확인했다. ([v1.3.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.3.0) 도 같은 확인을 했다)
+- 릴리스된 최신 버전: **1.7.1** (모드와 런처가 같은 번호를 쓴다)
+- 릴리스: [v1.7.1](https://github.com/lhj080902/cafeteria/releases/tag/v1.7.1) – `Cafeteria-Setup-1.7.1.exe`, `.blockmap`, `latest.yml` 세 파일. 이전: [v1.7.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.7.0), [v1.6.1](https://github.com/lhj080902/cafeteria/releases/tag/v1.6.1), [v1.6.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.6.0), [v1.5.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.5.0), [v1.4.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.4.0) – `Cafeteria-Setup-1.4.0.exe`, `.blockmap`, `latest.yml` 세 파일이 올라가 있다. 릴리스에서 받은 `latest.yml` 이 빌드 결과와 같고, 그 해시·크기가 설치 파일과 일치하며, 올라간 세 파일의 sha256 이 빌드 결과와 같은 것을 확인했다. ([v1.3.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.3.0) 도 같은 확인을 했다)
 - **1.3.0 은 2026-11-24 에 릴리스했다.** 런처 안 Microsoft 로그인과 게임 바로 실행을 넣었고, 모드 코드는 바뀌지 않았다(번호만 맞춤). 같은 날 실제 Windows PC 에서 로그인, 게임 실행, 1.2.2 설치본의 자동 업데이트를 확인했다(3번 표). 태그 `v1.3.0` 은 `main` 의 `6021fde` 이고, 설치 파일은 그 바로 앞 커밋 `9d5f98f` 에서 빌드했다. 두 커밋의 차이는 게임 테스트 소스(`src/gametest`) 한 줄뿐이고 배포용 jar 와 런처에는 들어가지 않는다.
 - **1.4.0 은 2026-11-25 에 릴리스했다.** 모드에 두 가지가 들어갔다. HUD 편집 개선(꼭짓점을 끌어 1% 단위로 크기 조절, 타이틀·스코어보드·보스바 위치·크기, 채팅 배율)과 안개 제거(`no_fog`: 거리 안개, 물속, 용암 속). 런처 코드는 바뀌지 않았다(번호만 맞춤). 게임 테스트는 GitHub Actions 에서 통과했고, HUD 편집 쪽은 Windows 개발 PC 에서도 통과했다. **안개 제거는 Windows 에서 돌린 적이 없다** (3번 표). 사용자가 실제로 플레이하며 새 기능을 써 본 적은 아직 없다. 사용자가 안개 제거까지 넣어 1.4.0 으로 한 번에 릴리스하기로 정했다. 태그 `v1.4.0` 은 `main` 의 `04ad109` 이고, 설치 파일도 그 커밋에서 빌드했다 (GitHub Actions 네 작업이 그 커밋에서 통과한 뒤에 올렸다). **설치해 둔 1.3.0 이 1.4.0 으로 자동 업데이트되는 것은 확인하지 못했다.**
+- **1.7.1 은 2026-12-01 에 릴리스했다.** 사용자가 포화도가 노란 네모로 나온다고 해서 AppleSkin 과 같은 모양(배고픔 아이콘 모양의 금색 테두리)으로 바꾸고, 늘어날 포화도 미리보기와 음식 툴팁을 더했다.
 - **1.7.0 은 2026-12-01 에 릴리스했다.** 새 모듈 7개(포만도 표시, 탭 핑 숫자, 채팅 애니메이션, 한글 채팅, 매크로, 백그라운드 절약, 비 입자 줄이기)와 설정 화면 개선(사용 버튼, 사용자 지정 색상), 채팅 시간 줄바꿈 들여쓰기, 좌표 HUD 폭, 프리룩 보강, SoupVisuals 호환. 게임 테스트는 GitHub Actions 여섯 작업에서 통과. **SoupVisuals 를 실제로 함께 켜서 확인하지는 못했다** (저장소가 공개라 그 jar 를 CI 에 넣지 않았다. 바이트코드를 보고 겹치는 곳을 찾았다). 프리룩 문제(카메라는 멈추고 머리만 돎)는 SoupVisuals 의 마우스 회전 처리(`changeLookDirection` 을 직접 부름)가 원인으로 보고 `EntityMixin` 으로 막았다.
 - **1.6.1 은 2026-12-01 에 릴리스했다.** 사용자가 1.6.0 을 써 보고 배치 화면 아래쪽 버튼이 핫바를 가린다고 해서, 버튼을 위쪽 안내문 아래로 옮겼다 (끄는 동안 숨김, 버튼 자리의 HUD 요소가 먼저 잡힘).
 - **1.6.0 은 2026-12-01 에 릴리스했다.** 작업 브랜치 `feature/chat-healthbar` 를 `main` 에 앞으로 감기로 합쳤다. 모드: 메뉴 순서 바꾸기(배치 화면 먼저, [설정]으로 탭이 있는 모듈 목록), 전체 위치 초기화를 설정 안으로 옮기고 확인 창, 배치 화면의 선택 위치 초기화와 R 키, 서버를 나갔다 들어와도 무한 채팅 유지(구분선 한 줄), 체력바 높이 조정 범위 -3~+2. 런처 코드는 바뀌지 않았다. 게임 테스트는 GitHub Actions 여섯 작업에서 통과했고 Windows 실제 플레이는 확인하지 못했다. 1.5.0 런처가 1.6.0 을 스스로 설치하는지(버튼 없이)가 이 릴리스에서 처음 확인할 수 있는 것이다. 메뉴의 디자인 자체(바닐라 버튼 대신 Cafeteria 고유 모양)는 사용자가 다음에 하자고 했다.
@@ -47,7 +48,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `container_preview` | 없음 | `module/ContainerPreviewModule.java`, `gui/ContainerPreviewTooltip.java`. `ItemStackMixin` 이 툴팁에 그림 자료를 넣고, 툴팁이 실제로 우리 격자를 보여 줄 때만 `ShulkerBoxBlockMixin` 이 같은 내용의 바닐라 글자 줄을 숨긴다. 그리는 쪽은 Fabric `TooltipComponentCallback` 으로 잇는다 |
 | `health_bar` | `health_bar_target`(`players` / `living`), `health_bar_name`·`health_bar_number`·`health_bar_armor`(켜짐), `health_bar_scale`(1.0, 0.5~3.0), `health_bar_offset`(0, -3.0~2.0), `health_bar_distance`(32, 8~64), `background`(켜짐) | `module/HealthBarModule.java`, `render/HealthBarRenderer.java`. 믹스인 없음 (Fabric `WorldRenderEvents.END` 와 HUD 레이어) |
 | `rain` | `rain_particle_amount`(25%, 0~100), `rain_hide_streaks`(꺼짐) | `module/RainModule.java`, `mixin/WeatherEffectRendererMixin.java` (`tickRainParticles` 의 `addParticle` 을 비율만큼만, `render` 머리에서 빗줄기 생략) |
-| `food_info` | `food_info_saturation`·`food_info_preview`(켜짐) | `module/FoodInfoModule.java`. `GuiMixin` 이 `renderFood` 끝에서 부른다 |
+| `food_info` | `food_info_saturation`·`food_info_preview`·`food_info_tooltip`(켜짐) | `module/FoodInfoModule.java`. `GuiMixin` 이 `renderFood` 끝에서 부른다. 테두리는 지금 리소스팩의 `hud/food_full` 아이콘에서 가장자리 픽셀을 잘라 그린다(1.7.1, 그 전엔 네모). 툴팁은 Fabric `ItemTooltipCallback` |
 | `tab_ping` | 없음 | `module/TabPingModule.java`, `mixin/PlayerTabOverlayMixin.java` (신호 막대 대신 숫자, 칸 폭의 상수 13 에 13 을 더함) |
 | `chat_animation` | 없음 | `module/ChatAnimationModule.java`. `ChatComponentMixin` 이 새 줄 시각을 적고 `render` 를 감싸 아래로 내려 그림 (150ms). 게임 테스트는 채팅 픽셀 검사를 위해 이 모듈을 끄고 돈다 |
 | `korean_chat` | 없음 (한/영 상태는 저장하지 않고 영문에서 시작) | `module/KoreanChatModule.java`, `util/HangulComposer.java`(두벌식 조합, 순수 계산), `mixin/EditBoxMixin.java`(모든 입력창), `mixin/ChatScreenMixin.java`(한/A 표시). 전환: 오른쪽 Alt, 한/영 키 스캔코드, Ctrl+Space |
@@ -423,6 +424,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | 1.6.0 | 모드: 오른쪽 Shift 는 HUD 배치 화면부터 열고 [설정]으로 모듈 목록(탭, 한 줄 3개), 전체 위치 초기화는 설정 안에서 확인을 거쳐, 배치 화면엔 선택 위치 초기화(R). 무한 채팅이 서버를 나갔다 들어와도 유지. 체력바 높이 조정 -3~+2. 런처 코드는 그대로(번호만 맞춤) |
 | 1.6.1 | 모드: HUD 배치 화면의 [설정]·[완료]·선택 위치 초기화 버튼을 화면 아래(핫바를 가림)에서 위쪽 안내문 바로 아래로 옮김. 끄는 동안에는 숨기고, 버튼 자리에 놓인 HUD 요소는 버튼보다 먼저 잡힘. 런처 코드는 그대로(번호만 맞춤) |
 | 1.7.0 | 모드: 포만도 표시, 탭 핑 숫자, 채팅 애니메이션, 한글 채팅(두벌식), 매크로, 백그라운드 절약, 비 입자 줄이기, 세부 설정의 [사용] 버튼, 사용자 지정 색상, 채팅 시간 줄바꿈 들여쓰기, 좌표 HUD 폭 맞춤, HUD 요소 위치 초기화를 우클릭 설정 안으로, 프리룩 보강(Entity#turn), SoupVisuals 와 겹치는 곳 양보(SoupCompat). 런처 코드는 그대로(번호만 맞춤) |
+| 1.7.1 | 모드: 포만도 표시를 AppleSkin 모양으로(닭다리 모양 금색 테두리, 늘어날 포화도 미리보기, 음식 툴팁). 런처 코드는 그대로(번호만 맞춤) |
 
 ## 7. 로컬에서 시작하기
 
