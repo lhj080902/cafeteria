@@ -10,6 +10,7 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.scores.Objective;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -81,5 +82,11 @@ public abstract class GuiMixin {
 
 		Minecraft.getInstance().getChatListener().clearQueue();
 		chat.addMessage(Component.translatable("cafeteria.chat.disconnected"));
+	}
+
+	/** 포만도 표시: 바닐라가 배고픔 막대를 그린 뒤 포화도 테두리와 음식 미리보기를 덧그린다. */
+	@Inject(method = "renderFood", at = @At("TAIL"), require = 0)
+	private void cafeteria$foodInfo(GuiGraphics graphics, Player player, int y, int right, CallbackInfo ci) {
+		Modules.FOOD_INFO.render(graphics, player, y, right);
 	}
 }

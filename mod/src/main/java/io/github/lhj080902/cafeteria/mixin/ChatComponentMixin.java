@@ -2,6 +2,12 @@ package io.github.lhj080902.cafeteria.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import io.github.lhj080902.cafeteria.Modules;
 import net.minecraft.client.GuiMessage;
 import net.minecraft.client.gui.components.ChatComponent;
@@ -86,5 +92,33 @@ public abstract class ChatComponentMixin {
 	@ModifyExpressionValue(method = "addMessageToQueue", at = @At(value = "CONSTANT", args = "intValue=100"), require = 0)
 	private int cafeteria$moreStoredMessages(int limit) {
 		return Modules.INFINITE_CHAT.limit(limit);
+	}
+
+	/** 채팅 애니메이션: 화면에 새 줄이 들어간 시각을 적어 둔다. */
+	@Inject(method = "addMessageToDisplayQueue", at = @At("HEAD"), require = 0)
+	private void cafeteria$animateNewLine(GuiMessage message, CallbackInfo ci) {
+		Modules.CHAT_ANIMATION.onMessage();
+	}
+
+	/** 채팅 애니메이션: 새 줄이 들어온 직후에는 채팅창 전체를 아래로 내려 그렸다가 끌어올린다. */
+	@WrapMethod(method = "render", require = 0)
+	private void cafeteria$slideChat(GuiGraphics graphics, int tickCount, int mouseX, int mouseY, boolean focused, Operation<Void> original) {
+		ChatComponent chat = (ChatComponent) (Object) this;
+		double lineHeight = 9.0 * (Minecraft.getInstance().options.chatLineSpacing().get() + 1.0) * chat.getScale();
+		float offset = Modules.CHAT_ANIMATION.offset(lineHeight);
+
+		if (offset <= 0.0F) {
+			original.call(graphics, tickCount, mouseX, mouseY, focused);
+			return;
+		}
+
+		graphics.pose().pushPose();
+		graphics.pose().translate(0.0F, offset, 0.0F);
+
+		try {
+			original.call(graphics, tickCount, mouseX, mouseY, focused);
+		} finally {
+			graphics.pose().popPose();
+		}
 	}
 }

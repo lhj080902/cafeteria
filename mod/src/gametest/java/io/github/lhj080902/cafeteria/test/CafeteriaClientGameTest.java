@@ -23,6 +23,11 @@ import io.github.lhj080902.cafeteria.module.FastPackModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import io.github.lhj080902.cafeteria.module.MentionModule;
 import io.github.lhj080902.cafeteria.module.Module;
+import io.github.lhj080902.cafeteria.gui.MacroScreen;
+import io.github.lhj080902.cafeteria.module.ChatAnimationModule;
+import io.github.lhj080902.cafeteria.module.TabPingModule;
+import io.github.lhj080902.cafeteria.module.FoodInfoModule;
+import io.github.lhj080902.cafeteria.util.HangulComposer;
 import io.github.lhj080902.cafeteria.module.NoFogModule;
 import io.github.lhj080902.cafeteria.module.ScreenshotModule;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
@@ -150,6 +155,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			input.moveCursor(1.0, 0.0);
 			context.waitTicks(2);
 
+			// 채팅 애니메이션과 백그라운드 절약은 기본으로 켜져 있지만, 채팅 픽셀을 재는 검사와 창이 포커스를 받지 못하는
+			// 테스트 환경(xvfb)의 FPS 를 흔들지 않도록 다른 검사 동안에는 끈다. 각자의 검사(아래)에서 켜고 확인한다.
+			check(Modules.CHAT_ANIMATION.isEnabled() && Modules.BACKGROUND_SAVER.isEnabled(), "채팅 애니메이션과 백그라운드 절약은 기본으로 켜져 있어야 합니다");
+			context.runOnClient(minecraft -> {
+				Modules.CHAT_ANIMATION.setEnabled(false);
+				Modules.BACKGROUND_SAVER.setEnabled(false);
+			});
 			logKeyConflicts(context);
 			testWindowTitle(context);
 			testTutorialOff(context);
@@ -195,7 +207,18 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			}
 
 			testMention(context, input, server);
+			testHangulComposer();
+			testKoreanChat(context, input);
+			testFoodInfo(context, server);
+			testTabPing();
+			testChatAnimation(context);
+			testBackgroundSaver(context);
+			testMacro(context, input);
 			testRunningMarker(context);
+			context.runOnClient(minecraft -> {
+				Modules.CHAT_ANIMATION.setEnabled(true);
+				Modules.BACKGROUND_SAVER.setEnabled(true);
+			});
 			testConfig(context);
 			prepareChatKeptAfterLeaving(context);
 		}
@@ -555,6 +578,161 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		check(chatMessages(context).size() == 100, "모듈을 껐는데 100줄로 줄지 않았습니다: " + chatMessages(context).size());
 		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+	}
+
+	/** 한글 조합기: 영문 자판 글자를 두벌식으로 조합한다 (순수 계산). */
+	private static void testHangulComposer() {
+		String[][] cases = {
+			{"dkssudgktpdy", "안녕하세요"}, {"rkskek", "가나다"}, {"dhk", "와"}, {"ekfr", "닭"}, {"ekfrdl", "닭이"},
+			{"dlfrdj", "읽어"}, {"Rkrdl", "깍이"}, {"tkfkd", "사랑"}, {"ghkdlxld", "화이팅"}, {"rr", "ㄱㄱ"}, {"kk", "ㅏㅏ"}, {"QOrl", "빼기"}
+		};
+
+		for (String[] each : cases) {
+			HangulComposer composer = new HangulComposer();
+			StringBuilder text = new StringBuilder();
+
+			for (char key : each[0].toCharArray()) {
+				HangulComposer.Edit edit = composer.type(key);
+				text.setLength(text.length() - edit.delete());
+				text.append(edit.insert());
+			}
+
+			check(text.toString().equals(each[1]), "한글 조합이 다릅니다: " + each[0] + " → " + text + " (기대 " + each[1] + ")");
+		}
+
+		// 지우기는 조합 중인 글자를 한 단계씩 되돌린다: 닭 → 달 → 다 → ㄷ → (없음)
+		HangulComposer composer = new HangulComposer();
+		StringBuilder text = new StringBuilder();
+
+		for (char key : "ekfr".toCharArray()) {
+			HangulComposer.Edit edit = composer.type(key);
+			text.setLength(text.length() - edit.delete());
+			text.append(edit.insert());
+		}
+
+		for (String expected : new String[] {"달", "다", "ㄷ", ""}) {
+			HangulComposer.Edit edit = composer.backspace();
+			text.setLength(text.length() - edit.delete());
+			text.append(edit.insert());
+			check(text.toString().equals(expected), "한글 지우기가 다릅니다: " + text + " (기대 " + expected + ")");
+		}
+
+		check(composer.backspace() == null && HangulComposer.jamo('1') == 0, "조합이 끝난 뒤의 지우기나 숫자를 조합기가 받았습니다");
+	}
+
+	/** 한글 채팅: 채팅창에서 한/영 키로 바꾸고 영문 자판으로 치면 한글이 들어간다. 지우기는 조합 중인 글자를 한 단계씩 되돌린다. */
+	private static void testKoreanChat(ClientGameTestContext context, TestInput input) {
+		check(Modules.KOREAN_CHAT.isEnabled() && !Modules.KOREAN_CHAT.isKorean(), "한글 채팅은 켜져 있고 영문에서 시작해야 합니다");
+		context.setScreen(() -> new ChatScreen(""));
+		input.pressKey(GLFW.GLFW_KEY_RIGHT_ALT);
+		check(Modules.KOREAN_CHAT.isKorean(), "오른쪽 Alt 로 한글로 바뀌지 않았습니다");
+		input.typeChars("dkssudgktpdy");
+		check(chatInput(context).equals("안녕하세요"), "한글로 친 채팅이 다릅니다: " + chatInput(context));
+		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		check(chatInput(context).equals("안녕하세ㅇ"), "지우기가 조합 중인 글자를 되돌리지 않았습니다: " + chatInput(context));
+		input.typeChars(" 1");
+		context.takeScreenshot("korean-chat");
+		input.holdControl();
+		input.pressKey(GLFW.GLFW_KEY_SPACE);
+		input.releaseControl();
+		check(!Modules.KOREAN_CHAT.isKorean(), "Ctrl+Space 로 영문으로 바뀌지 않았습니다");
+		input.typeChars("ab");
+		check(chatInput(context).equals("안녕하세ㅇ 1ab"), "영문으로 바꾼 뒤의 채팅이 다릅니다: " + chatInput(context));
+		context.runOnClient(minecraft -> Modules.KOREAN_CHAT.setKorean(false));
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+	}
+
+	/** 채팅 입력줄의 글자. */
+	private static String chatInput(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> {
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+					return box.getValue();
+				}
+			}
+
+			return null;
+		});
+	}
+
+	/** 포만도 표시: 포화도 칸 수, 들고 있는 음식을 먹었을 때의 배고픔. */
+	private static void testFoodInfo(ClientGameTestContext context, TestServerContext server) {
+		check(Modules.FOOD_INFO.isEnabled(), "포만도 표시는 기본으로 켜져 있어야 합니다");
+		check(FoodInfoModule.saturationIcons(0.0F) == 0 && FoodInfoModule.saturationIcons(1.0F) == 1 && FoodInfoModule.saturationIcons(5.0F) == 3
+			&& FoodInfoModule.saturationIcons(20.0F) == 10, "포화도 칸 수 계산이 다릅니다");
+		server.runCommand("effect give @a minecraft:hunger 3 255 true");
+		context.waitTicks(40);
+		server.runCommand("effect clear @a minecraft:hunger");
+		server.runCommand("item replace entity @a weapon.mainhand with minecraft:cooked_beef");
+		context.waitTicks(5);
+		int[] food = context.computeOnClient(minecraft -> new int[] {minecraft.player.getFoodData().getFoodLevel(), FoodInfoModule.foodAfterEating(minecraft.player)});
+		check(food[1] == Math.min(20, food[0] + 8), "익힌 소고기를 먹었을 때의 배고픔 계산이 다릅니다: " + Arrays.toString(food));
+		context.takeScreenshot("food-info");
+		server.runCommand("item replace entity @a weapon.mainhand with minecraft:air");
+		server.runCommand("effect give @a minecraft:saturation 1 255 true");
+		context.waitTicks(5);
+	}
+
+	/** 탭 핑 숫자: 글자와 색. */
+	private static void testTabPing() {
+		check(Modules.TAB_PING.isEnabled(), "탭 핑 숫자는 기본으로 켜져 있어야 합니다");
+		check(TabPingModule.text(-1).equals("?") && TabPingModule.text(42).equals("42") && TabPingModule.text(123456).equals("9999"), "핑 글자가 다릅니다");
+		check(TabPingModule.color(50) == 0xFF55FF55 && TabPingModule.color(200) == 0xFFFFFF55 && TabPingModule.color(400) == 0xFFFFAA00
+			&& TabPingModule.color(900) == 0xFFFF5555, "핑 색이 다릅니다");
+	}
+
+	/** 채팅 애니메이션: 새 줄이 들어오면 채팅창이 한 줄 아래에서 올라오고, 잠시 뒤 제자리다. */
+	private static void testChatAnimation(ClientGameTestContext context) {
+		check(ChatAnimationModule.offsetAt(0, 9.0) == 9.0F && ChatAnimationModule.offsetAt(ChatAnimationModule.DURATION_MS, 9.0) == 0.0F
+			&& ChatAnimationModule.offsetAt(ChatAnimationModule.DURATION_MS / 2, 9.0) > 0.0F, "채팅 애니메이션 거리 계산이 다릅니다");
+		float start = context.computeOnClient(minecraft -> {
+			Modules.CHAT_ANIMATION.setEnabled(true);
+			minecraft.gui.getChat().addMessage(Component.literal("채팅 애니메이션 테스트"));
+			return Modules.CHAT_ANIMATION.offset(9.0);
+		});
+		check(start > 0.0F, "새 채팅이 들어왔는데 애니메이션이 시작되지 않았습니다");
+		context.waitTicks(10);
+		float end = context.computeOnClient(minecraft -> Modules.CHAT_ANIMATION.offset(9.0));
+		check(end == 0.0F, "채팅 애니메이션이 끝나지 않았습니다: " + end);
+		context.runOnClient(minecraft -> {
+			Modules.CHAT_ANIMATION.setEnabled(false);
+			minecraft.gui.getChat().clearMessages(false);
+		});
+	}
+
+	/** 백그라운드 절약: 창이 뒤에 있으면 15, 최소화하면 1 FPS 로 제한하고, 창을 보고 있으면 그대로 둔다. */
+	private static void testBackgroundSaver(ClientGameTestContext context) {
+		context.runOnClient(minecraft -> Modules.BACKGROUND_SAVER.setEnabled(true));
+		check(Modules.BACKGROUND_SAVER.limit(120, false, true) == 120, "창을 보고 있는데 FPS 를 낮췄습니다");
+		check(Modules.BACKGROUND_SAVER.limit(120, false, false) == 15, "창이 뒤에 있을 때 FPS 제한이 다릅니다");
+		check(Modules.BACKGROUND_SAVER.limit(120, true, false) == 1, "최소화했을 때 FPS 제한이 다릅니다");
+		check(Modules.BACKGROUND_SAVER.limit(10, false, false) == 10, "원래 제한이 더 낮은데 올렸습니다");
+		context.runOnClient(minecraft -> Modules.BACKGROUND_SAVER.setEnabled(false));
+		check(Modules.BACKGROUND_SAVER.limit(120, true, false) == 120, "꺼져 있는데 FPS 를 낮췄습니다");
+	}
+
+	/** 매크로: 편집 화면에서 키를 정하고, 게임 중 그 키를 누르면 채팅이 보내진다. 화면이 열려 있으면 보내지 않는다. */
+	private static void testMacro(ClientGameTestContext context, TestInput input) {
+		check(Modules.MACRO.isEnabled() && Modules.MACRO.macros().isEmpty(), "매크로는 켜져 있고 비어 있어야 합니다");
+		context.setScreen(() -> new MacroScreen(null));
+		context.clickScreenButton("cafeteria.macro.add");
+		input.pressKey(GLFW.GLFW_KEY_F8);
+		context.runOnClient(minecraft -> Modules.MACRO.macros().get(0).text = "카페테리아 매크로 테스트");
+		check(Modules.MACRO.macros().size() == 1 && Modules.MACRO.macros().get(0).key == GLFW.GLFW_KEY_F8, "매크로 키가 F8 로 정해지지 않았습니다");
+		context.takeScreenshot("macro-screen");
+		// 화면이 열려 있을 때 누른 키는 매크로를 보내지 않는다 (위에서 키를 정하려고 누른 F8 포함).
+		context.clickScreenButton("gui.done");
+		context.waitFor(minecraft -> minecraft.screen == null);
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		input.pressKey(GLFW.GLFW_KEY_F8);
+		context.waitTicks(10);
+		List<String> messages = chatMessages(context);
+		check(messages.stream().anyMatch(line -> line.contains("카페테리아 매크로 테스트")), "매크로 키를 눌렀는데 채팅이 보내지지 않았습니다: " + messages);
+		context.runOnClient(minecraft -> {
+			Modules.MACRO.macros().clear();
+			minecraft.gui.getChat().clearMessages(false);
+		});
 	}
 
 	/** 월드에서 나가기 직전에 채팅 한 줄과 보낸 채팅 기록 한 줄을 남긴다. 나간 뒤에 testChatKeptAfterLeaving 이 확인한다. */

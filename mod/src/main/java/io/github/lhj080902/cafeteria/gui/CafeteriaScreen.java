@@ -73,11 +73,11 @@ public class CafeteriaScreen extends Screen {
 		public List<? extends Module> modules() {
 			return switch (this) {
 				case ALL -> null;
-				case COMBAT -> List.of(Modules.FREELOOK, Modules.ZOOM, Modules.HITBOX, Modules.HEALTH_BAR);
+				case COMBAT -> List.of(Modules.FREELOOK, Modules.ZOOM, Modules.HITBOX, Modules.HEALTH_BAR, Modules.FOOD_INFO, Modules.TAB_PING);
 				case VISUAL -> List.of(Modules.FULLBRIGHT, Modules.LOW_FIRE, Modules.NO_FOG, Modules.MENU_BACKGROUND, Modules.NO_TUTORIAL, Modules.CONTAINER_PREVIEW, Modules.SCREENSHOT);
-				case CHAT -> List.of(Modules.CHAT_TIME, Modules.INFINITE_CHAT, Modules.MENTION);
+				case CHAT -> List.of(Modules.CHAT_TIME, Modules.INFINITE_CHAT, Modules.MENTION, Modules.CHAT_ANIMATION, Modules.KOREAN_CHAT, Modules.MACRO);
 				case HUD -> Modules.HUD;
-				case MISC -> List.of(Modules.FASTPACK);
+				case MISC -> List.of(Modules.FASTPACK, Modules.BACKGROUND_SAVER);
 			};
 		}
 	}
@@ -395,10 +395,10 @@ public class CafeteriaScreen extends Screen {
 			boolean onSwitch = mouseX >= switchX(x) - 4 && mouseY < y + 6 + SWITCH_HEIGHT + 4;
 			minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
 
-			if (button == 0 && (onSwitch || module.settings().isEmpty())) {
+			if (button == 0 && (onSwitch || !hasDetails(module))) {
 				module.toggle();
 				ConfigManager.save();
-			} else if (!module.settings().isEmpty()) {
+			} else if (hasDetails(module)) {
 				minecraft.setScreen(new ModuleSettingsScreen(this, module));
 			}
 
@@ -406,6 +406,11 @@ public class CafeteriaScreen extends Screen {
 		}
 
 		return false;
+	}
+
+	/** 세부 설정 화면이 있는 모듈인지 (설정이나 동작 버튼이 하나라도 있으면). */
+	private static boolean hasDetails(Module module) {
+		return !module.settings().isEmpty() || !module.actions().isEmpty();
 	}
 
 	@Override

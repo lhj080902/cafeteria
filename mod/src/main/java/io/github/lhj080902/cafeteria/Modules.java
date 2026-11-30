@@ -15,21 +15,27 @@ import io.github.lhj080902.cafeteria.hud.PotionHud;
 import io.github.lhj080902.cafeteria.hud.ReachHud;
 import io.github.lhj080902.cafeteria.hud.ScoreboardHud;
 import io.github.lhj080902.cafeteria.hud.TitleHud;
+import io.github.lhj080902.cafeteria.module.BackgroundSaverModule;
+import io.github.lhj080902.cafeteria.module.ChatAnimationModule;
 import io.github.lhj080902.cafeteria.module.ChatTimeModule;
 import io.github.lhj080902.cafeteria.module.ContainerPreviewModule;
 import io.github.lhj080902.cafeteria.module.FastPackModule;
+import io.github.lhj080902.cafeteria.module.FoodInfoModule;
 import io.github.lhj080902.cafeteria.module.FreelookModule;
 import io.github.lhj080902.cafeteria.module.FullbrightModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import io.github.lhj080902.cafeteria.module.HitboxModule;
 import io.github.lhj080902.cafeteria.module.InfiniteChatModule;
+import io.github.lhj080902.cafeteria.module.KoreanChatModule;
 import io.github.lhj080902.cafeteria.module.LowFireModule;
+import io.github.lhj080902.cafeteria.module.MacroModule;
 import io.github.lhj080902.cafeteria.module.MentionModule;
 import io.github.lhj080902.cafeteria.module.MenuBackgroundModule;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.module.NoFogModule;
 import io.github.lhj080902.cafeteria.module.NoTutorialModule;
 import io.github.lhj080902.cafeteria.module.ScreenshotModule;
+import io.github.lhj080902.cafeteria.module.TabPingModule;
 import io.github.lhj080902.cafeteria.module.ZoomModule;
 import net.fabricmc.loader.api.FabricLoader;
 
@@ -61,6 +67,12 @@ public final class Modules {
 	public static final ScreenshotModule SCREENSHOT = new ScreenshotModule();
 	public static final ContainerPreviewModule CONTAINER_PREVIEW = new ContainerPreviewModule();
 	public static final HealthBarModule HEALTH_BAR = new HealthBarModule();
+	public static final FoodInfoModule FOOD_INFO = new FoodInfoModule();
+	public static final TabPingModule TAB_PING = new TabPingModule();
+	public static final ChatAnimationModule CHAT_ANIMATION = new ChatAnimationModule();
+	public static final KoreanChatModule KOREAN_CHAT = new KoreanChatModule();
+	public static final MacroModule MACRO = new MacroModule();
+	public static final BackgroundSaverModule BACKGROUND_SAVER = new BackgroundSaverModule();
 	public static final FastPackModule FASTPACK = new FastPackModule();
 
 	public static final FpsHud FPS = new FpsHud(LEFT, LEFT_TOP);
@@ -80,7 +92,7 @@ public final class Modules {
 	public static final ChatHud CHAT = new ChatHud();
 
 	/** 설정 화면의 "기능" 묶음. */
-	public static final List<Module> FEATURES = List.of(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, FASTPACK);
+	public static final List<Module> FEATURES = List.of(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, FOOD_INFO, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, BACKGROUND_SAVER, FASTPACK);
 	/** 설정 화면의 "HUD" 묶음이자 화면에 그리는 순서. */
 	public static final List<HudElement> HUD = List.of(FPS, CPS, PING, COORDINATES, KEYSTROKES, ARMOR, POTIONS, COMBO, REACH, INVENTORY, TITLE, SCOREBOARD, BOSSBAR, CHAT);
 	public static final List<Module> ALL;

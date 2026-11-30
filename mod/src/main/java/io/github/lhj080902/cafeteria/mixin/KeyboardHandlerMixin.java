@@ -1,8 +1,10 @@
 package io.github.lhj080902.cafeteria.mixin;
 
 import io.github.lhj080902.cafeteria.KeyState;
+import io.github.lhj080902.cafeteria.Modules;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
+import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -21,6 +23,11 @@ public abstract class KeyboardHandlerMixin {
 	private void cafeteria$trackKey(long window, int keyCode, int scanCode, int action, int modifiers, CallbackInfo ci) {
 		if (window == minecraft.getWindow().getWindow()) {
 			KeyState.onKeyEvent(keyCode, scanCode, action);
+
+			// 매크로: 게임 중(열린 화면이 없을 때) 누른 키에 묶인 채팅·명령어를 보낸다. 누르고 있을 때의 반복은 보내지 않는다.
+			if (action == GLFW.GLFW_PRESS) {
+				Modules.MACRO.onKeyPressed(minecraft, keyCode);
+			}
 		}
 	}
 }
