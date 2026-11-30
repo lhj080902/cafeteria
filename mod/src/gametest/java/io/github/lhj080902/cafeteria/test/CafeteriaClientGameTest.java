@@ -217,6 +217,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testBackgroundSaver(context);
 			testMacro(context, input);
 			testRain(context);
+			testCoordinatesWidth(context);
 			testSettingsToggleAndColor(context, input);
 			testChatIndent(context);
 			testRunningMarker(context);
@@ -738,6 +739,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.MACRO.macros().clear();
 			minecraft.gui.getChat().clearMessages(false);
 		});
+	}
+
+	/** 좌표 HUD 는 지금 좌표 글자에 딱 맞는 폭이다 (양옆 여백 3픽셀씩). */
+	private static void testCoordinatesWidth(ClientGameTestContext context) {
+		int[] widths = context.computeOnClient(minecraft -> {
+			String text = "XYZ: " + Mth.floor(minecraft.player.getX()) + " / " + Mth.floor(minecraft.player.getY()) + " / " + Mth.floor(minecraft.player.getZ())
+				+ "  " + net.minecraft.client.resources.language.I18n.get("cafeteria.direction." + minecraft.player.getDirection().getName());
+			return new int[] {Modules.COORDINATES.width(minecraft), Math.round((minecraft.font.width(text) + 6) * Modules.COORDINATES.scale.asFloat())};
+		});
+		check(Math.abs(widths[0] - widths[1]) <= 1, "좌표 HUD 폭이 글자에 맞지 않습니다: " + widths[0] + " (기대 " + widths[1] + ")");
 	}
 
 	/** 비 입자 줄이기: 0% 면 하나도, 100% 면 전부 만들고, 꺼져 있으면 그대로다. 빗줄기 숨기기는 설정을 켰을 때만. */

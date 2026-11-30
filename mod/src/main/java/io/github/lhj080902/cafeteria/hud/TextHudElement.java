@@ -22,9 +22,23 @@ public abstract class TextHudElement extends HudElement {
 	/** 숫자 자릿수가 바뀔 때 상자 폭이 덜컹거리지 않도록 잡아 두는 최소 폭 기준 문자열. */
 	protected abstract String widestText();
 
+	/**
+	 * 상자 폭을 widestText 기준으로 고정할지. 고정하지 않으면 지금 글자에 딱 맞춘다 (좌표처럼 글자 길이 차이가 커서
+	 * 고정하면 양옆이 많이 비는 요소). 게임 밖(월드에 들어가기 전)에는 어느 쪽이든 widestText 로 잡는다.
+	 */
+	protected boolean fixedWidth() {
+		return true;
+	}
+
 	@Override
 	protected int contentWidth(Minecraft minecraft) {
-		return Math.max(minecraft.font.width(text(minecraft)), minecraft.font.width(widestText())) + PADDING * 2;
+		int text = minecraft.font.width(text(minecraft));
+
+		if (!fixedWidth() && minecraft.player != null) {
+			return text + PADDING * 2;
+		}
+
+		return Math.max(text, minecraft.font.width(widestText())) + PADDING * 2;
 	}
 
 	@Override
