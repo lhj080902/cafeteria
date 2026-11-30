@@ -78,8 +78,8 @@ PvP에 필요한 기능만 기본으로 넣고, 나머지는 런처에서 원하
 
 ## 사용 방법
 
-1. `Cafeteria-Setup-1.4.0.exe` 를 실행해서 설치합니다. 바탕화면과 시작 메뉴에 `Cafeteria` 바로가기가 생깁니다.
-   (설치 없이 쓰고 싶으면 `Cafeteria-1.4.0-win-x64.zip` 의 압축을 풀고 `Cafeteria.exe` 를 실행해도 됩니다.)
+1. `Cafeteria-Setup-1.5.0.exe` 를 실행해서 설치합니다. 바탕화면과 시작 메뉴에 `Cafeteria` 바로가기가 생깁니다.
+   (설치 없이 쓰고 싶으면 `Cafeteria-1.5.0-win-x64.zip` 의 압축을 풀고 `Cafeteria.exe` 를 실행해도 됩니다.)
 2. 런처를 열고 **Microsoft 계정으로 로그인**합니다. (정품 Minecraft: Java Edition 계정 필요. 로그인하지 않고 플레이를 누르면 로그인 창이 먼저 뜹니다.)
 3. **플레이**를 누르면 게임 파일을 확인하고(없으면 받고) 마인크래프트가 바로 켜집니다. 공식 Minecraft 런처는 없어도 됩니다.
    - 처음 한 번은 약 630MB 를 받습니다. 공식 런처로 1.21.4 를 해 본 PC 는 그 파일(게임 본체, 라이브러리, 에셋)을 복사해서 쓰고, Java 약 100MB 만 받습니다.
@@ -153,7 +153,7 @@ cd mod
 ./gradlew build
 ```
 
-결과물: `mod/build/libs/cafeteria-client-1.4.0+1.21.4.jar`
+결과물: `mod/build/libs/cafeteria-client-1.5.0+1.21.4.jar`
 
 실제 게임을 띄워서 모듈 동작을 확인하는 자동 테스트가 있습니다. 화면이 없는 환경(서버, CI)에서는 `xvfb-run` 으로 감쌉니다. 저장소에 `mod/` 가 바뀐 커밋을 올리면 GitHub Actions 가 같은 테스트를 돌립니다 (`.github/workflows/gametest.yml`).
 
@@ -196,7 +196,7 @@ npm run build:win
 
 - `npm test` – 단위 테스트. Modrinth 와 Fabric 서버에 실제로 접속하는 검사가 들어 있습니다 (`CAFETERIA_OFFLINE=1` 이면 그 검사는 건너뜀).
 - `node test/e2e/run.js` – 런처를 실제로 띄워 설치 → 플레이 → 모드 설치/삭제 → 설정까지 확인합니다 (Playwright 필요, 진짜 `.minecraft` 는 건드리지 않음). `CAFETERIA_E2E_EXECUTABLE` 에 빌드된 실행 파일 경로를 주면 패키징된 런처를 대상으로 검사합니다.
-- `npm run build:win` – `launcher/dist/` 에 설치 파일 `Cafeteria-Setup-1.4.0.exe`, 압축본 `Cafeteria-1.4.0-win-x64.zip`, 자동 업데이트용 `latest.yml` 과 `.blockmap` 을 만듭니다. Linux 와 Windows 에서 빌드를 확인했습니다 (macOS 에서는 확인하지 못했습니다).
+- `npm run build:win` – `launcher/dist/` 에 설치 파일 `Cafeteria-Setup-1.5.0.exe`, 압축본 `Cafeteria-1.5.0-win-x64.zip`, 자동 업데이트용 `latest.yml` 과 `.blockmap` 을 만듭니다. Linux 와 Windows 에서 빌드를 확인했습니다 (macOS 에서는 확인하지 못했습니다).
   - Windows 가 아닌 곳에서 설치 파일을 만들려면 원래 Wine 이 필요하지만, `scripts/build-win.js` 가 electron-builder 에 들어 있는 "실행하지 않고 언인스톨러를 꺼내는" 구현을 쓰도록 해서 Wine 없이 빌드합니다. 이 때문에 electron-builder 버전은 고정해 두었습니다.
   - 빌드가 끝나면 설치 파일과 언인스톨러에 대해 NSIS 무결성 검사(CRC)를 미리 해 보고, 실패하면 빌드를 중단합니다.
 
