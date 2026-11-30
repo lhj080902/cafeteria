@@ -482,7 +482,7 @@ async function main() {
     await openExportDialog();
     await page.locator('#profile-export-name').fill(profileName);
     await page.locator('#profile-export-confirm').click();
-    await waitForText('.toast.success', '프로필을 저장했습니다. (모드 3개, 그중 파일째 넣은 모드 1개)');
+    await waitForText('.toast.success', '프로필을 저장했습니다. (모드 3개, 그중 파일째 넣은 모드 1개, Cafeteria 설정 포함)');
     await exportDialog.waitFor({ state: 'hidden' });
     // 저장 대화상자에 미리 넣는 파일 이름은 프로필 이름에서 파일 이름에 못 쓰는 글자(:)를 뺀 것이다.
     assert.deepEqual(await takeDialogCalls(), [{ kind: 'save', title: '모드 프로필 내보내기', defaultPath: 'E2E 프로필 테스트.cafeteria-profile' }]);
@@ -501,9 +501,26 @@ async function main() {
     assert.deepEqual(JSON.parse(exported.readAsText('config/cafeteria.json')), clientSettings);
     await toastGone();
 
+    // 설정도 넣으라고 했는데 게임이 저장해 둔 설정이 없으면, 프로필은 설정 없이 만들어지고 알림이 그렇게 알려 준다.
+    const bareProfileFile = path.join(shareDir, 'e2e-no-settings.cafeteria-profile');
+    fs.rmSync(clientSettingsFile);
+    await answerDialogs({ save: bareProfileFile });
+    await openExportDialog();
+    await page.locator('#profile-export-name').fill(profileName);
+    assert.equal(await page.locator('#profile-export-settings').isChecked(), true);
+    await page.locator('#profile-export-confirm').click();
+    await waitForText('.toast.success', '프로필을 저장했습니다. (모드 3개, 그중 파일째 넣은 모드 1개, Cafeteria 설정은 없거나 읽을 수 없어서 넣지 못함)');
+    await exportDialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(await takeDialogCalls(), [{ kind: 'save', title: '모드 프로필 내보내기', defaultPath: 'E2E 프로필 테스트.cafeteria-profile' }]);
+    const bareProfile = new AdmZip(bareProfileFile);
+    assert.equal(JSON.parse(bareProfile.readAsText('profile.json')).hasSettings, false);
+    assert.deepEqual(bareProfile.getEntries().map((entry) => entry.entryName).sort(), ['mods/my-local-mod-0.2.jar', 'profile.json']);
+    fs.writeFileSync(clientSettingsFile, JSON.stringify(clientSettings));
+    await toastGone();
+
     // ── 내 모드: 프로필 가져오기 ──
     // 프로필을 받은 사람의 PC 처럼 만든다: 프로필의 모드 둘(사이트 모드 하나, 파일째 든 모드 하나)이 없고,
-    // 프로필에 없는 모드가 하나 켜져 있고, Cafeteria 설정이 다르다.
+    // 파일째 든 모드는 예전 버전이 켜져 있고, 프로필에 없는 모드가 하나 켜져 있고, Cafeteria 설정이 다르다.
     const wantedMods = gameFilesNow().mods;
 
     for (const fileName of [sodiumOld.newestFile, 'my-local-mod-0.2.jar']) {
@@ -512,6 +529,7 @@ async function main() {
       assert.equal(fs.existsSync(path.join(modsDir, fileName)), false);
     }
 
+    putModJar('my-local-mod-0.1.jar', { id: 'my-local-mod', name: '내가 만든 모드', version: '0.1' });
     putModJar('extra-mod.jar', { id: 'e2e-extra-mod', name: '프로필에 없는 모드', version: '1.0' });
     fs.writeFileSync(clientSettingsFile, JSON.stringify(otherClientSettings));
     await toastGone();
@@ -567,12 +585,13 @@ async function main() {
     await page.keyboard.press('Escape');
     await assertImportAbandoned('Esc');
 
-    // 적용: 없던 모드 둘이 돌아오고(사이트 모드는 Modrinth 에서 받는다), 프로필에 없는 모드는 꺼지고, 설정이 프로필의 것으로 바뀐다
+    // 적용: 없던 모드 둘이 돌아오고(사이트 모드는 Modrinth 에서 받는다), 예전 버전은 새 버전으로 바뀌고, 프로필에 없는 모드는 꺼지고,
+    // 설정이 프로필의 것으로 바뀐다
     await openImportDialog();
     await page.locator('#profile-import-apply').click();
-    await waitForText('.toast.success', '프로필을 적용했습니다. 새로 넣은 모드 2개, 이미 있던 모드 1개, 끈 모드 1개, Cafeteria 설정 적용');
+    await waitForText('.toast.success', '프로필을 적용했습니다. 새로 넣은 모드 2개, 이미 있던 모드 1개, 바꾼 모드 1개, 끈 모드 1개, Cafeteria 설정 적용');
     await importDialog.waitFor({ state: 'hidden' });
-    // 내용이 내보낼 때와 같은 파일들이 같은 이름으로 있고, 적용하면서 쓴 임시 폴더는 남지 않는다.
+    // 내용이 내보낼 때와 같은 파일들이 같은 이름으로 있고(예전 버전은 남지 않는다), 적용하면서 쓴 임시 폴더는 남지 않는다.
     assert.deepEqual(gameFilesNow().mods, { ...wantedMods, 'extra-mod.jar.disabled': beforeImport.mods['extra-mod.jar'] });
     assert.deepEqual(readJson(clientSettingsFile), clientSettings);
     assert.deepEqual(readJson(`${clientSettingsFile}.bak`), otherClientSettings, '바꾸기 전의 설정은 bak 으로 남는다');

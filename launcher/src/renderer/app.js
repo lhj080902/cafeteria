@@ -961,7 +961,16 @@ function bindProfileEvents() {
       if (result) {
         exportDialog.close();
         const embedded = result.embedded.length > 0 ? `, 그중 파일째 넣은 모드 ${result.embedded.length}개` : '';
-        toast(`프로필을 저장했습니다. (모드 ${result.mods}개${embedded})`, 'success');
+        // 설정을 넣으라고 했어도, 게임이 저장해 둔 설정이 없거나 읽을 수 없으면 프로필은 설정 없이 만들어진다. 들어간 줄 알지 않게 알린다.
+        let settings = '';
+
+        if (result.hasSettings) {
+          settings = ', Cafeteria 설정 포함';
+        } else if (includeSettings) {
+          settings = ', Cafeteria 설정은 없거나 읽을 수 없어서 넣지 못함';
+        }
+
+        toast(`프로필을 저장했습니다. (모드 ${result.mods}개${embedded}${settings})`, 'success');
       }
     } catch (error) {
       // 알림은 창 뒤에 깔리므로 창을 닫고 보여 준다.
@@ -1014,9 +1023,11 @@ function bindProfileEvents() {
     try {
       const result = await unwrap(api.applyProfile(disableOthers, applySettings));
       importDialog.close();
+      // 프로필의 모드에 자리를 내준 내 파일(같은 모드의 다른 버전, 이름이 같은 파일). 끈 모드와 달리 지워지므로 따로 센다.
+      const replaced = result.replaced.length > 0 ? `, 바꾼 모드 ${result.replaced.length}개` : '';
       const disabled = result.disabled.length > 0 ? `, 끈 모드 ${result.disabled.length}개` : '';
       const settings = result.settingsApplied ? ', Cafeteria 설정 적용' : '';
-      toast(`프로필을 적용했습니다. 새로 넣은 모드 ${result.installed.length}개, 이미 있던 모드 ${result.present}개${disabled}${settings}`, 'success');
+      toast(`프로필을 적용했습니다. 새로 넣은 모드 ${result.installed.length}개, 이미 있던 모드 ${result.present}개${replaced}${disabled}${settings}`, 'success');
     } catch (error) {
       importDialog.close();
       showError(error);
