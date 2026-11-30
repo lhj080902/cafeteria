@@ -157,7 +157,7 @@ jobs:
   # 실행 폴더(받아 둔 팩, 설정, 마지막 서버 팩 기록)는 실행 사이에 그대로 이어진다.
   # 단, Gradle 은 이 작업이 처음 돌 때 실행 폴더에 미리 있던 파일을 지운다. 실행 폴더에 넣을 것은 실행 1 이 끝난 다음에 넣는다.
   # 기록의 서버 이름은 서버 주소에서 나오므로 전용 서버 포트를 실행마다 같게 고정한다 (받아 둔 팩의 저장 경로는 테스트가 고정한 팩 id 와 팩의 해시에서 나온다).
-  # 실행 1 과 3 은 같은 주소의 서버를 다시 띄워 가며 팩을 거절한 경우(월드에 들어와 있다가 필수 팩을 거절해 접속이 끊기는 경우 포함),
+  # 실행 1 과 3 은 같은 주소의 서버를 다시 띄워 가며 팩을 거절한 경우(월드에 들어와 있다가 팩을 거절하는 경우: 필수 팩이라 접속이 끊기는 경우와, 필수가 아니라 잠깐 기다렸다 다시 읽는 경우 포함),
   # 서버가 팩을 바꾼 경우, 깨진 팩을 보낸 경우도 본다. 거기에 쓸 팩 둘은 따로 내보낸다.
   serverpack:
     name: productionClientGameTest-serverpack
@@ -233,6 +233,7 @@ jobs:
           grep -q "PACKTEST 방식: 내장 FastPack" packtest-1.log
           # 인수가 빠져서 아래 단계들을 건너뛰고 통과로 끝나는 일을 막는다.
           grep -qF "PACKTEST 거절(필수 팩 끊기): 끊기" packtest-1.log
+          grep -qF "PACKTEST 거절(월드에서 아니요): 아니요" packtest-1.log
           grep -qF "PACKTEST 거절(물음에 아니요) 뒤 다시 허용 나가기" packtest-1.log
           grep -qF "PACKTEST 바뀐 팩: 나가기" packtest-1.log
           grep -qF "PACKTEST 깨진 팩 2번째: 나가기" packtest-1.log
@@ -292,6 +293,7 @@ jobs:
           grep -q "PACKTEST 완료" packtest-3.log
           grep -q "PACKTEST 방식: 내장 FastPack" packtest-3.log
           grep -qF "PACKTEST 거절(필수 팩 끊기): 끊기" packtest-3.log
+          grep -qF "PACKTEST 거절(월드에서 아니요): 아니요" packtest-3.log
           grep -qF "PACKTEST 거절(물음에 아니요) 뒤 다시 허용 나가기" packtest-3.log
           grep -qF "PACKTEST 바뀐 팩: 나가기" packtest-3.log
           grep -qF "PACKTEST 깨진 팩 2번째: 나가기" packtest-3.log

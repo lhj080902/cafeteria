@@ -57,6 +57,10 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	@Shadow
 	private PackReloadConfig.Callbacks pendingReload;
 
+	/** 월드에 들어와 있는 채로 서버 팩을 거절했을 때 다시 읽기를 미루는 틱 수 (2초). 거절한 사람을 내보내는 서버의 접속 끊김이 그 안에 온다. */
+	@Unique
+	private static final int RELOAD_GRACE_TICKS = 40;
+
 	/** 지금 실제로 적용돼 있는 서버 팩 파일들 (순서대로). null 이면 모른다 (바닐라에 맡긴다). */
 	@Unique
 	private volatile List<String> cafeteria$loaded = List.of();
@@ -81,6 +85,9 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	/** 남겨 둔 팩을 뺐는데 그것을 반영할 리소스 다시 읽기는 아직 시작하지 않았다 (틱의 끝에서 시작한다: reloadIfDeferred). 게임 스레드에서만 읽고 쓴다. */
 	@Unique
 	private boolean cafeteria$reloadDeferred;
+	/** 월드에 들어와 있는 채로 거절했을 때, 미뤄 둔 다시 읽기를 시작하기 전에 더 기다릴 틱 수 (cafeteria$reloadIfDeferred). 게임 스레드에서만 읽고 쓴다. */
+	@Unique
+	private int cafeteria$reloadGraceTicks;
 
 	@Shadow
 	private static RepositorySource configureSource(List<Pack> packs) {
@@ -347,6 +354,7 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	 * <p>리소스는 여기서 다시 읽지 않고 틱의 끝으로 미룬다 (reloadIfDeferred). 필수 팩이면 바닐라가 이 메서드 바로 다음에 접속을 끊는데,
 	 * 월드에 들어와 있을 때는 다음 틱이 그것을 처리하면서 게임 스레드에 밀려 있는 작업을 모두 버린다. 다시 읽기는 준비 단계마다 게임 스레드에 작업을 맡기므로,
 	 * 그 가운데 하나라도 같이 버려지면 로딩 화면이 끝나지 않는다.
+	 * 필수가 아닌 팩을 "아니요"로 거절해도 서버(플러그인)가 거절한 사람을 조금 뒤에 내보낼 수 있으므로, 월드에 들어와 있으면 잠깐(RELOAD_GRACE_TICKS) 더 기다린다.
 	 */
 	@Inject(method = "rejectServerPacks", at = @At("HEAD"), require = 0)
 	private void cafeteria$onRejectPacks(CallbackInfo ci) {
@@ -357,6 +365,7 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		FastPack.log("서버 리소스팩을 받지 않기로 해서 남겨 둔 리소스팩을 정리합니다");
 		cafeteria$forgetKept();
 		cafeteria$reloadDeferred = true;
+		cafeteria$reloadGraceTicks = RELOAD_GRACE_TICKS;
 	}
 
 	/**
@@ -443,6 +452,13 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		ClientPacketListener listener = this.minecraft.getConnection();
 
 		if (listener != null && !listener.getConnection().isConnected()) {
+			return;
+		}
+
+		// 월드에 들어와 있는 채로 거절했으면 잠깐 기다린다. 거절한 사람을 서버(플러그인)가 곧바로 내보내면, 그 접속 끊김 처리가 갓 시작한 다시 읽기의 작업을 버릴 수 있다.
+		// 그 사이에 접속이 끊기면 기다리지 않고 끊김 처리가 끝난 틱에 바로 시작한다. 월드에 들어가기 전(접속 설정 단계)의 끊김은 작업을 버리지 않으므로 기다리지 않는다.
+		if (listener != null && this.minecraft.player != null && cafeteria$reloadGraceTicks > 0) {
+			cafeteria$reloadGraceTicks--;
 			return;
 		}
 

@@ -680,6 +680,15 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			visit(context, port, "거절(물음에 아니요) 뒤 다시 허용", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
 			requireRecord("거절(물음에 아니요) 뒤 다시 허용", true);
 		}
+
+		optionalPackDeclinedInWorld(context, packUrl, packSha1, reloads);
+
+		// 위에서 내려간 팩을 다시 올려서, 다음 단계들이 지금까지처럼 팩을 남겨 둔 상태에서 시작하게 한다.
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, true, 0))) {
+			int port = server.computeOnServer(MinecraftServer::getPort);
+			visit(context, port, "거절(월드에서 아니요) 뒤 다시 허용", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
+			requireRecord("거절(월드에서 아니요) 뒤 다시 허용", true);
+		}
 	}
 
 	/**
@@ -704,6 +713,47 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			step(context, "거절(필수 팩 끊기): 끊기", reloads, () -> declineRequiredPack(context, server, packUrl, packSha1), Expected.exactly(1, false));
 			requireRecord("거절(필수 팩 끊기): 끊기", false);
 			context.setScreen(TitleScreen::new);
+		}
+	}
+
+	/**
+	 * 월드에서 아니요: 팩을 남겨 둔 서버에 들어와 있는데 서버가 필수가 아닌 팩을 보내고, 사용자가 물음에서 "아니요"를 고른다.
+	 * 서버(플러그인)가 거절한 사람을 조금 뒤에 내보낼 수 있으므로, 남겨 둔 팩을 내리는 다시 읽기는 바로 시작하지 않고 잠깐(2초) 기다린 다음 한 번 한다.
+	 * 기다리는 동안 다시 읽지 않는 것과, 그 뒤에 정확히 한 번 다시 읽고 기록이 지워지는 것을 본다.
+	 */
+	private static void optionalPackDeclinedInWorld(ClientGameTestContext context, String packUrl, String packSha1, AtomicInteger reloads) {
+		String name = "거절(월드에서 아니요): 아니요";
+
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(null, null, false, 0))) {
+			int port = server.computeOnServer(MinecraftServer::getPort);
+
+			step(context, "거절(월드에서 아니요): 접속", reloads, () -> {
+				startJoining(context, port, ServerData.ServerPackStatus.PROMPT);
+				waitUntilJoined(context);
+			}, Expected.exactly(0, true));
+			requireRecord("거절(월드에서 아니요): 접속", true);
+			step(context, name, reloads, () -> {
+				server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().forEach(player -> player.connection.send(
+					new ClientboundResourcePackPushPacket(UUID.fromString(PACK_ID), packUrl, packSha1, false, Optional.empty()))));
+				waitOrFail(context, name, "서버 리소스팩을 받겠느냐는 물음", minecraft -> minecraft.screen instanceof ConfirmScreen);
+				context.clickScreenButton("gui.no");
+				int before = reloads.get();
+
+				// 처음 1초는 다시 읽지 않아야 한다 (기다리는 시간은 2초).
+				for (int i = 0; i < 20; i++) {
+					context.waitTick();
+
+					if (reloads.get() != before || context.computeOnClient(minecraft -> minecraft.getOverlay() != null)) {
+						throw new AssertionError(name + ": 월드에 들어와 있는 채로 거절했는데 기다리지 않고 리소스를 다시 읽기 시작했습니다 (" + (i + 1) + "틱 뒤)");
+					}
+				}
+
+				waitOrFail(context, name, "미뤄 둔 리소스 다시 읽기의 시작", minecraft -> minecraft.getOverlay() != null);
+				waitOrFail(context, name, "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.getOverlay() == null);
+				context.waitTicks(20);
+			}, Expected.exactly(1, false));
+			requireRecord(name, false);
+			step(context, "거절(월드에서 아니요): 나가기", reloads, () -> leave(context), Expected.exactly(0, false));
 		}
 	}
 
