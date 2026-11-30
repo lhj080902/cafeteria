@@ -51,8 +51,8 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `food_info` | `food_info_saturation`·`food_info_preview`·`food_info_tooltip`(켜짐) | `module/FoodInfoModule.java`. `GuiMixin` 이 `renderFood` 끝에서 부른다. 테두리는 지금 리소스팩의 `hud/food_full` 아이콘에서 가장자리 픽셀을 잘라 그린다(1.7.1, 그 전엔 네모). 툴팁은 Fabric `ItemTooltipCallback` |
 | `tab_ping` | 없음 | `module/TabPingModule.java`, `mixin/PlayerTabOverlayMixin.java` (신호 막대 대신 숫자, 칸 폭의 상수 13 에 13 을 더함) |
 | `chat_animation` | 없음 | `module/ChatAnimationModule.java`. `ChatComponentMixin` 이 새 줄 시각을 적고 `render` 를 감싸 아래로 내려 그림 (150ms). 게임 테스트는 채팅 픽셀 검사를 위해 이 모듈을 끄고 돈다 |
-| `korean_chat` | 없음 (한/영 상태는 저장하지 않고 영문에서 시작) | `module/KoreanChatModule.java`, `util/HangulComposer.java`(두벌식 조합, 순수 계산), `mixin/EditBoxMixin.java`(모든 입력창), `mixin/ChatScreenMixin.java`(한/A 표시). 전환: 오른쪽 Alt, 한/영 키 스캔코드, Ctrl+Space |
-| `macro` | 설정 없음. `macros` 배열(`key` = GLFW 키 번호, `text`)을 모듈 JSON 에 따로 저장 | `module/MacroModule.java`, `gui/MacroScreen.java`. `KeyboardHandlerMixin` 이 열린 화면이 없을 때 눌린 키를 넘긴다. 최대 20개, 256자 |
+| `korean_chat` | 없음 (한/영 상태는 저장하지 않고 영문에서 시작) | `module/KoreanChatModule.java`, `util/HangulComposer.java`(두벌식 조합, 순수 계산), `mixin/EditBoxMixin.java`(모든 입력창), 입력칸 오른쪽 끝의 한/A 표시도 `EditBoxMixin`. 전환: 오른쪽 Alt, 한/영 키 스캔코드, Ctrl+Space |
+| `macro` | 설정 없음. `macros` 배열(`key` = GLFW 키 번호, `modifiers` = Ctrl·Shift·Alt 비트, `text`)을 모듈 JSON 에 따로 저장. 편집 화면 키 `key.cafeteria.macro`(기본 오른쪽 Ctrl) | `module/MacroModule.java`, `gui/MacroScreen.java`. `KeyboardHandlerMixin` 이 열린 화면이 없을 때 눌린 키를 넘긴다. 최대 20개, 256자 |
 | `background_saver` | `background_fps`(15, 1~60), `background_minimized_fps`(1, 1~30) | `module/BackgroundSaverModule.java`, `mixin/FramerateLimitTrackerMixin.java`. 게임 테스트 환경(xvfb)은 창 포커스가 없어서 다른 검사 동안 끈다 |
 | `fastpack` | `fastpack_rejoin`(켜짐), `fastpack_restart`(켜짐), `fastpack_reapply_on_done`(꺼짐), `fastpack_parallel`(켜짐), `fastpack_chat`(켜짐), `fastpack_server_order`(꺼짐) | `module/FastPackModule.java`, `fastpack/` 의 여섯 파일. 믹스인 `DownloadedPackSourceMixin`, `ConnectScreenMixin`, `HttpUtilMixin`, `OptionsMixin`, `PackMixin`, `PackRepositoryMixin`, 그리고 `MinecraftMixin` 의 `doWorldLoad` |
 | `mention` | `mention_volume`(30, 5~100), `mention_system`(켜짐) | `module/MentionModule.java`. 믹스인 없음 (Fabric `ClientReceiveMessageEvents`, `ClientSendMessageEvents`) |
@@ -424,7 +424,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | 1.6.0 | 모드: 오른쪽 Shift 는 HUD 배치 화면부터 열고 [설정]으로 모듈 목록(탭, 한 줄 3개), 전체 위치 초기화는 설정 안에서 확인을 거쳐, 배치 화면엔 선택 위치 초기화(R). 무한 채팅이 서버를 나갔다 들어와도 유지. 체력바 높이 조정 -3~+2. 런처 코드는 그대로(번호만 맞춤) |
 | 1.6.1 | 모드: HUD 배치 화면의 [설정]·[완료]·선택 위치 초기화 버튼을 화면 아래(핫바를 가림)에서 위쪽 안내문 바로 아래로 옮김. 끄는 동안에는 숨기고, 버튼 자리에 놓인 HUD 요소는 버튼보다 먼저 잡힘. 런처 코드는 그대로(번호만 맞춤) |
 | 1.7.0 | 모드: 포만도 표시, 탭 핑 숫자, 채팅 애니메이션, 한글 채팅(두벌식), 매크로, 백그라운드 절약, 비 입자 줄이기, 세부 설정의 [사용] 버튼, 사용자 지정 색상, 채팅 시간 줄바꿈 들여쓰기, 좌표 HUD 폭 맞춤, HUD 요소 위치 초기화를 우클릭 설정 안으로, 프리룩 보강(Entity#turn), SoupVisuals 와 겹치는 곳 양보(SoupCompat). 런처 코드는 그대로(번호만 맞춤) |
-| 1.7.1 | 모드: 포만도 표시를 AppleSkin 모양으로(닭다리 모양 금색 테두리, 늘어날 포화도 미리보기, 음식 툴팁). 한글 채팅이 실제 키보드에서 낱자(ㅇㅏㄴ)로 나오던 것 수정(글자 키의 키 눌림이 조합을 끊었다), 한/영 키 스캔코드 추가와 알 수 없는 키 스캔코드 로그. 런처 코드는 그대로(번호만 맞춤) |
+| 1.7.1 | 모드: 포만도 표시를 AppleSkin 모양으로(닭다리 모양 금색 테두리, 늘어날 포화도 미리보기, 음식 툴팁). 한글 채팅이 실제 키보드에서 낱자(ㅇㅏㄴ)로 나오던 것 수정(글자 키의 키 눌림이 조합을 끊었다), 한/영 키 스캔코드 추가와 알 수 없는 키 스캔코드 로그, 모든 입력칸의 한/A 표시. 매크로: Ctrl·Shift·Alt 조합 키, 편집 단축키(오른쪽 Ctrl), 명령어 자동완성. 런처 코드는 그대로(번호만 맞춤) |
 
 ## 7. 로컬에서 시작하기
 

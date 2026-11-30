@@ -763,7 +763,52 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		input.pressKey(GLFW.GLFW_KEY_F8);
 		context.runOnClient(minecraft -> Modules.MACRO.macros().get(0).text = "카페테리아 매크로 테스트");
 		check(Modules.MACRO.macros().size() == 1 && Modules.MACRO.macros().get(0).key == GLFW.GLFW_KEY_F8, "매크로 키가 F8 로 정해지지 않았습니다");
+		// 매크로 입력칸에서도 한글 채팅으로 칠 수 있다.
+		context.runOnClient(minecraft -> {
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+					box.setValue("");
+					minecraft.screen.setFocused(box);
+				}
+			}
+
+			Modules.KOREAN_CHAT.setKorean(true);
+		});
+
+		for (char key : "/rkdk".toCharArray()) {
+			if (key != '/') {
+				input.pressKey(GLFW.GLFW_KEY_A + (key - 'a'));
+			}
+
+			input.typeChar(key);
+		}
+
+		check(Modules.MACRO.macros().get(0).text.equals("/가아"), "매크로 입력칸에서 한글이 조합되지 않았습니다: " + Modules.MACRO.macros().get(0).text);
+
+		// 명령어 자동완성: "/ti" 를 치면 /time 등이 제안되고 Tab 으로 채워진다.
+		context.runOnClient(minecraft -> {
+			Modules.KOREAN_CHAT.setKorean(false);
+
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+					box.setValue("/ti");
+				}
+			}
+		});
+		context.waitTicks(5);
+		check(context.computeOnClient(minecraft -> ((MacroScreen) minecraft.screen).suggestions() != null), "매크로 입력칸에 명령어 자동완성이 붙지 않았습니다");
+		context.runOnClient(minecraft -> ((MacroScreen) minecraft.screen).suggestions().showSuggestions(false));
+		context.waitTicks(5);
+		context.takeScreenshot("macro-command-suggestions");
+		input.pressKey(GLFW.GLFW_KEY_TAB);
+		context.waitTicks(2);
+		String completed = Modules.MACRO.macros().get(0).text;
+		check(completed.startsWith("/ti") && completed.length() > 3, "Tab 으로 명령어가 채워지지 않았습니다: " + completed);
 		context.takeScreenshot("macro-screen");
+		context.runOnClient(minecraft -> {
+			Modules.KOREAN_CHAT.setKorean(false);
+			Modules.MACRO.macros().get(0).text = "카페테리아 매크로 테스트";
+		});
 		// 화면이 열려 있을 때 누른 키는 매크로를 보내지 않는다 (위에서 키를 정하려고 누른 F8 포함).
 		context.clickScreenButton("gui.done");
 		context.waitFor(minecraft -> minecraft.screen == null);
@@ -772,6 +817,31 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(10);
 		List<String> messages = chatMessages(context);
 		check(messages.stream().anyMatch(line -> line.contains("카페테리아 매크로 테스트")), "매크로 키를 눌렀는데 채팅이 보내지지 않았습니다: " + messages);
+
+		// 매크로 편집 키로 편집 화면이 바로 열린다.
+		input.pressKey(CafeteriaClient.macroKey);
+		context.waitForScreen(MacroScreen.class);
+
+		// 조합 키: Ctrl + F8 로 정하면 F8 만 눌러서는 보내지 않고 Ctrl 과 함께 눌러야 보낸다.
+		context.runOnClient(minecraft -> ((MacroScreen) minecraft.screen).listen(0));
+		input.holdControl();
+		input.pressKey(GLFW.GLFW_KEY_LEFT_CONTROL);
+		input.pressKey(GLFW.GLFW_KEY_F8);
+		input.releaseControl();
+		check(Modules.MACRO.macros().get(0).key == GLFW.GLFW_KEY_F8 && Modules.MACRO.macros().get(0).modifiers == GLFW.GLFW_MOD_CONTROL,
+			"매크로 키가 Ctrl + F8 로 정해지지 않았습니다: " + Modules.MACRO.macros().get(0).key + " / " + Modules.MACRO.macros().get(0).modifiers);
+		context.takeScreenshot("macro-combo");
+		context.clickScreenButton("gui.done");
+		context.waitFor(minecraft -> minecraft.screen == null);
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		input.pressKey(GLFW.GLFW_KEY_F8);
+		context.waitTicks(10);
+		check(chatMessages(context).stream().noneMatch(line -> line.contains("카페테리아 매크로 테스트")), "Ctrl 없이 F8 만 눌렀는데 조합 매크로가 보내졌습니다");
+		input.holdControl();
+		input.pressKey(GLFW.GLFW_KEY_F8);
+		input.releaseControl();
+		context.waitTicks(10);
+		check(chatMessages(context).stream().anyMatch(line -> line.contains("카페테리아 매크로 테스트")), "Ctrl + F8 을 눌렀는데 조합 매크로가 보내지지 않았습니다");
 		context.runOnClient(minecraft -> {
 			Modules.MACRO.macros().clear();
 			minecraft.gui.getChat().clearMessages(false);

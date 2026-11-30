@@ -43,6 +43,8 @@ public class CafeteriaClient implements ClientModInitializer {
 
 	/** 키 설정 화면의 "Cafeteria Client" 항목에서 바꿀 수 있다. */
 	public static KeyMapping menuKey;
+	/** 매크로 편집 화면을 바로 여는 키 (기본 오른쪽 Ctrl). */
+	public static KeyMapping macroKey;
 	public static KeyMapping freelookKey;
 	public static KeyMapping zoomKey;
 	public static KeyMapping fullbrightKey;
@@ -52,11 +54,13 @@ public class CafeteriaClient implements ClientModInitializer {
 		// 스크린샷을 클립보드에 넣을 수 있도록, 자바 화면 기능이 처음 쓰이기 전에 준비해 둔다.
 		ScreenshotClipboard.prepare();
 		menuKey = register("key.cafeteria.menu", GLFW.GLFW_KEY_RIGHT_SHIFT);
+		macroKey = register("key.cafeteria.macro", GLFW.GLFW_KEY_RIGHT_CONTROL);
 		freelookKey = register("key.cafeteria.freelook", GLFW.GLFW_KEY_LEFT_ALT);
 		zoomKey = register("key.cafeteria.zoom", GLFW.GLFW_KEY_C);
 		fullbrightKey = register("key.cafeteria.fullbright", GLFW.GLFW_KEY_G);
 		// 한 번 눌러서 동작하는 키는 다른 키 설정과 겹쳐도 동작하도록 직접 센다.
 		KeyState.track(menuKey);
+		KeyState.track(macroKey);
 		KeyState.track(freelookKey);
 		KeyState.track(fullbrightKey);
 		ConfigManager.load();
@@ -119,6 +123,12 @@ public class CafeteriaClient implements ClientModInitializer {
 		while (KeyState.consumeClick(menuKey)) {
 			if (minecraft.screen == null) {
 				minecraft.setScreen(new HudEditScreen(null));
+			}
+		}
+
+		while (KeyState.consumeClick(macroKey)) {
+			if (minecraft.screen == null && Modules.MACRO.isEnabled()) {
+				minecraft.setScreen(new io.github.lhj080902.cafeteria.gui.MacroScreen(null));
 			}
 		}
 

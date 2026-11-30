@@ -4,7 +4,7 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * 한글 채팅. 영문 자판 그대로 두벌식으로 한글을 친다. 입력창에서 한/영 키(오른쪽 Alt) 또는 Ctrl+Space 로 한글·영문을 바꾼다.
- * 조합은 HangulComposer, 입력창 연결은 EditBoxMixin, 채팅창의 한/영 표시는 ChatScreenMixin 이 한다.
+ * 조합은 HangulComposer, 입력창 연결과 입력칸 오른쪽 끝의 한/A 표시는 EditBoxMixin 이 한다.
  * 윈도우 한글 입력기(IME)를 한글 상태로 두면 그쪽 글자가 그대로 들어가므로, 이 기능은 윈도우 입력기를 영문으로 두고 쓴다.
  */
 public class KoreanChatModule extends Module {

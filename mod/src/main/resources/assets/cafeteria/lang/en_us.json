@@ -1,6 +1,7 @@
 {
 	"key.categories.cafeteria": "Cafeteria Client",
 	"key.cafeteria.menu": "Open Mod Settings",
+	"key.cafeteria.macro": "Open macro editor",
 	"key.cafeteria.freelook": "Freelook (360° Camera)",
 	"key.cafeteria.zoom": "Zoom",
 	"cafeteria.screen.title": "Cafeteria Client",
@@ -196,7 +197,7 @@
 	"cafeteria.action.hud_reset_position": "Reset Position",
 	"cafeteria.macro.count": "%s macros",
 	"cafeteria.macro.title": "Edit Macros",
-	"cafeteria.macro.help": "Click a key button, then press the key (Esc clears it). Start with / for a command.",
+	"cafeteria.macro.help": "Click a key button, then press the key. Hold Ctrl/Shift/Alt for a combo (Esc clears). Start with / for a command.",
 	"cafeteria.macro.text": "Message",
 	"cafeteria.macro.hint": "e.g. /spawn or hello",
 	"cafeteria.macro.delete": "Delete",

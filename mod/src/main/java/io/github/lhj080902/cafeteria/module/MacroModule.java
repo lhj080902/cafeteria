@@ -5,7 +5,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.gui.MacroScreen;
 import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -21,15 +24,72 @@ public class MacroModule extends Module {
 	/** 채팅과 명령어의 최대 길이 (바닐라와 같다). */
 	public static final int MAX_LENGTH = 256;
 
-	/** key 는 GLFW 키 번호, 정하지 않았으면 GLFW_KEY_UNKNOWN. */
+	/** 조합 키로 보는 수정 키: Ctrl, Shift, Alt. */
+	public static final int MODIFIER_MASK = GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SHIFT | GLFW.GLFW_MOD_ALT;
+
+	/** key 는 GLFW 키 번호(정하지 않았으면 GLFW_KEY_UNKNOWN), modifiers 는 함께 누를 Ctrl·Shift·Alt (GLFW_MOD_* 비트). */
 	public static final class Macro {
 		public int key;
+		public int modifiers;
 		public String text;
 
 		public Macro(int key, String text) {
+			this(key, 0, text);
+		}
+
+		public Macro(int key, int modifiers, String text) {
 			this.key = key;
+			this.modifiers = modifiers & MODIFIER_MASK;
 			this.text = text;
 		}
+
+		/** Ctrl + Shift + F 처럼 보여 줄 이름. */
+		public Component keyName() {
+			MutableComponent name = Component.empty();
+
+			if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
+				name.append("Ctrl + ");
+			}
+
+			if ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
+				name.append("Shift + ");
+			}
+
+			if ((modifiers & GLFW.GLFW_MOD_ALT) != 0) {
+				name.append("Alt + ");
+			}
+
+			return name.append(InputConstants.Type.KEYSYM.getOrCreate(key).getDisplayName());
+		}
+	}
+
+	/** 수정 키(Ctrl·Shift·Alt) 자체인지. 이 키들은 조합의 일부라서 혼자서는 매크로 키가 되지 않는다. */
+	public static boolean isModifierKey(int keyCode) {
+		return keyCode == GLFW.GLFW_KEY_LEFT_CONTROL || keyCode == GLFW.GLFW_KEY_RIGHT_CONTROL
+			|| keyCode == GLFW.GLFW_KEY_LEFT_SHIFT || keyCode == GLFW.GLFW_KEY_RIGHT_SHIFT
+			|| keyCode == GLFW.GLFW_KEY_LEFT_ALT || keyCode == GLFW.GLFW_KEY_RIGHT_ALT;
+	}
+
+	/**
+	 * 지금 눌린 Ctrl·Shift·Alt. 키 이벤트의 modifiers 에 더해, 그 정보가 비어 오는 경우(다른 모드가 키 이벤트를 다시 보낼 때 등)를
+	 * 위해 키가 눌려 있는지도 직접 본다.
+	 */
+	public static int currentModifiers(int modifiers) {
+		int result = modifiers & MODIFIER_MASK;
+
+		if (Screen.hasControlDown()) {
+			result |= GLFW.GLFW_MOD_CONTROL;
+		}
+
+		if (Screen.hasShiftDown()) {
+			result |= GLFW.GLFW_MOD_SHIFT;
+		}
+
+		if (Screen.hasAltDown()) {
+			result |= GLFW.GLFW_MOD_ALT;
+		}
+
+		return result;
 	}
 
 	private final List<Macro> macros = new ArrayList<>();
@@ -52,14 +112,16 @@ public class MacroModule extends Module {
 		return Component.translatable("cafeteria.macro.count", macros.size());
 	}
 
-	/** 키를 눌렀다 (KeyboardHandlerMixin 이 부른다). 게임 중이면 그 키에 묶인 매크로를 모두 보낸다. */
-	public void onKeyPressed(Minecraft minecraft, int keyCode) {
-		if (!isEnabled() || keyCode == GLFW.GLFW_KEY_UNKNOWN || minecraft.player == null || minecraft.screen != null) {
+	/** 키를 눌렀다 (KeyboardHandlerMixin 이 부른다). 게임 중이면 그 키와 Ctrl·Shift·Alt 조합이 정확히 맞는 매크로를 모두 보낸다. */
+	public void onKeyPressed(Minecraft minecraft, int keyCode, int modifiers) {
+		if (!isEnabled() || keyCode == GLFW.GLFW_KEY_UNKNOWN || isModifierKey(keyCode) || minecraft.player == null || minecraft.screen != null) {
 			return;
 		}
 
+		int held = currentModifiers(modifiers);
+
 		for (Macro macro : List.copyOf(macros)) {
-			if (macro.key == keyCode) {
+			if (macro.key == keyCode && macro.modifiers == held) {
 				send(minecraft, macro.text);
 			}
 		}
@@ -92,6 +154,7 @@ public class MacroModule extends Module {
 		for (Macro macro : macros) {
 			JsonObject entry = new JsonObject();
 			entry.addProperty("key", macro.key);
+			entry.addProperty("modifiers", macro.modifiers);
 			entry.addProperty("text", macro.text);
 			list.add(entry);
 		}
@@ -118,9 +181,11 @@ public class MacroModule extends Module {
 			JsonObject entry = element.getAsJsonObject();
 			JsonElement key = entry.get("key");
 			JsonElement text = entry.get("text");
+			JsonElement mods = entry.get("modifiers");
+			int modifiers = mods != null && mods.isJsonPrimitive() && mods.getAsJsonPrimitive().isNumber() ? mods.getAsInt() : 0;
 			int code = key != null && key.isJsonPrimitive() && key.getAsJsonPrimitive().isNumber() ? key.getAsInt() : GLFW.GLFW_KEY_UNKNOWN;
 			String value = text != null && text.isJsonPrimitive() ? text.getAsString() : "";
-			macros.add(new Macro(code, value.length() > MAX_LENGTH ? value.substring(0, MAX_LENGTH) : value));
+			macros.add(new Macro(code, modifiers, value.length() > MAX_LENGTH ? value.substring(0, MAX_LENGTH) : value));
 		}
 	}
 }

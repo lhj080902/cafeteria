@@ -26,7 +26,7 @@ public abstract class KeyboardHandlerMixin {
 
 			// 매크로: 게임 중(열린 화면이 없을 때) 누른 키에 묶인 채팅·명령어를 보낸다. 누르고 있을 때의 반복은 보내지 않는다.
 			if (action == GLFW.GLFW_PRESS) {
-				Modules.MACRO.onKeyPressed(minecraft, keyCode);
+				Modules.MACRO.onKeyPressed(minecraft, keyCode, modifiers);
 			}
 		}
 	}

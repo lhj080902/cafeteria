@@ -114,4 +114,26 @@ public abstract class EditBoxMixin {
 		cafeteria$value = cafeteria$self().getValue();
 	}
 
+
+	/** 한글 채팅: 글자를 치고 있는 입력칸 오른쪽 끝에 지금 한글(한)인지 영문(A)인지 작게 보여 준다. 채팅창, 매크로 편집 등 모든 입력칸. */
+	@Inject(method = "renderWidget", at = @At("TAIL"), require = 0)
+	private void cafeteria$showHangulMode(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY, float partialTick, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+		EditBox self = cafeteria$self();
+
+		if (!Modules.KOREAN_CHAT.isEnabled() || !self.isVisible() || !self.isFocused()) {
+			return;
+		}
+
+		net.minecraft.client.gui.Font font = net.minecraft.client.Minecraft.getInstance().font;
+		boolean korean = Modules.KOREAN_CHAT.isKorean();
+		net.minecraft.network.chat.Component label = net.minecraft.network.chat.Component.translatable(korean ? "cafeteria.korean_chat.korean" : "cafeteria.korean_chat.english");
+		int width = font.width(label) + 4;
+		int right = self.getX() + self.getWidth() - (self.isBordered() ? 2 : 0);
+		int top = self.getY() + (self.getHeight() - 10) / 2;
+		graphics.pose().pushPose();
+		graphics.pose().translate(0.0F, 0.0F, 200.0F);
+		graphics.fill(right - width, top, right, top + 10, korean ? 0xE0F2A65A : 0xE0303030);
+		graphics.drawString(font, label, right - width + 2, top + 1, 0xFFFFFFFF, false);
+		graphics.pose().popPose();
+	}
 }

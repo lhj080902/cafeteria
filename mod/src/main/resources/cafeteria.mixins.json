@@ -6,7 +6,6 @@
 		"BossHealthOverlayMixin",
 		"CameraMixin",
 		"ChatComponentMixin",
-		"ChatScreenMixin",
 		"ConnectScreenMixin",
 		"DownloadedPackSourceMixin",
 		"EntityMixin",
