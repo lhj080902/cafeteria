@@ -42,6 +42,7 @@ public class KoreanChatModule extends Module {
 			return true;
 		}
 
-		return keyCode == GLFW.GLFW_KEY_SPACE && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0;
+		// 수정 키 정보가 비어 오는 경우(다른 모드가 키 이벤트를 다시 보낼 때 등)를 위해 Ctrl 이 눌려 있는지도 직접 본다.
+		return keyCode == GLFW.GLFW_KEY_SPACE && ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0 || net.minecraft.client.gui.screens.Screen.hasControlDown());
 	}
 }
