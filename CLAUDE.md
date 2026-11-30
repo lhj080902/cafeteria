@@ -29,7 +29,7 @@ Minecraft **1.21.4 (Fabric)** 용 PvP 클라이언트 모드와 Windows 런처. 
 - Gradle 이 결과를 캐시하므로 다시 돌릴 때는 `--rerun` 을 붙인다.
 - 게임 테스트가 중간에 실패하면 실행 폴더에 그때의 설정이 남아서 다음 실행이 엉뚱한 곳에서 실패할 수 있다. 다시 돌리기 전에 `mod/build/run/<실행 폴더>/config/cafeteria.json` 을 지운다.
 - 스크린샷: `mod/build/run/{clientGameTest,productionClientGameTest}/screenshots/`
-- GitHub Actions(`.github/workflows/gametest.yml`)가 `mod/` 가 바뀐 push 마다 두 게임 테스트를 돌린다. 작업은 여섯 개다: 개발 환경, 배포용 jar, 배포용 jar 를 Xaero's Minimap·World Map 과 함께, Sodium 과 함께, 모드 id 가 `fastpack` 인 빈 모드와 함께(FastPack 잠김 확인. 빈 모드는 `mod/tools/stub_mod.py` 가 만든다), 그리고 서버 리소스팩 작업(`serverpack`). 개발 PC 에서 게임 창을 띄울 수 없을 때(사용자가 게임 중일 때)는 작업 브랜치를 push 해서 확인한다: `gh run watch <번호>`, 스크린샷과 로그는 `gh run download <번호>`. 같은 브랜치에 다시 push 하면 돌고 있던 실행은 취소된다.
+- GitHub Actions(`.github/workflows/gametest.yml`)가 `mod/` 가 바뀐 push 마다 두 게임 테스트를 돌린다. 작업은 여섯 개다: 개발 환경, 배포용 jar, 배포용 jar 를 Xaero's Minimap·World Map 과 함께, Sodium 과 함께, 모드 id 가 `fastpack` 인 빈 모드와 함께(FastPack 잠김 확인. 빈 모드는 `mod/tools/stub_mod.py` 가 만든다), 그리고 서버 리소스팩 작업(`serverpack`). 개발 PC 에서 게임 창을 띄울 수 없을 때(사용자가 게임 중일 때)는 작업 브랜치를 push 해서 확인한다: `gh run watch <번호>`, 스크린샷과 로그는 `gh run download <번호>`. 같은 브랜치에 `mod/` 나 이 워크플로 파일을 바꾼 push 를 다시 올리면 돌고 있던 실행은 취소된다.
 - 서버 리소스팩 작업(`serverpack`)은 러너에 팩 서버(`mod/tools/pack_server.py`)를 띄우고 배포용 jar 로 게임을 다섯 번 켜서, 전용 서버에 드나들며 FastPack 을 검사한다 (`ServerResourcePackTest`). 이 검사는 `-PtestJvmArgs="-Dcafeteria.test.packUrl=... -Dcafeteria.test.packSha1=..."` 를 줄 때만 돌고, 평소의 게임 테스트에서는 건너뛴다. 인수의 뜻은 그 테스트 파일의 머리 주석에, 다섯 번의 순서는 `gametest.yml` 에 있다. 전용 서버가 켜지려면 실행 폴더에 `eula.txt` 가 있어야 해서 `mod/build.gradle` 이 `runProductionClientGameTest` 를 시작할 때 써 넣는다.
 - 게임 테스트 작업은 게임이 꺼질 때마다 게임 실행 표지 파일(`config/cafeteria.running`)이 지워졌는지도 확인한다.
 
@@ -38,13 +38,13 @@ Minecraft **1.21.4 (Fabric)** 용 PvP 클라이언트 모드와 Windows 런처. 
 ```bash
 npm install
 npm start               # 모드 jar 를 복사한 뒤 런처 실행 (먼저 mod 를 빌드해 둘 것)
-npm test                # 단위 테스트. Modrinth·Fabric 실제 서버 검사 포함 (CAFETERIA_OFFLINE=1 이면 건너뜀)
+npm test                # 단위 테스트. Modrinth·Mojang·Fabric 실제 서버 검사 포함 (CAFETERIA_OFFLINE=1 이면 건너뜀)
 node test/e2e/run.js    # 런처를 띄워 전체 흐름 검사 (Playwright 필요, Linux 에서만 확인됨)
 npm run build:win       # dist/ 에 Setup.exe, zip, latest.yml, .blockmap
 ```
 
 - GitHub Actions(`.github/workflows/launcher.yml`)가 `launcher/` 가 바뀐 push 마다 단위 테스트와 E2E 를 돌린다 (Linux, xvfb. 모드를 먼저 빌드해서 런처에 넣는다). E2E 스크린샷은 `launcher-e2e` 아티팩트로 올라간다. 런처 창을 띄울 수 없는 PC 에서는 이것으로 확인한다.
-- 단위 테스트와 E2E 는 Modrinth·Fabric 실제 서버에 묻는다. 네트워크나 그쪽 서버 문제로 가끔 실패할 수 있다. 그럴 때는 코드를 고치지 말고 다시 돌린다. E2E 의 맨 마지막 단계(창 닫기 버튼)도 드물게 타이밍 때문에 실패한다 (`docs/HANDOFF.md` 3번).
+- 단위 테스트와 E2E 는 Modrinth·Fabric 실제 서버에 묻는다 (단위 테스트는 Mojang 에도). 네트워크나 그쪽 서버 문제로 가끔 실패할 수 있다. 그럴 때는 코드를 고치지 말고 다시 돌린다. E2E 의 맨 마지막 단계(창 닫기 버튼)는 창이 닫히는 것과 클릭이 엇갈려 한 번 실패한 뒤 고쳤다. 이제 그 단계의 실패는 다시 돌릴 일이 아니라 버튼을 누를 수 없거나 런처가 꺼지지 않은 것이다 (`docs/HANDOFF.md` 3번).
 - E2E 의 `CAFETERIA_E2E_REAL_MOD` 구간(그 환경 변수에 실제 모드 jar 의 경로를 주면, 이름을 바꿔 넣은 모드도 이름·아이콘이 나오는지 더 검사한다)은 CI 에서 돌지 않는다.
 
 ## 지켜야 할 것
@@ -52,13 +52,13 @@ npm run build:win       # dist/ 에 Setup.exe, zip, latest.yml, .blockmap
 - **전달 전에 실제로 돌려서 확인한다.** 사용자는 "오류 점검 후 작동까지 확인하고 전달"을 원한다. 모드를 고쳤으면 게임 테스트를, 런처를 고쳤으면 단위 테스트(화면이 바뀌면 E2E 도)를 돌린다. 확인하지 못한 것(특히 Windows 실제 동작)은 못 했다고 분명히 말한다.
 - **새 기능에는 게임 테스트를 같이 넣는다.** `mod/src/gametest/.../CafeteriaClientGameTest.java` 는 스크린샷 픽셀까지 재서 검사한다. 배포 환경에서는 클래스·필드 이름이 난독화돼 있으니 리플렉션은 이름이 아니라 형식으로 찾는다.
 - **믹스인**: 핵심 기능(줌, 프리룩, 히트박스, 키 입력)은 필수, 부가 기능(채팅, 메뉴 배경, 스크린샷, 손 숨기기, 포션 아이콘, 안개 제거, 컨테이너 미리보기, FastPack 의 서버 리소스팩 유지·나눠 받기·완료 처리·서버 팩 순서)은 `require = 0` 으로 둬서 다른 모드와 겹쳐도 게임이 꺼지지 않게 한다. `@Redirect`·`@ModifyConstant` 대신 MixinExtras(`@WrapOperation`, `@ModifyExpressionValue` 등)를 쓴다. 체력바와 멘션 알림은 믹스인 없이 Fabric API 의 이벤트로 만들었다.
-- **FastPack 내장 기능**: 독립 FastPack 모드(Fabric 모드 id `fastpack`)가 함께 올라오면 내장 기능은 잠기고 아무것도 하지 않는다. 모듈 밖의 코드(믹스인 포함)는 모듈의 켜짐 값을 직접 보지 말고 `FastPack.active()`, `rejoin()`, `restart()`, `parallel()`, `serverOrder()` 를 묻는다. 바닐라 클래스에 더하는 필드와 메서드 이름은 `cafeteria$` 로 시작한다 (독립 모드가 같은 클래스에 같은 일을 하는 것들을 더한다). 마지막 서버 팩 기록(`config/fastpack-lastpack.properties`)은 독립 모드와 같은 파일·같은 형식이므로 형식을 바꾸지 않는다.
-- **게임 실행 표지 파일**: 모드가 `config/cafeteria.running` 을 5초마다 갱신하고(`RunningMarker.java`), 런처는 20초 안에 갱신된 것이면 게임이 켜져 있다고 본다(`game-running.js`). 두 숫자는 함께 바꾼다. 런처에서 게임이 꺼져 있어야 하는 일(설정 가져오기, 프로필 적용 등)을 더할 때는 `game-running.js` 로 확인한다.
+- **FastPack 내장 기능**: 독립 FastPack 모드(Fabric 모드 id `fastpack`)가 함께 올라오면 내장 기능은 잠기고 아무것도 하지 않는다. 모듈 밖의 코드(믹스인 포함)는 모듈의 켜짐 값을 직접 보지 말고 `FastPack.active()`, `rejoin()`, `restart()`, `parallel()`, `serverOrder()` 를 묻는다. 바닐라 클래스에 더하는 필드와 메서드 이름은 `cafeteria$` 로 시작한다 (독립 모드가 같은 클래스에 같은 일을 하는 것들을 더한다). 마지막 서버 팩 기록(`config/fastpack-lastpack.properties`)은 독립 모드와 같은 파일·같은 형식이므로 형식을 바꾸지 않는다. FastPack 이 리소스를 다시 읽을 때는 바닐라의 호출 도중(팩 물음의 콜백, 월드 열기 등)에 시작하지 않는다. 그 자리에서는 상태만 정리하고 다시 읽기는 틱 끝의 `FastPack.reloadIfDeferred()` 에 맡긴다 (`docs/HANDOFF.md` 5번 "리소스를 다시 읽는 곳"). 로그에는 팩 주소의 호스트만 남긴다 (`FastPack.host`, `safeText`).
+- **게임 실행 표지 파일**: 모드가 `config/cafeteria.running` 을 5초마다 갱신하고(`RunningMarker.java`), 런처는 20초 안에 갱신된 것이면 게임이 켜져 있다고 본다(`game-running.js`). 두 숫자는 함께 바꾼다. 런처에서 게임이 꺼져 있어야 하는 일(Cafeteria 설정 가져오기, 프로필 적용 등)을 더할 때는 `game-running.js` 로 확인한다.
 - **설정 id 를 바꾸면 저장된 값이 버려진다** (`config/cafeteria.json` 은 id 로 읽는다). 기본값을 모든 사용자에게 새로 적용하려는 경우가 아니면 id 를 바꾸지 않는다.
 - **번역 키**는 `ko_kr.json` 과 `en_us.json` 에 항상 같이 넣는다. 모듈은 `cafeteria.module.<id>`(+`.desc`), 설정은 `cafeteria.setting.<id>`, 선택지는 `cafeteria.mode.<값>`.
 - **런처 보안 규칙**: 화면(renderer)은 `preload.js` 에 노출한 함수만 쓴다. 다운로드는 `constants.js` 의 `DOWNLOAD_HOSTS` 에 있는 곳에서만, 해시 검증 후에 받는다. CurseForge API 키 값은 화면으로 넘기지 않는다. 사용자에게 비밀 값을 채팅에 붙여 넣으라고 하지 않는다.
 - **로그인·게임 실행 보안 규칙**: 토큰(`access_token`, `refresh_token`, Xbox 토큰)은 메인 프로세스 밖으로 나가지 않는다 (화면, 로그, 오류 `details` 모두). 실행 인수 전체는 기록하지 않는다 (`--accessToken` 이 들어 있다). 게임 파일은 `constants.js` 에 고정한 해시에서 이어지는 sha1 로 검증한 것만 쓴다.
-- **프로필·설정 공유 보안 규칙**: 받은 `.cafeteria-profile` 과 `.cafeteria-settings` 파일은 믿지 않는다. 내려받을 주소는 파일에서 읽지 않고, sha1 을 Modrinth API 에 물어 받은 주소를 `DOWNLOAD_HOSTS` 와 해시 검증을 거쳐서만 쓴다. 크기·개수 한도(`profile-file.js` 의 `LIMITS`)와 받지 않는 모드 id(기본 모드, `SUPERSEDED_MOD_IDS`, 로더가 쓰는 id) 검사를 건너뛰는 길을 만들지 않는다. 고른 파일의 경로와 지문은 메인 프로세스만 기억하고 화면에서 받지 않는다. 내보내는 파일에는 토큰, CurseForge 키, 계정 정보, 런처 설정을 넣지 않는다. 프로필 적용과 설정 가져오기는 게임이 켜져 있으면 거절하고(`game-running.js`), 프로필 적용이 도중에 실패하면 바꾼 것을 되돌린다.
+- **프로필·설정 공유 보안 규칙**: 받은 `.cafeteria-profile` 과 `.cafeteria-settings` 파일은 믿지 않는다. 내려받을 주소는 파일에서 읽지 않고, sha1 을 Modrinth API 에 물어 받은 주소를 `DOWNLOAD_HOSTS` 와 해시 검증을 거쳐서만 쓴다. 크기·개수 한도(`profile-file.js` 의 `LIMITS`)와 받지 않는 모드 id(기본 모드, `SUPERSEDED_MOD_IDS`, 로더가 쓰는 id) 검사를 건너뛰는 길을 만들지 않는다. 고른 파일의 경로와 지문은 메인 프로세스만 기억하고 화면에서 받지 않는다. 내보내는 파일에는 토큰, CurseForge 키, 계정 정보, 런처 설정을 넣지 않는다. 프로필 적용과 Cafeteria 설정 가져오기는 게임이 켜져 있으면 거절하고(`game-running.js`), 프로필 적용이 도중에 실패하면 바꾼 것을 되돌린다.
 - **Cafeteria 에 내장한 기능과 겹치는 모드**는 `constants.js` 의 `SUPERSEDED_MOD_IDS` 에 모드 id 를 넣는다 (지금은 `fastpack`). 런처가 플레이할 때 그 모드를 꺼 두고, 켜기·추가·프로필에 넣기를 거절한다.
 - **Minecraft·Fabric 로더·Java 버전을 올릴 때**는 `constants.js` 의 `MINECRAFT_VERSION_JSON`, `JAVA_RUNTIME`, `FABRIC`(Fabric 라이브러리 8개의 이름과 sha1 포함)을 같이 바꾸고 `constants.test.js` 로 확인한다.
 - **버전을 올릴 때 고칠 곳**: `mod/gradle.properties`(`mod_version`), `launcher/package.json` 과 `package-lock.json`(맨 위 두 군데), `launcher/src/main/constants.js`(`USER_AGENT`), `launcher/test/unit/http.test.js`, `README.md` 의 파일 이름.
