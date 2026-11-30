@@ -68,6 +68,11 @@ public final class FastPack {
 		return active() && Modules.FASTPACK.parallel.get();
 	}
 
+	/** 서버 리소스팩을 맨 위에 고정하지 않고 내 팩과 순서를 바꿀 수 있게 할지. */
+	public static boolean serverOrder() {
+		return active() && Modules.FASTPACK.serverOrder.get();
+	}
+
 	public static void log(String message) {
 		CafeteriaClient.LOGGER.info("[FastPack] {}", message);
 	}

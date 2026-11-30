@@ -20,6 +20,8 @@ public class FastPackModule extends Module {
 	public final BooleanSetting reapplyOnDone = add(new BooleanSetting("fastpack_reapply_on_done", false));
 	public final BooleanSetting parallel = add(new BooleanSetting("fastpack_parallel", true));
 	public final BooleanSetting chat = add(new BooleanSetting("fastpack_chat", true));
+	/** 켜면 서버 리소스팩을 맨 위에 고정하지 않고 리소스팩 화면에서 내 팩과 순서를 바꿀 수 있다 (ServerPackOrder). */
+	public final BooleanSetting serverOrder = add(new BooleanSetting("fastpack_server_order", false));
 
 	/** 지난 틱의 FastPack.rejoin(), FastPack.restart(). 스위치(또는 모듈)가 꺼지는 순간을 알아내는 데 쓴다. */
 	private boolean lastRejoin;

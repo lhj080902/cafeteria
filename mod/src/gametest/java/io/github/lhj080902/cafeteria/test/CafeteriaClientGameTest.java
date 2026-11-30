@@ -9,6 +9,7 @@ import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.fastpack.FastPackState;
 import io.github.lhj080902.cafeteria.fastpack.PackKeeper;
+import io.github.lhj080902.cafeteria.fastpack.ServerPackOrder;
 import io.github.lhj080902.cafeteria.gui.CafeteriaScreen;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
@@ -62,7 +63,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ParticleStatus;
+import net.minecraft.server.packs.PackLocationInfo;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.PackSelectionConfig;
 import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.repository.PackCompatibility;
+import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.server.packs.resources.ReloadableResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.client.tutorial.TutorialSteps;
@@ -77,6 +83,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.ChatVisiblity;
+import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.inventory.tooltip.BundleTooltip;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.Item;
@@ -181,6 +188,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			} else {
 				testFastPack(context, input);
 				testFastPackState(context);
+				testServerPackOrder(context);
 			}
 
 			testMention(context, input, server);
@@ -3504,17 +3512,18 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void testFastPack(ClientGameTestContext context, TestInput input) {
 		// 기본값은 새로 만든 모듈에서 본다.
 		FastPackModule fresh = new FastPackModule();
-		check(fresh.isEnabled() && fresh.rejoin.get() && fresh.restart.get() && !fresh.reapplyOnDone.get() && fresh.parallel.get() && fresh.chat.get(),
+		check(fresh.isEnabled() && fresh.rejoin.get() && fresh.restart.get() && !fresh.reapplyOnDone.get() && fresh.parallel.get() && fresh.chat.get() && !fresh.serverOrder.get(),
 			"FastPack 의 기본값이 다릅니다: " + fresh.toJson());
 		check(Modules.FASTPACK.toJson().equals(fresh.toJson()), "앞 검사가 FastPack 을 기본 상태가 아닌 채로 두고 끝났습니다: " + Modules.FASTPACK.toJson());
 		check(!Modules.FASTPACK.isLocked() && Modules.FASTPACK.lockedReason() == null, "독립 FastPack 모드가 없는데 잠겨 있습니다");
 		check(FastPack.active() && FastPack.rejoin() && FastPack.restart() && FastPack.parallel(), "기본 상태인데 FastPack 이 동작하지 않는 것으로 나옵니다");
+		check(!FastPack.serverOrder(), "기본 상태인데 \"서버 팩 순서 변경 허용\"이 켜진 것으로 나옵니다");
 
 		// 설정 파일에는 켜짐과 스위치 값만 이 순서로 들어간다. 서버 주소나 팩 경로 같은 기기별 정보가 들어가면 설정을 공유할 때 새어 나간다.
 		JsonObject json = Modules.FASTPACK.toJson();
 		check(json.keySet().equals(Set.of("enabled", "settings")), "FastPack 의 저장 내용에 켜짐과 설정 말고 다른 것이 있습니다: " + json);
 		JsonObject saved = json.getAsJsonObject("settings");
-		check(List.copyOf(saved.keySet()).equals(List.of("fastpack_rejoin", "fastpack_restart", "fastpack_reapply_on_done", "fastpack_parallel", "fastpack_chat")),
+		check(List.copyOf(saved.keySet()).equals(List.of("fastpack_rejoin", "fastpack_restart", "fastpack_reapply_on_done", "fastpack_parallel", "fastpack_chat", "fastpack_server_order")),
 			"FastPack 의 설정 목록이 다릅니다: " + saved);
 		check(saved.entrySet().stream().allMatch(entry -> entry.getValue().isJsonPrimitive() && entry.getValue().getAsJsonPrimitive().isBoolean()),
 			"FastPack 의 설정에 켜고 끄는 값이 아닌 것이 있습니다: " + saved);
@@ -3528,12 +3537,18 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.FASTPACK.parallel.set(false);
 		});
 		check(FastPack.rejoin() && !FastPack.restart() && !FastPack.parallel(), "\"게임을 다시 켜도 유지\"와 \"나눠 받기\"를 껐을 때의 상태가 다릅니다");
+		// "서버 팩 순서 변경 허용"은 다른 스위치와 상관없이 켜지고, 모듈을 끄면 꺼진 것으로 본다. 지금은 서버 팩이 없어서 켜도 바뀌는 것이 없다.
 		context.runOnClient(minecraft -> {
 			Modules.FASTPACK.resetSettings();
-			Modules.FASTPACK.setEnabled(false);
+			Modules.FASTPACK.serverOrder.set(true);
 		});
-		check(!FastPack.active() && !FastPack.rejoin() && !FastPack.restart() && !FastPack.parallel(), "모듈을 껐는데 FastPack 이 동작하는 것으로 나옵니다");
-		context.runOnClient(minecraft -> Modules.FASTPACK.setEnabled(true));
+		check(FastPack.serverOrder(), "\"서버 팩 순서 변경 허용\"을 켰는데 꺼진 것으로 나옵니다");
+		context.runOnClient(minecraft -> Modules.FASTPACK.setEnabled(false));
+		check(!FastPack.active() && !FastPack.rejoin() && !FastPack.restart() && !FastPack.parallel() && !FastPack.serverOrder(), "모듈을 껐는데 FastPack 이 동작하는 것으로 나옵니다");
+		context.runOnClient(minecraft -> {
+			Modules.FASTPACK.resetSettings();
+			Modules.FASTPACK.setEnabled(true);
+		});
 
 		check(FastPack.samePacks(List.of("a", "b"), List.of("a", "b")), "같은 팩 목록을 다르다고 봅니다");
 		check(!FastPack.samePacks(List.of("a", "b"), List.of("b", "a")), "순서가 다른 팩 목록을 같다고 봅니다");
@@ -3691,6 +3706,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				return widget != null && widget.getTooltip() != null;
 			});
 			check(described, "설정 화면에서 " + setting.id() + " 의 위젯이나 설명 툴팁을 찾을 수 없습니다");
+			// 스위치가 늘어도 화면 밖으로 밀려나지 않는다 (이 화면은 굴릴 수 없다).
+			int[] box = context.computeOnClient(minecraft -> {
+				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
+				return new int[] {widget.getX(), widget.getY(), widget.getRight(), widget.getBottom(), minecraft.screen.width, minecraft.screen.height};
+			});
+			check(box[0] >= 0 && box[1] >= 0 && box[2] <= box[4] && box[3] <= box[5], "설정 화면에서 " + setting.id() + " 의 위젯이 화면 밖에 있습니다: " + Arrays.toString(box));
 		}
 
 		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget("fastpack_no_such_setting") == null), "없는 설정의 위젯이 나옵니다");
@@ -4003,6 +4024,147 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
+	 * 서버 팩 순서 바꾸기 (FastPack 의 "서버 팩 순서 변경 허용"): 옮기는 규칙, 기억하는 규칙, 기억 파일, 그리고 스위치가 꺼진 기본 상태에서는 아무것도 바꾸지 않는 것.
+	 * 가짜 팩 목록과 임시 폴더로만 본다. 실제 서버 팩을 리소스팩 화면에서 옮기는 흐름은 ServerResourcePackTest 가 본다 (cafeteria.test.order).
+	 * 목록은 바닐라처럼 앞이 아래, 뒤가 위다.
+	 */
+	private static void testServerPackOrder(ClientGameTestContext context) {
+		PackSelectionConfig mine = new PackSelectionConfig(false, Pack.Position.TOP, false);
+		PackSelectionConfig downloaded = new PackSelectionConfig(true, Pack.Position.TOP, true);
+		// 자리가 고정된 팩 V, 내 팩 A·B·C, 서버 팩 S1·S2.
+		Pack v = fakePack("vanilla", PackSource.BUILT_IN, new PackSelectionConfig(true, Pack.Position.BOTTOM, true));
+		Pack a = fakePack("file/a", PackSource.DEFAULT, mine);
+		Pack b = fakePack("file/b", PackSource.DEFAULT, mine);
+		Pack c = fakePack("file/c", PackSource.DEFAULT, mine);
+		Pack s1 = fakePack("server/00000000/one", PackSource.SERVER, downloaded);
+		Pack s2 = fakePack("server/00000001/two", PackSource.SERVER, downloaded);
+		check(ServerPackOrder.isServerPack(s1) && ServerPackOrder.isServerPack(s2) && !ServerPackOrder.isServerPack(v) && !ServerPackOrder.isServerPack(a),
+			"서버 팩인지를 잘못 가립니다");
+
+		// 옮기는 규칙: 서버 팩을, 기억해 둔 내 팩 가운데 가장 아래 것의 바로 아래로 옮긴다.
+		List<Pack> onTop = List.of(v, a, b, s1);
+		checkArranged(onTop, Set.of("file/b"), List.of(v, a, s1, b));
+		checkArranged(onTop, Set.of("file/a", "file/b"), List.of(v, s1, a, b));
+		// 내 팩끼리의 순서는 바꾸지 않는다.
+		checkArranged(List.of(v, b, a, s1), Set.of("file/b"), List.of(v, s1, b, a));
+		// 서버 팩이 여럿이면 서로의 순서대로 한 덩어리로 옮긴다.
+		checkArranged(List.of(v, a, s2, b, s1), Set.of("file/b"), List.of(v, a, s2, s1, b));
+		// 이미 그 자리에 있으면 내용이 같다.
+		checkArranged(List.of(v, a, s1, b), Set.of("file/b"), List.of(v, a, s1, b));
+		// 기억해 둔 팩이 없거나 하나도 켜져 있지 않으면, 그리고 서버 팩이 없으면 받은 목록을 그대로(같은 객체로) 돌려준다.
+		check(ServerPackOrder.arrange(onTop, Set.of()) == onTop, "기억해 둔 팩이 없는데 받은 목록을 그대로 돌려주지 않습니다");
+		check(ServerPackOrder.arrange(onTop, Set.of("file/c")) == onTop, "기억해 둔 팩이 켜져 있지 않은데 받은 목록을 그대로 돌려주지 않습니다");
+		List<Pack> noServer = List.of(v, a, b);
+		check(ServerPackOrder.arrange(noServer, Set.of("file/b")) == noServer, "서버 팩이 없는데 받은 목록을 그대로 돌려주지 않습니다");
+
+		// 기억하는 규칙: 가장 아래 서버 팩보다 위에 있는 내 팩의 id. 서버 팩이 없으면 값이 없다 (기억을 바꾸지 않는다는 뜻).
+		checkAbove(List.of(v, a, s1, b, c), Optional.of(List.of("file/b", "file/c")));
+		checkAbove(List.of(v, a, s1, b, s2, c), Optional.of(List.of("file/b", "file/c")));
+		// 서버 팩이 맨 위면 "위에 둔 팩이 없다"가 값이다. 값이 없는 것과 다르다.
+		checkAbove(List.of(v, a, b, s1), Optional.of(List.of()));
+		checkAbove(List.of(v, a, b), Optional.empty());
+		checkAbove(List.of(), Optional.empty());
+		// 자리가 고정된 팩은 서버 팩보다 위에 있어도 기억하지 않는다.
+		checkAbove(List.of(s1, v, a), Optional.of(List.of("file/a")));
+		// 기억한 것으로 다시 옮기면 화면에서 정한 순서가 나온다 (새 서버 팩이 맨 위로 들어온 상황).
+		List<Pack> chosen = List.of(v, a, s1, b, c);
+		checkArranged(List.of(v, a, b, c, s1), Set.copyOf(ServerPackOrder.aboveOf(chosen).orElseThrow()), chosen);
+
+		// 스위치를 켜면 서버 팩만 자리 고정이 풀린다 (리소스팩 화면이 이 값으로 항목을 옮길 수 있는지를 정한다). 자리가 고정된 다른 팩은 그대로다.
+		context.runOnClient(minecraft -> Modules.FASTPACK.serverOrder.set(true));
+		boolean serverFixed = s1.isFixedPosition();
+		boolean vanillaFixed = v.isFixedPosition();
+		context.runOnClient(minecraft -> Modules.FASTPACK.serverOrder.reset());
+		check(!serverFixed && vanillaFixed, "스위치를 켰을 때의 자리 고정 여부가 다릅니다: 서버 팩 " + serverFixed + ", 바닐라 팩 " + vanillaFixed);
+
+		// 기억 파일. 실행 폴더 아래에 만든 임시 폴더에서만 읽고 쓴다.
+		Path dir = context.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("cafeteria-test-server-pack-order").toAbsolutePath().normalize());
+		Path file = dir.resolve("cafeteria-server-pack-order.json");
+		Path realFile = FabricLoader.getInstance().getConfigDir().resolve("cafeteria-server-pack-order.json");
+
+		try {
+			byte[] realBefore = Files.exists(realFile) ? Files.readAllBytes(realFile) : null;
+			Files.createDirectories(dir);
+			// 지난 실행이 도중에 실패해서 남긴 것이 있으면 치우고 시작한다.
+			Files.deleteIfExists(file);
+
+			check(ServerPackOrder.load(dir).isEmpty(), "기억 파일이 없는데 기억한 팩이 있습니다: " + ServerPackOrder.load(dir));
+			ServerPackOrder.save(dir, List.of("file/x.zip", "file/한글 팩"));
+			check(Files.isRegularFile(file), "저장했는데 기억 파일이 없습니다: " + file);
+			check(ServerPackOrder.load(dir).equals(List.of("file/x.zip", "file/한글 팩")), "저장한 것과 불러온 것이 다릅니다: " + ServerPackOrder.load(dir));
+			String written = Files.readString(file, StandardCharsets.UTF_8);
+			check(new com.google.gson.Gson().fromJson(written, JsonObject.class).getAsJsonArray("above").size() == 2, "기억 파일의 형식이 {\"above\": [...]} 가 아닙니다: " + written);
+			ServerPackOrder.save(dir, List.of());
+			check(ServerPackOrder.load(dir).isEmpty(), "빈 목록을 저장했는데 기억한 팩이 있습니다: " + ServerPackOrder.load(dir));
+
+			// 깨진 파일은 빈 목록으로 읽는다. 읽다가 예외가 새어 나오면 안 된다 (게임이 켜지는 도중에도 읽는 파일이다).
+			for (String broken : List.of("", "{\"above\": [\"file/x.zip\"", "[\"file/x.zip\"]", "{\"above\": \"file/x.zip\"}", "{\"above\": [\"file/x.zip\", 1]}", "{\"other\": []}", "null")) {
+				Files.writeString(file, broken, StandardCharsets.UTF_8);
+				check(ServerPackOrder.load(dir).isEmpty(), "깨진 기억 파일에서 기억한 팩이 나옵니다: " + broken + " → " + ServerPackOrder.load(dir));
+			}
+
+			Files.delete(file);
+
+			// 쓰는 도중에 쓴 임시 파일 같은 것이 남아 있지 않다 (남아 있으면 아래에서 폴더가 지워지지 않는다).
+			Files.delete(dir);
+
+			// 스위치가 꺼진 기본 상태: 서버 팩은 자리가 고정된 팩 그대로고, 서버 팩이 맨 위가 아닌 목록이 들어와도 받은 목록을 그대로 돌려주며, 기억을 바꾸지도 파일을 쓰지도 않는다.
+			check(!FastPack.serverOrder(), "앞 검사가 \"서버 팩 순서 변경 허용\"을 켠 채로 두고 끝났습니다");
+			check(s1.isFixedPosition() && v.isFixedPosition() && !a.isFixedPosition(), "스위치가 꺼져 있는데 자리 고정 여부가 바닐라와 다릅니다");
+			List<Pack> below = List.of(v, s1, a);
+			check(ServerPackOrder.onRebuild(below) == below, "스위치가 꺼져 있는데 고른 팩 목록을 바꿉니다: " + packIds(ServerPackOrder.onRebuild(below)));
+			check(ServerPackOrder.onRebuild(noServer) == noServer, "서버 팩이 없는 목록을 바꿉니다");
+			ServerPackOrder.onSelect(Map.of(v.getId(), v, s1.getId(), s1, a.getId(), a), packIds(below));
+			check(!ServerPackOrder.consumeChanged(), "스위치가 꺼져 있는데 기억이 바뀌었다고 합니다");
+			byte[] realAfter = Files.exists(realFile) ? Files.readAllBytes(realFile) : null;
+			check(Arrays.equals(realBefore, realAfter), "스위치가 꺼져 있는데(또는 임시 폴더로 한 검사가) 설정 폴더의 진짜 기억 파일을 건드렸습니다");
+		} catch (java.io.IOException e) {
+			throw new AssertionError("서버 팩 순서 검사에 쓸 임시 폴더를 다룰 수 없습니다: " + dir, e);
+		}
+
+		// 진짜 저장소도 마찬가지다: 저장소를 다시 읽어도 고른 팩의 순서가 그대로다.
+		List<List<String>> selected = context.computeOnClient(minecraft -> {
+			List<String> before = List.copyOf(minecraft.getResourcePackRepository().getSelectedIds());
+			minecraft.getResourcePackRepository().reload();
+			return List.of(before, List.copyOf(minecraft.getResourcePackRepository().getSelectedIds()));
+		});
+		check(selected.get(0).equals(selected.get(1)), "스위치가 꺼져 있는데 저장소를 다시 읽자 고른 팩의 순서가 바뀌었습니다: " + selected);
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 서버 팩 순서 — 옮기는 규칙·기억하는 규칙·기억 파일과, 꺼져 있을 때 아무것도 바꾸지 않는 것을 확인했습니다");
+	}
+
+	private static void checkArranged(List<Pack> selected, Set<String> above, List<Pack> expected) {
+		List<Pack> arranged = ServerPackOrder.arrange(selected, above);
+		check(arranged.equals(expected), "서버 팩을 옮긴 결과가 다릅니다: " + packIds(selected) + " 에서 " + above + " 아래로 → " + packIds(arranged) + " (기대 " + packIds(expected) + ")");
+	}
+
+	private static void checkAbove(List<Pack> ordered, Optional<List<String>> expected) {
+		Optional<List<String>> above = ServerPackOrder.aboveOf(ordered);
+		check(above.equals(expected), "서버 팩보다 위에 둔 팩으로 기억할 것이 다릅니다: " + packIds(ordered) + " → " + above + " (기대 " + expected + ")");
+	}
+
+	private static List<String> packIds(List<Pack> packs) {
+		return packs.stream().map(Pack::getId).toList();
+	}
+
+	/** 목록에 넣어 보기만 하는 가짜 팩. 열 수 없다. */
+	private static Pack fakePack(String id, PackSource source, PackSelectionConfig selection) {
+		Pack.ResourcesSupplier unopened = new Pack.ResourcesSupplier() {
+			@Override
+			public PackResources openPrimary(PackLocationInfo location) {
+				throw new UnsupportedOperationException("가짜 팩은 열 수 없습니다: " + id);
+			}
+
+			@Override
+			public PackResources openFull(PackLocationInfo location, Pack.Metadata metadata) {
+				throw new UnsupportedOperationException("가짜 팩은 열 수 없습니다: " + id);
+			}
+		};
+		return new Pack(new PackLocationInfo(id, Component.literal(id), source, Optional.empty()), unopened,
+			new Pack.Metadata(Component.empty(), PackCompatibility.COMPATIBLE, FeatureFlagSet.of(), List.of()), selection);
+	}
+
+	/**
 	 * FastPack 잠금: id 가 fastpack 인 모드가 함께 올라와 있으면 내장 FastPack 은 저장된 값과 상관없이 동작하지 않고, 메뉴에서 켜고 끄거나 설정을 열 수 없다.
 	 * CI 의 fastpack-stub 작업이 이름만 같은 빈 모드를 함께 올려서 이 검사를 돈다.
 	 */
@@ -4012,6 +4174,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(!FastPack.active() && !FastPack.rejoin() && !FastPack.restart() && !FastPack.parallel(), "잠겨 있는데 FastPack 이 동작하는 것으로 나옵니다");
 		// 잠금은 저장된 값을 바꾸지 않는다. 독립 모드를 빼면 쓰던 그대로 돌아온다.
 		check(Modules.FASTPACK.isEnabled() && Modules.FASTPACK.toJson().equals(new FastPackModule().toJson()), "잠금이 저장된 값을 바꿨습니다: " + Modules.FASTPACK.toJson());
+
+		// "서버 팩 순서 변경 허용"이 켜진 채로 잠겨도 바닐라 그대로다: 서버 팩은 자리가 고정된 팩이고, 서버 팩이 맨 위가 아닌 목록이 들어와도 받은 목록을 그대로 돌려준다.
+		context.runOnClient(minecraft -> Modules.FASTPACK.serverOrder.set(true));
+		Pack lockedServer = fakePack("server/00000000/locked", PackSource.SERVER, new PackSelectionConfig(true, Pack.Position.TOP, true));
+		Pack lockedMine = fakePack("file/locked", PackSource.DEFAULT, new PackSelectionConfig(false, Pack.Position.TOP, false));
+		List<Pack> lockedList = List.of(lockedServer, lockedMine);
+		check(!FastPack.serverOrder() && lockedServer.isFixedPosition() && ServerPackOrder.onRebuild(lockedList) == lockedList,
+			"잠겨 있는데 \"서버 팩 순서 변경 허용\"이 동작합니다: 자리 고정 " + lockedServer.isFixedPosition() + ", 목록 " + packIds(ServerPackOrder.onRebuild(lockedList)));
+		context.runOnClient(minecraft -> Modules.FASTPACK.serverOrder.reset());
 
 		// 메뉴: 스위치 자리나 카드를 눌러도(오른쪽 클릭 포함) 켜고 끌 수 없고 설정 화면도 열리지 않는다.
 		int[] card = openMenuAt(context, Modules.FASTPACK);

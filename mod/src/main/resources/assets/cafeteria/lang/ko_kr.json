@@ -163,6 +163,8 @@
 	"cafeteria.setting.fastpack_parallel.desc": "8MB 가 넘는 서버 리소스팩을 여러 조각으로 나눠 동시에 받습니다. 안 되면 원래 방식으로 받습니다.",
 	"cafeteria.setting.fastpack_chat": "채팅 알림",
 	"cafeteria.setting.fastpack_chat.desc": "리소스팩을 다시 적용하지 않았을 때 등을 나만 보이는 채팅으로 알려 줍니다.",
+	"cafeteria.setting.fastpack_server_order": "서버 팩 순서 변경 허용",
+	"cafeteria.setting.fastpack_server_order.desc": "서버 리소스팩을 맨 위에 고정하지 않고, 리소스팩 화면에서 내 팩과 순서를 바꿀 수 있게 합니다. 내 팩을 위에 두면 서버의 아이템이나 화면이 다르게 보일 수 있습니다. 끄면 다음에 리소스를 다시 읽을 때 맨 위로 돌아갑니다.",
 	"cafeteria.action.fastpack_cleanup": "남겨 둔 팩 지금 정리",
 	"cafeteria.fastpack.kept": "남겨 둔 팩: %s",
 	"cafeteria.fastpack.kept_none": "남겨 둔 팩: 없음",

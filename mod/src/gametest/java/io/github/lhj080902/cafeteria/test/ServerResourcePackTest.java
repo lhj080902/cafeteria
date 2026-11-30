@@ -3,25 +3,38 @@ package io.github.lhj080902.cafeteria.test;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
+import io.github.lhj080902.cafeteria.fastpack.ServerPackOrder;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.packs.PackSelectionModel;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.repository.PackRepository;
+import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.server.packs.resources.ReloadableResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * 서버 리소스팩 테스트 (선택 실행).
@@ -41,6 +54,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   [-Dcafeteria.test.expectKept=true] [-Dcafeteria.test.startOnly=true]
  *   [-Dcafeteria.test.changedPackUrl=주소 -Dcafeteria.test.changedPackSha1=해시]   (pack_server.py --marker "CAFETERIA PACK TEST 2")
  *   [-Dcafeteria.test.brokenPackUrl=주소 -Dcafeteria.test.brokenPackSha1=해시]     (pack_server.py --broken)
+ *   [-Dcafeteria.test.order=true]   ("서버 팩 순서 변경 허용"만 검사하고 끝낸다. 내장 FastPack 이 동작 중이어야 한다)
  * </pre>
  */
 public class ServerResourcePackTest implements FabricClientGameTest {
@@ -59,6 +73,8 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static final String EXPECT_KEPT_PROPERTY = "cafeteria.test.expectKept";
 	/** true 면 게임 시작 직후의 상태만 검사하고 끝낸다. 서버를 띄우지 않는다. */
 	private static final String START_ONLY_PROPERTY = "cafeteria.test.startOnly";
+	/** true 면 "서버 팩 순서 변경 허용"만 검사하고 끝낸다 (serverPackOrder). 내장 FastPack 이 동작 중이 아니면 실패한다. */
+	private static final String ORDER_PROPERTY = "cafeteria.test.order";
 	/** tools/pack_server.py 가 만든 팩이 바꿔 놓는 번역. 이 값이 보이면 팩이 적용된 것이다. */
 	private static final String MARKER_KEY = "menu.singleplayer";
 	private static final String MARKER_VALUE = "CAFETERIA PACK TEST";
@@ -71,6 +87,20 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static final String PACK_ID = "5f1c2a7e-3b4d-4c6e-9a8f-0d1e2f3a4b5c";
 	/** 설정에 저장해 둔 팩 목록에 끼워 넣을, 실제로는 없는 팩 이름. 바닐라가 완료에서 리소스를 다시 읽을 상황을 만든다. */
 	private static final String MISSING_PACK = "cafeteria-test-missing-pack";
+	/**
+	 * 서버 팩 순서 검사가 리소스팩 폴더에 만드는 내 팩. 서버 팩과 같은 번역을 다른 글로 바꿔 놓아서,
+	 * 그 번역이 어느 글로 보이는지로 서버 팩과 내 팩 가운데 어느 쪽이 위에 있는지(이기는 쪽)를 가려낸다.
+	 */
+	private static final String ORDER_PACK = "cafeteria-order-test";
+	private static final String ORDER_PACK_ID = "file/" + ORDER_PACK;
+	private static final String ORDER_MARKER_VALUE = "CAFETERIA ORDER TEST";
+	/** 내용이 없는 팩. 리소스팩 화면에서 켰다가 끄는 데만 쓴다. */
+	private static final String ORDER_OTHER_PACK = "cafeteria-order-test-other";
+	private static final String ORDER_OTHER_PACK_ID = "file/" + ORDER_OTHER_PACK;
+	/** 서버 팩보다 위에 둔 내 팩을 적어 두는 기억 파일 (설정 폴더). */
+	private static final String ORDER_FILE = "cafeteria-server-pack-order.json";
+	private static final String SERVER_WINS = "서버 팩";
+	private static final String MINE_WINS = "내 팩";
 	private static final int TIMEOUT_TICKS = 20 * 180;
 	private static final int ROUNDS = 3;
 
@@ -145,6 +175,16 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		}
 
 		if (Boolean.getBoolean(START_ONLY_PROPERTY)) {
+			CafeteriaClient.LOGGER.info("PACKTEST 완료");
+			return;
+		}
+
+		if (Boolean.getBoolean(ORDER_PROPERTY)) {
+			if (mode != Mode.BUILT_IN) {
+				throw new AssertionError("서버 팩 순서 검사(cafeteria.test.order)는 내장 FastPack 이 동작 중일 때만 할 수 있습니다: " + mode.label);
+			}
+
+			serverPackOrder(context, packUrl, packSha1, reloads);
 			CafeteriaClient.LOGGER.info("PACKTEST 완료");
 			return;
 		}
@@ -224,6 +264,350 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 
 		context.waitTicks(5);
 		visit(context, port, "껐다 켜기: 켜고 재접속", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
+	}
+
+	/**
+	 * "서버 팩 순서 변경 허용" (cafeteria.test.order). 서버 팩과 같은 번역을 바꾸는 내 팩을 켜 두고, 리소스팩 화면이 하는 대로 서버 팩을 옮겨 가며
+	 * 그 번역이 어느 쪽 글로 보이는지(이기는 쪽)와 리소스를 다시 읽은 횟수를 본다.
+	 * 리소스팩 화면을 띄우는 대신 그 화면이 쓰는 모델(PackSelectionModel)을 화면과 같은 순서로 만들어서 다룬다 (onPackScreen).
+	 * 끝나면 내 팩, 기억 파일, 바꾼 설정을 되돌려 놓는다.
+	 */
+	private static void serverPackOrder(ClientGameTestContext context, String packUrl, String packSha1, AtomicInteger reloads) {
+		Path packFolder = context.computeOnClient(Minecraft::getResourcePackDirectory);
+		Path memory = FabricLoader.getInstance().getConfigDir().resolve(ORDER_FILE);
+
+		// 준비: FastPack 의 설정을 기본으로(스위치 꺼짐) 두고, 지난 실행이 도중에 실패해서 남긴 것이 있으면 치우고, 내 팩 둘을 만든다.
+		context.runOnClient(minecraft -> {
+			Modules.FASTPACK.resetSettings();
+			Modules.FASTPACK.setEnabled(true);
+		});
+
+		try {
+			Files.deleteIfExists(memory);
+			deleteFolder(packFolder.resolve(ORDER_PACK));
+			deleteFolder(packFolder.resolve(ORDER_OTHER_PACK));
+			writePack(packFolder.resolve(ORDER_PACK), true);
+			writePack(packFolder.resolve(ORDER_OTHER_PACK), false);
+		} catch (IOException e) {
+			throw new AssertionError("서버 팩 순서 검사에 쓸 리소스팩을 만들 수 없습니다: " + packFolder, e);
+		}
+
+		// 1) 내 팩을 켜고 다시 읽는다. 아직 서버 팩이 없으므로 내 팩의 글이 보인다 (이것이 보여야 아래의 "이기는 쪽"이 뜻을 갖는다).
+		orderStep(context, "1 내 팩 켜기", reloads, () -> {
+			boolean added = context.computeOnClient(minecraft -> {
+				PackRepository repository = minecraft.getResourcePackRepository();
+				repository.reload();
+				boolean selected = repository.addPack(ORDER_PACK_ID);
+				minecraft.options.updateResourcePacks(repository);
+				return selected;
+			});
+
+			if (!added) {
+				throw new AssertionError("1 내 팩 켜기: 테스트용 리소스팩(" + ORDER_PACK_ID + ")을 켤 수 없습니다");
+			}
+
+			waitForReload(context);
+		}, 1, false, MINE_WINS);
+
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, true, 0))) {
+			int port = server.computeOnServer(MinecraftServer::getPort);
+
+			// 스위치가 꺼져 있으면 바닐라 그대로다: 서버 팩이 맨 위로 들어와서 이긴다. 서버 팩 항목은 자리가 고정돼 있고, 바로 아래의 내 팩은 그 위로 올릴 수 없다.
+			orderStep(context, "1 접속 (스위치 꺼짐)", reloads, () -> join(context, port), 1, false, SERVER_WINS);
+			requireMovable(context, "1 접속 (스위치 꺼짐)", false);
+
+			// 2) 스위치를 켜면 서버 팩 항목의 고정이 풀린다. 서버 팩을 내 팩 아래로 옮기고 완료를 누르면, 설정에 저장하는 팩 목록은 그대로인데도 다시 읽고 내 팩이 이긴다.
+			context.runOnClient(minecraft -> Modules.FASTPACK.serverOrder.set(true));
+			requireMovable(context, "2 스위치 켬", true);
+			List<String> savedBefore = context.computeOnClient(minecraft -> List.copyOf(minecraft.options.resourcePacks));
+			orderStep(context, "2 서버 팩을 내 팩 아래로 옮기고 완료", reloads, () -> onPackScreen(context, model -> moveServerPack(model, false)), 1, false, MINE_WINS);
+			List<String> savedAfter = context.computeOnClient(minecraft -> List.copyOf(minecraft.options.resourcePacks));
+			// 완료를 누르면 바닐라가 설정 파일(options.txt)도 바로 쓴다.
+			String optionsFile = new String(readFile(context.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("options.txt"))), StandardCharsets.UTF_8);
+			CafeteriaClient.LOGGER.info("PACKTEST 순서 2 설정에 저장하는 팩 목록 | 완료 전={} | 완료 뒤={}", savedBefore, savedAfter);
+
+			if (!savedAfter.equals(savedBefore) || savedAfter.stream().anyMatch(id -> id.startsWith("server/")) || optionsFile.contains("\"server/")) {
+				throw new AssertionError("2: 서버 팩 자리만 바꿨는데 설정에 저장하는 팩 목록이 바뀌었거나 서버 팩이 들어갔습니다: " + savedBefore + " → " + savedAfter);
+			}
+
+			requireMemory("2 서버 팩을 내 팩 아래로 옮기고 완료", memory, List.of(ORDER_PACK_ID));
+
+			// 3) 나갔다가 같은 서버에 다시 들어온다. 팩을 남겨 두므로 다시 읽지 않고, 순서도 그대로다.
+			orderStep(context, "3 나가기 (팩 유지)", reloads, () -> leave(context), 0, false, MINE_WINS);
+			orderStep(context, "3 같은 서버 재접속 (팩 유지)", reloads, () -> join(context, port), 0, false, MINE_WINS);
+
+			// 4) "서버 재접속 때 유지"를 끄고 나갔다가 들어온다. 바닐라가 팩을 내렸다가 새 id 로 다시 올린다. 새로 들어온 서버 팩도 기억해 둔 자리로 간다.
+			String oldServerPack = serverPackId(context);
+			context.runOnClient(minecraft -> Modules.FASTPACK.rejoin.set(false));
+			context.waitTicks(5);
+
+			try {
+				orderStep(context, "4 팩 유지를 끄고 나가기", reloads, () -> leave(context), 1, true, MINE_WINS);
+				orderStep(context, "4 재접속 (새 서버 팩)", reloads, () -> join(context, port), 1, true, MINE_WINS);
+			} finally {
+				context.runOnClient(minecraft -> Modules.FASTPACK.rejoin.set(true));
+			}
+
+			context.waitTicks(5);
+			String newServerPack = serverPackId(context);
+			CafeteriaClient.LOGGER.info("PACKTEST 순서 4 서버 팩 id | 전={} | 뒤={}", oldServerPack, newServerPack);
+
+			if (oldServerPack == null || newServerPack == null || oldServerPack.equals(newServerPack)) {
+				throw new AssertionError("4: 서버 팩이 새 id 로 다시 들어오지 않아서 \"새로 들어온 서버 팩\"을 검사하지 못했습니다: " + oldServerPack + " → " + newServerPack);
+			}
+
+			// 5) 아무것도 바꾸지 않고 완료를 누르면 다시 읽지 않고, 기억 파일도 다시 쓰지 않는다.
+			byte[] written = readFile(memory);
+			long writtenAt = modifiedAt(memory);
+			orderStep(context, "5 바꾼 것 없이 완료", reloads, () -> onPackScreen(context, model -> { }), 0, false, MINE_WINS);
+
+			if (!Arrays.equals(written, readFile(memory)) || writtenAt != modifiedAt(memory)) {
+				throw new AssertionError("5: 바꾼 것 없이 완료를 눌렀는데 기억 파일을 다시 썼습니다");
+			}
+
+			// 5-2) 서버 팩을 다시 맨 위로 올리고 완료: 다시 읽고 서버 팩이 이긴다. "위에 둔 팩이 없다"가 기억된다.
+			orderStep(context, "5-2 서버 팩을 맨 위로 올리고 완료", reloads, () -> onPackScreen(context, model -> moveServerPack(model, true)), 1, false, SERVER_WINS);
+			requireMemory("5-2 서버 팩을 맨 위로 올리고 완료", memory, List.of());
+
+			// 5-3) 서버 팩을 내린 다음 다른 팩을 켰다가 끄고 완료. 화면은 팩을 켜고 끌 때마다 고른 팩을 저장소에 알리므로, 기억은 완료보다 먼저 바뀐다.
+			// 완료 순간에 바뀐 것만 보면 "바뀐 것 없음"이 돼서 다시 읽지 않는다. 한 번은 다시 읽어야 하고 내 팩이 이겨야 한다.
+			orderStep(context, "5-3 서버 팩을 내리고 다른 팩을 켰다 끄고 완료", reloads, () -> onPackScreen(context, model -> {
+				moveServerPack(model, false);
+				packEntry(model.getUnselected(), ORDER_OTHER_PACK_ID).select();
+				packEntry(model.getSelected(), ORDER_OTHER_PACK_ID).unselect();
+			}), 1, false, MINE_WINS);
+			requireMemory("5-3 서버 팩을 내리고 다른 팩을 켰다 끄고 완료", memory, List.of(ORDER_PACK_ID));
+
+			// 6) 서버 팩이 내 팩 아래에 있는 채로 스위치를 끈다. 화면에서 다시 고정된다 (서버 팩 바로 위의 내 팩을 그 아래로 내릴 수 없다).
+			context.runOnClient(minecraft -> Modules.FASTPACK.serverOrder.set(false));
+			PackRows afterOff = packRows(context, "6 스위치 끔");
+
+			if (afterOff.mine() < 0 || afterOff.server() != afterOff.mine() + 1 || !afterOff.serverFixed() || afterOff.mineCanMoveDown()) {
+				throw new AssertionError("6 스위치 끔: 서버 팩이 내 팩 바로 아래에 고정돼 있어야 합니다: " + afterOff);
+			}
+
+			// 리소스팩 화면을 열어 그대로 완료를 누른다. 화면은 저장소를 다시 읽기 전의 순서(서버 팩이 아래)를 보여 주고 그 순서를 저장소에 다시 써넣지만,
+			// 저장소의 목록에서는 서버 팩이 맨 위로 돌아가 있어야 한다. 리소스는 아직 다시 읽지 않는다 (다음에 다시 읽을 때 반영된다).
+			List<List<String>> shown = new java.util.ArrayList<>();
+			orderStep(context, "6 스위치 끔: 화면을 열고 그대로 완료", reloads, () -> shown.add(onPackScreen(context, model -> { })), 0, false, MINE_WINS);
+			List<String> selected = context.computeOnClient(minecraft -> minecraft.getResourcePackRepository().getSelectedPacks().stream().map(Pack::getId).toList());
+			CafeteriaClient.LOGGER.info("PACKTEST 순서 6 스위치 끔: 화면을 열고 그대로 완료 | 화면에 보인 순서(위에서 아래)={} | 저장소의 고른 팩(아래에서 위)={}", shown.get(0), selected);
+
+			if (shown.get(0).indexOf(ORDER_PACK_ID) != 0 || !shown.get(0).get(1).startsWith("server/")) {
+				throw new AssertionError("6: 화면이 저장소를 다시 읽기 전의 순서(내 팩 아래에 서버 팩)를 보여 주는 상황이 아니라서 검사할 수 없습니다: " + shown.get(0));
+			}
+
+			if (!selected.get(selected.size() - 1).startsWith("server/") || !selected.contains(ORDER_PACK_ID)) {
+				throw new AssertionError("6: 스위치를 끄고 완료를 눌렀는데 저장소의 목록에서 서버 팩이 맨 위로 돌아가지 않았습니다: " + selected);
+			}
+
+			// 스위치를 꺼도 기억은 남겨 둔다.
+			requireMemory("6 스위치 끔: 화면을 열고 그대로 완료", memory, List.of(ORDER_PACK_ID));
+
+			orderStep(context, "6 스위치 끔: 리소스 다시 읽기", reloads, () -> {
+				context.runOnClient(minecraft -> minecraft.reloadResourcePacks());
+				waitForReload(context);
+			}, 1, false, SERVER_WINS);
+			requireMovable(context, "6 스위치 끔: 리소스 다시 읽기", false);
+
+			leave(context);
+		}
+
+		// 7) 정리: 내 팩을 끄고, 설정을 기본으로 돌리고, 기억 파일과 만든 팩을 지운다.
+		boolean removed = context.computeOnClient(minecraft -> {
+			PackRepository repository = minecraft.getResourcePackRepository();
+			boolean wasSelected = repository.removePack(ORDER_PACK_ID);
+			minecraft.options.updateResourcePacks(repository);
+			Modules.FASTPACK.resetSettings();
+			return wasSelected;
+		});
+		waitForReload(context);
+		List<String> savedAtEnd = context.computeOnClient(minecraft -> List.copyOf(minecraft.options.resourcePacks));
+
+		try {
+			Files.deleteIfExists(memory);
+			deleteFolder(packFolder.resolve(ORDER_PACK));
+			deleteFolder(packFolder.resolve(ORDER_OTHER_PACK));
+		} catch (IOException e) {
+			throw new AssertionError("서버 팩 순서 검사에 쓴 파일을 지울 수 없습니다", e);
+		}
+
+		CafeteriaClient.LOGGER.info("PACKTEST 순서 7 정리 | 내 팩을 껐음={} | 설정에 저장하는 팩 목록={}", removed, savedAtEnd);
+
+		if (!removed || savedAtEnd.contains(ORDER_PACK_ID) || savedAtEnd.contains(ORDER_OTHER_PACK_ID) || savedAtEnd.stream().anyMatch(id -> id.startsWith("server/"))) {
+			throw new AssertionError("7 정리: 설정에 저장하는 팩 목록이 처음으로 돌아오지 않았습니다: " + savedAtEnd);
+		}
+	}
+
+	/** 리소스팩 화면의 "선택된 팩" 목록(위에서 아래)에서 본 서버 팩과 내 팩: 몇 번째 줄인지(없으면 -1)와, 화면이 옮기게 해 주는지. */
+	private record PackRows(List<String> ids, int server, int mine, boolean serverFixed, boolean serverCanMoveDown, boolean mineCanMoveUp, boolean mineCanMoveDown) {
+	}
+
+	/** 지금 고른 팩으로 리소스팩 화면의 목록을 만들어 보고 기록한다. 화면과 달리 저장소를 다시 읽지 않으므로 아무것도 바꾸지 않는다. */
+	private static PackRows packRows(ClientGameTestContext context, String name) {
+		PackRows rows = context.computeOnClient(minecraft -> {
+			PackSelectionModel model = new PackSelectionModel(() -> { }, pack -> null, minecraft.getResourcePackRepository(), repository -> { });
+			List<PackSelectionModel.Entry> entries = model.getSelected().toList();
+			int server = -1;
+			int mine = -1;
+
+			for (int i = 0; i < entries.size(); i++) {
+				if (server < 0 && entries.get(i).getPackSource() == PackSource.SERVER) {
+					server = i;
+				} else if (entries.get(i).getId().equals(ORDER_PACK_ID)) {
+					mine = i;
+				}
+			}
+
+			return new PackRows(entries.stream().map(PackSelectionModel.Entry::getId).toList(), server, mine,
+				server >= 0 && entries.get(server).isFixedPosition(), server >= 0 && entries.get(server).canMoveDown(),
+				mine >= 0 && entries.get(mine).canMoveUp(), mine >= 0 && entries.get(mine).canMoveDown());
+		});
+		CafeteriaClient.LOGGER.info("PACKTEST 순서 {} | 화면의 선택된 팩(위에서 아래)={} | 서버 팩 자리 고정={} | 서버 팩을 내릴 수 있음={} | 내 팩을 올릴 수 있음={} | 내 팩을 내릴 수 있음={}",
+			name, rows.ids(), rows.serverFixed(), rows.serverCanMoveDown(), rows.mineCanMoveUp(), rows.mineCanMoveDown());
+		return rows;
+	}
+
+	/**
+	 * 서버 팩이 맨 위에, 내 팩이 그 바로 아래에 있을 때 스위치가 실제로 바꾸는 두 값을 단정한다:
+	 * 서버 팩 항목의 자리 고정(풀려야 마우스로 옮길 수 있다)과, 바로 아래 내 팩을 그 위로 올릴 수 있는지.
+	 * 서버 팩 항목을 "내릴 수 있음"은 바닐라에서도 참이라서 (바로 아래 항목이 고정인지만 본다. 키보드로는 바닐라에서도 내려간다) 기록만 한다.
+	 */
+	private static void requireMovable(ClientGameTestContext context, String name, boolean movable) {
+		PackRows rows = packRows(context, name);
+
+		if (rows.server() < 0 || rows.mine() != rows.server() + 1) {
+			throw new AssertionError(name + ": 서버 팩 바로 아래에 내 팩이 있는 상황이 아니라서 검사할 수 없습니다: " + rows);
+		}
+
+		if (rows.serverFixed() == movable || rows.mineCanMoveUp() != movable) {
+			throw new AssertionError(name + ": 서버 팩을 옮길 수 있는지가 기대와 다릅니다 (기대 " + (movable ? "옮길 수 있음" : "고정") + "): " + rows);
+		}
+	}
+
+	/** 기억 파일이 있고 그 내용이 기대와 같은지를 기록하고 단정한다. */
+	private static void requireMemory(String name, Path memory, List<String> expected) {
+		boolean exists = Files.isRegularFile(memory);
+		List<String> remembered = ServerPackOrder.load(memory.getParent());
+		CafeteriaClient.LOGGER.info("PACKTEST 순서 {} | 기억 파일 있음={} | 서버 팩보다 위에 둔 팩={} | 기대: {}", name, exists, remembered, expected);
+
+		if (!exists || !remembered.equals(expected)) {
+			throw new AssertionError(name + ": 기억 파일(config/" + ORDER_FILE + ")이 기대와 다릅니다 (기대 " + expected + ", 실제 " + (exists ? remembered.toString() : "파일 없음") + ")");
+		}
+	}
+
+	private static byte[] readFile(Path file) {
+		try {
+			return Files.readAllBytes(file);
+		} catch (IOException e) {
+			throw new AssertionError("파일을 읽을 수 없습니다: " + file, e);
+		}
+	}
+
+	private static long modifiedAt(Path file) {
+		try {
+			return Files.getLastModifiedTime(file).toMillis();
+		} catch (IOException e) {
+			throw new AssertionError("파일을 읽을 수 없습니다: " + file, e);
+		}
+	}
+
+	/** 지금 고른 팩 가운데 서버 팩의 id. 없으면 null. */
+	private static String serverPackId(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> minecraft.getResourcePackRepository().getSelectedPacks().stream()
+			.filter(pack -> pack.getPackSource() == PackSource.SERVER).map(Pack::getId).findFirst().orElse(null));
+	}
+
+	/**
+	 * 리소스팩 화면에서 하는 일을 화면 없이 한다: 화면처럼 모델을 만들고(지금 고른 팩을 복사한 다음 저장소를 다시 읽는다), changes 로 목록을 바꾸고, 완료를 누른다.
+	 * 완료 처리는 바닐라의 설정 화면이 넘기는 것과 같다 (고른 팩을 설정에 적용). 리소스를 다시 읽기 시작했으면 끝날 때까지 기다린다.
+	 * 돌려주는 값은 완료를 누르는 순간 화면에 보이는 선택된 팩의 id (위에서 아래).
+	 */
+	private static List<String> onPackScreen(ClientGameTestContext context, Consumer<PackSelectionModel> changes) {
+		List<String> shown = context.computeOnClient(minecraft -> {
+			PackSelectionModel model = new PackSelectionModel(() -> { }, pack -> null, minecraft.getResourcePackRepository(), minecraft.options::updateResourcePacks);
+			model.findNewPacks();
+			changes.accept(model);
+			List<String> rows = model.getSelected().map(PackSelectionModel.Entry::getId).toList();
+			model.commit();
+			return rows;
+		});
+		waitForReload(context);
+		return shown;
+	}
+
+	/** 화면의 선택된 팩 목록에서 서버 팩을 한 칸 올리거나 내린다. 화면이 허락하지 않으면 실패한다. */
+	private static void moveServerPack(PackSelectionModel model, boolean up) {
+		PackSelectionModel.Entry server = model.getSelected().filter(entry -> entry.getPackSource() == PackSource.SERVER).findFirst()
+			.orElseThrow(() -> new AssertionError("리소스팩 화면의 선택된 팩에 서버 팩이 없습니다"));
+
+		if (up ? !server.canMoveUp() : !server.canMoveDown()) {
+			throw new AssertionError("리소스팩 화면에서 서버 팩을 " + (up ? "올릴" : "내릴") + " 수 없습니다");
+		}
+
+		if (up) {
+			server.moveUp();
+		} else {
+			server.moveDown();
+		}
+	}
+
+	private static PackSelectionModel.Entry packEntry(Stream<PackSelectionModel.Entry> entries, String id) {
+		return entries.filter(entry -> entry.getId().equals(id)).findFirst()
+			.orElseThrow(() -> new AssertionError("리소스팩 화면에 그 팩이 없습니다: " + id));
+	}
+
+	/**
+	 * 서버 팩 순서 검사의 한 단계: 실행한 뒤 이기는 쪽(서버 팩과 내 팩이 함께 바꾸는 번역이 어느 쪽 글로 보이는지)과 그 단계에서 리소스를 다시 읽은 횟수를 기록하고 단정한다.
+	 * orMore 가 true 면 expectedReloads 번 이상이면 된다.
+	 */
+	private static void orderStep(ClientGameTestContext context, String name, AtomicInteger reloads, Runnable action, int expectedReloads, boolean orMore, String expectedWinner) {
+		int before = reloads.get();
+		action.run();
+		int reloaded = reloads.get() - before;
+		String shown = context.computeOnClient(minecraft -> I18n.get(MARKER_KEY));
+		String winner = MARKER_VALUE.equals(shown) ? SERVER_WINS : ORDER_MARKER_VALUE.equals(shown) ? MINE_WINS : "어느 쪽도 아님 (" + shown + ")";
+		CafeteriaClient.LOGGER.info("PACKTEST 순서 {} | 이기는 쪽={} | 이 단계에서 다시 읽은 횟수={} | 기대: {}, 다시 읽기 {}번{}",
+			name, winner, reloaded, expectedWinner, expectedReloads, orMore ? " 이상" : "");
+
+		if (orMore ? reloaded < expectedReloads : reloaded != expectedReloads) {
+			throw new AssertionError(name + ": 리소스를 다시 읽은 횟수가 기대와 다릅니다 (기대 " + expectedReloads + "번" + (orMore ? " 이상" : "") + ", 실제 " + reloaded + "번)");
+		}
+
+		if (!winner.equals(expectedWinner)) {
+			throw new AssertionError(name + ": 이기는 쪽이 기대와 다릅니다 (기대 " + expectedWinner + ", 실제 " + winner + ", 이 단계에서 리소스를 다시 읽은 횟수 " + reloaded + "번)");
+		}
+	}
+
+	/** 리소스 다시 읽기가 시작됐으면 끝날 때까지 기다린다. */
+	private static void waitForReload(ClientGameTestContext context) {
+		context.waitTicks(20);
+		context.waitFor(minecraft -> minecraft.getOverlay() == null, TIMEOUT_TICKS);
+		context.waitTicks(5);
+	}
+
+	/** 폴더로 된 리소스팩을 만든다. withMarker 면 서버 팩과 같은 번역을 다른 글로 바꿔 놓는다. */
+	private static void writePack(Path folder, boolean withMarker) throws IOException {
+		Files.createDirectories(folder);
+		Files.writeString(folder.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":46,\"description\":\"Cafeteria order test\"}}", StandardCharsets.UTF_8);
+
+		if (withMarker) {
+			Path lang = folder.resolve("assets").resolve("minecraft").resolve("lang");
+			Files.createDirectories(lang);
+			Files.writeString(lang.resolve("en_us.json"), "{\"" + MARKER_KEY + "\":\"" + ORDER_MARKER_VALUE + "\"}", StandardCharsets.UTF_8);
+		}
+	}
+
+	private static void deleteFolder(Path folder) throws IOException {
+		if (!Files.exists(folder)) {
+			return;
+		}
+
+		try (Stream<Path> files = Files.walk(folder)) {
+			for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
+				Files.delete(file);
+			}
+		}
 	}
 
 	/**

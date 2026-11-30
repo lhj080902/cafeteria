@@ -163,6 +163,8 @@
 	"cafeteria.setting.fastpack_parallel.desc": "Downloads server resource packs over 8 MB in several parts at once. Falls back to the normal download if that fails.",
 	"cafeteria.setting.fastpack_chat": "Chat notices",
 	"cafeteria.setting.fastpack_chat.desc": "Tells you in chat (only you see it) when a resource pack reload was skipped.",
+	"cafeteria.setting.fastpack_server_order": "Allow moving server packs",
+	"cafeteria.setting.fastpack_server_order.desc": "Lets you move the server resource pack below your own packs on the resource pack screen. Your packs then override the server's, which can change how its items and menus look. Turning this off puts it back on top at the next reload.",
 	"cafeteria.action.fastpack_cleanup": "Remove kept pack now",
 	"cafeteria.fastpack.kept": "Kept pack: %s",
 	"cafeteria.fastpack.kept_none": "Kept pack: none",

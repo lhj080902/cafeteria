@@ -19,6 +19,8 @@
 		"MinecraftMixin",
 		"MouseHandlerMixin",
 		"OptionsMixin",
+		"PackMixin",
+		"PackRepositoryMixin",
 		"ScreenEffectRendererMixin",
 		"ScreenMixin",
 		"ScreenshotMixin",
