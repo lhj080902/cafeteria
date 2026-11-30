@@ -899,9 +899,21 @@ async function main() {
     assert.deepEqual(consoleErrors.filter((message) => !/Failed to load resource/.test(message)), [], '화면 스크립트 오류가 없어야 한다');
 
     // ── 창 닫기 버튼 ──
-    const closed = app.waitForEvent('close');
-    await page.locator('#window-close').click();
-    await closed;
+    // 버튼을 누르면 창이 닫히면서 런처가 꺼진다. 그것이 Playwright 가 클릭을 마무리하는 것보다 빠르면 클릭이 "닫혔다"는 오류로 끝난다.
+    // 그 오류 하나만 넘기고, 런처가 정말 꺼졌는지는 close 이벤트로 따로 확인한다. 버튼이 없거나 누를 수 없으면 클릭이 다른 오류
+    // (시간 초과)로 끝나고, 눌렸는데 런처가 꺼지지 않으면 close 를 기다리다 실패한다. 클릭이 먼저 실패해야 무엇이 문제인지 보이므로
+    // 클릭의 제한 시간을 더 짧게 둔다.
+    await Promise.all([
+      app.waitForEvent('close', { timeout: 15_000 }),
+      page
+        .locator('#window-close')
+        .click({ timeout: 10_000 })
+        .catch((error) => {
+          if (!/Target page, context or browser has been closed/.test(error.message)) {
+            throw error;
+          }
+        }),
+    ]);
     console.log(`E2E 통과: 스크린샷 ${step}장 → ${outputDir}`);
   } catch (error) {
     await page.screenshot({ path: path.join(outputDir, 'failure.png') }).catch(() => {});
