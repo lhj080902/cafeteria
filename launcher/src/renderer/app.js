@@ -928,11 +928,16 @@ function bindProfileEvents() {
   const importDialog = $('#profile-import-dialog');
   /** 가져오기 창에서 적용을 눌렀는지. 누르지 않고 창이 닫히면 메인 프로세스가 기억해 둔 프로필을 잊게 한다. */
   let applyRequested = false;
+  /** 메인 프로세스가 기억해 둔 프로필(가져오기 창에 요약이 떠 있는 것)을 잊게 한다. */
+  const forgetProfile = () => unwrap(api.cancelProfile()).catch(showError);
 
   for (const dialog of [exportDialog, importDialog]) {
     dialog.addEventListener('cancel', (event) => {
       if (dialog.classList.contains('busy')) {
         event.preventDefault();
+      } else if (dialog === importDialog) {
+        // Esc 로 닫는다. 닫혔다는 이벤트(close)는 조금 뒤에 오므로, 기다리지 않고 바로 알린다.
+        forgetProfile();
       }
     });
   }
@@ -988,11 +993,14 @@ function bindProfileEvents() {
       button.disabled = false;
     }
   });
-  $('#profile-import-cancel').addEventListener('click', () => importDialog.close());
-  // 취소 버튼이든 Esc 든, 적용하지 않고 닫혔으면 알린다.
+  $('#profile-import-cancel').addEventListener('click', () => {
+    forgetProfile();
+    importDialog.close();
+  });
+  // 취소 버튼과 Esc 는 위에서 바로 알린다. 그 밖의 길로 닫혀도 빠지지 않게, 적용하지 않고 닫혔으면 여기서도 알린다.
   importDialog.addEventListener('close', () => {
     if (!applyRequested) {
-      unwrap(api.cancelProfile()).catch(showError);
+      forgetProfile();
     }
   });
   $('#profile-import-apply').addEventListener('click', async () => {

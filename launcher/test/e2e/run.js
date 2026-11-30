@@ -524,8 +524,9 @@ async function main() {
       await page.locator('#profile-import').click();
       await importDialog.waitFor();
       assert.deepEqual(await takeDialogCalls(), [{ kind: 'open', title: '가져올 프로필 파일 선택' }]);
-      // app.js 는 창이 닫혔다는 이벤트(close)를 받고서야 메인 프로세스에 고른 프로필을 잊으라고 알린다. Chromium 은 그 이벤트를 창이 닫힌
-      // 바로 그때가 아니라 조금 뒤에 보내므로, 창이 안 보인다고 바로 확인하면 이르다. app.js 다음 차례로 같은 이벤트를 들어 둔다.
+      // app.js 는 취소 버튼과 Esc 에서 바로 메인 프로세스에 고른 프로필을 잊으라고 알리고, 창이 닫혔다는 이벤트(close)를 받으면 한 번 더 알린다.
+      // Chromium 은 그 이벤트를 창이 닫힌 바로 그때가 아니라 조금 뒤에 보낸다. 그 뒤늦은 알림이 다음에 고른 프로필에 걸리지 않게,
+      // app.js 다음 차례로 같은 이벤트를 들어 두었다가 그것까지 지나간 뒤에 다음 검사로 넘어간다.
       await importDialog.evaluate((dialog) => {
         window.e2eImportClosed = false;
         dialog.addEventListener('close', () => (window.e2eImportClosed = true), { once: true });
@@ -534,12 +535,13 @@ async function main() {
     /** 가져오기 창을 적용하지 않고 닫았을 때: 메인 프로세스가 고른 프로필을 잊었고, 아무것도 바뀌지 않았다. */
     const assertImportAbandoned = async (way) => {
       await importDialog.waitFor({ state: 'hidden' });
-      await page.waitForFunction(() => window.e2eImportClosed);
+      // 창이 안 보이면 바로 묻는다 (close 이벤트를 기다리지 않는다). 닫는 조작에서 바로 알렸으므로 그 알림이 이 요청보다 먼저 처리된다.
       // 한 번만 묻는다. 잊지 않았다면 이 요청이 프로필을 적용해 버리고(그 뒤로는 잊으므로 다시 물으면 가려진다) 아래 비교에서도 걸린다.
       const refused = await page.evaluate(() => window.cafeteria.applyProfile(false, false));
       assert.equal(refused.ok, false, `${way}: 닫은 뒤에는 적용할 프로필이 없어야 한다`);
       assert.equal(refused.error.code, 'NO_PROFILE');
       assert.equal(refused.error.message, '적용할 프로필을 먼저 골라 주세요.');
+      await page.waitForFunction(() => window.e2eImportClosed);
       assert.deepEqual(gameFilesNow(), beforeImport, `${way}: 게임 폴더는 그대로다`);
       assert.equal(await page.locator('.toast').count(), 0, `${way}: 알림이 뜨지 않는다`);
     };

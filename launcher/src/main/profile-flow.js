@@ -82,6 +82,8 @@ function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning
      * @returns {Promise<object | null>} inspectProfile 의 요약에서 fingerprint 를 뺀 것. 취소하면 null
      */
     async choose(chooseFile) {
+      // 새로 고르기 시작하면 앞서 고른 것은 잊는다. 이번에 고르지 않거나 읽지 못해도, 화면에 요약이 없는 예전 프로필이 남아 있으면 안 된다.
+      pending = null;
       const filePath = await chooseFile();
 
       if (!filePath) {

@@ -377,6 +377,42 @@ test('가져오기 흐름: 적용하지 않고 그만두면 고른 프로필을 
   assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
 });
 
+test('가져오기 흐름: 다시 고르기 시작하면 앞서 고른 프로필은 잊는다', async (t) => {
+  const filePath = await exportedProfile(t, senderWorld(t));
+  const broken = path.join(tempDir(t), `엉뚱한 파일.${PROFILE_EXTENSION}`);
+  fs.writeFileSync(broken, 'zip 이 아니다');
+
+  // 두 번째로 고르다가 그만뒀거나(null), 고른 파일을 읽지 못했다. 화면에는 앞서 고른 프로필의 요약이 더는 없다.
+  const secondTries = [
+    ['파일을 고르지 않음', (flow) => flow.choose(recorder(null)).then((summary) => assert.equal(summary, null))],
+    ['읽지 못하는 파일', (flow) => assert.rejects(flow.choose(recorder(broken)), { code: 'BAD_PROFILE' })],
+  ];
+
+  for (const [name, secondTry] of secondTries) {
+    const receiver = receiverWorld(t);
+    const { flow } = importInto(receiver);
+
+    await flow.choose(recorder(filePath));
+    assert.equal(flow.isPending(), true, name);
+    await secondTry(flow);
+
+    assert.equal(flow.isPending(), false, name);
+    await assert.rejects(flow.apply(true, true), NO_PROFILE, name);
+    assert.deepEqual(modFiles(receiver), ['delta-1.0.jar'], name);
+  }
+
+  // 파일을 고르는 대화상자가 떠 있는 동안에도 이미 잊은 상태다.
+  const receiver = receiverWorld(t);
+  const { flow } = importInto(receiver);
+  await flow.choose(recorder(filePath));
+  let pendingWhileChoosing;
+  await flow.choose(async () => {
+    pendingWhileChoosing = flow.isPending();
+    return null;
+  });
+  assert.equal(pendingWhileChoosing, false);
+});
+
 test('가져오기 흐름: 다시 고르면 마지막에 요약을 본 프로필을 적용한다', async (t) => {
   const first = await exportedProfile(t, senderWorld(t));
   const second = await exportedProfile(t, senderWorld(t, { jarName: 'omega-9.9.jar', id: 'omega', title: 'Omega' }), '두 번째');
