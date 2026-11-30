@@ -1753,15 +1753,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.clickScreenButton("gui.done");
 		context.waitForScreen(HudEditScreen.class);
 
-		// 9) 개별 초기화: 선택한 요소만 기본 위치로 돌아가고 크기는 그대로다. R 키도 같다.
-		context.runOnClient(minecraft -> {
-			((HudEditScreen) minecraft.screen).clearSelection();
-			minecraft.screen.mouseClicked(153, 63, 0);
-			minecraft.screen.mouseReleased(153, 63, 0);
-		});
-		check(selection(context).equals(Set.of(Modules.FPS)), "FPS 만 선택되지 않았습니다: " + names(selection(context)));
+		// 9) 개별 초기화: 요소를 우클릭한 설정 화면의 "위치 초기화"는 그 요소만 기본 위치로 돌리고 크기는 그대로다. R 키도 같다.
+		context.runOnClient(minecraft -> ((HudEditScreen) minecraft.screen).clearSelection());
 		int[] cpsMoved = position(context, Modules.CPS);
-		context.clickScreenButton("cafeteria.hud_edit.reset_selected");
+		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(153, 63, 1));
+		context.waitForScreen(ModuleSettingsScreen.class);
+		context.takeScreenshot("hud-element-settings-reset");
+		context.clickScreenButton("cafeteria.action.hud_reset_position");
+		context.clickScreenButton("gui.done");
+		context.waitForScreen(HudEditScreen.class);
 		int[] fpsReset = position(context, Modules.FPS);
 		// 크기(1.2배)가 그대로라 기본 위치의 좌표도 처음(start)과 다를 수 있다. 다시 초기화해도 그 자리인지로 확인한다.
 		context.runOnClient(minecraft -> Modules.FPS.resetPosition());
@@ -4234,6 +4234,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				return new boolean[] {atOpen, widget.getTooltip() != null};
 			});
 			check(tooltips[0], kind + " 의 위젯에 설명 툴팁이 달리지 않았습니다");
+
+			// 색 버튼은 값을 바로 바꾸지 않고 사용자 지정 색상 화면을 연다. 취소하고 설정 화면으로 돌아온다.
+			if (setting instanceof ColorSetting) {
+				context.waitForScreen(ColorPickerScreen.class);
+				context.clickScreenButton("gui.cancel");
+				context.waitForScreen(ModuleSettingsScreen.class);
+				continue;
+			}
+
 			check(!setting.toJson().toString().equals(oldValue), kind + " 의 위젯을 눌렀는데 값이 바뀌지 않았습니다: " + oldValue);
 			check(tooltips[1], kind + " 의 위젯을 누른 뒤 설명 툴팁이 사라졌습니다");
 		}

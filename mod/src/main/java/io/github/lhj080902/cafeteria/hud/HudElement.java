@@ -103,6 +103,19 @@ public abstract class HudElement extends Module {
 		anchorY = freeY <= 0 ? 0.0 : Mth.clamp(y / freeY, 0.0, 1.0);
 	}
 
+	/** 우클릭 설정 화면의 "위치 초기화" 버튼. 옮길 수 없는 요소(채팅)에는 없다. 크기는 그대로 둔다. */
+	@Override
+	public java.util.List<io.github.lhj080902.cafeteria.module.ModuleAction> actions() {
+		if (!movable()) {
+			return super.actions();
+		}
+
+		return java.util.List.of(new io.github.lhj080902.cafeteria.module.ModuleAction("hud_reset_position", () -> {
+			resetPosition();
+			io.github.lhj080902.cafeteria.config.ConfigManager.save();
+		}));
+	}
+
 	public void resetPosition() {
 		anchorX = defaultAnchorX;
 		anchorY = defaultAnchorY;

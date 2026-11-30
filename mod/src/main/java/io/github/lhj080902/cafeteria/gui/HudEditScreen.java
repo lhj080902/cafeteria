@@ -6,7 +6,6 @@ import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -29,7 +28,7 @@ import java.util.Set;
  *   <li>방향키: 선택한 요소를 1픽셀씩 이동 (Shift 와 함께 누르면 10픽셀).</li>
  *   <li>꼭짓점 손잡이를 끌기: 크기 조절 (1% 단위). 반대쪽 꼭짓점은 제자리에 있다.</li>
  *   <li>휠: 크기 조절 (10% 단위). 오른쪽 클릭: 그 요소의 설정 열기.</li>
- *   <li>선택 위치 초기화 버튼(선택했을 때만 보임)·R: 선택한 요소만 기본 위치로. 크기는 그대로 둔다.
+ *   <li>R: 선택한 요소만 기본 위치로 (요소 하나는 우클릭 설정 화면의 "위치 초기화"로도). 크기는 그대로 둔다.
  *       모든 요소를 한꺼번에 되돌리는 "전체 위치 초기화"는 실수로 누르지 않도록 [설정] 안(CafeteriaScreen)에 확인을 거쳐 둔다.</li>
  *   <li>옮길 수 없는 요소(채팅): 눌렀다 떼면 그것만 선택된다. 다른 요소와 함께 선택되지 않고, 박스 선택·Ctrl+A·Ctrl+클릭에 들어가지 않는다.
  *       그 위에서 끌면 빈 곳처럼 박스 선택이 된다.</li>
@@ -52,8 +51,6 @@ public class HudEditScreen extends Screen {
 	private static final int[][] TOP_RIGHT_CORNER = {{1, -1}};
 
 	private final Screen parent;
-	/** 선택 위치 초기화 버튼. 선택한 요소가 있을 때만 보인다. */
-	private Button resetSelectedButton;
 	private Button settingsButton;
 	private Button doneButton;
 	/** 선택한 요소들 (선택한 순서). */
@@ -108,11 +105,8 @@ public class HudEditScreen extends Screen {
 		// 이 화면이 떠 있는 동안에는 비어 있는 요소(콤보, 갑옷 등)도 예시 내용으로 보여서 위치를 잡을 수 있다.
 		HudElement.setEditing(true);
 		// 버튼은 화면 아래(핫바·체력)를 가리지 않도록 위쪽 안내문 바로 아래에 둔다.
-		// [설정]·[완료]는 가운데에, 선택 위치 초기화는 선택했을 때만 그 왼쪽에 나타난다.
+		// [설정]·[완료]는 가운데에. 요소 하나의 위치 초기화는 그 요소를 우클릭해서 여는 설정 화면 안에 있다 (R 키로도 된다).
 		int y = BUTTONS_TOP;
-		resetSelectedButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.reset_selected"), button -> resetPositions())
-			.tooltip(Tooltip.create(Component.translatable("cafeteria.hud_edit.reset.desc")))
-			.bounds(width / 2 - 84 - 104, y, 100, 20).build());
 		settingsButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.settings"), button -> minecraft.setScreen(new CafeteriaScreen(this)))
 			.bounds(width / 2 - 84, y, 100, 20).build());
 		doneButton = addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
@@ -173,7 +167,6 @@ public class HudEditScreen extends Screen {
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		// 끌거나 크기를 바꾸거나 박스로 고르는 동안에는 버튼을 숨겨서 아래 요소가 보이게 한다.
 		boolean busy = dragging != null || resizing != null || boxSelecting;
-		resetSelectedButton.visible = !busy && !selection.isEmpty();
 		settingsButton.visible = !busy;
 		doneButton.visible = !busy;
 		super.render(graphics, mouseX, mouseY, partialTick);

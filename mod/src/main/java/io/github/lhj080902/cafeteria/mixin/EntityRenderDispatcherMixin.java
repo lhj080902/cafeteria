@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.util.SoupCompat;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -28,7 +29,8 @@ public abstract class EntityRenderDispatcherMixin {
 	 */
 	@Inject(method = "renderHitbox", at = @At("HEAD"), cancellable = true)
 	private static void cafeteria$customHitbox(PoseStack poseStack, VertexConsumer lines, Entity entity, float partialTick, float red, float green, float blue, CallbackInfo ci) {
-		if (Modules.HITBOX.isEnabled() && red == 1.0F && green == 1.0F && blue == 1.0F) {
+		// SoupVisuals 의 히트박스가 켜져 있으면 그쪽이 그리도록 양보한다 (먼저 취소하면 그쪽 히트박스가 안 보인다).
+		if (Modules.HITBOX.isEnabled() && red == 1.0F && green == 1.0F && blue == 1.0F && !SoupCompat.hitboxesEnabled()) {
 			Modules.HITBOX.render(poseStack, lines, entity, partialTick);
 			ci.cancel();
 		}
