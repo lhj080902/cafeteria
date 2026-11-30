@@ -23,6 +23,8 @@ import io.github.lhj080902.cafeteria.module.FastPackModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import io.github.lhj080902.cafeteria.module.MentionModule;
 import io.github.lhj080902.cafeteria.module.Module;
+import net.minecraft.client.gui.components.AbstractButton;
+import io.github.lhj080902.cafeteria.gui.ColorPickerScreen;
 import io.github.lhj080902.cafeteria.gui.MacroScreen;
 import io.github.lhj080902.cafeteria.module.ChatAnimationModule;
 import io.github.lhj080902.cafeteria.module.TabPingModule;
@@ -214,6 +216,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testChatAnimation(context);
 			testBackgroundSaver(context);
 			testMacro(context, input);
+			testRain(context);
+			testSettingsToggleAndColor(context, input);
+			testChatIndent(context);
 			testRunningMarker(context);
 			context.runOnClient(minecraft -> {
 				Modules.CHAT_ANIMATION.setEnabled(true);
@@ -584,7 +589,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void testHangulComposer() {
 		String[][] cases = {
 			{"dkssudgktpdy", "안녕하세요"}, {"rkskek", "가나다"}, {"dhk", "와"}, {"ekfr", "닭"}, {"ekfrdl", "닭이"},
-			{"dlfrdj", "읽어"}, {"Rkrdl", "깍이"}, {"tkfkd", "사랑"}, {"ghkdlxld", "화이팅"}, {"rr", "ㄱㄱ"}, {"kk", "ㅏㅏ"}, {"QOrl", "빼기"}
+			{"dlfrdj", "읽어"}, {"Rkrdl", "깍이"}, {"tkfkd", "사랑"}, {"ghkdlxld", "화이팅"}, {"rr", "ㄱㄱ"}, {"kk", "ㅏㅏ"}, {"QOrl", "뺴기"}, {"Qkrl", "빠기"}
 		};
 
 		for (String[] each : cases) {
@@ -733,6 +738,112 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.MACRO.macros().clear();
 			minecraft.gui.getChat().clearMessages(false);
 		});
+	}
+
+	/** 비 입자 줄이기: 0% 면 하나도, 100% 면 전부 만들고, 꺼져 있으면 그대로다. 빗줄기 숨기기는 설정을 켰을 때만. */
+	private static void testRain(ClientGameTestContext context) {
+		check(Modules.RAIN.isEnabled() && !Modules.RAIN.hidesStreaks(), "비 입자 줄이기는 켜져 있고 빗줄기는 그대로여야 합니다");
+		context.runOnClient(minecraft -> Modules.RAIN.amount.set(0.0));
+		check(java.util.stream.IntStream.range(0, 200).noneMatch(i -> Modules.RAIN.keepParticle()), "0% 인데 빗방울 입자를 만듭니다");
+		context.runOnClient(minecraft -> Modules.RAIN.amount.set(100.0));
+		check(java.util.stream.IntStream.range(0, 200).allMatch(i -> Modules.RAIN.keepParticle()), "100% 인데 빗방울 입자를 버립니다");
+		context.runOnClient(minecraft -> {
+			Modules.RAIN.amount.reset();
+			Modules.RAIN.hideStreaks.set(true);
+		});
+		check(Modules.RAIN.hidesStreaks(), "빗줄기 숨기기를 켰는데 숨기지 않습니다");
+		context.runOnClient(minecraft -> {
+			Modules.RAIN.hideStreaks.reset();
+			Modules.RAIN.setEnabled(false);
+		});
+		check(Modules.RAIN.keepParticle(), "꺼져 있는데 빗방울 입자를 버립니다");
+		context.runOnClient(minecraft -> Modules.RAIN.setEnabled(true));
+	}
+
+	/** 세부 설정 화면의 [사용] 버튼으로 모듈을 켜고 끄고, 색 버튼은 사용자 지정 색상 화면을 연다 (16진수 입력, 취소, 완료). */
+	private static void testSettingsToggleAndColor(ClientGameTestContext context, TestInput input) {
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.CHAT_TIME));
+		context.runOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).enabledButton().onPress());
+		check(!Modules.CHAT_TIME.isEnabled(), "설정 화면의 [사용] 버튼으로 모듈이 꺼지지 않았습니다");
+		context.runOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).enabledButton().onPress());
+		check(Modules.CHAT_TIME.isEnabled(), "설정 화면의 [사용] 버튼으로 모듈이 다시 켜지지 않았습니다");
+		context.takeScreenshot("settings-enabled-button");
+
+		int before = Modules.CHAT_TIME.color.get();
+		context.runOnClient(minecraft -> ((AbstractButton) ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.CHAT_TIME.color.id())).onPress());
+		context.waitForScreen(ColorPickerScreen.class);
+		check(ColorPickerScreen.parseHex("#123456") == 0xFF123456 && ColorPickerScreen.parseHex("80ABCDEF") == 0x80ABCDEF && ColorPickerScreen.parseHex("#12345") == null,
+			"16진수 색 읽기가 다릅니다");
+		context.runOnClient(minecraft -> {
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+					box.setValue("#3A7BD5");
+				}
+			}
+		});
+		check(context.computeOnClient(minecraft -> ((ColorPickerScreen) minecraft.screen).color()) == 0xFF3A7BD5, "16진수로 입력한 색이 반영되지 않았습니다");
+		context.takeScreenshot("color-picker");
+		context.clickScreenButton("gui.cancel");
+		context.waitForScreen(ModuleSettingsScreen.class);
+		check(Modules.CHAT_TIME.color.get() == before, "취소했는데 색이 바뀌었습니다");
+		context.runOnClient(minecraft -> ((AbstractButton) ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.CHAT_TIME.color.id())).onPress());
+		context.waitForScreen(ColorPickerScreen.class);
+		context.runOnClient(minecraft -> {
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+					box.setValue("#3A7BD5");
+				}
+			}
+		});
+		context.clickScreenButton("gui.done");
+		context.waitForScreen(ModuleSettingsScreen.class);
+		check(Modules.CHAT_TIME.color.get() == 0xFF3A7BD5, "완료했는데 사용자 지정 색이 들어가지 않았습니다: " + Integer.toHexString(Modules.CHAT_TIME.color.get()));
+		context.runOnClient(minecraft -> Modules.CHAT_TIME.color.reset());
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+	}
+
+	/** 채팅 시간을 붙인 긴 메시지: 넘어간 줄은 시간 아래가 아니라 본문 첫 글자 아래(시간 폭만큼 띄움)에서 시작한다. */
+	private static void testChatIndent(ClientGameTestContext context) {
+		List<String> lines = context.computeOnClient(minecraft -> {
+			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.getChat().addMessage(Component.literal("긴 채팅 줄바꿈 들여쓰기 확인 ".repeat(12).strip()));
+			List<String> result = new ArrayList<>();
+
+			try {
+				for (Field field : ChatComponent.class.getDeclaredFields()) {
+					if (!List.class.isAssignableFrom(field.getType())) {
+						continue;
+					}
+
+					field.setAccessible(true);
+					List<?> list = (List<?>) field.get(minecraft.gui.getChat());
+
+					if (!list.isEmpty() && list.get(0) instanceof GuiMessage.Line) {
+						for (Object item : list) {
+							StringBuilder text = new StringBuilder();
+							((GuiMessage.Line) item).content().accept((index, style, codePoint) -> {
+								text.appendCodePoint(codePoint);
+								return true;
+							});
+							result.add(text.toString());
+						}
+					}
+				}
+			} catch (ReflectiveOperationException e) {
+				throw new AssertionError(e);
+			}
+
+			return result;
+		});
+		check(lines.size() >= 2, "긴 채팅이 줄바꿈되지 않았습니다: " + lines);
+		// 화면에 보이는 줄 목록은 새 줄이 앞에 온다: 마지막 원소가 첫 줄.
+		String first = lines.get(lines.size() - 1);
+		String second = lines.get(lines.size() - 2);
+		check(first.matches("\\[\\d\\d:\\d\\d] .*"), "첫 줄에 시간이 없습니다: " + first);
+		check(second.startsWith("    ") && !second.startsWith("["), "넘어간 줄이 들여 쓰이지 않았습니다: '" + second + "'");
+		context.takeScreenshot("chat-indent");
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
 	}
 
 	/** 월드에서 나가기 직전에 채팅 한 줄과 보낸 채팅 기록 한 줄을 남긴다. 나간 뒤에 testChatKeptAfterLeaving 이 확인한다. */
@@ -1096,6 +1207,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		float cameraYaw = cameraYaw(context);
 		check(Math.abs(Mth.wrapDegrees(cameraYaw - playerYaw)) > 30.0F, "프리룩 중에 카메라가 돌지 않았습니다: " + cameraYaw);
 		context.takeScreenshot("freelook");
+
+		// 다른 모드가 바닐라 마우스 처리를 거치지 않고 캐릭터를 직접 돌려도(Entity#turn) 프리룩 중이면 카메라가 돌고 캐릭터는 그대로다.
+		float freelookYaw = Modules.FREELOOK.yaw();
+		context.runOnClient(minecraft -> minecraft.player.turn(200.0, 0.0));
+		check(near(playerYaw(context), playerYaw), "프리룩 중에 다른 길로 들어온 회전이 캐릭터를 돌렸습니다");
+		check(Math.abs(Modules.FREELOOK.yaw() - freelookYaw) > 10.0F, "프리룩 중에 다른 길로 들어온 회전이 카메라를 돌리지 않았습니다");
 
 		input.releaseKey(CafeteriaClient.freelookKey);
 		context.waitTicks(3);

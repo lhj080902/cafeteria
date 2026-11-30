@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.module;
 
+import com.google.common.collect.MapMaker;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import io.github.lhj080902.cafeteria.module.setting.ModeSetting;
@@ -10,7 +11,9 @@ import net.minecraft.network.chat.TextColor;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
 import java.util.Locale;
+import java.util.Set;
 
 /** 채팅 시간. 채팅창에 올라오는 메시지 왼쪽에 받은 시각을 붙인다. 켠 뒤에 올라온 메시지부터 적용된다. */
 public class ChatTimeModule extends Module {
@@ -22,6 +25,21 @@ public class ChatTimeModule extends Module {
 	public final ModeSetting format = add(new ModeSetting("chat_time_format", "hm24", "hm24", "hms24", "hm12"));
 	public final ColorSetting color = add(new ColorSetting("chat_time_color", 0xFFAAAAAA));
 	public final BooleanSetting brackets = add(new BooleanSetting("chat_time_brackets", true));
+
+	/**
+	 * 시간을 붙인 메시지들. 줄바꿈할 때 시간과 본문을 나눠서, 둘째 줄부터를 본문 첫 글자에 맞춰 들여 쓰는 데 쓴다 (ChatComponentMixin).
+	 * 같은 객체인지로만 찾고, 채팅창에서 지워진 메시지는 저절로 빠진다.
+	 */
+	private static final Set<Component> DECORATED = Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
+
+	/** 시간을 붙인 메시지면 [시간, 본문], 아니면 null. */
+	public static Component[] split(Object message) {
+		if (message instanceof Component component && DECORATED.contains(component) && component.getSiblings().size() == 2) {
+			return new Component[] {component.getSiblings().get(0), component.getSiblings().get(1)};
+		}
+
+		return null;
+	}
 
 	public ChatTimeModule() {
 		super("chat_time", true);
@@ -44,9 +62,11 @@ public class ChatTimeModule extends Module {
 		}
 
 		// 빈 컴포넌트를 뿌리로 써서, 시간 글자의 색이 원래 메시지로 번지지 않게 한다.
-		return Component.empty()
+		Component decorated = Component.empty()
 			.append(Component.literal(text + " ").withStyle(style -> style.withColor(TextColor.fromRgb(color.get() & 0xFFFFFF))))
 			.append(content);
+		DECORATED.add(decorated);
+		return decorated;
 	}
 
 	public String formatTime(LocalTime time) {

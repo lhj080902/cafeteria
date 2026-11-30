@@ -37,6 +37,7 @@ public class ModuleSettingsScreen extends Screen {
 	private final Module module;
 	private final Map<String, AbstractWidget> settingWidgets = new HashMap<>();
 	private int statusY;
+	private CycleButton<Boolean> enabledButton;
 
 	public ModuleSettingsScreen(Screen parent, Module module) {
 		super(module.name());
@@ -78,12 +79,18 @@ public class ModuleSettingsScreen extends Screen {
 		}
 
 		int buttonY = Math.min(height - 26, y + 12);
+		// 아래 줄: [사용: 켜짐/꺼짐] [기본값으로] [완료]. 설정 화면 안에서도 모듈을 켜고 끌 수 있다.
+		enabledButton = addRenderableWidget(CycleButton.onOffBuilder(module.isEnabled())
+			.create(width / 2 - 150 - GAP, buttonY, 100, 20, Component.translatable("cafeteria.screen.module_enabled"), (button, value) -> {
+				module.setEnabled(value);
+				ConfigManager.save();
+			}));
 		addRenderableWidget(Button.builder(Component.translatable("cafeteria.screen.reset"), button -> {
 			module.resetSettings();
 			rebuildWidgets();
-		}).bounds(width / 2 - 100 - GAP / 2, buttonY, 100, 20).build());
+		}).bounds(width / 2 - 50, buttonY, 100, 20).build());
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
-			.bounds(width / 2 + GAP / 2, buttonY, 100, 20).build());
+			.bounds(width / 2 + 50 + GAP, buttonY, 100, 20).build());
 	}
 
 	/**
@@ -134,6 +141,11 @@ public class ModuleSettingsScreen extends Screen {
 		}
 	}
 
+	/** 모듈을 켜고 끄는 버튼 (게임 테스트용). */
+	public CycleButton<Boolean> enabledButton() {
+		return enabledButton;
+	}
+
 	/** 그 설정의 위젯. 없으면 null. (게임 테스트용) */
 	public AbstractWidget settingWidget(String settingId) {
 		return settingWidgets.get(settingId);
@@ -170,7 +182,7 @@ public class ModuleSettingsScreen extends Screen {
 		}
 	}
 
-	/** 누를 때마다 색상표의 다음 색으로 넘어가는 버튼. 오른쪽에 현재 색을 네모로 보여 준다. */
+	/** 누르면 사용자 지정 색상 화면(ColorPickerScreen)을 여는 버튼. 오른쪽에 현재 색을 네모로 보여 준다. */
 	private static class ColorButton extends AbstractButton {
 		private final ColorSetting setting;
 
@@ -181,7 +193,8 @@ public class ModuleSettingsScreen extends Screen {
 
 		@Override
 		public void onPress() {
-			setting.cycle();
+			net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
+			minecraft.setScreen(new ColorPickerScreen(minecraft.screen, setting));
 		}
 
 		@Override

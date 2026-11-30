@@ -33,7 +33,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 
 | 묶음 | 모듈 id (기본 상태) |
 | --- | --- |
-| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `fastpack`(켜짐) |
+| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `rain`(켜짐), `food_info`(켜짐), `tab_ping`(켜짐), `chat_animation`(켜짐), `korean_chat`(켜짐), `macro`(켜짐), `background_saver`(켜짐), `fastpack`(켜짐) |
 | HUD | `fps`, `cps`, `ping`, `keystrokes`, `armor`, `potions`(켜짐) / `coordinates`, `combo`, `reach`, `inventory`(꺼짐) |
 
 기본 키: 모드 설정 = 오른쪽 Shift, 프리룩 = 왼쪽 Alt, 줌 = C, 풀브라이트 = G. 컨테이너 미리보기의 Shift 는 키 설정에 없는 고정 키다.
@@ -45,6 +45,13 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `inventory` (HUD) | `background`(켜짐) | `hud/InventoryHud.java`. 믹스인 없음. 핫바를 뺀 27칸(인벤토리 9~35번 칸)을 9×3 으로 그리고, 모두 비어 있으면 숨는다 |
 | `container_preview` | 없음 | `module/ContainerPreviewModule.java`, `gui/ContainerPreviewTooltip.java`. `ItemStackMixin` 이 툴팁에 그림 자료를 넣고, 툴팁이 실제로 우리 격자를 보여 줄 때만 `ShulkerBoxBlockMixin` 이 같은 내용의 바닐라 글자 줄을 숨긴다. 그리는 쪽은 Fabric `TooltipComponentCallback` 으로 잇는다 |
 | `health_bar` | `health_bar_target`(`players` / `living`), `health_bar_name`·`health_bar_number`·`health_bar_armor`(켜짐), `health_bar_scale`(1.0, 0.5~3.0), `health_bar_offset`(0, -3.0~2.0), `health_bar_distance`(32, 8~64), `background`(켜짐) | `module/HealthBarModule.java`, `render/HealthBarRenderer.java`. 믹스인 없음 (Fabric `WorldRenderEvents.END` 와 HUD 레이어) |
+| `rain` | `rain_particle_amount`(25%, 0~100), `rain_hide_streaks`(꺼짐) | `module/RainModule.java`, `mixin/WeatherEffectRendererMixin.java` (`tickRainParticles` 의 `addParticle` 을 비율만큼만, `render` 머리에서 빗줄기 생략) |
+| `food_info` | `food_info_saturation`·`food_info_preview`(켜짐) | `module/FoodInfoModule.java`. `GuiMixin` 이 `renderFood` 끝에서 부른다 |
+| `tab_ping` | 없음 | `module/TabPingModule.java`, `mixin/PlayerTabOverlayMixin.java` (신호 막대 대신 숫자, 칸 폭의 상수 13 에 13 을 더함) |
+| `chat_animation` | 없음 | `module/ChatAnimationModule.java`. `ChatComponentMixin` 이 새 줄 시각을 적고 `render` 를 감싸 아래로 내려 그림 (150ms). 게임 테스트는 채팅 픽셀 검사를 위해 이 모듈을 끄고 돈다 |
+| `korean_chat` | 없음 (한/영 상태는 저장하지 않고 영문에서 시작) | `module/KoreanChatModule.java`, `util/HangulComposer.java`(두벌식 조합, 순수 계산), `mixin/EditBoxMixin.java`(모든 입력창), `mixin/ChatScreenMixin.java`(한/A 표시). 전환: 오른쪽 Alt, 한/영 키 스캔코드, Ctrl+Space |
+| `macro` | 설정 없음. `macros` 배열(`key` = GLFW 키 번호, `text`)을 모듈 JSON 에 따로 저장 | `module/MacroModule.java`, `gui/MacroScreen.java`. `KeyboardHandlerMixin` 이 열린 화면이 없을 때 눌린 키를 넘긴다. 최대 20개, 256자 |
+| `background_saver` | `background_fps`(15, 1~60), `background_minimized_fps`(1, 1~30) | `module/BackgroundSaverModule.java`, `mixin/FramerateLimitTrackerMixin.java`. 게임 테스트 환경(xvfb)은 창 포커스가 없어서 다른 검사 동안 끈다 |
 | `fastpack` | `fastpack_rejoin`(켜짐), `fastpack_restart`(켜짐), `fastpack_reapply_on_done`(꺼짐), `fastpack_parallel`(켜짐), `fastpack_chat`(켜짐), `fastpack_server_order`(꺼짐) | `module/FastPackModule.java`, `fastpack/` 의 여섯 파일. 믹스인 `DownloadedPackSourceMixin`, `ConnectScreenMixin`, `HttpUtilMixin`, `OptionsMixin`, `PackMixin`, `PackRepositoryMixin`, 그리고 `MinecraftMixin` 의 `doWorldLoad` |
 | `mention` | `mention_volume`(30, 5~100), `mention_system`(켜짐) | `module/MentionModule.java`. 믹스인 없음 (Fabric `ClientReceiveMessageEvents`, `ClientSendMessageEvents`) |
 
@@ -58,7 +65,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `KeyState.java` | 키 입력을 직접 센다. 바닐라는 키 하나에 키 설정 하나만 연결해서, 다른 모드와 키가 겹치면 한쪽이 눌림을 못 받는다 (Xaero 월드맵도 오른쪽 Shift 를 쓴다) |
 | `module/`, `module/setting/` | 모듈과 설정 종류(Boolean, Number, Mode, Color). 1.5.0 에서 모듈에 세 가지가 생겼다: 잠김(`lockedReason`. 잠긴 모듈은 카드가 흐려지고 스위치와 설정 화면이 열리지 않으며 저장된 켜짐·꺼짐 값은 그대로 둔다), 설정 화면의 버튼(`ModuleAction`), 설정 화면의 상태 줄(`status`) |
 | `hud/` | HUD 요소. 위치는 화면 여유 공간에 대한 비율로 저장 |
-| `gui/` | HUD 배치 화면(`HudEditScreen`, 오른쪽 Shift 로 가장 먼저 열림), 모듈 목록(`CafeteriaScreen`, 배치 화면의 [설정]. 탭과 확인 창을 거치는 전체 위치 초기화), 세부 설정 화면, 컨테이너 미리보기 툴팁 |
+| `gui/` | 사용자 지정 색상(`ColorPickerScreen`, 색 설정 버튼이 연다), 매크로 편집(`MacroScreen`), HUD 배치 화면(`HudEditScreen`, 오른쪽 Shift 로 가장 먼저 열림), 모듈 목록(`CafeteriaScreen`, 배치 화면의 [설정]. 탭과 확인 창을 거치는 전체 위치 초기화), 세부 설정 화면, 컨테이너 미리보기 툴팁 |
 | `render/HealthBarRenderer.java` | 체력바. 대상 고르기(틱마다)와 그리기(HUD 단계, 프레임마다) |
 | `fastpack/` | 내장 FastPack: `FastPack`(동작해도 되는지와 알림), `FastPackServer`(지금 들어가는 서버의 주소), `FastPackState`(마지막 서버 팩 기록과 미리 불러오기 표지), `PackKeeper`(남겨 둔 팩을 다루는 믹스인 쪽 메서드), `ParallelDownload`(나눠 받기), `ServerPackOrder`(서버 팩 순서) |
 | `mixin/` | 바닐라에 끼워 넣는 부분. 무엇을 왜 건드리는지 각 파일 주석에 적혀 있다 |

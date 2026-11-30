@@ -9,6 +9,7 @@
 		"ChatScreenMixin",
 		"ConnectScreenMixin",
 		"DownloadedPackSourceMixin",
+		"EntityMixin",
 		"EditBoxMixin",
 		"EntityRenderDispatcherMixin",
 		"FogRendererMixin",
@@ -28,7 +29,8 @@
 		"ScreenEffectRendererMixin",
 		"ScreenMixin",
 		"ScreenshotMixin",
-		"ShulkerBoxBlockMixin"
+		"ShulkerBoxBlockMixin",
+		"WeatherEffectRendererMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1
