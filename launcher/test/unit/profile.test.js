@@ -8,6 +8,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const AdmZip = require('adm-zip');
 const { DOWNLOAD_HOSTS } = require('../../src/main/constants');
+const { assertGameNotRunning } = require('../../src/main/game-running');
 const http = require('../../src/main/http');
 const { ModManager } = require('../../src/main/mods');
 const { LIMITS, PROFILE_EXTENSION, RESERVED_MOD_IDS, applyProfile, exportProfile, inspectProfile } = require('../../src/main/profile');
@@ -1077,6 +1078,56 @@ test('옮기는 도중 실패하면 되돌린다', async (t) => {
     // 실패한 것 앞까지 옮긴 만큼(at - 1) 되돌렸다.
     assert.equal(rename.calls, at + (at - 1), `${at}번째에서 실패`);
   }
+});
+
+test('바꾸기 직전의 확인(beforeSwap)이 던지면 아무것도 바꾸지 않는다', async (t) => {
+  const profile = await exportedProfile(t);
+
+  /** A 는 받아야 하고, A 와 B 의 예전 버전은 바꿔야 하고, D 는 꺼야 하는 받는 쪽. 받는 동안 게임이 켜지게 할 수 있다. */
+  async function world({ gameStartsWhileStaging }) {
+    const receiver = await busyReceiver(t, profile);
+    fs.rmSync(path.join(receiver.modsDir, 'alpha-1.0.jar.disabled'));
+    let gameRunning = false;
+    const rename = failingRename({});
+    const checks = [];
+
+    const options = {
+      disableOthers: true,
+      rename,
+      download: async (...args) => {
+        // 받는 데 시간이 걸리는 사이에 게임이 켜졌다.
+        gameRunning = gameStartsWhileStaging;
+        return profile.site.download(...args);
+      },
+      beforeSwap: () => {
+        const [temporary] = fs.readdirSync(receiver.modsDir).filter((name) => name.startsWith(TEMP_PREFIX));
+        checks.push({ staged: fs.readdirSync(path.join(receiver.modsDir, temporary)).sort(), moved: rename.calls });
+        return assertGameNotRunning(async () => gameRunning);
+      },
+    };
+
+    return { receiver, rename, checks, options };
+  }
+
+  // 불리는 때: 프로필의 jar 를 임시 폴더에 다 준비한 뒤, mods 폴더의 파일을 하나도 옮기기 전에 한 번.
+  const whenChecked = [{ staged: ['alpha-1.0.jar', 'beta-2.0.jar', 'replaced'], moved: 0 }];
+
+  // 준비하는 사이에 게임이 켜졌다: 게임 폴더를 통째로 비교한다 (mods 폴더, 모드 기록, 남은 임시 폴더).
+  const refused = await world({ gameStartsWhileStaging: true });
+  await assertRefused(refused.receiver, () => applyTo(refused.receiver, profile, refused.options), {
+    code: 'GAME_RUNNING',
+    message: '게임이 실행 중입니다. 게임을 끈 뒤 다시 시도해 주세요.',
+  });
+  assert.deepEqual(refused.checks, whenChecked);
+  assert.equal(refused.rename.calls, 0, '되돌릴 것도 없다');
+
+  // 켜지지 않았으면 그대로 적용한다.
+  const applied = await world({ gameStartsWhileStaging: false });
+  const result = await applyTo(applied.receiver, profile, applied.options);
+  assert.deepEqual(result.installed.sort(), ['alpha-1.0.jar', 'beta-2.0.jar']);
+  assert.deepEqual(result.replaced.sort(), ['alpha-0.9.jar → alpha-1.0.jar', 'beta-1.0.jar → beta-2.0.jar']);
+  assert.deepEqual(result.disabled, ['delta-1.0.jar']);
+  assert.deepEqual(applied.checks, whenChecked);
 });
 
 test('파일이 잠긴 것이 아닌 실패는 되돌린 뒤 그대로 알린다', async (t) => {

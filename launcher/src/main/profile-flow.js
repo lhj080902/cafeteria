@@ -121,6 +121,8 @@ function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning
             applySettings: applySettings === true,
             identifyFiles,
             onProgress,
+            // 모드를 내려받는 데 몇 분이 걸릴 수도 있다. 그 사이에 런처가 막을 수 없는 길(공식 런처)로 게임이 켜졌으면 모드 파일과 설정을 바꾸지 않는다.
+            beforeSwap: () => assertGameNotRunning(isGameRunning),
           });
         });
       } finally {

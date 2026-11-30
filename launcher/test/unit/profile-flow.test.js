@@ -301,8 +301,35 @@ test('가져오기 흐름: 게임이 켜져 있는지는 다른 작업을 막아
   await flow.choose(recorder(filePath));
   await flow.apply(false, false);
 
-  // 확인한 뒤 적용을 시작하기 전에 플레이가 끼어들 틈이 없어야 한다.
-  assert.deepEqual(lockedWhenChecked, [true]);
+  // 확인한 뒤 적용을 시작하기 전에 플레이가 끼어들 틈이 없어야 한다. 시작할 때와 모드 파일을 바꾸기 직전, 두 번 확인한다.
+  assert.deepEqual(lockedWhenChecked, [true, true]);
+});
+
+test('가져오기 흐름: 모드를 준비하는 사이에 게임이 켜지면 아무것도 바꾸지 않는다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = await exportedProfile(t, sender);
+  const receiver = receiverWorld(t);
+  // 적용을 시작할 때는 꺼져 있다가, 프로필의 모드를 준비하는 사이에 (런처가 막을 수 없는 공식 런처에서) 켜졌다.
+  const seenWhenChecked = [];
+  const { flow } = importInto(receiver, {
+    isGameRunning: async () => {
+      seenWhenChecked.push(modFiles(receiver));
+      return seenWhenChecked.length > 1;
+    },
+  });
+
+  await flow.choose(recorder(filePath));
+
+  await assert.rejects(flow.apply(true, true), { code: 'GAME_RUNNING', message: '게임이 실행 중입니다. 게임을 끈 뒤 다시 시도해 주세요.' });
+  // 두 번째 확인은 준비를 마친 뒤(mods 폴더 안에 임시 폴더가 있다), 모드 파일을 바꾸기 전이다.
+  assert.equal(seenWhenChecked.length, 2);
+  assert.deepEqual(seenWhenChecked[0], ['delta-1.0.jar']);
+  assert.deepEqual(seenWhenChecked[1].filter((name) => !name.startsWith('.cafeteria-profile-tmp-')), ['delta-1.0.jar']);
+  assert.equal(seenWhenChecked[1].length, 2);
+  // 임시 폴더까지 치우고 그대로 둔다.
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
+  assert.equal(fs.existsSync(settingsOf(receiver)), false);
+  assert.equal(flow.isPending(), false);
 });
 
 test('가져오기 흐름: 다른 작업이 돌고 있으면 적용하지 않는다', async (t) => {

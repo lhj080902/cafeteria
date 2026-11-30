@@ -542,7 +542,7 @@ function recordOf({ mod, version }) {
 /**
  * 프로필 파일을 게임 폴더에 적용한다.
  * 없는 모드를 mods 폴더 안의 임시 폴더에 전부 준비한 뒤에만 mods 폴더를 바꾼다. 하나라도 준비하지 못하면 아무것도 바꾸지 않고,
- * 바꾸는 도중에 실패하면 그때까지 바꾼 것을 되돌린다. 게임이 꺼져 있는지는 부르는 쪽에서 확인한다.
+ * 바꾸는 도중에 실패하면 그때까지 바꾼 것을 되돌린다. 게임이 꺼져 있는지는 부르는 쪽에서 확인한다 (바꾸기 직전의 확인은 beforeSwap 으로).
  * 예전 실행이 남긴 임시 폴더는 건드리지 않는다 (되돌리지 못한 원래 파일이 들어 있을 수 있다).
  *
  * @param {object} options
@@ -556,6 +556,8 @@ function recordOf({ mod, version }) {
  * @param {typeof http.download} [options.download]
  * @param {(progress: {message: string, fraction: number}) => void} [options.onProgress]
  * @param {(from: string, to: string) => Promise<void>} [options.rename] 파일을 옮기는 함수 (테스트가 옮기다 실패하는 경우를 만들 때 바꿔 넣는다)
+ * @param {() => void | Promise<void>} [options.beforeSwap] 모드를 다 준비한 뒤 mods 폴더를 바꾸기 직전에 부른다.
+ *   준비(내려받기)가 길 수 있어서, 그 사이에 게임이 켜지지 않았는지 부르는 쪽이 한 번 더 확인할 때 쓴다. 던지면 아무것도 바꾸지 않고 그 오류를 그대로 던진다
  * @param {typeof LIMITS} [options.limits]
  * @returns {Promise<{installed: string[], present: number, replaced: string[], disabled: string[], settingsApplied: boolean}>}
  *   installed: 새로 넣은 파일 이름, present: 이미 있던 프로필 모드 수, replaced: "예전 파일 → 새 파일", disabled: 끈 파일의 끄기 전 이름
@@ -571,6 +573,7 @@ async function applyProfile({
   download = http.download,
   onProgress = () => {},
   rename = fsp.rename,
+  beforeSwap = () => {},
   limits = LIMITS,
 }) {
   const report = (message, fraction) => onProgress({ message, fraction });
@@ -611,6 +614,9 @@ async function applyProfile({
       const fileNames = unavailable.map((item) => item.mod.fileName);
       throw new LauncherError('PROFILE_MODS_UNAVAILABLE', `프로필의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다:\n${fileNames.join('\n')}`);
     }
+
+    // 여기서 던지면 아래 finally 가 임시 폴더만 치우고 끝난다.
+    await beforeSwap();
 
     report('모드 파일을 바꾸는 중...', PREPARE_SHARE);
     const journal = createJournal(rename);
