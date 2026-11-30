@@ -4,7 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
-import io.github.lhj080902.cafeteria.gui.CafeteriaScreen;
+import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.hud.CombatTracker;
 import io.github.lhj080902.cafeteria.hud.HudRenderer;
@@ -109,7 +109,7 @@ public class CafeteriaClient implements ClientModInitializer {
 	private static void tick(Minecraft minecraft) {
 		while (KeyState.consumeClick(menuKey)) {
 			if (minecraft.screen == null) {
-				minecraft.setScreen(new CafeteriaScreen(null));
+				minecraft.setScreen(new HudEditScreen(null));
 			}
 		}
 

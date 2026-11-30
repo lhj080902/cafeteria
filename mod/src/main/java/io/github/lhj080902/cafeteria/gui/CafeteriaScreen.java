@@ -3,9 +3,11 @@ package io.github.lhj080902.cafeteria.gui;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
+import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.module.Module;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.CommonComponents;
@@ -16,17 +18,25 @@ import net.minecraft.util.Mth;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 모듈 목록 화면 (기본 키: 오른쪽 Shift). 스위치를 누르면 켜고 끄고, 카드를 누르면 세부 설정으로 들어간다. */
+/**
+ * 모듈 목록(설정) 화면. 오른쪽 Shift 로 여는 HUD 배치 화면의 [설정] 버튼으로 들어온다.
+ * 스위치를 누르면 켜고 끄고, 카드를 누르면 세부 설정으로 들어간다. 위쪽 탭으로 묶음을 고르고,
+ * 아래쪽에는 실수로 누르지 않도록 확인을 거치는 "전체 위치 초기화"가 있다.
+ */
 public class CafeteriaScreen extends Screen {
 	public static final int ACCENT = 0xFFF2A65A;
 
-	private static final int MAX_PANEL_WIDTH = 380;
-	private static final int HEADER = 30;
+	private static final int MAX_PANEL_WIDTH = 520;
+	/** 제목 줄과 탭 줄을 합친 높이. 탭은 제목 아래 TAB_TOP 에서 TAB_HEIGHT 만큼. */
+	private static final int HEADER = 48;
+	private static final int TAB_TOP = 26;
+	private static final int TAB_HEIGHT = 16;
+	private static final int TAB_PADDING = 8;
 	private static final int FOOTER = 30;
 	private static final int PADDING = 8;
 	private static final int CARD_HEIGHT = 35;
 	private static final int GAP = 4;
-	private static final int COLUMNS = 2;
+	private static final int COLUMNS = 3;
 	private static final int SWITCH_WIDTH = 24;
 	private static final int SWITCH_HEIGHT = 12;
 
@@ -40,6 +50,38 @@ public class CafeteriaScreen extends Screen {
 	private record SectionTitle(Component title, int top) {
 	}
 
+	/** 위쪽 탭. "전체"는 기능·HUD 묶음 제목과 함께 모든 모듈을 보여 준다. */
+	public enum Tab {
+		ALL("all"),
+		COMBAT("combat"),
+		VISUAL("visual"),
+		CHAT("chat"),
+		HUD("hud"),
+		MISC("misc");
+
+		private final String id;
+
+		Tab(String id) {
+			this.id = id;
+		}
+
+		public Component title() {
+			return Component.translatable("cafeteria.screen.tab." + id);
+		}
+
+		/** 이 탭에 들어가는 모듈 (전체는 null). */
+		public List<? extends Module> modules() {
+			return switch (this) {
+				case ALL -> null;
+				case COMBAT -> List.of(Modules.FREELOOK, Modules.ZOOM, Modules.HITBOX, Modules.HEALTH_BAR);
+				case VISUAL -> List.of(Modules.FULLBRIGHT, Modules.LOW_FIRE, Modules.NO_FOG, Modules.MENU_BACKGROUND, Modules.NO_TUTORIAL, Modules.CONTAINER_PREVIEW, Modules.SCREENSHOT);
+				case CHAT -> List.of(Modules.CHAT_TIME, Modules.INFINITE_CHAT, Modules.MENTION);
+				case HUD -> Modules.HUD;
+				case MISC -> List.of(Modules.FASTPACK);
+			};
+		}
+	}
+
 	private final Screen parent;
 	private final List<Card> cards = new ArrayList<>();
 	private final List<SectionTitle> sectionTitles = new ArrayList<>();
@@ -50,6 +92,7 @@ public class CafeteriaScreen extends Screen {
 	private int panelHeight;
 	private int cardWidth;
 	private double scroll;
+	private Tab tab = Tab.ALL;
 
 	public CafeteriaScreen(Screen parent) {
 		super(Component.translatable("cafeteria.screen.title"));
@@ -65,24 +108,51 @@ public class CafeteriaScreen extends Screen {
 		panelY = (height - panelHeight) / 2;
 		cardWidth = (panelWidth - PADDING * 2 - GAP * (COLUMNS - 1)) / COLUMNS;
 		int buttonY = panelY + panelHeight - FOOTER + 5;
-		addRenderableWidget(Button.builder(Component.translatable("cafeteria.screen.edit_hud"), button -> minecraft.setScreen(new HudEditScreen(this)))
+		addRenderableWidget(Button.builder(Component.translatable("cafeteria.screen.reset_all"), button -> confirmResetAll())
 			.bounds(panelX + PADDING, buttonY, 120, 20).build());
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
 			.bounds(panelX + panelWidth - PADDING - 80, buttonY, 80, 20).build());
 		scroll = Mth.clamp(scroll, 0.0, maxScroll());
 	}
 
-	/** 묶음 제목과 카드의 세로 위치를 계산한다. 카드 순서는 Modules.ALL 과 같다. */
+	/** 모든 HUD 위치를 기본으로 되돌릴지 한 번 더 묻는다. 크기는 그대로 둔다. */
+	private void confirmResetAll() {
+		minecraft.setScreen(new ConfirmScreen(confirmed -> {
+			if (confirmed) {
+				Modules.HUD.forEach(HudElement::resetPosition);
+				ConfigManager.save();
+			}
+
+			minecraft.setScreen(this);
+		}, Component.translatable("cafeteria.screen.reset_all.title"), Component.translatable("cafeteria.screen.reset_all.message"),
+			Component.translatable("cafeteria.screen.reset_all.confirm"), CommonComponents.GUI_CANCEL));
+	}
+
+	/**
+	 * 묶음 제목과 카드의 세로 위치를 계산한다.
+	 * "전체" 탭의 카드 순서는 Modules.ALL 과 같고, 다른 탭은 그 탭의 모듈만 제목 없이 늘어놓는다.
+	 */
 	private void layout() {
 		cards.clear();
 		sectionTitles.clear();
-		int bottom = addSection(Component.translatable("cafeteria.screen.section.features"), Modules.FEATURES, 0);
-		contentHeight = addSection(Component.translatable("cafeteria.screen.section.hud"), Modules.HUD, bottom + SECTION_GAP);
+		List<? extends Module> modules = tab.modules();
+
+		if (modules == null) {
+			int bottom = addSection(Component.translatable("cafeteria.screen.section.features"), Modules.FEATURES, 0);
+			contentHeight = addSection(Component.translatable("cafeteria.screen.section.hud"), Modules.HUD, bottom + SECTION_GAP);
+		} else {
+			contentHeight = addSection(null, modules, 0);
+		}
 	}
 
+	/** 제목(null 이면 없음)과 카드들을 top 부터 놓고, 마지막 카드의 아래 위치를 돌려준다. */
 	private int addSection(Component title, List<? extends Module> modules, int top) {
-		sectionTitles.add(new SectionTitle(title, top));
-		int cardsTop = top + SECTION_TITLE;
+		int cardsTop = top;
+
+		if (title != null) {
+			sectionTitles.add(new SectionTitle(title, top));
+			cardsTop += SECTION_TITLE;
+		}
 
 		for (int i = 0; i < modules.size(); i++) {
 			cards.add(new Card(modules.get(i), i % COLUMNS, cardsTop + i / COLUMNS * (CARD_HEIGHT + GAP)));
@@ -92,11 +162,51 @@ public class CafeteriaScreen extends Screen {
 		return cardsTop + rows * (CARD_HEIGHT + GAP) - GAP;
 	}
 
-	private int listTop() {
+	/** 지금 고른 탭. */
+	public Tab tab() {
+		return tab;
+	}
+
+	/** 탭을 바꾸고 목록을 맨 위로 올린다. */
+	public void selectTab(Tab tab) {
+		this.tab = tab;
+		scroll = 0;
+		rebuildWidgets();
+	}
+
+	/** 카드 목록이 보이는 영역의 위·아래 화면 좌표. */
+	public int listTop() {
 		return panelY + HEADER;
 	}
 
-	private int listBottom() {
+	/** index 번째 탭의 왼쪽 X 와 폭. */
+	private int[] tabBounds(int index) {
+		int x = panelX + PADDING;
+
+		for (int i = 0; i < index; i++) {
+			x += font.width(Tab.values()[i].title()) + TAB_PADDING * 2 + 2;
+		}
+
+		return new int[] {x, font.width(Tab.values()[index].title()) + TAB_PADDING * 2};
+	}
+
+	/** index 번째 탭의 가운데 화면 좌표 (게임 테스트용). */
+	public int[] tabCenter(int index) {
+		int[] bounds = tabBounds(index);
+		return new int[] {bounds[0] + bounds[1] / 2, panelY + TAB_TOP + TAB_HEIGHT / 2};
+	}
+
+	/** 지금 탭에 보이는 카드 수. */
+	public int cardCount() {
+		return cards.size();
+	}
+
+	/** index 번째 카드의 모듈. */
+	public Module cardModule(int index) {
+		return cards.get(index).module();
+	}
+
+	public int listBottom() {
 		return panelY + panelHeight - FOOTER;
 	}
 
@@ -130,6 +240,7 @@ public class CafeteriaScreen extends Screen {
 		graphics.drawString(font, title, panelX + PADDING, panelY + 12, 0xFFFFFFFF);
 		Component hint = Component.translatable("cafeteria.screen.hint");
 		graphics.drawString(font, hint, panelX + panelWidth - PADDING - font.width(hint), panelY + 12, 0xFF8A8A8A, false);
+		renderTabs(graphics, mouseX, mouseY);
 		graphics.enableScissor(panelX, listTop(), panelX + panelWidth, listBottom());
 		boolean mouseInList = mouseY >= listTop() && mouseY < listBottom();
 
@@ -152,6 +263,29 @@ public class CafeteriaScreen extends Screen {
 
 		graphics.disableScissor();
 		renderScrollBar(graphics);
+	}
+
+	/** 제목 아래의 탭 줄. 고른 탭은 강조색 밑줄과 흰 글자, 마우스를 올린 탭은 밝은 바탕. */
+	private void renderTabs(GuiGraphics graphics, int mouseX, int mouseY) {
+		int y = panelY + TAB_TOP;
+		graphics.fill(panelX + PADDING, y + TAB_HEIGHT, panelX + panelWidth - PADDING, y + TAB_HEIGHT + 1, 0xFF333333);
+
+		for (int i = 0; i < Tab.values().length; i++) {
+			Tab each = Tab.values()[i];
+			int[] bounds = tabBounds(i);
+			boolean selected = each == tab;
+			boolean hovered = mouseX >= bounds[0] && mouseX < bounds[0] + bounds[1] && mouseY >= y && mouseY < y + TAB_HEIGHT;
+
+			if (selected || hovered) {
+				graphics.fill(bounds[0], y, bounds[0] + bounds[1], y + TAB_HEIGHT, selected ? 0xFF2A2A2A : 0xFF222222);
+			}
+
+			if (selected) {
+				graphics.fill(bounds[0], y + TAB_HEIGHT - 1, bounds[0] + bounds[1], y + TAB_HEIGHT + 1, ACCENT);
+			}
+
+			graphics.drawString(font, each.title(), bounds[0] + TAB_PADDING, y + 4, selected ? 0xFFFFFFFF : hovered ? 0xFFCCCCCC : 0xFF8A8A8A, false);
+		}
 	}
 
 	/** 목록이 화면보다 길 때 오른쪽에 현재 위치를 보여 주는 막대. */
@@ -225,6 +359,18 @@ public class CafeteriaScreen extends Screen {
 			return true;
 		}
 
+		if (button == 0 && mouseY >= panelY + TAB_TOP && mouseY < panelY + TAB_TOP + TAB_HEIGHT) {
+			for (int i = 0; i < Tab.values().length; i++) {
+				int[] bounds = tabBounds(i);
+
+				if (mouseX >= bounds[0] && mouseX < bounds[0] + bounds[1]) {
+					minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+					selectTab(Tab.values()[i]);
+					return true;
+				}
+			}
+		}
+
 		if ((button != 0 && button != 1) || mouseY < listTop() || mouseY >= listBottom()) {
 			return false;
 		}
@@ -269,9 +415,10 @@ public class CafeteriaScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-		// 메뉴를 연 키를 다시 누르면 닫는다.
+		// 메뉴를 연 키를 다시 누르면 배치 화면까지 모두 닫는다.
 		if (CafeteriaClient.menuKey != null && CafeteriaClient.menuKey.matches(keyCode, scanCode)) {
-			onClose();
+			ConfigManager.save();
+			minecraft.setScreen(null);
 			return true;
 		}
 

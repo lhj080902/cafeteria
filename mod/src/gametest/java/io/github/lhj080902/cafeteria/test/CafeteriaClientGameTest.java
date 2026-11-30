@@ -48,6 +48,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -166,6 +167,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHudAboveChat(context);
 			testScreenshotCopy(context, input);
 			testHudEditor(context, input);
+			testResetAllConfirm(context);
 			testHudResizeHandles(context);
 			testHudBoxSelection(context, input);
 			testTitlePlacement(context, server);
@@ -762,10 +764,34 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/** HUD 편집 화면에서 지금 선택된 요소들. */
-	/** HUD 편집 화면에서 선택을 푼 뒤 "위치 초기화"를 눌러 모든 요소를 기본 위치로 돌린다. */
+	/**
+	 * 모든 HUD 요소를 기본 위치로 돌린다. 배치 화면에는 전체 초기화 버튼이 없으므로 코드로 한다.
+	 * 설정 화면의 "전체 위치 초기화" 버튼과 확인 창은 testResetAllConfirm 이 확인한다.
+	 */
 	private static void clickResetAll(ClientGameTestContext context) {
-		context.runOnClient(minecraft -> ((HudEditScreen) minecraft.screen).clearSelection());
-		context.clickScreenButton("cafeteria.hud_edit.reset");
+		context.runOnClient(minecraft -> Modules.HUD.forEach(HudElement::resetPosition));
+	}
+
+	/** 설정 화면의 "전체 위치 초기화": 확인 창에서 취소하면 그대로, 초기화를 누르면 모든 HUD 가 기본 위치로 간다. */
+	private static void testResetAllConfirm(ClientGameTestContext context) {
+		int[] home = position(context, Modules.FPS);
+		context.runOnClient(minecraft -> Modules.FPS.setPosition(minecraft, 120, 80, minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight()));
+		int[] moved = position(context, Modules.FPS);
+		check(moved[0] != home[0] || moved[1] != home[1], "FPS 를 옮기지 못했습니다");
+		context.setScreen(() -> new CafeteriaScreen(new HudEditScreen(null)));
+		context.clickScreenButton("cafeteria.screen.reset_all");
+		context.waitForScreen(ConfirmScreen.class);
+		context.takeScreenshot("menu-reset-all-confirm");
+		context.clickScreenButton("gui.cancel");
+		context.waitForScreen(CafeteriaScreen.class);
+		check(Arrays.equals(position(context, Modules.FPS), moved), "확인 창에서 취소했는데 위치가 초기화됐습니다");
+		context.clickScreenButton("cafeteria.screen.reset_all");
+		context.waitForScreen(ConfirmScreen.class);
+		context.clickScreenButton("cafeteria.screen.reset_all.confirm");
+		context.waitForScreen(CafeteriaScreen.class);
+		check(Arrays.equals(position(context, Modules.FPS), home), "확인 창에서 초기화를 눌렀는데 FPS 가 기본 위치가 아닙니다");
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
 	}
 
 	private static Set<HudElement> selection(ClientGameTestContext context) {
@@ -1164,7 +1190,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		input.pressKey(KeyBindingHelper.getBoundKeyOf(CafeteriaClient.menuKey));
 		context.waitTicks(3);
-		context.waitForScreen(CafeteriaScreen.class);
+		context.waitForScreen(HudEditScreen.class);
 		context.setScreen(() -> null);
 
 		context.runOnClient(minecraft -> {
@@ -1174,11 +1200,32 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 	}
 
+	/** 메뉴 키를 누르면 HUD 배치 화면이 먼저 열리고, [설정]을 눌러야 모듈 목록이 열린다. */
+	private static void openSettingsWithMenuKey(ClientGameTestContext context, TestInput input) {
+		input.pressKey(CafeteriaClient.menuKey);
+		context.waitForScreen(HudEditScreen.class);
+		context.clickScreenButton("cafeteria.hud_edit.settings");
+		context.waitForScreen(CafeteriaScreen.class);
+	}
+
 	private static void testScreens(ClientGameTestContext context, TestInput input) {
 		input.pressKey(CafeteriaClient.menuKey);
+		context.waitForScreen(HudEditScreen.class);
+		context.takeScreenshot("menu-layout-first");
+		context.clickScreenButton("cafeteria.hud_edit.settings");
 		context.waitForScreen(CafeteriaScreen.class);
 		context.takeScreenshot("menu-english");
-		context.setScreen(() -> null);
+		// 설정 화면의 [완료]는 배치 화면으로 돌아가고, 메뉴 키는 어느 화면에서든 전부 닫는다.
+		context.clickScreenButton("gui.done");
+		context.waitForScreen(HudEditScreen.class);
+		context.clickScreenButton("cafeteria.hud_edit.settings");
+		context.waitForScreen(CafeteriaScreen.class);
+		input.pressKey(CafeteriaClient.menuKey);
+		context.waitFor(minecraft -> minecraft.screen == null);
+		input.pressKey(CafeteriaClient.menuKey);
+		context.waitForScreen(HudEditScreen.class);
+		input.pressKey(CafeteriaClient.menuKey);
+		context.waitFor(minecraft -> minecraft.screen == null);
 
 		// 주 사용 언어인 한국어로 바꿔서 글자가 깨지거나 넘치지 않는지 확인한다.
 		context.runOnClient(minecraft -> {
@@ -1190,8 +1237,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitFor(minecraft -> minecraft.getOverlay() == null, 2400);
 		context.waitTicks(10);
 
-		input.pressKey(CafeteriaClient.menuKey);
-		context.waitForScreen(CafeteriaScreen.class);
+		openSettingsWithMenuKey(context, input);
 		context.takeScreenshot("menu");
 
 		// 목록이 화면보다 길므로 아래로 굴려서 마지막 카드(리치)까지 보이는지 확인한다.
@@ -1199,16 +1245,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int before = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(last));
 		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, -50));
 		int after = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(last));
-		int screenHeight = context.computeOnClient(minecraft -> minecraft.screen.height);
-		check(after < before && after + 35 <= screenHeight - 6 - 30, "메뉴를 끝까지 내려도 마지막 카드가 보이지 않습니다: " + before + " → " + after);
+		int listTop = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).listTop());
+		int listBottom = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).listBottom());
+		check(after < before && after + 35 <= listBottom, "메뉴를 끝까지 내려도 마지막 카드가 보이지 않습니다: " + before + " → " + after);
 		context.takeScreenshot("menu-scrolled");
 		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, 50));
 
 		// 기능 묶음의 끝은 위 두 장 어디에도 찍히지 않는다. 기능 묶음의 마지막 카드가 목록 맨 아래에 닿을 만큼만 내려서 찍는다.
-		// 내릴 거리를 그 카드의 위치에서 구하므로 카드가 늘어도 따라간다. 목록은 화면 위아래 6픽셀과 머리·바닥 30픽셀씩을 뺀 곳이다.
+		// 내릴 거리를 그 카드의 위치에서 구하므로 카드가 늘어도 따라간다.
 		int lastFeature = Modules.FEATURES.size() - 1;
-		int listTop = 6 + 30;
-		int listBottom = screenHeight - 6 - 30;
 		int hidden = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(lastFeature));
 		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, -(hidden + 35 - listBottom) / 16.0));
 		int shown = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(lastFeature));
@@ -1216,6 +1261,35 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(hidden + 35 > listBottom && shown >= listTop && shown + 35 <= listBottom, "기능 묶음의 마지막 카드가 목록 안에 들어오지 않습니다: " + hidden + " → " + shown);
 		context.takeScreenshot("menu-features-end");
 		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, 50));
+
+		// 탭: 누르면 그 묶음의 모듈만 보이고, "전체"로 돌아오면 모든 모듈이 보인다.
+		for (CafeteriaScreen.Tab tab : CafeteriaScreen.Tab.values()) {
+			int[] center = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tabCenter(tab.ordinal()));
+			context.runOnClient(minecraft -> minecraft.screen.mouseClicked(center[0], center[1], 0));
+			check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tab()) == tab, tab + " 탭을 눌렀는데 바뀌지 않았습니다");
+			int expected = tab.modules() == null ? Modules.ALL.size() : tab.modules().size();
+			int count = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardCount());
+			check(count == expected, tab + " 탭의 카드 수가 다릅니다: " + count + " (기대 " + expected + ")");
+
+			if (tab.modules() != null) {
+				Module first = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardModule(0));
+				check(first == tab.modules().get(0), tab + " 탭의 첫 카드가 다릅니다: " + first.id());
+			}
+
+			if (tab == CafeteriaScreen.Tab.COMBAT) {
+				context.takeScreenshot("menu-tab-combat");
+			}
+		}
+
+		// 모든 모듈은 "전체" 말고도 꼭 한 탭에 들어 있다.
+		for (Module module : Modules.ALL) {
+			long tabs = Arrays.stream(CafeteriaScreen.Tab.values()).filter(tab -> tab.modules() != null && tab.modules().contains(module)).count();
+			check(tabs == 1, module.id() + " 가 탭 " + tabs + "개에 들어 있습니다");
+		}
+
+		int[] allTab = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tabCenter(0));
+		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(allTab[0], allTab[1], 0));
+		check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tab()) == CafeteriaScreen.Tab.ALL, "전체 탭으로 돌아오지 않았습니다");
 
 		// 첫 번째 카드(프리룩)의 위치와 스위치 위치
 		int[] card = context.computeOnClient(minecraft -> {
@@ -3995,13 +4069,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	/**
 	 * 메뉴를 열고 그 모듈의 카드가 목록 안에 다 보이도록 굴린다. 돌려주는 값은 카드의 왼쪽 X, 위 Y, 스위치 가운데 X.
-	 * 목록은 화면 위아래 6픽셀과 머리·바닥 30픽셀씩을 뺀 곳이고 카드 높이는 35픽셀이다 (testScreens 와 같은 계산).
+	 * 카드 높이는 35픽셀이다. "전체" 탭이라 카드 순서는 Modules.ALL 과 같다.
 	 */
 	private static int[] openMenuAt(ClientGameTestContext context, Module module) {
 		int index = Modules.ALL.indexOf(module);
 		context.setScreen(() -> new CafeteriaScreen(null));
-		int listTop = 6 + 30;
-		int listBottom = context.computeOnClient(minecraft -> minecraft.screen.height) - 6 - 30;
+		int listTop = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).listTop());
+		int listBottom = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).listBottom());
 		int hidden = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(index));
 
 		if (hidden + 35 > listBottom) {

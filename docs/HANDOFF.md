@@ -56,7 +56,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `KeyState.java` | 키 입력을 직접 센다. 바닐라는 키 하나에 키 설정 하나만 연결해서, 다른 모드와 키가 겹치면 한쪽이 눌림을 못 받는다 (Xaero 월드맵도 오른쪽 Shift 를 쓴다) |
 | `module/`, `module/setting/` | 모듈과 설정 종류(Boolean, Number, Mode, Color). 1.5.0 에서 모듈에 세 가지가 생겼다: 잠김(`lockedReason`. 잠긴 모듈은 카드가 흐려지고 스위치와 설정 화면이 열리지 않으며 저장된 켜짐·꺼짐 값은 그대로 둔다), 설정 화면의 버튼(`ModuleAction`), 설정 화면의 상태 줄(`status`) |
 | `hud/` | HUD 요소. 위치는 화면 여유 공간에 대한 비율로 저장 |
-| `gui/` | 모드 설정 화면, 세부 설정 화면, HUD 위치 편집 화면, 컨테이너 미리보기 툴팁 |
+| `gui/` | HUD 배치 화면(`HudEditScreen`, 오른쪽 Shift 로 가장 먼저 열림), 모듈 목록(`CafeteriaScreen`, 배치 화면의 [설정]. 탭과 확인 창을 거치는 전체 위치 초기화), 세부 설정 화면, 컨테이너 미리보기 툴팁 |
 | `render/HealthBarRenderer.java` | 체력바. 대상 고르기(틱마다)와 그리기(HUD 단계, 프레임마다) |
 | `fastpack/` | 내장 FastPack: `FastPack`(동작해도 되는지와 알림), `FastPackServer`(지금 들어가는 서버의 주소), `FastPackState`(마지막 서버 팩 기록과 미리 불러오기 표지), `PackKeeper`(남겨 둔 팩을 다루는 믹스인 쪽 메서드), `ParallelDownload`(나눠 받기), `ServerPackOrder`(서버 팩 순서) |
 | `mixin/` | 바닐라에 끼워 넣는 부분. 무엇을 왜 건드리는지 각 파일 주석에 적혀 있다 |
