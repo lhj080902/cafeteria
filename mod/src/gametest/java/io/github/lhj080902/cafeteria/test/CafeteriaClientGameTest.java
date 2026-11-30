@@ -825,7 +825,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 조합 키: Ctrl + F8 로 정하면 F8 만 눌러서는 보내지 않고 Ctrl 과 함께 눌러야 보낸다.
 		context.runOnClient(minecraft -> ((MacroScreen) minecraft.screen).listen(0));
 		input.holdControl();
-		input.pressKey(GLFW.GLFW_KEY_LEFT_CONTROL);
 		input.pressKey(GLFW.GLFW_KEY_F8);
 		input.releaseControl();
 		check(Modules.MACRO.macros().get(0).key == GLFW.GLFW_KEY_F8 && Modules.MACRO.macros().get(0).modifiers == GLFW.GLFW_MOD_CONTROL,
