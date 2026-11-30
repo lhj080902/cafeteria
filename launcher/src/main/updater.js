@@ -30,7 +30,7 @@ const fs = require('node:fs');
  * @property {string} [message] 안내문
  * @property {'off'|'waiting'|'failed'} [auto] 'ready' 일 때만 있다. 스스로 설치하는 일이 어떻게 돼 있는지:
  *   'off' 는 하지 않음(자동 업데이트를 껐거나 스스로 설치할 수 없는 런처), 'waiting' 은 하던 일이 끝나면 함,
- *   'failed' 는 이 버전을 이미 한 번 시도함(시도 기록을 읽거나 쓰지 못한 때도 이렇게 본다)
+ *   'failed' 는 이 버전을 이미 한 번 시도함(시도 기록을 읽거나 쓰지 못한 때와, 버튼으로 설치를 시작했는데 런처가 꺼지지 않은 때도 이렇게 본다)
  * @property {boolean} canInstall 이 런처가 스스로 설치까지 할 수 있는지
  */
 
@@ -90,7 +90,7 @@ class UpdateManager {
      */
     this.installTimer = null;
     /**
-     * 이번 실행에서 더는 스스로 설치하지 않을 버전: 이미 한 번 시도했거나, 시도 기록을 읽거나 쓰지 못했다.
+     * 이번 실행에서 더는 스스로 설치하지 않을 버전: 이미 한 번 시도했거나, 버튼으로 설치를 시작했거나, 시도 기록을 읽거나 쓰지 못했다.
      * @type {string | null}
      */
     this.noRetryVersion = null;
@@ -216,8 +216,7 @@ class UpdateManager {
     const ready = this.readyState(version);
 
     if (ready.auto === 'waiting' && !this.isBusy()) {
-      // 막는 것이 없다. 이미 알리고 타이머가 걸려 있으면 그대로 둔다. 'installing' 인데 타이머가 없으면(버튼으로 설치를
-      // 시작했는데 런처가 꺼지지 않음) 버튼 없이 멈춰 있지 않게 다시 건다.
+      // 막는 것이 없다. 이미 알리고 타이머가 걸려 있으면 그대로 둔다.
       if (!this.installTimer) {
         this.scheduleInstall(version);
       }
@@ -287,6 +286,9 @@ class UpdateManager {
     }
 
     this.cancelInstallTimer();
+    // 이번 실행에서는 이 버전을 스스로 다시 설치하지 않는다. quitAndInstall 을 두 번 부르면 electron-updater 는 런처가 꺼질 때
+    // 설치 프로그램을 한 번 더 띄운다. 런처가 꺼지지 않으면 다음 reconsider() 가 버튼이 보이는 'ready' 로 돌려놓는다.
+    this.noRetryVersion = this.state.version;
     this.autoUpdater.quitAndInstall(false, true);
     return true;
   }

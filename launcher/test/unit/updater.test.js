@@ -454,30 +454,50 @@ test('오류가 나면 기다리던 설치를 취소한다', async () => {
   assert.equal(world.attempted, null);
 });
 
-test('버튼을 눌렀는데 런처가 꺼지지 않으면 "설치 중"에 멈춰 있지 않는다', () => {
-  const { updater, updates, world, states, timers } = autoManager();
-  updater.emit('update-downloaded', { version: '9.9.9' });
-  assert.equal(updates.install(), true);
-  assert.equal(updates.state.status, 'installing');
+test('버튼으로 설치를 시작한 뒤에는 런처가 꺼지지 않아도 스스로 한 번 더 설치하지 않는다', () => {
+  // electron-updater 는 quitAndInstall 을 두 번 받으면 런처가 꺼질 때 설치 프로그램을 한 번 더 띄운다. 그래서 설치 호출은 한 번뿐이어야 한다.
+  // (a) 곧 스스로 설치한다고 알린 뒤(3초를 세는 중)에 버튼을 눌렀다
+  {
+    const { updater, updates, world, states, timers, cleared } = autoManager();
+    updater.emit('update-downloaded', { version: '9.9.9' });
+    assert.equal(updates.install(), true);
+    assert.equal(updates.state.status, 'installing');
+    assert.deepEqual(cleared, [timers[0]]);
 
-  // 걸어 둔 타이머가 없는 채로 다시 판단하게 되면(설치 요청이 끝남) 타이머를 다시 건다. 이미 알렸으므로 또 알리지는 않는다.
-  const notified = states.length;
-  updates.reconsider();
-  assert.equal(timers.length, 2);
-  assert.equal(states.length, notified);
+    // 설치 요청이 끝나서 다시 판단하게 돼도 타이머를 다시 걸지 않는다. "설치 중"에 멈춰 있지 않게 버튼이 보이는 ready 로 간다.
+    updates.reconsider();
+    assert.equal(updates.state.status, 'ready');
+    assert.equal(updates.state.auto, 'failed');
+    assert.deepEqual(states.at(-1), updates.state, '바뀐 상태를 화면에 알린다');
+    assert.equal(timers.length, 1);
 
-  // 그 타이머는 시도를 적고 설치를 한 번 더 부른다.
-  timers[1].callback();
-  assert.deepEqual(updater.installed, [[false, true], [false, true]]);
-  assert.equal(world.attempted, '9.9.9');
+    // 몇 번을 다시 판단해도 그대로다.
+    const notified = states.length;
+    updates.reconsider();
+    updates.reconsider();
+    assert.equal(states.length, notified);
+    assert.equal(timers.length, 1);
+    assert.deepEqual(updater.installed, [[false, true]]);
+    // 버튼으로 한 설치는 스스로 한 시도가 아니다. 기록에는 적지 않는다.
+    assert.equal(world.attempted, null);
 
-  // 그래도 꺼지지 않으면 버튼이 보이는 ready 로 가고, 기록이 남았으므로 더는 스스로 시도하지 않는다.
-  updates.reconsider();
-  assert.equal(updates.state.status, 'ready');
-  assert.equal(updates.state.auto, 'failed');
-  updates.reconsider();
-  assert.equal(timers.length, 2);
-  assert.deepEqual(updater.installed, [[false, true], [false, true]]);
+    assert.equal(updates.install(), true, '버튼으로는 다시 설치할 수 있다');
+  }
+
+  // (b) 하던 일이 끝나기를 기다리는 중에 버튼을 눌렀고, 런처가 꺼지지 않은 채로 그 일이 끝났다
+  {
+    const { updater, updates, world, timers } = autoManager({ busy: true });
+    updater.emit('update-downloaded', { version: '9.9.9' });
+    assert.equal(updates.state.auto, 'waiting');
+    assert.equal(updates.install(), true);
+
+    world.busy = false;
+    updates.reconsider();
+    assert.equal(updates.state.status, 'ready');
+    assert.equal(updates.state.auto, 'failed');
+    assert.equal(timers.length, 0);
+    assert.deepEqual(updater.installed, [[false, true]]);
+  }
 });
 
 test('기록이 사라져도 한 번 시도한 버전은 이번 실행에서 다시 시도하지 않는다', () => {
