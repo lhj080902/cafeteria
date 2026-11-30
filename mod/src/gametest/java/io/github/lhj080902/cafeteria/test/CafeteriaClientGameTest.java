@@ -178,7 +178,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testInventoryHud(context, server);
 			testContainerPreview(context, input, server);
 			testHealthBar(context, input, server);
-			testEntityLimit(context, server);
 
 			// id 가 fastpack 인 모드가 함께 올라와 있으면 내장 FastPack 은 잠긴다. 그때는 잠금 상태의 검사를 돈다 (CI 의 fastpack-stub 작업).
 			// 어느 쪽을 돌지는 모드 목록에서 직접 구한다. 잠금 판단이 틀렸으면 여기서 걸린다.
@@ -2978,58 +2977,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 * 스크린샷은 찍을 때 한 프레임을 새로 그리므로, 찍은 직후의 lastDrawn 이 바로 그 그림에 그려진 자리다.
 	 * 검사 처음에 세워 둔 주민을 쓴다. 플레이어는 블록 한가운데에서 남쪽을 보고 주민은 정확히 남쪽 3칸에 둔 채로 검사하고, 끝나면 둘 다 되돌린다.
 	 */
-	/** 화면에 그린 엔티티 수 (F3 의 "E: 그린 수/전체"). */
-	private static int visibleEntities(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> {
-			String statistics = minecraft.levelRenderer.getEntityStatistics();
-			return Integer.parseInt(statistics.substring(3, statistics.indexOf('/')));
-		});
-	}
-
-	/** 엔티티·입자 제한: 정한 수를 넘는 먼 엔티티는 그리지 않고, 입자는 정한 수까지만 생긴다. 꺼져 있으면 그대로 다 그린다. */
-	private static void testEntityLimit(ClientGameTestContext context, TestServerContext server) {
-		check(!Modules.ENTITY_LIMIT.isEnabled(), "엔티티·입자 제한은 기본으로 꺼져 있어야 합니다");
-		server.runCommand("execute as @a at @s run tp @s ~ ~ ~ 0 5");
-
-		for (int i = 0; i < 40; i++) {
-			server.runCommand("execute as @a at @s run summon minecraft:pig ^" + (i % 8 - 4) + " ^ ^" + (6 + i / 8) + " {NoAI:1b,Silent:1b,Tags:[\"cafeteria_limit\"]}");
-		}
-
-		context.waitTicks(10);
-		int before = visibleEntities(context);
-		check(before >= 40, "제한을 켜기 전인데 돼지 40마리가 다 그려지지 않았습니다: " + before);
-
-		context.runOnClient(minecraft -> {
-			Modules.ENTITY_LIMIT.maxEntities.set(20.0);
-			Modules.ENTITY_LIMIT.setEnabled(true);
-		});
-		context.waitTicks(3);
-		int limited = visibleEntities(context);
-		check(Modules.ENTITY_LIMIT.hiddenCount() >= 20, "숨긴 엔티티 수가 너무 적습니다: " + Modules.ENTITY_LIMIT.hiddenCount());
-		check(limited <= 20, "제한을 켰는데 20마리보다 많이 그렸습니다: " + limited);
-		context.takeScreenshot("entity-limit-20");
-
-		// 입자: 한꺼번에 2000개를 뿌려도 정한 수(100개)를 넘지 않는다.
-		context.runOnClient(minecraft -> {
-			Modules.ENTITY_LIMIT.maxParticles.set(100.0);
-			minecraft.particleEngine.setLevel(minecraft.level);
-		});
-		server.runCommand("execute as @a at @s run particle minecraft:end_rod ^ ^1 ^4 1 1 1 0 2000 force");
-		context.waitTicks(3);
-		int particles = context.computeOnClient(minecraft -> Integer.parseInt(minecraft.particleEngine.countParticles()));
-		check(particles > 0 && particles <= 100, "입자 제한을 넘었거나 입자가 없습니다: " + particles);
-
-		context.runOnClient(minecraft -> {
-			Modules.ENTITY_LIMIT.setEnabled(false);
-			Modules.ENTITY_LIMIT.resetSettings();
-			minecraft.particleEngine.setLevel(minecraft.level);
-		});
-		context.waitTicks(3);
-		check(visibleEntities(context) >= 40, "제한을 껐는데 다시 다 그려지지 않았습니다: " + visibleEntities(context));
-		server.runCommand("kill @e[tag=cafeteria_limit]");
-		context.waitTicks(2);
-	}
-
 	private static void testHealthBar(ClientGameTestContext context, TestInput input, TestServerContext server) {
 		// 기본값은 새로 만든 모듈에서 본다.
 		HealthBarModule fresh = new HealthBarModule();

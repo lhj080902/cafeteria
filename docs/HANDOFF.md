@@ -31,7 +31,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 
 | 묶음 | 모듈 id (기본 상태) |
 | --- | --- |
-| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `entity_limit`(꺼짐), `fastpack`(켜짐) |
+| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `fastpack`(켜짐) |
 | HUD | `fps`, `cps`, `ping`, `keystrokes`, `armor`, `potions`(켜짐) / `coordinates`, `combo`, `reach`, `inventory`(꺼짐) |
 
 기본 키: 모드 설정 = 오른쪽 Shift, 프리룩 = 왼쪽 Alt, 줌 = C, 풀브라이트 = G. 컨테이너 미리보기의 Shift 는 키 설정에 없는 고정 키다.
@@ -43,7 +43,6 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `inventory` (HUD) | `background`(켜짐) | `hud/InventoryHud.java`. 믹스인 없음. 핫바를 뺀 27칸(인벤토리 9~35번 칸)을 9×3 으로 그리고, 모두 비어 있으면 숨는다 |
 | `container_preview` | 없음 | `module/ContainerPreviewModule.java`, `gui/ContainerPreviewTooltip.java`. `ItemStackMixin` 이 툴팁에 그림 자료를 넣고, 툴팁이 실제로 우리 격자를 보여 줄 때만 `ShulkerBoxBlockMixin` 이 같은 내용의 바닐라 글자 줄을 숨긴다. 그리는 쪽은 Fabric `TooltipComponentCallback` 으로 잇는다 |
 | `health_bar` | `health_bar_target`(`players` / `living`), `health_bar_name`·`health_bar_number`·`health_bar_armor`(켜짐), `health_bar_scale`(1.0, 0.5~3.0), `health_bar_offset`(0, -3.0~2.0), `health_bar_distance`(32, 8~64), `background`(켜짐) | `module/HealthBarModule.java`, `render/HealthBarRenderer.java`. 믹스인 없음 (Fabric `WorldRenderEvents.END` 와 HUD 레이어) |
-| `entity_limit` | `entity_limit_entities`(100, 20~500), `entity_limit_players`(켜짐), `entity_limit_particles`(1000, 100~5000) | `module/EntityLimitModule.java`. 믹스인 `LevelRendererMixin`(`collectVisibleEntities` 의 `shouldRender` 결과), `ParticleEngineMixin`(`add` 머리에서 거절, 틱 끝에 `countParticles` 로 다시 셈). 둘 다 `require = 0` |
 | `fastpack` | `fastpack_rejoin`(켜짐), `fastpack_restart`(켜짐), `fastpack_reapply_on_done`(꺼짐), `fastpack_parallel`(켜짐), `fastpack_chat`(켜짐), `fastpack_server_order`(꺼짐) | `module/FastPackModule.java`, `fastpack/` 의 여섯 파일. 믹스인 `DownloadedPackSourceMixin`, `ConnectScreenMixin`, `HttpUtilMixin`, `OptionsMixin`, `PackMixin`, `PackRepositoryMixin`, 그리고 `MinecraftMixin` 의 `doWorldLoad` |
 | `mention` | `mention_volume`(30, 5~100), `mention_system`(켜짐) | `module/MentionModule.java`. 믹스인 없음 (Fabric `ClientReceiveMessageEvents`, `ClientSendMessageEvents`) |
 
