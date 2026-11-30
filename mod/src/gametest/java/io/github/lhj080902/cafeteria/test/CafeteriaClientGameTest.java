@@ -1381,7 +1381,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int[] cpsMoved = position(context, Modules.CPS);
 		context.clickScreenButton("cafeteria.hud_edit.reset_selected");
 		int[] fpsReset = position(context, Modules.FPS);
-		check(fpsReset[0] == start[0] && fpsReset[1] == start[1], "선택 위치 초기화 후 FPS 가 원래 자리가 아닙니다: " + fpsReset[0] + ", " + fpsReset[1]);
+		// 크기(1.2배)가 그대로라 기본 위치의 좌표도 처음(start)과 다를 수 있다. 다시 초기화해도 그 자리인지로 확인한다.
+		context.runOnClient(minecraft -> Modules.FPS.resetPosition());
+		check(java.util.Arrays.equals(position(context, Modules.FPS), fpsReset), "선택 위치 초기화 후 FPS 가 기본 위치가 아닙니다: " + fpsReset[0] + ", " + fpsReset[1]);
+		check(fpsReset[0] != 150 || fpsReset[1] != 60, "선택 위치 초기화를 눌렀는데 FPS 가 그대로입니다");
 		check(java.util.Arrays.equals(position(context, Modules.CPS), cpsMoved), "선택하지 않은 CPS 까지 초기화됐습니다");
 		check(near(Modules.FPS.scale.get(), 1.2), "위치 초기화가 크기까지 바꿨습니다: " + Modules.FPS.scale.get());
 		context.runOnClient(minecraft -> {
