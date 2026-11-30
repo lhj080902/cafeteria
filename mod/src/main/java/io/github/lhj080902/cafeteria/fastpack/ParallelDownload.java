@@ -81,7 +81,7 @@ public final class ParallelDownload {
 			String protocol = url.getProtocol().toLowerCase(Locale.ROOT);
 
 			if (!protocol.equals("http") && !protocol.equals("https")) {
-				CafeteriaClient.LOGGER.info("[FastPack] http(s) 주소가 아니라 바닐라로 받습니다: {}", url);
+				CafeteriaClient.LOGGER.info("[FastPack] http(s) 주소가 아니라({}) 바닐라로 받습니다", protocol);
 				return null;
 			}
 
@@ -110,7 +110,8 @@ public final class ParallelDownload {
 
 			return download(saveDir, probe, headers, hashFunction, requestedHash, proxy, progress);
 		} catch (Throwable t) {
-			CafeteriaClient.LOGGER.warn("[FastPack] 나눠 받기 실패, 바닐라 방식으로 받습니다: {}", t.toString());
+			// 오류 글에 받으려던 주소가 통째로 들어 있을 수 있어서 호스트만 남긴다.
+			CafeteriaClient.LOGGER.warn("[FastPack] 나눠 받기 실패, 바닐라 방식으로 받습니다: {}", FastPack.safeText(t));
 			return null;
 		}
 	}
@@ -149,7 +150,7 @@ public final class ParallelDownload {
 		long total = probe.total;
 		int segments = (int) ((total + SEGMENT - 1) / SEGMENT);
 		int threads = Math.min(CONNECTIONS, segments);
-		CafeteriaClient.LOGGER.info("[FastPack] {} 를 {} 개 연결로 나눠 받습니다 ({} MB)", probe.url, threads, total / (1024 * 1024));
+		CafeteriaClient.LOGGER.info("[FastPack] {} 에서 {} 개 연결로 나눠 받습니다 ({} MB)", FastPack.host(probe.url), threads, total / (1024 * 1024));
 		long startedAt = System.nanoTime();
 
 		Files.createDirectories(saveDir);

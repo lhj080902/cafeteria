@@ -11,6 +11,9 @@ import java.util.Optional;
 
 /** 컨테이너 미리보기. Shift 를 누른 채 셜커 상자처럼 내용물이 든 아이템에 커서를 올리면 툴팁에 내용물을 격자로 보여 준다. */
 public class ContainerPreviewModule extends Module {
+	/** replacesText 가 지금 아이템에 툴팁 그림을 묻고 있다. 렌더 스레드에서만 읽고 쓴다. */
+	private boolean askingImage;
+
 	public ContainerPreviewModule() {
 		super("container_preview", true);
 	}
@@ -49,8 +52,23 @@ public class ContainerPreviewModule extends Module {
 		return ContainerPreviewTooltip.of(contents);
 	}
 
-	/** 격자가 내용물을 보여 주는 동안에는 같은 내용을 적은 셜커 상자의 글자 줄을 숨긴다. 판단은 preview 한 곳에서만 한다. */
+	/**
+	 * 툴팁이 실제로 내용물 격자를 보여 주는 동안에만, 같은 내용을 적은 셜커 상자의 글자 줄을 숨긴다.
+	 * 격자를 만들 수 있어도 툴팁의 그림은 다른 것일 수 있다 (바닐라 꾸러미, 다른 모드가 준 그림, 격자를 넣는 쪽이 다른 모드와 겹쳐 빠진 경우).
+	 * 그때 글자 줄까지 숨기면 내용물이 어디에도 보이지 않으므로, 아이템에 툴팁 그림을 직접 물어서 그것이 이 모듈의 격자일 때만 숨긴다.
+	 * 렌더 스레드가 아니면(검색 색인) 묻지 않고 글자 줄을 둔다. 그림을 묻는 도중에 다시 불려도(그림을 정하면서 글자 줄을 만드는 모드) 글자 줄을 둔다.
+	 */
 	public boolean replacesText(ItemStack stack) {
-		return preview(stack).isPresent();
+		if (!isEnabled() || !RenderSystem.isOnRenderThread() || askingImage) {
+			return false;
+		}
+
+		askingImage = true;
+
+		try {
+			return stack.getTooltipImage().orElse(null) instanceof ContainerPreviewTooltip;
+		} finally {
+			askingImage = false;
+		}
 	}
 }

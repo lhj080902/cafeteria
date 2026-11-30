@@ -97,6 +97,7 @@ public final class RunningMarker {
 		}
 	}
 
+	/** 표지 파일을 쓰거나 지우지 못했다는 경고를 로그에 남긴다. 게임이 켜져 있는 동안 한 번만 남긴다. */
 	private static void warn(Exception e) {
 		if (!warned) {
 			warned = true;

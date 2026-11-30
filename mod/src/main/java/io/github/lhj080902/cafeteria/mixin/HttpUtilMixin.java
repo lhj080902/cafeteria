@@ -33,12 +33,13 @@ public abstract class HttpUtilMixin {
 			return;
 		}
 
+		// 로그에는 주소의 호스트만 남긴다 (FastPack.host).
 		if (!FastPack.parallel()) {
-			FastPack.log("나눠 받기가 꺼져 있어 바닐라로 받습니다: " + url);
+			FastPack.log("나눠 받기가 꺼져 있어 바닐라로 받습니다: " + FastPack.host(url));
 			return;
 		}
 
-		FastPack.log("리소스팩 다운로드 가로채기 동작: " + url);
+		FastPack.log("리소스팩 다운로드 가로채기 동작: " + FastPack.host(url));
 		Path result = ParallelDownload.tryDownload(saveDir, url, headers, hashFunction, requestedHash, maxSize, proxy, new ParallelDownload.Progress() {
 			@Override
 			public void requestStart() {

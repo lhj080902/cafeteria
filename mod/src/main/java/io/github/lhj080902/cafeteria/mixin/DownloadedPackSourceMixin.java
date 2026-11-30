@@ -5,6 +5,7 @@ import io.github.lhj080902.cafeteria.fastpack.FastPackServer;
 import io.github.lhj080902.cafeteria.fastpack.FastPackState;
 import io.github.lhj080902.cafeteria.fastpack.PackKeeper;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.resources.server.DownloadedPackSource;
 import net.minecraft.client.resources.server.PackReloadConfig;
 import net.minecraft.client.resources.server.ServerPackManager;
@@ -77,6 +78,9 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	/** 그 적용이 성공하면 올라간 팩을 "마지막 서버 팩"으로 적어 둘지. */
 	@Unique
 	private boolean cafeteria$saveApplied;
+	/** 남겨 둔 팩을 뺐는데 그것을 반영할 리소스 다시 읽기는 아직 시작하지 않았다 (틱의 끝에서 시작한다: reloadIfDeferred). 게임 스레드에서만 읽고 쓴다. */
+	@Unique
+	private boolean cafeteria$reloadDeferred;
 
 	@Shadow
 	private static RepositorySource configureSource(List<Pack> packs) {
@@ -174,6 +178,8 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 			cafeteria$loaded = want;
 			cafeteria$applying = true;
 			cafeteria$saveApplied = false;
+			// 바닐라가 지금 다시 읽으므로 미뤄 둔 것은 따로 할 필요가 없다 (아래 3 도 같다).
+			cafeteria$reloadDeferred = false;
 			return;
 		}
 
@@ -200,6 +206,7 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		cafeteria$loaded = want;
 		cafeteria$applying = true;
 		cafeteria$saveApplied = true;
+		cafeteria$reloadDeferred = false;
 	}
 
 	/** 리소스를 다시 읽지 않고, 바닐라가 적용을 끝냈을 때와 똑같이 성공 처리한다. */
@@ -334,8 +341,12 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	}
 
 	/**
-	 * 서버 리소스팩을 받겠느냐는 물음에 "아니요"를 골랐다: 남겨 둔 팩도 내린다 (기록도 지워져 게임을 다시 켜도 돌아오지 않는다).
+	 * 서버 리소스팩을 받겠느냐는 물음에 "아니요"(필수 팩이면 "연결 끊기")를 골랐다: 남겨 둔 팩도 내린다 (기록도 지워져 게임을 다시 켜도 돌아오지 않는다).
 	 * 물음 화면의 버튼에서만 불리므로 게임 스레드다. 접속할 때의 거절은 바닐라가 이 메서드를 거치지 않으므로 위에서 따로 본다.
+	 *
+	 * <p>리소스는 여기서 다시 읽지 않고 틱의 끝으로 미룬다 (reloadIfDeferred). 필수 팩이면 바닐라가 이 메서드 바로 다음에 접속을 끊는데,
+	 * 월드에 들어와 있을 때는 다음 틱이 그것을 처리하면서 게임 스레드에 밀려 있는 작업을 모두 버린다. 다시 읽기는 준비 단계마다 게임 스레드에 작업을 맡기므로,
+	 * 그 가운데 하나라도 같이 버려지면 로딩 화면이 끝나지 않는다.
 	 */
 	@Inject(method = "rejectServerPacks", at = @At("HEAD"), require = 0)
 	private void cafeteria$onRejectPacks(CallbackInfo ci) {
@@ -344,17 +355,31 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		}
 
 		FastPack.log("서버 리소스팩을 받지 않기로 해서 남겨 둔 리소스팩을 정리합니다");
-		cafeteria$dropKept();
+		cafeteria$forgetKept();
+		cafeteria$reloadDeferred = true;
 	}
 
-	/** 싱글 월드(월드에 리소스팩이 들어 있는 경우)에 들어갈 때: 남겨 둔 서버 팩을 정리한다. */
+	/**
+	 * 리소스팩이 든 싱글 월드(월드 폴더의 resources.zip)에 들어갈 때: 남겨 둔 서버 팩을 잊는다. 리소스는 여기서 다시 읽지 않는다.
+	 * 바닐라가 이어서 월드의 팩을 올리느라 다시 읽고(그 팩이 깨져 있어도 팩 없이 다시 읽는다), 남겨 둔 서버 팩은 그때 같이 내려간다.
+	 * 여기서 따로 다시 읽기 시작하면 바닐라의 다시 읽기가 그 뒤로 밀리는데, 밀린 다시 읽기는 월드를 여는 동안에 시작되면 끝나지 못해서 게임이 멈춘다
+	 * (월드를 여는 반복문은 게임 스레드에 맡겨진 작업을 돌리지 않는다). 틱의 끝으로 미루지도 않는다: 그것도 바닐라의 다시 읽기보다 먼저 시작될 수 있다.
+	 */
 	@Inject(method = "configureForLocalWorld", at = @At("HEAD"), require = 0)
 	private void cafeteria$onLocalWorld(CallbackInfo ci) {
 		if (FastPack.standalonePresent()) {
 			return;
 		}
 
-		this.cafeteria$enterLocalWorld();
+		cafeteria$leaving = false;
+		cafeteria$current = null;
+
+		if (!cafeteria$kept) {
+			return;
+		}
+
+		FastPack.log("리소스팩이 든 싱글 월드라서 남겨 둔 리소스팩을 정리합니다 (월드의 팩을 올릴 때 같이 내려갑니다)");
+		cafeteria$forgetKept();
 	}
 
 	/**
@@ -381,12 +406,48 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	/** 남겨 둔 팩을 내리고 리소스를 다시 읽는다. 게임 스레드에서만 부른다. 다시 읽기가 끝나면 완료되는 작업을 돌려준다. */
 	@Unique
 	private CompletableFuture<Void> cafeteria$dropKept() {
+		cafeteria$forgetKept();
+		return this.minecraft.reloadResourcePacks();
+	}
+
+	/**
+	 * 남겨 둔 팩을 잊는다: 기록을 지우고 다음에 읽을 팩 목록에서 뺀다. 리소스는 다시 읽지 않으므로 다음 다시 읽기까지는 화면에 그 팩이 그대로 보인다.
+	 * 게임 스레드에서만 부른다.
+	 */
+	@Unique
+	private void cafeteria$forgetKept() {
 		cafeteria$kept = false;
 		cafeteria$keptFor = null;
 		cafeteria$loaded = List.of();
 		FastPackState.clear();
 		this.packSource = configureSource(List.of());
-		return this.minecraft.reloadResourcePacks();
+	}
+
+	/**
+	 * 틱의 끝에서 불린다 (CafeteriaClient.tick). 미뤄 둔 리소스 다시 읽기가 있으면 시작한다.
+	 * 틱의 끝이면 그 틱이 접속 끊김을 처리하면서 게임 스레드에 밀려 있던 작업을 버리는 일이 이미 끝났으므로, 여기서 시작한 다시 읽기는 그것에 휩쓸리지 않는다.
+	 */
+	@Override
+	public void cafeteria$reloadIfDeferred() {
+		if (FastPack.standalonePresent() || !cafeteria$reloadDeferred) {
+			return;
+		}
+
+		// 다른 다시 읽기가 돌고 있으면 그것이 끝난 다음 틱에 한다. 지금 부르면 바닐라가 우리 것을 그 뒤로 밀어 두는데,
+		// 밀린 다시 읽기는 아무 프레임에서나 시작돼서, 월드를 여는 도중이면 끝나지 못한다. 틱의 끝에서 직접 시작해야 평소의 게임 루프 안에서 돈다.
+		if (this.minecraft.getOverlay() != null) {
+			return;
+		}
+
+		// 접속이 끊겼는데 아직 처리되지 않았으면 (이번 틱이 게임 진행을 건너뛴 경우) 처리될 때까지 기다린다. 그 처리가 밀려 있는 작업을 버린다.
+		ClientPacketListener listener = this.minecraft.getConnection();
+
+		if (listener != null && !listener.getConnection().isConnected()) {
+			return;
+		}
+
+		cafeteria$reloadDeferred = false;
+		this.minecraft.reloadResourcePacks();
 	}
 
 	@Override

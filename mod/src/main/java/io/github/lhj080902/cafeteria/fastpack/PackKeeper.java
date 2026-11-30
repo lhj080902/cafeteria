@@ -15,4 +15,7 @@ public interface PackKeeper {
 
 	/** 싱글 월드에 들어가기 직전에 부른다. 남겨 둔 팩을 정리하느라 리소스를 다시 읽기 시작했으면 그 작업, 정리할 것이 없었으면 null. */
 	CompletableFuture<Void> cafeteria$enterLocalWorld();
+
+	/** 틱마다 그 끝에서 부른다. 남겨 둔 팩을 뺀 뒤로 미뤄 둔 리소스 다시 읽기가 있고 지금 시작해도 되면 시작한다. 게임 스레드에서만 부른다. */
+	void cafeteria$reloadIfDeferred();
 }

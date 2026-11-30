@@ -8,10 +8,12 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
+import java.net.URL;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * 내장 FastPack 이 지금 동작해도 되는지(잠금, 모듈과 세부 스위치)와 알림, 남겨 둔 팩을 다루는 쪽과의 연결.
@@ -25,6 +27,8 @@ public final class FastPack {
 	private static final boolean STANDALONE_PRESENT = FabricLoader.getInstance().isModLoaded("fastpack");
 	private static final int MAX_NOTICES = 20;
 	private static final long NOTICE_LIFETIME_NANOS = 3L * 60L * 1_000_000_000L;
+	/** 글 속의 주소 하나: 1번 묶음은 종류(http 등), 2번 묶음은 호스트. 계정 정보, 포트, 경로, 쿼리는 묶음 밖이다 (safeText). */
+	private static final Pattern URL_IN_TEXT = Pattern.compile("([A-Za-z][A-Za-z0-9+.-]*)://(?:[^\\s/?#@]*@)?(\\[[^\\]\\s]*]|[^\\s/?#:]*)\\S*");
 
 	/** 채팅으로 보여 줄 알림과 그것이 생긴 시각(System.nanoTime). */
 	private record Notice(Component message, long createdAt) {
@@ -75,6 +79,20 @@ public final class FastPack {
 
 	public static void log(String message) {
 		CafeteriaClient.LOGGER.info("[FastPack] {}", message);
+	}
+
+	/**
+	 * 로그에 남길 팩 주소: 호스트만. 경로와 쿼리에는 플레이어마다 다른 서명이 들어 있을 수 있고, 로그는 도움을 구할 때 그대로 붙여 넣는 파일이다.
+	 * 바닐라도 받기에 실패했을 때가 아니면 주소를 남기지 않는다.
+	 */
+	public static String host(URL url) {
+		String host = url.getHost();
+		return host == null || host.isEmpty() ? "?" : host;
+	}
+
+	/** 로그에 남길 오류 글: 오류의 종류와 내용. 내용에 들어 있는 주소는 호스트만 남긴다 (자바의 오류 글에는 받으려던 주소가 통째로 들어가곤 한다). */
+	public static String safeText(Throwable error) {
+		return URL_IN_TEXT.matcher(String.valueOf(error)).replaceAll("$2");
 	}
 
 	/**
@@ -156,6 +174,15 @@ public final class FastPack {
 	public static boolean dropKeptNow() {
 		PackKeeper keeper = FastPack.keeper;
 		return keeper != null && keeper.cafeteria$dropKeptNow();
+	}
+
+	/** 틱마다 그 끝에서 부른다. 미뤄 둔 리소스 다시 읽기가 있으면 시작한다. 잠겨 있으면 연결된 쪽이 없어서 아무것도 하지 않는다. */
+	public static void reloadIfDeferred() {
+		PackKeeper keeper = FastPack.keeper;
+
+		if (keeper != null) {
+			keeper.cafeteria$reloadIfDeferred();
+		}
 	}
 
 	/** 지금 읽혀 있는 팩과 선택된 팩이 순서까지 같은지. */

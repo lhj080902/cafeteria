@@ -8,15 +8,18 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionModel;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.PackRepository;
@@ -31,10 +34,15 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Properties;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * 서버 리소스팩 테스트 (선택 실행).
@@ -80,6 +88,8 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static final String MARKER_VALUE = "CAFETERIA PACK TEST";
 	/** 내용이 바뀐 팩이 같은 번역을 바꿔 놓는 값. 처음 팩과 달라서 어느 팩이 적용돼 있는지 가려낼 수 있다. */
 	private static final String CHANGED_MARKER_VALUE = "CAFETERIA PACK TEST 2";
+	/** 싱글 월드의 폴더에 넣는 팩(resources.zip)이 같은 번역을 바꿔 놓는 값. */
+	private static final String WORLD_MARKER_VALUE = "CAFETERIA WORLD PACK TEST";
 	/**
 	 * 테스트 서버가 보내는 팩의 id. 팩이 달라져도 같은 id 를 쓴다 (서버가 주소와 id 는 그대로 두고 팩 내용만 바꾼 상황).
 	 * 정해 주지 않으면 서버가 팩 주소에서 id 를 만들면서 켤 때마다 경고를 남기고, 받은 팩의 저장 경로(downloads/팩 id/해시)가 팩 주소에 묶인다.
@@ -102,6 +112,8 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static final String SERVER_WINS = "서버 팩";
 	private static final String MINE_WINS = "내 팩";
 	private static final int TIMEOUT_TICKS = 20 * 180;
+	/** 멈춤을 가려내는 기다림(waitOrFail)의 제한. 리소스를 한 번 다시 읽는 데는 몇 초면 된다. */
+	private static final int STUCK_TIMEOUT_TICKS = 20 * 60;
 	private static final int ROUNDS = 3;
 
 	/** 무엇을 단정할지. 게임을 켰을 때의 상태로 한 번 정한다. */
@@ -228,12 +240,19 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		// 3) 싱글 월드에 들어간다. 서버 리소스팩이 싱글 월드까지 따라오면 안 된다.
 		int before = reloads.get();
 		long started = System.nanoTime();
+		TestWorldSave save;
 
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
+			save = world.getWorldSave();
 			context.waitTicks(5);
 			context.waitFor(minecraft -> minecraft.getOverlay() == null, TIMEOUT_TICKS);
 			context.waitTicks(20);
 			finishStep(context, "싱글 월드 진입", reloads, before, started, Expected.appliedOnly(false));
+		}
+
+		// 4) 같은 월드에 리소스팩을 넣고(resources.zip), 서버 팩을 남겨 둔 채로 다시 연다.
+		if (mode == Mode.BUILT_IN) {
+			worldWithBundledPack(context, save, packUrl, packSha1, reloads);
 		}
 
 		CafeteriaClient.LOGGER.info("PACKTEST 완료");
@@ -612,14 +631,18 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 
 	/**
 	 * 테스트 서버의 설정. 포트를 시스템 속성으로 줬으면 거기에 portOffset 을 더한 포트를 쓴다 (0 이면 같은 서버, 1 이면 다른 서버).
-	 * required 가 true 면 팩을 받지 않는 접속을 서버가 끊는다.
+	 * required 가 true 면 팩을 받지 않는 접속을 서버가 끊는다. packUrl 이 null 이면 리소스팩 설정을 넣지 않는다.
 	 */
 	private static Properties serverProperties(String packUrl, String packSha1, boolean required, int portOffset) {
 		Properties properties = new Properties();
-		properties.setProperty("resource-pack", packUrl);
-		properties.setProperty("resource-pack-sha1", packSha1);
-		properties.setProperty("resource-pack-id", PACK_ID);
-		properties.setProperty("require-resource-pack", String.valueOf(required));
+
+		// packUrl 이 null 이면 리소스팩을 보내지 않는 서버다.
+		if (packUrl != null) {
+			properties.setProperty("resource-pack", packUrl);
+			properties.setProperty("resource-pack-sha1", packSha1);
+			properties.setProperty("resource-pack-id", PACK_ID);
+			properties.setProperty("require-resource-pack", String.valueOf(required));
+		}
 
 		if (System.getProperty(PORT_PROPERTY) != null) {
 			properties.setProperty("server-port", String.valueOf(Integer.parseInt(System.getProperty(PORT_PROPERTY)) + portOffset));
@@ -632,10 +655,17 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	 * 거절: 팩을 남겨 둔 서버의 리소스팩을 사용자가 받지 않기로 하면, 남겨 둔 팩도 내려가고 기록도 지워져야 한다 (바닐라라면 팩이 없는 상태다).
 	 * 서버 목록에서 "사용 안 함"으로 해 둔 경우와, 받겠느냐는 물음에 "아니요"를 고른 경우를 따로 본다. 어느 쪽이든 다시 허용하면 팩이 새로 올라가고 기록도 다시 생긴다.
 	 * 팩이 필수인 서버는 거절하면 들어갈 수 없으므로, 같은 주소에 팩이 필수가 아닌 서버를 띄워서 본다.
+	 * 그보다 먼저, 월드에 들어와 있는 동안 서버가 필수 팩을 보내서 물음에서 "연결 끊기"를 고르는 경우를 본다 (requiredPackDeclinedInWorld).
 	 */
 	private static void declinedPacks(ClientGameTestContext context, String packUrl, String packSha1, AtomicInteger reloads) {
+		requiredPackDeclinedInWorld(context, packUrl, packSha1, reloads);
+
 		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, false, 0))) {
 			int port = server.computeOnServer(MinecraftServer::getPort);
+
+			// 위에서 내려간 팩을 다시 올려서, 아래 단계들이 지금까지처럼 팩을 남겨 둔 상태에서 시작하게 한다.
+			visit(context, port, "거절(필수 팩 끊기) 뒤 다시 허용", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
+			requireRecord("거절(필수 팩 끊기) 뒤 다시 허용", true);
 
 			// 남겨 둔 팩을 내리느라 한 번 다시 읽는다. 서버가 보내는 팩은 받지 않으므로 그 뒤로는 다시 읽지 않는다.
 			step(context, "거절(사용 안 함): 접속", reloads, () -> join(context, port, ServerData.ServerPackStatus.DISABLED), Expected.exactly(1, false));
@@ -649,6 +679,166 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			step(context, "거절(물음에 아니요): 나가기", reloads, () -> leave(context), Expected.exactly(0, false));
 			visit(context, port, "거절(물음에 아니요) 뒤 다시 허용", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
 			requireRecord("거절(물음에 아니요) 뒤 다시 허용", true);
+		}
+	}
+
+	/**
+	 * 필수 팩 끊기: 팩을 남겨 둔 서버에 들어와 있는데 서버가 필수 팩을 보내고(플러그인이 접속 뒤에 보내는 경우), 사용자가 물음에서 "연결 끊기"를 고른다.
+	 * 바닐라는 거절을 처리한 바로 다음에 접속을 끊고, 다음 틱이 그것을 처리하면서 게임 스레드에 밀려 있던 작업을 모두 버린다.
+	 * 남겨 둔 팩을 내리는 다시 읽기를 거절한 그 자리에서 시작하면 그 작업들이 같이 버려져서 로딩 화면이 끝나지 않을 수 있다.
+	 * 그래서 그 자리에서는 시작하지 않고(declineRequiredPack 이 단정한다), 접속 끊김 처리가 끝난 틱의 끝에서 한 번 다시 읽어야 한다.
+	 * 리소스팩을 보내지 않는 서버를 같은 주소에 띄워서 남겨 둔 팩이 그대로인 채로 월드에 들어간 다음, 서버 쪽에서 팩을 보낸다
+	 * (서버 설정에 적은 팩은 월드에 들어가기 전에 오는데, 그때의 접속 끊김 처리는 작업을 버리지 않는다).
+	 */
+	private static void requiredPackDeclinedInWorld(ClientGameTestContext context, String packUrl, String packSha1, AtomicInteger reloads) {
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(null, null, false, 0))) {
+			int port = server.computeOnServer(MinecraftServer::getPort);
+
+			// 서버가 팩을 보내지 않으므로 물음 없이 들어가고, 남겨 둔 팩도 그대로다.
+			step(context, "거절(필수 팩 끊기): 접속", reloads, () -> {
+				startJoining(context, port, ServerData.ServerPackStatus.PROMPT);
+				waitUntilJoined(context);
+			}, Expected.exactly(0, true));
+			requireRecord("거절(필수 팩 끊기): 접속", true);
+			// 남겨 둔 팩을 내리느라 한 번 다시 읽는다. 기록도 지워져서 게임을 다시 켜도 그 팩이 돌아오지 않는다.
+			step(context, "거절(필수 팩 끊기): 끊기", reloads, () -> declineRequiredPack(context, server, packUrl, packSha1), Expected.exactly(1, false));
+			requireRecord("거절(필수 팩 끊기): 끊기", false);
+			context.setScreen(TitleScreen::new);
+		}
+	}
+
+	/** 서버가 필수 팩을 보내게 하고, 받겠느냐는 물음에서 "연결 끊기"를 누른 다음, 접속이 끊기고 리소스 다시 읽기가 끝날 때까지 기다린다. */
+	private static void declineRequiredPack(ClientGameTestContext context, TestDedicatedServerContext server, String packUrl, String packSha1) {
+		String name = "거절(필수 팩 끊기): 끊기";
+		server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().forEach(player -> player.connection.send(
+			new ClientboundResourcePackPushPacket(UUID.fromString(PACK_ID), packUrl, packSha1, true, Optional.empty()))));
+		waitOrFail(context, name, "서버 리소스팩을 받겠느냐는 물음", minecraft -> minecraft.screen instanceof ConfirmScreen);
+		context.clickScreenButton("menu.disconnect");
+
+		// 실제 게임에서 클릭은 프레임 끝의 입력 처리에서 일어나고, 다음 프레임이 밀려 있는 작업을 다 돌린 다음에 틱이 온다.
+		// 테스트의 작업은 그 사이(밀린 작업을 돌린 뒤, 틱 바로 앞)에 끼어들기 때문에, 클릭 뒤에 밀린 작업을 직접 돌려서 같은 순서로 만든다.
+		// 그러지 않으면 바닐라가 클릭에서 예약한 서버 팩 관리 작업이 틱의 접속 끊김 처리에 버려지고, 그 뒤로는 서버 팩을 받지 못한다 (실제 게임에는 없는 순서다).
+		boolean reloadedAtOnce = context.computeOnClient(minecraft -> {
+			if (minecraft.getOverlay() != null) {
+				return true;
+			}
+
+			minecraft.managedBlock(() -> minecraft.getPendingTasksCount() == 0);
+			return false;
+		});
+
+		if (reloadedAtOnce) {
+			throw new AssertionError(name + ": \"연결 끊기\"를 누른 그 자리에서 리소스를 다시 읽기 시작했습니다. 바로 뒤의 접속 끊김 처리가 다시 읽기의 작업을 버릴 수 있습니다");
+		}
+
+		waitOrFail(context, name, "접속 끊김 화면", minecraft -> minecraft.screen instanceof DisconnectedScreen && minecraft.level == null);
+		context.waitTicks(5);
+		waitOrFail(context, name, "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.getOverlay() == null);
+		context.waitTicks(20);
+	}
+
+	/**
+	 * 조건이 맞을 때까지 기다린다. 시간 안에 맞지 않으면 어느 단계에서 무엇을 기다리다 멈췄는지를 로그에 남기고 실패한다.
+	 * 리소스 다시 읽기가 끝나지 못하는 종류의 문제는 기다리다 멈춘 모습으로 나타나므로, 로그만 보고도 어디였는지 알 수 있어야 한다.
+	 */
+	private static void waitOrFail(ClientGameTestContext context, String name, String waitingFor, Predicate<Minecraft> condition) {
+		try {
+			context.waitFor(condition, STUCK_TIMEOUT_TICKS);
+		} catch (AssertionError e) {
+			CafeteriaClient.LOGGER.error("PACKTEST 실패: {} | 기다린 것: {} | {}틱 안에 오지 않았습니다", name, waitingFor, STUCK_TIMEOUT_TICKS);
+			throw new AssertionError(name + ": 기다린 것(" + waitingFor + ")이 " + STUCK_TIMEOUT_TICKS + "틱 안에 오지 않았습니다", e);
+		}
+	}
+
+	/**
+	 * 리소스팩이 든 싱글 월드(월드 폴더의 resources.zip)를 서버 팩을 남겨 둔 채로 연다.
+	 * 바닐라는 월드를 열기 전에 월드의 팩을 올리느라 리소스를 한 번 다시 읽는다. 남겨 둔 서버 팩은 그 한 번에 같이 내려가야 한다.
+	 * 남겨 둔 팩을 내리느라 따로 다시 읽기 시작하면 바닐라의 다시 읽기가 그 뒤로 밀리고, 밀린 다시 읽기는 월드를 여는 동안에 시작되면 끝나지 못해서 게임이 멈춘다
+	 * (멈추지 않더라도 두 번 다시 읽는다). 그래서 월드에 들어가기까지 다시 읽은 횟수가 정확히 한 번인지를 본다.
+	 * 끝나면 월드에 넣은 팩을 지운다.
+	 */
+	private static void worldWithBundledPack(ClientGameTestContext context, TestWorldSave save, String packUrl, String packSha1, AtomicInteger reloads) {
+		Path worldPack = save.getSaveDirectory().resolve("resources.zip");
+
+		try {
+			writeWorldPack(worldPack);
+		} catch (IOException e) {
+			throw new AssertionError("월드에 넣을 리소스팩을 만들 수 없습니다: " + worldPack, e);
+		}
+
+		try {
+			// 앞 단계의 싱글 월드가 남겨 둔 팩을 정리했으므로, 서버에 한 번 드나들어 다시 남겨 둔다.
+			try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, true, 0))) {
+				int port = server.computeOnServer(MinecraftServer::getPort);
+
+				visit(context, port, "월드 팩: 서버 팩 남기기", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
+				requireRecord("월드 팩: 서버 팩 남기기", true);
+			}
+
+			int before = reloads.get();
+			long started = System.nanoTime();
+			TestSingleplayerContext world = openWorld(context, save, "월드 팩: 진입");
+			waitOrFail(context, "월드 팩: 진입", "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.getOverlay() == null);
+			context.waitTicks(20);
+			// 뒤로 밀린 다시 읽기가 있었다면 월드에 들어온 뒤에 시작한다. 그것까지 세도록 한 번 더 기다린다.
+			waitOrFail(context, "월드 팩: 진입", "밀려 있던 리소스 다시 읽기의 끝", minecraft -> minecraft.getOverlay() == null);
+			context.waitTicks(5);
+			finishStep(context, "월드 팩: 진입", reloads, before, started, Expected.exactly(1, false));
+			requireWorldPack(context, "월드 팩: 진입", true);
+			requireRecord("월드 팩: 진입", false);
+
+			// 월드에서 나오면 바닐라가 월드의 팩을 내리느라 한 번 다시 읽는다. 어느 서버의 것도 아닌 팩이라 남겨 두지 않는다.
+			before = reloads.get();
+			started = System.nanoTime();
+			world.close();
+			context.waitTicks(5);
+			waitOrFail(context, "월드 팩: 나가기", "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.getOverlay() == null);
+			context.waitTicks(20);
+			finishStep(context, "월드 팩: 나가기", reloads, before, started, Expected.exactly(1, false));
+			requireWorldPack(context, "월드 팩: 나가기", false);
+		} finally {
+			try {
+				Files.deleteIfExists(worldPack);
+			} catch (IOException ignored) {
+			}
+		}
+	}
+
+	/**
+	 * 저장해 둔 월드를 연다. 열리지 않으면 무엇이 멈췄는지를 로그에 남기고 프로세스를 끝낸다.
+	 * 게임 스레드가 월드를 여는 반복문 안에 멈춰 있으면 테스트가 실패해도 게임이 꺼지지 않아서, 그대로 두면 작업이 제한 시간까지 매달려 있게 된다.
+	 */
+	private static TestSingleplayerContext openWorld(ClientGameTestContext context, TestWorldSave save, String name) {
+		try {
+			return save.open();
+		} catch (AssertionError e) {
+			CafeteriaClient.LOGGER.error("PACKTEST 실패: {} | 월드가 시간 안에 열리지 않았습니다. 게임이 월드를 여는 도중에 멈춘 것으로 보고 프로세스를 끝냅니다", name, e);
+			System.out.flush();
+			System.err.flush();
+			Runtime.getRuntime().halt(1);
+			throw e;
+		}
+	}
+
+	/** 월드 폴더에 넣을 작은 리소스팩(zip)을 만든다. 서버 팩과 같은 번역을 다른 글로 바꿔 놓아서, 적용돼 있는지를 그 글로 가려낸다. */
+	private static void writeWorldPack(Path file) throws IOException {
+		try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(file))) {
+			zip.putNextEntry(new ZipEntry("pack.mcmeta"));
+			zip.write("{\"pack\":{\"pack_format\":46,\"description\":\"Cafeteria world pack test\"}}".getBytes(StandardCharsets.UTF_8));
+			zip.closeEntry();
+			zip.putNextEntry(new ZipEntry("assets/minecraft/lang/en_us.json"));
+			zip.write(("{\"" + MARKER_KEY + "\":\"" + WORLD_MARKER_VALUE + "\"}").getBytes(StandardCharsets.UTF_8));
+			zip.closeEntry();
+		}
+	}
+
+	/** 월드에 든 팩이 적용돼 있는지를 기록하고 단정한다. finishStep 이 보는 것은 서버 팩이다. */
+	private static void requireWorldPack(ClientGameTestContext context, String name, boolean expected) {
+		boolean applied = context.computeOnClient(minecraft -> WORLD_MARKER_VALUE.equals(I18n.get(MARKER_KEY)));
+		CafeteriaClient.LOGGER.info("PACKTEST {} | 월드 팩 적용됨={} | 기대: {}", name, applied, expected ? "적용됨" : "적용 안 됨");
+
+		if (applied != expected) {
+			throw new AssertionError(name + ": 월드에 든 리소스팩의 적용 여부가 기대와 다릅니다 (기대 " + (expected ? "적용됨" : "적용 안 됨") + ", 실제 " + (applied ? "적용됨" : "적용 안 됨") + ")");
 		}
 	}
 
@@ -807,18 +997,35 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	 * PROMPT 면 서버가 팩을 보낼 때 받겠느냐는 물음이 뜬다. 거기서 "아니요"를 고른다.
 	 */
 	private static void join(ClientGameTestContext context, int port, ServerData.ServerPackStatus status) {
+		startJoining(context, port, status);
+
+		if (status == ServerData.ServerPackStatus.PROMPT) {
+			context.waitFor(minecraft -> minecraft.screen instanceof ConfirmScreen, TIMEOUT_TICKS);
+			boolean reloading = context.computeOnClient(minecraft -> minecraft.getOverlay() != null);
+			context.clickScreenButton("gui.no");
+
+			// 거절한 그 자리에서 리소스를 다시 읽기 시작하면 안 된다 (남겨 둔 팩을 내리는 다시 읽기는 틱의 끝에서 시작한다).
+			// 필수 팩이었다면 바닐라가 바로 뒤에 접속을 끊고, 그 처리가 다시 읽기의 작업을 버릴 수 있다. 같은 틱 안이라 클릭 직후의 상태를 그대로 본다.
+			if (!reloading && context.computeOnClient(minecraft -> minecraft.getOverlay() != null)) {
+				throw new AssertionError("서버 리소스팩을 받겠느냐는 물음에 \"아니요\"를 누른 그 자리에서 리소스를 다시 읽기 시작했습니다");
+			}
+		}
+
+		waitUntilJoined(context);
+	}
+
+	/** 서버 항목의 "서버 리소스팩" 설정을 status 로 두고 접속을 시작한다. */
+	private static void startJoining(ClientGameTestContext context, int port, ServerData.ServerPackStatus status) {
 		String address = "localhost:" + port;
 		context.runOnClient(minecraft -> {
 			ServerData server = new ServerData("Cafeteria pack test", address, ServerData.Type.OTHER);
 			server.setResourcePackStatus(status);
 			ConnectScreen.startConnecting(minecraft.screen, minecraft, ServerAddress.parseString(address), server, false, null);
 		});
+	}
 
-		if (status == ServerData.ServerPackStatus.PROMPT) {
-			context.waitFor(minecraft -> minecraft.screen instanceof ConfirmScreen, TIMEOUT_TICKS);
-			context.clickScreenButton("gui.no");
-		}
-
+	/** 월드에 들어가고, 그 사이에 시작된 리소스 다시 읽기가 끝날 때까지 기다린다. */
+	private static void waitUntilJoined(ClientGameTestContext context) {
 		context.waitFor(minecraft -> minecraft.level != null && minecraft.player != null && minecraft.getOverlay() == null && minecraft.screen == null, TIMEOUT_TICKS);
 		context.waitTicks(20);
 		// 리소스 다시 읽기가 잇달아 두 번 요청되면 둘째는 첫째가 끝난 다음 틱에 시작한다. 그 사이에 위 조건이 맞아 버렸을 수 있으므로 한 번 더 기다린다.

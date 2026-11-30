@@ -128,5 +128,7 @@ public class CafeteriaClient implements ClientModInitializer {
 		CombatTracker.tick(minecraft);
 		FastPack.afterStartup(minecraft);
 		FastPack.flushNotices(minecraft);
+		// 이 틱이 접속 끊김을 처리했다면 그것은 이미 끝났다 (틱의 끝). 미뤄 둔 리소스 다시 읽기는 여기서 시작해야 그 처리에 버려지지 않는다.
+		FastPack.reloadIfDeferred();
 	}
 }

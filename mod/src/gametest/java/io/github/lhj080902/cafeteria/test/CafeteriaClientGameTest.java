@@ -93,6 +93,7 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.component.SeededContainerLoot;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector4f;
@@ -2799,6 +2800,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		bundleWithContainer.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(diamonds.copy())));
 		check(context.computeOnClient(minecraft -> Modules.CONTAINER_PREVIEW.preview(bundleWithContainer).isPresent()), "컨테이너 내용물을 넣은 꾸러미가 미리보기 조건에 맞지 않아 비교할 수 없습니다");
 		check(tooltipImage(context, bundleWithContainer).orElse(null) instanceof BundleTooltip, "바닐라가 그림을 준 아이템인데 미리보기로 바뀌었습니다: " + tooltipImage(context, bundleWithContainer));
+		// 내용물 글자 줄을 숨길지는 툴팁이 실제로 보여 주는 그림으로 정한다. 그림이 미리보기가 아닌 아이템(다른 모드가 그림을 준 경우도 같다)에서
+		// 글자 줄까지 숨기면 내용물이 어디에도 보이지 않는다. 셜커 상자가 글자 줄을 넣는 그 자리를 직접 불러서 본다.
+		int[] contentLines = context.computeOnClient(minecraft -> new int[] {shulkerContentLines(bundleWithContainer), shulkerContentLines(shulker)});
+		check(contentLines[0] > 0, "툴팁 그림이 미리보기가 아닌 아이템인데 내용물 글자 줄이 숨겨졌습니다");
+		check(contentLines[1] == 0, "미리보기가 나오는 셜커 상자인데 내용물 글자 줄이 남아 있습니다: " + contentLines[1] + "줄");
 
 		// 셜커 상자가 아닌 컨테이너(상자)와, 내용물이 다시 컨테이너인 경우.
 		ContainerPreviewTooltip chest = containerPreview(context, containerItem(Items.CHEST, diamonds, 0));
@@ -2873,6 +2879,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(first >= cell * cell / 4, "미리보기 격자의 0번 칸에 아이템이 그려지지 않았습니다: " + first + "픽셀");
 		check(ninth == 0, "비어 있는 8번 칸 자리에 그림이 있습니다: " + ninth + "픽셀");
 		check(released == 0, "Shift 를 뗐는데 0번 칸 자리에 그림이 남아 있습니다: " + released + "픽셀");
+	}
+
+	/** 셜커 상자가 이 아이템의 툴팁에 넣는 내용물 글자 줄의 수. 컨테이너 미리보기가 숨기면 0 이다. 게임 스레드에서 부른다. */
+	private static int shulkerContentLines(ItemStack stack) {
+		List<Component> lines = new ArrayList<>();
+		Blocks.SHULKER_BOX.appendHoverText(stack, Item.TooltipContext.EMPTY, lines, TooltipFlag.NORMAL);
+		return lines.size();
 	}
 
 	/** slots 에 적은 칸마다 content 가 들어 있는 컨테이너 아이템을 클라이언트에서 직접 만든다. */
@@ -3553,6 +3566,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(FastPack.samePacks(List.of("a", "b"), List.of("a", "b")), "같은 팩 목록을 다르다고 봅니다");
 		check(!FastPack.samePacks(List.of("a", "b"), List.of("b", "a")), "순서가 다른 팩 목록을 같다고 봅니다");
 		check(!FastPack.samePacks(List.of("a", "b"), List.of("a")) && !FastPack.samePacks(List.of("a"), List.of("a", "b")), "길이가 다른 팩 목록을 같다고 봅니다");
+		checkFastPackLogText();
 
 		AtomicInteger reloads = countReloads(context);
 		checkFastPackDone(context, reloads);
@@ -3790,12 +3804,48 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
+	 * 로그에 남기는 팩 주소와 오류 글에는 호스트만 남아야 한다. 경로와 쿼리에는 플레이어마다 다른 서명이 들어 있을 수 있고,
+	 * 로그는 도움을 구할 때 그대로 붙여 넣는 파일이다. 자바의 오류 글에는 받으려던 주소가 통째로 들어가곤 하므로 그것도 본다.
+	 */
+	private static void checkFastPackLogText() {
+		String address = "https://player:secret@packs.example.org:8443/signed/pack.zip?token=abc123#part";
+		String host;
+
+		try {
+			host = FastPack.host(java.net.URI.create(address).toURL());
+		} catch (java.net.MalformedURLException e) {
+			throw new AssertionError(e);
+		}
+
+		check("packs.example.org".equals(host), "로그에 남길 팩 주소가 호스트가 아닙니다: " + host);
+
+		List<Throwable> errors = List.of(
+			new java.io.FileNotFoundException(address),
+			new java.io.IOException("Server returned HTTP response code: 403 for URL: " + address),
+			new java.io.IOException("redirected from " + address + " to http://[::1]:8080/other/pack.zip?token=abc123"));
+
+		for (Throwable error : errors) {
+			String text = FastPack.safeText(error);
+			check(text.contains("packs.example.org") && text.startsWith(error.getClass().getName()), "로그에 남길 오류 글에 오류의 종류나 호스트가 없습니다: " + text);
+
+			for (String secret : List.of("player", "secret", "8443", "signed", "pack.zip", "token", "abc123", "part", "8080", "other")) {
+				check(!text.contains(secret), "로그에 남길 오류 글에 팩 주소의 호스트가 아닌 부분(" + secret + ")이 남아 있습니다: " + text);
+			}
+		}
+
+		check(FastPack.safeText(errors.get(2)).contains("[::1]"), "IPv6 주소로 된 호스트가 오류 글에 남지 않았습니다: " + FastPack.safeText(errors.get(2)));
+		Throwable plain = new java.io.IOException("받은 크기가 맞지 않음 1/2");
+		check(FastPack.safeText(plain).equals(plain.toString()), "주소가 없는 오류 글이 바뀌었습니다: " + FastPack.safeText(plain));
+	}
+
+	/**
 	 * 남겨 둔 팩을 다루는 쪽(PackKeeper)과의 연결. 실제로 남겨 두는 코드 대신, 남겨 둔 팩이 있다고 답하고 정리 요청을 세는 가짜를 끼워서 본다:
-	 * 상태 줄, 정리 버튼, 그리고 "서버 재접속 때 유지"나 모듈을 끄는 순간의 정리.
+	 * 상태 줄, 정리 버튼, "서버 재접속 때 유지"나 모듈을 끄는 순간의 정리, 그리고 미뤄 둔 리소스 다시 읽기를 틱마다 묻는지.
 	 */
 	private static void checkFastPackKeeper(ClientGameTestContext context) {
 		String server = "pack.example.org";
 		AtomicInteger drops = new AtomicInteger();
+		AtomicInteger tickEnds = new AtomicInteger();
 		PackKeeper real = FastPack.keeper();
 		PackKeeper fake = new PackKeeper() {
 			@Override
@@ -3813,10 +3863,17 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			public CompletableFuture<Void> cafeteria$enterLocalWorld() {
 				return null;
 			}
+
+			@Override
+			public void cafeteria$reloadIfDeferred() {
+				tickEnds.incrementAndGet();
+			}
 		};
 		context.runOnClient(minecraft -> FastPack.setKeeper(fake));
 		context.waitTicks(3);
 		check(drops.get() == 0, "아무것도 끄지 않았는데 남겨 둔 팩을 정리했습니다: " + drops.get() + "번");
+		// 미뤄 둔 리소스 다시 읽기는 틱의 끝에서 시작하므로, 틱마다 한 번씩 물어야 한다.
+		check(tickEnds.get() >= 2 && tickEnds.get() <= 4, "3틱 동안 미뤄 둔 리소스 다시 읽기를 틱마다 한 번씩 묻지 않았습니다: " + tickEnds.get() + "번");
 		check(server.equals(FastPack.keptServer()), "남겨 둔 팩의 서버 주소가 다릅니다: " + FastPack.keptServer());
 		String status = context.computeOnClient(minecraft -> Modules.FASTPACK.status().getString());
 		check(status.contains(server), "상태 줄에 남겨 둔 팩의 서버 주소가 없습니다: " + status);
