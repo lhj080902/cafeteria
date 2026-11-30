@@ -107,8 +107,8 @@ PvP에 필요한 기능만 기본으로 넣고, 나머지는 런처에서 원하
 
 ## 사용 방법
 
-1. `Cafeteria-Setup-1.5.0.exe` 를 실행해서 설치합니다. 바탕화면과 시작 메뉴에 `Cafeteria` 바로가기가 생깁니다.
-   (설치 없이 쓰고 싶으면 `Cafeteria-1.5.0-win-x64.zip` 의 압축을 풀고 `Cafeteria.exe` 를 실행해도 됩니다.)
+1. `Cafeteria-Setup-1.6.0.exe` 를 실행해서 설치합니다. 바탕화면과 시작 메뉴에 `Cafeteria` 바로가기가 생깁니다.
+   (설치 없이 쓰고 싶으면 `Cafeteria-1.6.0-win-x64.zip` 의 압축을 풀고 `Cafeteria.exe` 를 실행해도 됩니다.)
 2. 런처를 열고 **Microsoft 계정으로 로그인**합니다. (정품 Minecraft: Java Edition 계정 필요. 로그인하지 않고 플레이를 누르면 로그인 창이 먼저 뜹니다.)
 3. **플레이**를 누르면 게임 파일을 확인하고(없으면 받고) 마인크래프트가 바로 켜집니다. 공식 Minecraft 런처는 없어도 됩니다.
    - 처음 한 번은 약 630MB 를 받습니다. 공식 런처로 1.21.4 를 해 본 PC 는 그 파일(게임 본체, 라이브러리, 에셋)을 복사해서 쓰고, Java 약 100MB 만 받습니다.
@@ -262,7 +262,7 @@ cd mod
 ./gradlew build
 ```
 
-결과물: `mod/build/libs/cafeteria-client-1.5.0+1.21.4.jar`
+결과물: `mod/build/libs/cafeteria-client-1.6.0+1.21.4.jar`
 
 실제 게임을 띄워서 모듈 동작을 확인하는 자동 테스트가 있습니다. 화면이 없는 환경(서버, CI)에서는 `xvfb-run` 으로 감쌉니다. 저장소에 `mod/` 가 바뀐 커밋을 올리면 GitHub Actions 가 같은 테스트를 돌립니다 (`.github/workflows/gametest.yml`). 개발 환경, 배포용 jar, 배포용 jar + Xaero's Minimap·World Map, 배포용 jar + Sodium, 배포용 jar + 모드 id 가 `fastpack` 인 빈 모드(내장 FastPack 이 잠긴 상태), 그리고 서버 리소스팩 작업(`serverpack`)까지 여섯 작업입니다.
 
@@ -312,7 +312,7 @@ npm run build:win
   - 모드 검색·설치·업데이트와 프로필 내보내기·가져오기 검사는 Modrinth 실제 서버에 접속합니다. Modrinth 가 느리거나 응답하지 않으면 실패할 수 있고, 그럴 때는 다시 돌립니다.
   - 맨 마지막 단계(창 닫기 버튼을 누르는 검사)는 2026-11-30 에 GitHub Actions 에서 한 번 실패한 적이 있습니다. 테스트 도구가 클릭을 마무리하기 전에 런처 창이 먼저 닫혀서 클릭이 오류로 끝난 것이고, 런처의 동작은 맞았습니다. 지금은 클릭과 함께 런처가 꺼지기를 기다리고, 창이 닫혀서 생기는 그 오류만 넘기도록 고쳤습니다.
   - `CAFETERIA_E2E_REAL_MOD` 에 실제 모드 jar(Xaero's Minimap) 경로를 주면 "이름을 바꿔 넣은 모드도 이름·아이콘이 나오는지"를 더 검사합니다. 이 구간은 GitHub Actions 에서는 돌지 않습니다.
-- `npm run build:win` – `launcher/dist/` 에 설치 파일 `Cafeteria-Setup-1.5.0.exe`, 압축본 `Cafeteria-1.5.0-win-x64.zip`, 자동 업데이트용 `latest.yml` 과 `.blockmap` 을 만듭니다. Linux 와 Windows 에서 빌드를 확인했습니다 (1.4.0 까지. 1.5.0 은 아직 빌드하지 않았습니다. macOS 에서는 확인하지 못했습니다).
+- `npm run build:win` – `launcher/dist/` 에 설치 파일 `Cafeteria-Setup-1.6.0.exe`, 압축본 `Cafeteria-1.6.0-win-x64.zip`, 자동 업데이트용 `latest.yml` 과 `.blockmap` 을 만듭니다. Linux 와 Windows 에서 빌드를 확인했습니다 (1.4.0 까지. 1.5.0 은 아직 빌드하지 않았습니다. macOS 에서는 확인하지 못했습니다).
   - Windows 가 아닌 곳에서 설치 파일을 만들려면 원래 Wine 이 필요하지만, `scripts/build-win.js` 가 electron-builder 에 들어 있는 "실행하지 않고 언인스톨러를 꺼내는" 구현을 쓰도록 해서 Wine 없이 빌드합니다. 이 때문에 electron-builder 버전은 고정해 두었습니다.
   - 빌드가 끝나면 설치 파일과 언인스톨러에 대해 NSIS 무결성 검사(CRC)를 미리 해 보고, 실패하면 빌드를 중단합니다.
 

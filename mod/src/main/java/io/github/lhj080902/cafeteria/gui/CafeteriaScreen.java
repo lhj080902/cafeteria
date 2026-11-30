@@ -102,7 +102,8 @@ public class CafeteriaScreen extends Screen {
 	@Override
 	protected void init() {
 		layout();
-		panelWidth = Math.min(MAX_PANEL_WIDTH, width - 8);
+		// 양옆에 게임 화면이 조금은 보이게 남긴다 (깨끗한 메뉴 배경 검사도 왼쪽 가장자리를 본다).
+		panelWidth = Math.min(MAX_PANEL_WIDTH, width - 48);
 		panelHeight = Math.min(height - 12, HEADER + PADDING * 2 + contentHeight + FOOTER);
 		panelX = (width - panelWidth) / 2;
 		panelY = (height - panelHeight) / 2;
