@@ -12,8 +12,10 @@ import os
 import re
 import sys
 
-FULL = '\ue2f1'
-HALF = '\ue2f2'
+# 서버 리소스팩이 기본 글꼴의 사설 영역(U+E000~F8FF)을 칭호·아이콘에 많이 쓴다 (dose.kr 은 U+E2F0~). 겹치면 닉네임 옆 아이콘이
+# 닭다리로 바뀌므로 거의 쓰이지 않는 보충 사설 영역 B 의 끝쪽을 쓴다.
+FULL = '\U0010EF01'
+HALF = '\U0010EF02'
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'main', 'resources', 'resourcepacks', 'hunger_preview')
 
 

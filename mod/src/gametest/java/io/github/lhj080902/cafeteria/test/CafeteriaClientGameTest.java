@@ -1002,13 +1002,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				String.valueOf(pack != null && pack.isRequired() && !pack.isFixedPosition()),
 				net.minecraft.client.resources.language.I18n.get("item.minecraft.bread"),
 				net.minecraft.client.resources.language.I18n.get("item.minecraft.apple"),
-				String.valueOf(minecraft.font.width("\ue2f1") > 0),
+				String.valueOf(minecraft.font.width("\udbfb\udf01") > 0),
 				String.join(", ", repository.getSelectedIds())
 			};
 		});
 		check(result[0].equals("true"), "음식 배고픔 미리보기 팩이 켜져 있지 않습니다: " + result[5]);
 		check(result[1].equals("true"), "음식 배고픔 미리보기 팩이 끌 수 없고 순서만 바꿀 수 있는 팩이 아닙니다");
-		check(result[2].endsWith(" \u00a7f\ue2f1\ue2f1\ue2f2") && result[3].endsWith(" \u00a7f\ue2f1\ue2f1"), "음식 이름 뒤 배고픔 아이콘이 다릅니다: " + result[2] + " / " + result[3]);
+		check(result[2].endsWith(" \u00a7f\udbfb\udf01\udbfb\udf01\udbfb\udf02") && result[3].endsWith(" \u00a7f\udbfb\udf01\udbfb\udf01"), "음식 이름 뒤 배고픔 아이콘이 다릅니다: " + result[2] + " / " + result[3]);
 		check(result[4].equals("true"), "배고픔 아이콘 글자가 글꼴에 없습니다");
 	}
 
