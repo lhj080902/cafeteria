@@ -26,6 +26,8 @@ import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -37,6 +39,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class CafeteriaClient implements ClientModInitializer {
+	/** 내장 리소스팩 "음식 배고픔 미리보기"의 id (mod 의 resourcepacks/hunger_preview). */
+	public static final net.minecraft.resources.ResourceLocation HUNGER_PREVIEW_PACK = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("cafeteria", "hunger_preview");
+
 	public static final String MOD_ID = "cafeteria";
 	public static final Logger LOGGER = LoggerFactory.getLogger("Cafeteria");
 
@@ -113,6 +118,10 @@ public class CafeteriaClient implements ClientModInitializer {
 			// 런처는 표지가 없어지면 게임이 꺼졌다고 보고 설정 파일을 바꿀 수 있다. 그 순간에는 설정 저장이 끝나 있어야 하므로 저장 다음에 지운다.
 			RunningMarker.stop();
 		});
+		// 음식 배고픔 미리보기: 음식 이름 뒤에 채우는 배고픔만큼 닭다리 아이콘을 붙이는 내장 리소스팩 (tools/hunger_preview.py 가 만든다).
+		// 항상 켜져 있어서 끌 수 없고, 리소스팩 화면에서 다른 팩과의 순서만 바꿀 수 있다.
+		ResourceManagerHelper.registerBuiltinResourcePack(HUNGER_PREVIEW_PACK, FabricLoader.getInstance().getModContainer("cafeteria").orElseThrow(),
+			Component.translatable("cafeteria.pack.hunger_preview"), ResourcePackActivationType.ALWAYS_ENABLED);
 		// 게임이 켜져 있다는 것을 Cafeteria 런처가 알 수 있게 표지 파일을 두고 계속 갱신한다.
 		RunningMarker.start(FabricLoader.getInstance().getConfigDir());
 		LOGGER.info("Cafeteria Client 로드 완료 (모듈 {}개)", Modules.ALL.size());

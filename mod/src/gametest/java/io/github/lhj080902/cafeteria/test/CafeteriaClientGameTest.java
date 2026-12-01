@@ -221,6 +221,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testClock(context);
 			testKeepSprint(context);
 			testServerList(context);
+			testHungerPreview(context);
 			testHitboxKey(context, input);
 			testCoordinatesWidth(context);
 			testSettingsToggleAndColor(context, input);
@@ -958,6 +959,30 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(kept[1], "부활했는데 달리기 토글이 풀렸습니다");
 		check(!kept[2], "모듈을 껐는데 부활해도 달리기 토글이 남았습니다");
 		context.waitTicks(10);
+	}
+
+	/**
+	 * 음식 배고픔 미리보기: 내장 리소스팩이 켜져 있고(끌 수 없고 순서만 바꿀 수 있다), 음식 이름 뒤에 배고픔 아이콘이 붙는다.
+	 * 빵은 배고픔 5 라서 닭다리 둘 반, 사과는 4 라서 닭다리 둘.
+	 */
+	private static void testHungerPreview(ClientGameTestContext context) {
+		String[] result = context.computeOnClient(minecraft -> {
+			var repository = minecraft.getResourcePackRepository();
+			String id = CafeteriaClient.HUNGER_PREVIEW_PACK.toString();
+			var pack = repository.getPack(id);
+			return new String[] {
+				String.valueOf(repository.getSelectedIds().contains(id)),
+				String.valueOf(pack != null && pack.isRequired() && !pack.isFixedPosition()),
+				net.minecraft.client.resources.language.I18n.get("item.minecraft.bread"),
+				net.minecraft.client.resources.language.I18n.get("item.minecraft.apple"),
+				String.valueOf(minecraft.font.width("\ue2f1") > 0),
+				String.join(", ", repository.getSelectedIds())
+			};
+		});
+		check(result[0].equals("true"), "음식 배고픔 미리보기 팩이 켜져 있지 않습니다: " + result[5]);
+		check(result[1].equals("true"), "음식 배고픔 미리보기 팩이 끌 수 없고 순서만 바꿀 수 있는 팩이 아닙니다");
+		check(result[2].endsWith(" \u00a7f\ue2f1\ue2f1\ue2f2") && result[3].endsWith(" \u00a7f\ue2f1\ue2f1"), "음식 이름 뒤 배고픔 아이콘이 다릅니다: " + result[2] + " / " + result[3]);
+		check(result[4].equals("true"), "배고픔 아이콘 글자가 글꼴에 없습니다");
 	}
 
 	/**
