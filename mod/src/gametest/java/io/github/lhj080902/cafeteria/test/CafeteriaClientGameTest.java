@@ -724,11 +724,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			return line == null ? null : line.getString();
 		});
 		check(tooltip != null && tooltip.contains("8") && tooltip.contains("12.8"), "익힌 소고기 툴팁의 배고픔·포화도가 다릅니다: " + tooltip);
-		// 먹은 직후 예측: 배고픔 10, 포화도 0 에서 익힌 소고기(8, 12.8) → 18, 12.8. 배고픔 18, 포화도 10 이면 포화도는 18 을 넘지 않는다.
-		net.minecraft.world.food.FoodProperties beef = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COOKED_BEEF).get(net.minecraft.core.component.DataComponents.FOOD);
-		float[] predicted = FoodInfoModule.afterEating(10, 0.0F, beef);
-		float[] capped = FoodInfoModule.afterEating(18, 10.0F, beef);
-		check(predicted[0] == 18 && Math.abs(predicted[1] - 12.8F) < 0.01F && capped[0] == 20 && capped[1] == 20.0F, "먹은 뒤 예측 값이 다릅니다: " + Arrays.toString(predicted) + ", " + Arrays.toString(capped));
+		// 포화도 테두리는 내 실제 포화도만 따른다: 포화도를 정해 두면 그 칸 수만큼, 음식을 들고 있어도 그대로다.
+		float saturationNow = context.computeOnClient(minecraft -> {
+			minecraft.player.getFoodData().setSaturation(5.0F);
+			return minecraft.player.getFoodData().getSaturationLevel();
+		});
+		check(FoodInfoModule.saturationIcons(saturationNow) == 3, "포화도 5 의 테두리 칸 수가 다릅니다: " + FoodInfoModule.saturationIcons(saturationNow));
 		context.takeScreenshot("food-info");
 		server.runCommand("item replace entity @a weapon.mainhand with minecraft:air");
 		server.runCommand("effect give @a minecraft:saturation 1 255 true");
