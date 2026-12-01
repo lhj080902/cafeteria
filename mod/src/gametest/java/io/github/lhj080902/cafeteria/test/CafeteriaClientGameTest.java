@@ -299,6 +299,17 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(near(zoomed, Modules.ZOOM.factor.get()), "줌 배율이 설정값(4배)과 다릅니다: " + zoomed);
 		context.takeScreenshot("zoom-4x");
 
+		// 줌 중 감도 낮춤: 다른 모드가 바닐라 마우스 처리를 거치지 않고 캐릭터를 직접 돌려도(Entity#turn) 배율만큼 덜 돈다.
+		float[] turned = context.computeOnClient(minecraft -> {
+			float before = minecraft.player.getYRot();
+			minecraft.player.turn(100.0, 0.0);
+			float after = minecraft.player.getYRot();
+			minecraft.player.setYRot(before);
+			minecraft.player.yRotO = before;
+			return new float[] {after - before, (float) Modules.ZOOM.displayedFactor()};
+		});
+		check(Math.abs(turned[0] - 15.0F / turned[1]) < 0.5F, "줌 중에 직접 돌린 회전이 배율만큼 줄지 않았습니다: " + turned[0] + " (배율 " + turned[1] + ")");
+
 		input.scroll(1.0);
 		input.scroll(1.0);
 		context.waitTicks(20);

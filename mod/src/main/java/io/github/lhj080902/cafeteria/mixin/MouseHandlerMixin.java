@@ -21,13 +21,13 @@ public abstract class MouseHandlerMixin {
 	@Final
 	private Minecraft minecraft;
 
-	/** 마우스 이동을 캐릭터 회전으로 넘기는 지점. 줌 감도 보정과 프리룩 카메라 회전을 여기서 처리한다. */
+	/**
+	 * 마우스 이동을 캐릭터 회전으로 넘기는 지점. 프리룩 중이면 카메라를 돌린다.
+	 * 줌 감도 보정은 여기가 아니라 EntityMixin(Entity#turn)에서 한다. 이 자리를 자기 코드로 감싸 캐릭터 회전을 직접 부르는 모드
+	 * (SoupVisuals 등)가 있으면 여기 코드를 건너뛰기 때문이다.
+	 */
 	@WrapOperation(method = "turnPlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;turn(DD)V"))
 	private void cafeteria$turn(LocalPlayer player, double yaw, double pitch, Operation<Void> original) {
-		double scale = Modules.ZOOM.sensitivityScale();
-		yaw *= scale;
-		pitch *= scale;
-
 		if (Modules.FREELOOK.isActive()) {
 			Modules.FREELOOK.turn(yaw, pitch);
 		} else {

@@ -6,6 +6,7 @@ import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -16,6 +17,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Entity.class)
 public abstract class EntityMixin {
+	/**
+	 * 줌 감도 보정: 줌한 만큼 내 캐릭터의 회전량을 줄인다. 마우스 회전이 어느 길로 오든(바닐라, 다른 모드가 직접 부름) 여기를 지나므로
+	 * 바닐라 마우스 처리(MouseHandlerMixin)가 아니라 여기서 한다.
+	 */
+	@ModifyVariable(method = "turn", at = @At("HEAD"), argsOnly = true, ordinal = 0, require = 0)
+	private double cafeteria$zoomYaw(double yaw) {
+		return (Object) this == Minecraft.getInstance().player ? yaw * Modules.ZOOM.sensitivityScale() : yaw;
+	}
+
+	@ModifyVariable(method = "turn", at = @At("HEAD"), argsOnly = true, ordinal = 1, require = 0)
+	private double cafeteria$zoomPitch(double pitch) {
+		return (Object) this == Minecraft.getInstance().player ? pitch * Modules.ZOOM.sensitivityScale() : pitch;
+	}
+
 	@Inject(method = "turn", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$freelookCatchTurn(double yaw, double pitch, CallbackInfo ci) {
 		if (Modules.FREELOOK.isActive() && (Object) this == Minecraft.getInstance().player) {
