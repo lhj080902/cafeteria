@@ -48,6 +48,8 @@ public class CafeteriaClient implements ClientModInitializer {
 	public static KeyMapping freelookKey;
 	public static KeyMapping zoomKey;
 	public static KeyMapping fullbrightKey;
+	/** 히트박스 켜기/끄기 키. 기본은 정하지 않음 (조작 설정에서 정한다). */
+	public static KeyMapping hitboxKey;
 
 	@Override
 	public void onInitializeClient() {
@@ -58,11 +60,13 @@ public class CafeteriaClient implements ClientModInitializer {
 		freelookKey = register("key.cafeteria.freelook", GLFW.GLFW_KEY_LEFT_ALT);
 		zoomKey = register("key.cafeteria.zoom", GLFW.GLFW_KEY_C);
 		fullbrightKey = register("key.cafeteria.fullbright", GLFW.GLFW_KEY_G);
+		hitboxKey = register("key.cafeteria.hitbox", GLFW.GLFW_KEY_UNKNOWN);
 		// 한 번 눌러서 동작하는 키는 다른 키 설정과 겹쳐도 동작하도록 직접 센다.
 		KeyState.track(menuKey);
 		KeyState.track(macroKey);
 		KeyState.track(freelookKey);
 		KeyState.track(fullbrightKey);
+		KeyState.track(hitboxKey);
 		ConfigManager.load();
 		// 포만도 표시: 음식 아이템 툴팁에 배고픔·포화도 회복량을 붙인다.
 		ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> {
@@ -138,6 +142,13 @@ public class CafeteriaClient implements ClientModInitializer {
 			// 켜졌는지 꺼졌는지 핫바 위에 잠깐 알려 준다.
 			minecraft.gui.setOverlayMessage(
 				Component.translatable(Modules.FULLBRIGHT.isEnabled() ? "cafeteria.message.fullbright_on" : "cafeteria.message.fullbright_off"), false);
+		}
+
+		while (KeyState.consumeClick(hitboxKey)) {
+			Modules.HITBOX.toggle();
+			ConfigManager.save();
+			minecraft.gui.setOverlayMessage(
+				Component.translatable(Modules.HITBOX.isEnabled() ? "cafeteria.message.hitbox_on" : "cafeteria.message.hitbox_off"), false);
 		}
 
 		for (Module module : Modules.ALL) {

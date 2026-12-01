@@ -222,6 +222,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testRain(context);
 			testClock(context);
 			testKeepSprint(context);
+			testHitboxKey(context, input);
 			testCoordinatesWidth(context);
 			testSettingsToggleAndColor(context, input);
 			testChatIndent(context);
@@ -901,6 +902,26 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> Modules.CLOCK.format.reset());
 		context.setScreen(() -> null);
 		context.runOnClient(minecraft -> Modules.CLOCK.setEnabled(false));
+	}
+
+	/** 히트박스 키: 기본은 정해지지 않았고, 키를 정하면 누를 때마다 히트박스가 켜지고 꺼진다. */
+	private static void testHitboxKey(ClientGameTestContext context, TestInput input) {
+		check(context.computeOnClient(minecraft -> CafeteriaClient.hitboxKey.isUnbound()), "히트박스 키는 기본으로 정해지지 않아야 합니다");
+		boolean before = Modules.HITBOX.isEnabled();
+		context.runOnClient(minecraft -> {
+			CafeteriaClient.hitboxKey.setKey(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_H));
+			KeyMapping.resetMapping();
+		});
+		input.pressKey(GLFW.GLFW_KEY_H);
+		context.waitTicks(2);
+		check(Modules.HITBOX.isEnabled() != before, "히트박스 키를 눌렀는데 바뀌지 않았습니다");
+		input.pressKey(GLFW.GLFW_KEY_H);
+		context.waitTicks(2);
+		check(Modules.HITBOX.isEnabled() == before, "히트박스 키를 다시 눌렀는데 돌아오지 않았습니다");
+		context.runOnClient(minecraft -> {
+			CafeteriaClient.hitboxKey.setKey(InputConstants.UNKNOWN);
+			KeyMapping.resetMapping();
+		});
 	}
 
 	/** 토글 달리기 유지: 달리기가 토글이고 켜져 있으면 부활해도 켜진 채로 남는다. 모듈을 끄면 바닐라처럼 풀린다. */
