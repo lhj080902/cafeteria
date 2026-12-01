@@ -2,7 +2,6 @@ package io.github.lhj080902.cafeteria.mixin;
 
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.Modules;
-import io.github.lhj080902.cafeteria.module.KoreanChatModule;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.glfw.GLFW;
@@ -25,10 +24,7 @@ public abstract class KeyboardHandlerMixin {
 		if (window == minecraft.getWindow().getWindow()) {
 			KeyState.onKeyEvent(keyCode, scanCode, action);
 
-			// 한글 채팅: 한/영 키(오른쪽 Alt)는 채팅창이 열려 있든 아니든 Cafeteria 가 받아서 한글·영문을 바꾼다.
-			if (action == GLFW.GLFW_PRESS && Modules.KOREAN_CHAT.isEnabled() && KoreanChatModule.isToggleKey(keyCode, scanCode, modifiers)) {
-				Modules.KOREAN_CHAT.toggleKorean();
-			}
+			// 한/영 전환은 다른 모드보다 먼저 받아야 해서 KeyboardHandlerFirstMixin 이 한다.
 
 			// 매크로: 게임 중(열린 화면이 없을 때) 누른 키에 묶인 채팅·명령어를 보낸다. 누르고 있을 때의 반복은 보내지 않는다.
 			if (action == GLFW.GLFW_PRESS) {
