@@ -189,7 +189,6 @@
 	"cafeteria.server_list.button": "Server List",
 	"cafeteria.module.saturation_estimate": "Live Saturation",
 	"cafeteria.module.saturation_estimate.desc": "Keeps saturation displays (AppleSkin etc.) moving by estimating drain from sprinting, jumping, attacking and regeneration",
-	"cafeteria.pack.hunger_preview": "Cafeteria: Food Hunger Preview",
 	"cafeteria.module.rain": "Less Rain",
 	"cafeteria.module.rain.desc": "Fewer rain particles",
 	"cafeteria.setting.rain_particle_amount": "Rain particles",
