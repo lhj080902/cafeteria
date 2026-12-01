@@ -68,10 +68,26 @@ public class ModuleSettingsScreen extends Screen {
 		// 설정 아래에 차례로: 모듈의 동작 버튼을 한 줄에 하나씩 가운데에, 상태 한 줄, 그리고 "기본값으로"·"완료".
 		int y = TOP + rows * ROW;
 
-		for (ModuleAction action : module.actions()) {
-			addRenderableWidget(Button.builder(action.label(), button -> action.run().run()).bounds((width - ACTION_WIDTH) / 2, y, ACTION_WIDTH, 20).build());
-			y += ROW;
+		// 동작 버튼이 많으면(시계의 기본 형식 등) 설정처럼 두 줄로 놓아 화면 아래로 넘치지 않게 한다.
+		List<ModuleAction> actions = module.actions();
+		int actionColumns = actions.size() > 2 ? 2 : 1;
+		int actionWidth = actionColumns == 2 ? WIDGET_WIDTH : ACTION_WIDTH;
+		int actionLeft = (width - (actionColumns * actionWidth + (actionColumns - 1) * GAP)) / 2;
+
+		for (int index = 0; index < actions.size(); index++) {
+			ModuleAction action = actions.get(index);
+			int actionX = actionLeft + index % actionColumns * (actionWidth + GAP);
+			int actionY = y + index / actionColumns * ROW;
+			addRenderableWidget(Button.builder(action.label(), button -> {
+				action.run().run();
+				// 동작이 설정값을 바꿨을 수 있으므로(예: 시계 기본 형식) 위젯을 다시 만든다. 다른 화면으로 넘어갔으면 그대로 둔다.
+				if (minecraft.screen == this) {
+					rebuildWidgets();
+				}
+			}).bounds(actionX, actionY, actionWidth, 20).build());
 		}
+
+		y += (actions.size() + actionColumns - 1) / actionColumns * ROW;
 
 		statusY = y;
 

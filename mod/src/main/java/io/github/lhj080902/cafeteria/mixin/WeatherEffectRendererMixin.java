@@ -10,6 +10,7 @@ import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
+import java.util.List;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -26,6 +27,13 @@ public abstract class WeatherEffectRendererMixin {
 		if (Modules.RAIN.keepParticle()) {
 			original.call(level, particle, x, y, z, dx, dy, dz);
 		}
+	}
+
+	/** 빗줄기 양 줄이기: 그릴 빗줄기·눈 칸 목록에서 정한 비율만 남긴다. 칸의 위치로 정하므로 깜빡이지 않는다. */
+	@Inject(method = "collectColumnInstances", at = @At("TAIL"), require = 0)
+	private void cafeteria$fewerStreaks(Level level, int ticks, float partialTick, Vec3 camera, int radius, List<?> rain, List<?> snow, CallbackInfo ci) {
+		rain.removeIf(column -> !Modules.RAIN.keepColumn(((WeatherColumnAccessor) column).cafeteria$x(), ((WeatherColumnAccessor) column).cafeteria$z()));
+		snow.removeIf(column -> !Modules.RAIN.keepColumn(((WeatherColumnAccessor) column).cafeteria$x(), ((WeatherColumnAccessor) column).cafeteria$z()));
 	}
 
 	/** 하늘에서 떨어지는 빗줄기·눈을 그리지 않는다 (설정을 켰을 때만). */

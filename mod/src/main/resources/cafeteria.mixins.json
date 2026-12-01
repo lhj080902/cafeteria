@@ -30,6 +30,7 @@
 		"ScreenMixin",
 		"ScreenshotMixin",
 		"ShulkerBoxBlockMixin",
+		"WeatherColumnAccessor",
 		"WeatherEffectRendererMixin"
 	],
 	"injectors": {

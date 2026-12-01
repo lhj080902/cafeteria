@@ -870,6 +870,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			String quoted = Modules.CLOCK.format(time);
 			Modules.CLOCK.format.set("yyyy'");
 			String broken = Modules.CLOCK.format(time);
+			Modules.CLOCK.format.set("yyyy.MM.dd|HH:mm");
+			List<String> twoLines = Modules.CLOCK.lines(time);
+			check(twoLines.equals(List.of("2026.12.25", "09:05")), "세로 막대로 줄이 바뀌지 않았습니다: " + twoLines);
 			Modules.CLOCK.format.reset();
 			Modules.CLOCK.setEnabled(true);
 			return new String[] {plain, quoted, broken, net.minecraft.client.resources.language.I18n.get("cafeteria.clock.invalid")};
@@ -882,7 +885,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.CLOCK));
 		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.CLOCK.format.id()) instanceof net.minecraft.client.gui.components.EditBox),
 			"시계 형식이 입력칸으로 나오지 않았습니다");
+		// 기본 형식 버튼: 누르면 형식이 그것으로 바뀌고 입력칸에도 보인다.
+		context.clickScreenButton("cafeteria.action.clock_preset_two_lines");
+		check(Modules.CLOCK.format.get().equals("yyyy.MM.dd (E)|HH:mm:ss"), "기본 형식 버튼으로 형식이 바뀌지 않았습니다: " + Modules.CLOCK.format.get());
+		String shown = context.computeOnClient(minecraft -> ((net.minecraft.client.gui.components.EditBox) ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.CLOCK.format.id())).getValue());
+		check(shown.equals(Modules.CLOCK.format.get()), "기본 형식 버튼을 눌렀는데 입력칸이 그대로입니다: " + shown);
 		context.takeScreenshot("settings-clock");
+		context.runOnClient(minecraft -> Modules.CLOCK.format.reset());
 		context.setScreen(() -> null);
 		context.runOnClient(minecraft -> Modules.CLOCK.setEnabled(false));
 	}
@@ -925,6 +934,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 비 입자 줄이기: 0% 면 하나도, 100% 면 전부 만들고, 꺼져 있으면 그대로다. 빗줄기 숨기기는 설정을 켰을 때만. */
 	private static void testRain(ClientGameTestContext context) {
 		check(Modules.RAIN.isEnabled() && !Modules.RAIN.hidesStreaks(), "비 입자 줄이기는 켜져 있고 빗줄기는 그대로여야 합니다");
+		// 빗줄기: 위치로 정하므로 같은 칸은 늘 같은 결과이고, 50% 면 대략 절반만 남는다.
+		long kept = java.util.stream.IntStream.range(0, 2000).filter(i -> Modules.RAIN.keepColumn(i % 50, i / 50)).count();
+		check(kept > 800 && kept < 1200 && Modules.RAIN.keepColumn(7, 9) == Modules.RAIN.keepColumn(7, 9), "빗줄기 양 50% 가 절반쯤이 아닙니다: " + kept);
 		context.runOnClient(minecraft -> Modules.RAIN.amount.set(0.0));
 		check(java.util.stream.IntStream.range(0, 200).noneMatch(i -> Modules.RAIN.keepParticle()), "0% 인데 빗방울 입자를 만듭니다");
 		context.runOnClient(minecraft -> Modules.RAIN.amount.set(100.0));
