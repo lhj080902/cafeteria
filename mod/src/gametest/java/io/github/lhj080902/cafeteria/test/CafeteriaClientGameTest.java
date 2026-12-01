@@ -2006,13 +2006,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int[] snapped = position(context, Modules.FPS);
 		check(snapped[0] == centerX && snapped[1] == centerY, "화면 가운데에 붙지 않았습니다: " + snapped[0] + ", " + snapped[1] + " (기대 " + centerX + ", " + centerY + ")");
 
-		// 5) Shift 를 누른 채 다른 요소(CPS) 근처로 끌면 그 요소의 왼쪽 가장자리와 아래쪽에 붙는다.
+		// 5) Shift 를 누른 채 다른 요소(CPS) 바로 아래 근처로 끌면 그 요소의 아래쪽에 붙는다.
+		// 가로는 CPS 의 왼쪽 가장자리에 그대로 둔다: 상자 폭이 글자에 맞춰 바뀌므로 가로로 비켜 두면 다른 요소의 가장자리가 더 가까울 수 있다
+		// (가로로 붙는 것은 4번이 확인한다).
 		int[] cps = position(context, Modules.CPS);
 		int cpsHeight = context.computeOnClient(Modules.CPS::height);
 		context.runOnClient(minecraft -> {
 			minecraft.screen.mouseClicked(snapped[0] + 3, snapped[1] + 3, 0);
-			minecraft.screen.mouseDragged(cps[0] + 4 + 3, cps[1] + cpsHeight + 5 + 3, 0, 0, 0);
-			minecraft.screen.mouseReleased(cps[0] + 4 + 3, cps[1] + cpsHeight + 5 + 3, 0);
+			minecraft.screen.mouseDragged(cps[0] + 3, cps[1] + cpsHeight + 5 + 3, 0, 0, 0);
+			minecraft.screen.mouseReleased(cps[0] + 3, cps[1] + cpsHeight + 5 + 3, 0);
 		});
 		input.releaseShift();
 		int[] aligned = position(context, Modules.FPS);
