@@ -1,0 +1,126 @@
+'use strict';
+
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const { LauncherError } = require('./errors');
+
+/*
+ * "스크린샷" 화면이 쓰는 게임 폴더의 screenshots 폴더 다루기: 목록(최신순, 나눠서), 파일 이름 검사.
+ * 화면은 스크린샷을 파일 이름으로만 가리킨다. 경로는 받지 않고, 받은 이름은 resolveScreenshot 으로 검사한 뒤에만 읽거나 끌어 준다.
+ * 썸네일 만들기와 끌어 주기(Electron 의 nativeImage, startDrag)는 main.js 가 맡는다.
+ */
+
+/** 스크린샷으로 보여 줄 파일의 확장자 (게임은 png 로 저장한다. 직접 넣은 jpg 도 보여 준다). */
+const SCREENSHOT_EXTENSIONS = ['.png', '.jpg', '.jpeg'];
+/** 한 번에 보내는 스크린샷 수. 썸네일을 만드는 데 시간이 걸리므로 나눠서 보낸다. */
+const SCREENSHOT_PAGE_SIZE = 24;
+/** 파일 이름의 최대 길이 (Windows 의 한 경로 조각 한도). */
+const MAX_NAME_LENGTH = 255;
+
+function screenshotsDir(gameDir) {
+  return path.join(gameDir, 'screenshots');
+}
+
+function isScreenshotName(name) {
+  return SCREENSHOT_EXTENSIONS.includes(path.extname(name).toLowerCase());
+}
+
+function notFound() {
+  return new LauncherError('NO_SCREENSHOT', '스크린샷을 찾을 수 없습니다. 목록을 새로 고쳐 주세요.');
+}
+
+/**
+ * 화면이 보낸 스크린샷 이름을 검사하고 그 파일의 경로를 돌려준다.
+ * 이름은 폴더 구분자와 콜론(드라이브 문자, NTFS 스트림)이 없는 파일 이름 하나여야 하고(png, jpg), 가리키는 곳이 screenshots 폴더 바로 안의 보통 파일이어야 한다
+ * (바로 가기·심볼릭 링크처럼 다른 곳을 가리키는 것은 받지 않는다).
+ *
+ * 끌어 주기(startDrag)는 끌기가 시작된 바로 그때 불러야 해서, 기다리지 않고 바로 답한다 (동기).
+ *
+ * @param {string} directory screenshots 폴더
+ * @param {unknown} name 화면이 보낸 파일 이름
+ * @returns {string} 파일 경로
+ */
+function resolveScreenshot(directory, name) {
+  if (
+    typeof name !== 'string' ||
+    name.length === 0 ||
+    name.length > MAX_NAME_LENGTH ||
+    /[\\/:\u0000-\u001f]/.test(name) ||
+    name === '.' ||
+    name === '..' ||
+    !isScreenshotName(name)
+  ) {
+    throw new LauncherError('BAD_REQUEST', '스크린샷 이름이 올바르지 않습니다.');
+  }
+
+  const root = path.resolve(directory);
+  const file = path.resolve(root, name);
+
+  // 위에서 구분자와 콜론을 막았지만, 폴더 밖으로 풀리는 이름이 없는지 한 번 더 본다.
+  if (path.dirname(file) !== root || path.basename(file) !== name) {
+    throw new LauncherError('BAD_REQUEST', '스크린샷 이름이 올바르지 않습니다.');
+  }
+
+  let info;
+
+  try {
+    info = fs.lstatSync(file);
+  } catch {
+    throw notFound();
+  }
+
+  if (!info.isFile()) {
+    throw notFound();
+  }
+
+  return file;
+}
+
+/**
+ * screenshots 폴더의 스크린샷을 최신순(고친 시각)으로 offset 부터 limit 개 돌려준다. 폴더가 없으면 빈 목록.
+ *
+ * @param {string} directory screenshots 폴더
+ * @param {{offset?: number, limit?: number}} [options]
+ * @returns {Promise<{total: number, items: {name: string, file: string, size: number, modified: number}[]}>}
+ *   file 은 메인 프로세스가 썸네일을 만들 때 쓴다 (화면에는 넘기지 않는다)
+ */
+async function listScreenshots(directory, { offset = 0, limit = SCREENSHOT_PAGE_SIZE } = {}) {
+  let entries;
+
+  try {
+    entries = await fsp.readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return { total: 0, items: [] };
+    }
+
+    throw new LauncherError('SCREENSHOTS_UNREADABLE', '스크린샷 폴더를 읽지 못했습니다.', { cause: error.code });
+  }
+
+  const found = [];
+
+  for (const entry of entries) {
+    if (!entry.isFile() || !isScreenshotName(entry.name)) {
+      continue;
+    }
+
+    const file = path.join(directory, entry.name);
+
+    try {
+      const info = await fsp.stat(file);
+      found.push({ name: entry.name, file, size: info.size, modified: info.mtimeMs });
+    } catch {
+      // 목록을 읽는 사이에 지워진 파일은 빼고 보여 준다.
+    }
+  }
+
+  // 같은 시각이면 이름의 역순 (게임이 붙이는 이름은 찍은 시각 순이다).
+  found.sort((a, b) => b.modified - a.modified || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+  const start = Math.max(0, Math.floor(Number(offset) || 0));
+  const count = Math.max(1, Math.min(SCREENSHOT_PAGE_SIZE, Math.floor(Number(limit) || SCREENSHOT_PAGE_SIZE)));
+
+  return { total: found.length, items: found.slice(start, start + count) };
+}
+
+module.exports = { SCREENSHOT_EXTENSIONS, SCREENSHOT_PAGE_SIZE, screenshotsDir, resolveScreenshot, listScreenshots };

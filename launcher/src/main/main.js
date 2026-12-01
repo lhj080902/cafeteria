@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, net, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, net, safeStorage, shell } = require('electron');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -23,6 +23,7 @@ const paths = require('./paths');
 const { playDirect, repairDirect } = require('./play-direct');
 const { PROFILE_EXTENSION } = require('./profile');
 const profileFlow = require('./profile-flow');
+const screenshots = require('./screenshots');
 const { SettingsStore } = require('./settings');
 const { UpdateManager, createAttemptStore } = require('./updater');
 const curseforge = require('./sources/curseforge');
@@ -30,6 +31,14 @@ const modrinth = require('./sources/modrinth');
 
 const SEARCH_PAGE_SIZE = 20;
 const MAX_DROPPED_FILES = 200;
+/** 스크린샷 썸네일의 최대 크기. */
+const THUMBNAIL_SIZE = { width: 320, height: 180 };
+/** 끌 때 커서 옆에 보여 줄 작은 그림의 너비. */
+const DRAG_ICON_WIDTH = 96;
+/** 크게 보기로 보내는 스크린샷 파일의 최대 크기. 이보다 크면 보여 주지 않는다. */
+const MAX_PREVIEW_BYTES = 64 * 1024 * 1024;
+/** 화면에 보낼 그림의 형식 (확장자 → MIME). */
+const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
 
 // 테스트나 휴대용 설치에서 런처 데이터 위치를 바꿀 수 있게 한다.
 if (process.env.CAFETERIA_USER_DATA) {
@@ -88,6 +97,34 @@ function gameDir() {
 
 function modManager() {
   return new ModManager(gameDir());
+}
+
+function screenshotsDir() {
+  return screenshots.screenshotsDir(gameDir());
+}
+
+/**
+ * 스크린샷의 썸네일을 data: 주소로 만든다. 그림으로 읽지 못하면 null.
+ * Windows·macOS 는 운영체제가 만들어 둔 썸네일을 먼저 쓰고(빠르다), 없거나 다른 OS 면 그림을 읽어 줄인다.
+ */
+async function screenshotThumbnail(file) {
+  let image = null;
+
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    image = await nativeImage.createThumbnailFromPath(file, THUMBNAIL_SIZE).catch(() => null);
+  }
+
+  if (!image || image.isEmpty()) {
+    const full = nativeImage.createFromPath(file);
+
+    if (full.isEmpty()) {
+      return null;
+    }
+
+    image = full.resize({ width: THUMBNAIL_SIZE.width, quality: 'good' });
+  }
+
+  return `data:image/jpeg;base64,${image.toJPEG(80).toString('base64')}`;
 }
 
 function send(channel, payload) {
@@ -610,6 +647,36 @@ function registerHandlers() {
     });
   });
 
+  // 스크린샷: 화면은 파일 이름만 보내고, 여기서 이름을 검사한 뒤에만 읽거나 끌어 준다 (screenshots.js 의 resolveScreenshot).
+  handle('screenshots:list', async (offset) => {
+    const { total, items } = await screenshots.listScreenshots(screenshotsDir(), { offset });
+    const shown = [];
+
+    for (const { name, file, size, modified } of items) {
+      shown.push({ name, size, modified, thumbnail: await screenshotThumbnail(file) });
+    }
+
+    return { total, pageSize: screenshots.SCREENSHOT_PAGE_SIZE, items: shown };
+  });
+
+  handle('screenshots:view', async (name) => {
+    const file = screenshots.resolveScreenshot(screenshotsDir(), name);
+    const info = await fsp.stat(file);
+
+    if (info.size > MAX_PREVIEW_BYTES) {
+      throw new LauncherError('SCREENSHOT_TOO_LARGE', '파일이 너무 커서 크게 보여 줄 수 없습니다. 스크린샷 폴더에서 열어 주세요.');
+    }
+
+    const data = await fsp.readFile(file);
+    return `data:${IMAGE_TYPES[path.extname(file).toLowerCase()]};base64,${data.toString('base64')}`;
+  });
+
+  handle('screenshots:openFolder', async () => {
+    const directory = screenshotsDir();
+    await fsp.mkdir(directory, { recursive: true });
+    await shell.openPath(directory);
+  });
+
   handle('import:find', () => importer.findSources({ gameDir: gameDir() }));
 
   handle('import:chooseFolder', async () => {
@@ -649,7 +716,10 @@ function registerHandlers() {
       chooseFile: async () => {
         const result = await dialog.showOpenDialog(window, {
           title: '가져올 Cafeteria 설정 파일 선택',
-          filters: [{ name: 'Cafeteria 설정', extensions: [SETTINGS_EXTENSION] }],
+          filters: [
+            { name: 'Cafeteria 설정', extensions: [SETTINGS_EXTENSION] },
+            { name: '모든 파일 (*.*)', extensions: ['*'] },
+          ],
           properties: ['openFile'],
         });
 
@@ -692,17 +762,25 @@ function registerHandlers() {
     }),
   );
 
+  // 받은 파일의 확장자가 바뀌어(브라우저·메신저가 이름을 고침) 프로필 필터에 안 보이는 경우가 있어서 "모든 파일"도 고를 수 있게 한다.
+  // 어떤 파일을 골라도 inspectProfile 이 내용을 검사한다.
   handle('profile:choose', () =>
     profileImport.choose(async () => {
       const result = await dialog.showOpenDialog(window, {
         title: '가져올 프로필 파일 선택',
-        filters: [{ name: 'Cafeteria 프로필', extensions: [PROFILE_EXTENSION] }],
+        filters: [
+          { name: 'Cafeteria 프로필', extensions: [PROFILE_EXTENSION] },
+          { name: '모든 파일 (*.*)', extensions: ['*'] },
+        ],
         properties: ['openFile'],
       });
 
       return result.canceled ? null : result.filePaths[0];
     }),
   );
+
+  // 창에 끌어다 놓은 프로필. 화면은 파일 내용만 보내고(경로는 보내지 않는다), 그 뒤는 대화상자로 고른 것과 같다.
+  handle('profile:chooseData', (data) => profileImport.chooseData(data));
 
   // 프로필을 적용하는 동안 다른 모드 작업(켜기·끄기, 삭제, 추가, 설치)이 끼어들면 안 된다. exclusive 는 플레이, 복구, 모드 업데이트만 막는다.
   // 나머지는 화면이 막는다: 적용하는 동안 가져오기 창이 showModal() 로 떠 있어서 그 뒤의 화면을 누를 수 없다.
@@ -802,6 +880,22 @@ function registerHandlers() {
 
   handle('window:minimize', () => window.minimize());
   handle('window:close', () => window.close());
+
+  // 스크린샷을 창 밖(탐색기, 메신저 등)으로 끌어 놓기. startDrag 는 끌기가 시작된 그때 불러야 해서 handle 이 아니라 on 으로 받는다 (답이 없다).
+  ipcMain.on('screenshots:drag', (event, name) => {
+    if (!window || event.sender !== window.webContents) {
+      return;
+    }
+
+    try {
+      const file = screenshots.resolveScreenshot(screenshotsDir(), name);
+      const picture = nativeImage.createFromPath(file);
+      const icon = picture.isEmpty() ? nativeImage.createFromPath(path.join(resourcesDir, 'icon.png')) : picture.resize({ width: DRAG_ICON_WIDTH });
+      event.sender.startDrag({ file, icon });
+    } catch (error) {
+      console.error('[screenshots:drag]', error.code || '', error.message);
+    }
+  });
 }
 
 if (!app.requestSingleInstanceLock()) {

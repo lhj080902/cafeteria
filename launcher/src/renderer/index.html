@@ -23,6 +23,7 @@
       <button type="button" class="nav-item active" data-view="home">홈</button>
       <button type="button" class="nav-item" data-view="mods">내 모드<span id="mods-update-badge" class="badge" hidden></span></button>
       <button type="button" class="nav-item" data-view="browse">모드 찾기</button>
+      <button type="button" class="nav-item" data-view="screenshots">스크린샷</button>
       <button type="button" class="nav-item" data-view="import">설정 가져오기</button>
       <button type="button" class="nav-item" data-view="settings">설정</button>
       <div class="sidebar-footer">
@@ -82,7 +83,7 @@
         <div class="view-header wrap">
           <div>
             <h1>내 모드</h1>
-            <p class="muted">여기에 넣은 모드는 Cafeteria 프로필에서만 쓰입니다. jar 파일을 끌어다 놓아도 됩니다.</p>
+            <p class="muted">여기에 넣은 모드는 Cafeteria 프로필에서만 쓰입니다. jar 파일이나 받은 프로필 파일(.cafeteria-profile)을 끌어다 놓아도 됩니다.</p>
           </div>
           <div class="actions">
             <button id="profile-export" type="button" class="button">프로필 내보내기</button>
@@ -100,7 +101,7 @@
           <button id="mods-update-all" type="button" class="button primary" hidden>모두 업데이트</button>
         </div>
         <div id="mods-list" class="list"></div>
-        <div id="drop-overlay" class="drop-overlay" hidden>여기에 놓으면 모드가 추가됩니다</div>
+        <div id="drop-overlay" class="drop-overlay" hidden>여기에 놓으면 모드를 추가합니다 (프로필 파일은 가져오기)</div>
       </section>
 
       <!-- 모드 찾기 -->
@@ -122,6 +123,24 @@
         <div id="browse-results" class="list"></div>
         <div class="browse-more">
           <button id="browse-more" type="button" class="button" hidden>더 보기</button>
+        </div>
+      </section>
+
+      <!-- 스크린샷: 목록은 app.js 가 채운다. 썸네일을 창 밖으로 끌면 파일이 옮겨진다(복사). -->
+      <section id="view-screenshots" class="view">
+        <div class="view-header">
+          <div>
+            <h1>스크린샷</h1>
+            <p class="muted">게임에서 F2 로 찍은 스크린샷입니다. 누르면 크게 보이고, 탐색기나 메신저 창으로 끌어다 놓으면 파일이 옮겨 갑니다.</p>
+          </div>
+          <div class="actions">
+            <button id="screenshots-refresh" type="button" class="button">새로 고침</button>
+            <button id="screenshots-open-folder" type="button" class="button primary">스크린샷 폴더 열기</button>
+          </div>
+        </div>
+        <div id="screenshots-grid" class="shot-grid"></div>
+        <div class="browse-more">
+          <button id="screenshots-more" type="button" class="button" hidden>더 보기</button>
         </div>
       </section>
 
@@ -373,6 +392,17 @@
       <div class="dialog-actions">
         <button id="profile-import-cancel" type="button" class="button">취소</button>
         <button id="profile-import-apply" type="button" class="button primary">적용</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 스크린샷 크게 보기. 그림을 창 밖으로 끌어도 파일이 옮겨진다. -->
+  <dialog id="screenshot-dialog" class="dialog shot-dialog" aria-labelledby="screenshot-name">
+    <div class="dialog-body">
+      <img id="screenshot-image" class="shot-preview" alt="" draggable="true">
+      <div class="shot-dialog-bar">
+        <div id="screenshot-name" class="row-meta"></div>
+        <button id="screenshot-close" type="button" class="button">닫기</button>
       </div>
     </div>
   </dialog>

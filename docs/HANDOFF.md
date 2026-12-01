@@ -6,10 +6,11 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 ## 1. 지금 상태
 
 - 저장소: https://github.com/lhj080902/cafeteria (`main`, 공개)
-- 릴리스된 최신 버전: **1.7.1** (모드와 런처가 같은 번호를 쓴다)
-- 릴리스: [v1.7.1](https://github.com/lhj080902/cafeteria/releases/tag/v1.7.1) – `Cafeteria-Setup-1.7.1.exe`, `.blockmap`, `latest.yml` 세 파일. 이전: [v1.7.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.7.0), [v1.6.1](https://github.com/lhj080902/cafeteria/releases/tag/v1.6.1), [v1.6.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.6.0), [v1.5.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.5.0), [v1.4.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.4.0) – `Cafeteria-Setup-1.4.0.exe`, `.blockmap`, `latest.yml` 세 파일이 올라가 있다. 릴리스에서 받은 `latest.yml` 이 빌드 결과와 같고, 그 해시·크기가 설치 파일과 일치하며, 올라간 세 파일의 sha256 이 빌드 결과와 같은 것을 확인했다. ([v1.3.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.3.0) 도 같은 확인을 했다)
+- 릴리스된 최신 버전: **1.8.0** (모드와 런처가 같은 번호를 쓴다)
+- 릴리스: [v1.8.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.8.0) – `Cafeteria-Setup-1.8.0.exe`, `.blockmap`, `latest.yml` 세 파일. 이전: [v1.7.1](https://github.com/lhj080902/cafeteria/releases/tag/v1.7.1), [v1.7.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.7.0), [v1.6.1](https://github.com/lhj080902/cafeteria/releases/tag/v1.6.1), [v1.6.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.6.0), [v1.5.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.5.0), [v1.4.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.4.0) – `Cafeteria-Setup-1.4.0.exe`, `.blockmap`, `latest.yml` 세 파일이 올라가 있다. 릴리스에서 받은 `latest.yml` 이 빌드 결과와 같고, 그 해시·크기가 설치 파일과 일치하며, 올라간 세 파일의 sha256 이 빌드 결과와 같은 것을 확인했다. ([v1.3.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.3.0) 도 같은 확인을 했다)
 - **1.3.0 은 2026-11-24 에 릴리스했다.** 런처 안 Microsoft 로그인과 게임 바로 실행을 넣었고, 모드 코드는 바뀌지 않았다(번호만 맞춤). 같은 날 실제 Windows PC 에서 로그인, 게임 실행, 1.2.2 설치본의 자동 업데이트를 확인했다(3번 표). 태그 `v1.3.0` 은 `main` 의 `6021fde` 이고, 설치 파일은 그 바로 앞 커밋 `9d5f98f` 에서 빌드했다. 두 커밋의 차이는 게임 테스트 소스(`src/gametest`) 한 줄뿐이고 배포용 jar 와 런처에는 들어가지 않는다.
 - **1.4.0 은 2026-11-25 에 릴리스했다.** 모드에 두 가지가 들어갔다. HUD 편집 개선(꼭짓점을 끌어 1% 단위로 크기 조절, 타이틀·스코어보드·보스바 위치·크기, 채팅 배율)과 안개 제거(`no_fog`: 거리 안개, 물속, 용암 속). 런처 코드는 바뀌지 않았다(번호만 맞춤). 게임 테스트는 GitHub Actions 에서 통과했고, HUD 편집 쪽은 Windows 개발 PC 에서도 통과했다. **안개 제거는 Windows 에서 돌린 적이 없다** (3번 표). 사용자가 실제로 플레이하며 새 기능을 써 본 적은 아직 없다. 사용자가 안개 제거까지 넣어 1.4.0 으로 한 번에 릴리스하기로 정했다. 태그 `v1.4.0` 은 `main` 의 `04ad109` 이고, 설치 파일도 그 커밋에서 빌드했다 (GitHub Actions 네 작업이 그 커밋에서 통과한 뒤에 올렸다). **설치해 둔 1.3.0 이 1.4.0 으로 자동 업데이트되는 것은 확인하지 못했다.**
+- **1.8.0 은 2026-12-02 에 릴리스했다.** 모드와 런처 둘 다 바뀌었다(위 표). 런처의 스크린샷 끌어 놓기와 윈도우 입력기 끄기는 실제 Windows 에서 확인하지 못했다.
 - **1.7.1 은 2026-12-01 에 릴리스했다.** 사용자가 포화도가 노란 네모로 나온다고 해서 AppleSkin 과 같은 모양(배고픔 아이콘 모양의 금색 테두리)으로 바꾸고, 늘어날 포화도 미리보기와 음식 툴팁을 더했다.
 - **1.7.0 은 2026-12-01 에 릴리스했다.** 새 모듈 7개(포만도 표시, 탭 핑 숫자, 채팅 애니메이션, 한글 채팅, 매크로, 백그라운드 절약, 비 입자 줄이기)와 설정 화면 개선(사용 버튼, 사용자 지정 색상), 채팅 시간 줄바꿈 들여쓰기, 좌표 HUD 폭, 프리룩 보강, SoupVisuals 호환. 게임 테스트는 GitHub Actions 여섯 작업에서 통과. **SoupVisuals 를 실제로 함께 켜서 확인하지는 못했다** (저장소가 공개라 그 jar 를 CI 에 넣지 않았다. 바이트코드를 보고 겹치는 곳을 찾았다). 프리룩 문제(카메라는 멈추고 머리만 돎)는 SoupVisuals 의 마우스 회전 처리(`changeLookDirection` 을 직접 부름)가 원인으로 보고 `EntityMixin` 으로 막았다.
 - **1.6.1 은 2026-12-01 에 릴리스했다.** 사용자가 1.6.0 을 써 보고 배치 화면 아래쪽 버튼이 핫바를 가린다고 해서, 버튼을 위쪽 안내문 아래로 옮겼다 (끄는 동안 숨김, 버튼 자리의 HUD 요소가 먼저 잡힘).
@@ -35,7 +36,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 
 | 묶음 | 모듈 id (기본 상태) |
 | --- | --- |
-| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `rain`(켜짐), `food_info`(켜짐), `tab_ping`(켜짐), `chat_animation`(켜짐), `korean_chat`(켜짐), `macro`(켜짐), `background_saver`(켜짐), `fastpack`(켜짐) |
+| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `keep_sprint`(켜짐), `rain`(켜짐), `food_info`(켜짐), `tab_ping`(켜짐), `chat_animation`(켜짐), `korean_chat`(켜짐), `macro`(켜짐), `background_saver`(켜짐), `fastpack`(켜짐) |
 | HUD | `fps`, `cps`, `ping`, `keystrokes`, `armor`, `potions`(켜짐) / `coordinates`, `combo`, `reach`, `inventory`(꺼짐) |
 
 기본 키: 모드 설정 = 오른쪽 Shift, 프리룩 = 왼쪽 Alt, 줌 = C, 풀브라이트 = G. 컨테이너 미리보기의 Shift 는 키 설정에 없는 고정 키다.
@@ -47,11 +48,12 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `inventory` (HUD) | `background`(켜짐) | `hud/InventoryHud.java`. 믹스인 없음. 핫바를 뺀 27칸(인벤토리 9~35번 칸)을 9×3 으로 그리고, 모두 비어 있으면 숨는다 |
 | `container_preview` | 없음 | `module/ContainerPreviewModule.java`, `gui/ContainerPreviewTooltip.java`. `ItemStackMixin` 이 툴팁에 그림 자료를 넣고, 툴팁이 실제로 우리 격자를 보여 줄 때만 `ShulkerBoxBlockMixin` 이 같은 내용의 바닐라 글자 줄을 숨긴다. 그리는 쪽은 Fabric `TooltipComponentCallback` 으로 잇는다 |
 | `health_bar` | `health_bar_target`(`players` / `living`), `health_bar_name`·`health_bar_number`·`health_bar_armor`(켜짐), `health_bar_scale`(1.0, 0.5~3.0), `health_bar_offset`(0, -3.0~2.0), `health_bar_distance`(32, 8~64), `background`(켜짐) | `module/HealthBarModule.java`, `render/HealthBarRenderer.java`. 믹스인 없음 (Fabric `WorldRenderEvents.END` 와 HUD 레이어) |
-| `rain` | `rain_particle_amount`(25%, 0~100), `rain_hide_streaks`(꺼짐) | `module/RainModule.java`, `mixin/WeatherEffectRendererMixin.java` (`tickRainParticles` 의 `addParticle` 을 비율만큼만, `render` 머리에서 빗줄기 생략) |
+| `keep_sprint` | 없음 | `module/KeepSprintModule.java`, `mixin/LocalPlayerMixin.java` (`respawn` 의 `KeyMapping.resetToggleKeys` 를 감싸 달리기 토글이 켜져 있었으면 다시 켬) |
+| `rain` | `rain_particle_amount`(25%), `rain_streak_amount`(50%, 빗줄기·눈 칸을 위치 해시로 고름, `mixin/WeatherColumnAccessor.java`), `rain_hide_streaks`(꺼짐) | `module/RainModule.java`, `mixin/WeatherEffectRendererMixin.java` |
 | `food_info` | `food_info_saturation`·`food_info_preview`·`food_info_tooltip`(켜짐) | `module/FoodInfoModule.java`. `GuiMixin` 이 `renderFood` 끝에서 부른다. 테두리는 지금 리소스팩의 `hud/food_full` 아이콘에서 가장자리 픽셀을 잘라 그린다(1.7.1, 그 전엔 네모). 툴팁은 Fabric `ItemTooltipCallback` |
 | `tab_ping` | 없음 | `module/TabPingModule.java`, `mixin/PlayerTabOverlayMixin.java` (신호 막대 대신 숫자, 칸 폭의 상수 13 에 13 을 더함) |
 | `chat_animation` | 없음 | `module/ChatAnimationModule.java`. `ChatComponentMixin` 이 새 줄 시각을 적고 `render` 를 감싸 아래로 내려 그림 (150ms). 게임 테스트는 채팅 픽셀 검사를 위해 이 모듈을 끄고 돈다 |
-| `korean_chat` | 없음 (한/영 상태는 저장하지 않고 영문에서 시작) | `module/KoreanChatModule.java`, `util/HangulComposer.java`(두벌식 조합, 순수 계산), `mixin/EditBoxMixin.java`(모든 입력창), 입력칸 오른쪽 끝의 한/A 표시도 `EditBoxMixin`. 전환: 오른쪽 Alt, 한/영 키 스캔코드, Ctrl+Space |
+| `korean_chat` | 없음 (한/영 상태는 저장하지 않고 영문에서 시작). 1.8.0 부터 한/영 키(오른쪽 Alt·한/영 스캔코드)는 `KeyboardHandlerMixin` 이 게임 어디서든 받고, 켜져 있는 동안 `util/ImeControl.java` 가 imm32 `ImmAssociateContextEx` 로 게임 창의 윈도우 입력기를 끈다(Windows 만, 실패하면 아무것도 안 함). Ctrl+Space 는 뺐다 | `module/KoreanChatModule.java`, `util/HangulComposer.java`(두벌식 조합, 순수 계산), `mixin/EditBoxMixin.java`(모든 입력창), 입력칸 오른쪽 끝의 한/A 표시도 `EditBoxMixin`. 전환: 오른쪽 Alt, 한/영 키 스캔코드, Ctrl+Space |
 | `macro` | 설정 없음. `macros` 배열(`key` = GLFW 키 번호, `modifiers` = Ctrl·Shift·Alt 비트, `text`)을 모듈 JSON 에 따로 저장. 편집 화면 키 `key.cafeteria.macro`(기본 오른쪽 Ctrl) | `module/MacroModule.java`, `gui/MacroScreen.java`. `KeyboardHandlerMixin` 이 열린 화면이 없을 때 눌린 키를 넘긴다. 최대 20개, 256자 |
 | `background_saver` | `background_fps`(15, 1~60), `background_minimized_fps`(1, 1~30) | `module/BackgroundSaverModule.java`, `mixin/FramerateLimitTrackerMixin.java`. 게임 테스트 환경(xvfb)은 창 포커스가 없어서 다른 검사 동안 끈다 |
 | `fastpack` | `fastpack_rejoin`(켜짐), `fastpack_restart`(켜짐), `fastpack_reapply_on_done`(꺼짐), `fastpack_parallel`(켜짐), `fastpack_chat`(켜짐), `fastpack_server_order`(꺼짐) | `module/FastPackModule.java`, `fastpack/` 의 여섯 파일. 믹스인 `DownloadedPackSourceMixin`, `ConnectScreenMixin`, `HttpUtilMixin`, `OptionsMixin`, `PackMixin`, `PackRepositoryMixin`, 그리고 `MinecraftMixin` 의 `doWorldLoad` |
@@ -77,7 +79,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 
 ### 런처 (`launcher/`)
 
-홈(계정, 플레이), 내 모드(추가·켜기/끄기·삭제·업데이트, 프로필 내보내기·가져오기), 모드 찾기(Modrinth, CurseForge), 설정 가져오기(루나·기본 마인크래프트), 설정(게임 실행 방식, Cafeteria 설정 공유 포함), 런처 자동 업데이트(1.5.0 부터 스스로 설치).
+홈(계정, 플레이), 내 모드(추가·켜기/끄기·삭제·업데이트, 프로필 내보내기·가져오기, 프로필 끌어다 놓기), 모드 찾기(Modrinth, CurseForge), 스크린샷(썸네일, 크게 보기, 창 밖으로 끌어 놓기, 폴더 열기), 설정 가져오기(루나·기본 마인크래프트), 설정(게임 실행 방식, Cafeteria 설정 공유 포함), 런처 자동 업데이트(1.5.0 부터 스스로 설치).
 
 | 파일 (`src/main/`) | 역할 |
 | --- | --- |
@@ -101,10 +103,11 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `client-settings.js` | 게임 안 Cafeteria 설정(`config/cafeteria.json`) 내보내기·가져오기 (`.cafeteria-settings` 파일) |
 | `profile-file.js` | 모드 프로필 파일(`.cafeteria-profile`, zip)의 형식: 만들기, 읽기와 검사, 프로필로 들어온 jar 를 한도를 두고 열어 보기 |
 | `profile.js` | 프로필에 무엇을 넣을지(내보내기), 요약, 게임 폴더에 적용(임시 폴더에 준비한 뒤 바꾸고, 실패하면 되돌리기) |
-| `profile-flow.js` | 프로필 내보내기·가져오기 한 번의 흐름: 화면이 보낸 값 검사, 고른 파일 기억, 게임이 꺼져 있는지 확인 |
+| `profile-flow.js` | 프로필 내보내기·가져오기 한 번의 흐름: 화면이 보낸 값 검사, 고른 파일 기억(끌어다 놓은 것은 내용을 임시 파일로 써서), 게임이 꺼져 있는지 확인 |
+| `screenshots.js` | "스크린샷" 화면: 게임 폴더 `screenshots` 의 목록(최신순, 24장씩)과 화면이 보낸 파일 이름 검사. 썸네일·끌기(`nativeImage`, `startDrag`)는 `main.js` |
 | `settings.js`, `http.js`, `paths.js`, `constants.js`, `fs-util.js` | 설정 저장, 다운로드(호스트 허용 목록·해시 검증), 경로, 버전 상수, 파일 도우미(임시 파일에 쓴 뒤 이름 바꾸기 등) |
 
-테스트: 단위 테스트는 `launcher/test/unit/`(298개), 화면 흐름 검사(E2E)는 `launcher/test/e2e/run.js` 하나다 (앞 단계가 만든 상태를 뒤 단계가 이어 쓰는 긴 스크립트다).
+테스트: 단위 테스트는 `launcher/test/unit/`(313개), 화면 흐름 검사(E2E)는 `launcher/test/e2e/run.js` 하나다 (앞 단계가 만든 상태를 뒤 단계가 이어 쓰는 긴 스크립트다).
 
 ## 3. 검증한 것과 못 한 것
 
@@ -409,6 +412,16 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 - "내 모드"에서 대상 모드를 켜는 것과 파일로 추가하는 것은 거절한다. 끄기와 지우기는 된다. 목록에는 "Cafeteria 에 내장" 꼬리표가 붙는다. 프로필에는 넣지 않고, 받은 프로필에 들어 있으면 받지 않는다. 모드 업데이트 확인에서도 뺀다 ("확인한 모드 N개"에 세지 않고 "확인할 수 없는 모드"에도 나오지 않는다. 새 버전을 받아도 켤 수 없다).
 - 새로 내장하는 기능이 생기면 `SUPERSEDED_MOD_IDS` 에 그 모드 id 를 더하고, 모드 쪽에는 `lockedReason()` 으로 잠김을 넣는다.
 
+### 1.7.1 다음의 런처: 스크린샷 탭, 프로필 끌어다 놓기, "모든 파일" 필터
+
+- 사용자 요청: 런처에 스크린샷 탭(보기, 폴더 열기, 끌어서 다른 곳에 옮기기), 프로필 가져오기 창에서 받은 프로필이 안 보이는 사람이 있으니 끌어다 놓아도 되게 하고 파일 종류를 "전체"로 고를 수 있게.
+- **스크린샷**: 화면은 스크린샷을 **파일 이름으로만** 가리킨다. 메인 프로세스가 `screenshots.js` 의 `resolveScreenshot` 으로 이름을 검사한다: 문자열, 255자 이하, `/` `\` `:` 와 제어 문자 없음, 확장자 png·jpg·jpeg, 풀린 경로가 screenshots 폴더 바로 안, `lstat` 으로 보통 파일(폴더·심볼릭 링크 거절). 목록(`screenshots:list`)은 24장씩 썸네일을 data: 주소(JPEG)로 보낸다. Windows·macOS 는 `nativeImage.createThumbnailFromPath`, 다른 OS 는 `createFromPath().resize()`. 크게 보기(`screenshots:view`)는 원본을 data: 주소로 보낸다 (64MB 넘으면 거절).
+- **창 밖으로 끌기**: 썸네일의 `dragstart` 에서 브라우저 끌기를 막고 `ipcRenderer.send('screenshots:drag', 이름)` → 메인이 `event.sender.startDrag({ file, icon })`. `startDrag` 는 끌기가 시작된 그때 불러야 해서 `handle`(invoke)이 아니라 `ipcMain.on` 으로 받고, 이름 검사도 동기(`lstatSync`)다. 보낸 쪽이 런처 창인지는 `handle` 과 같게 본다. 파일은 복사로 옮겨진다(받는 프로그램이 정한다).
+- **프로필 끌어다 놓기**: "내 모드"에 놓은 파일 가운데 이름이 `.cafeteria-profile` 로 끝나는 것은 모드로 넣지 않고 가져오기로 보낸다 (한 번에 하나, 나머지 jar 는 예전처럼 모드로 추가). 보안 규칙(고른 파일의 경로와 지문은 메인 프로세스만 기억, 화면에서 받지 않음) 때문에 **경로가 아니라 내용을 보낸다**: 화면이 200MB(`LIMITS.fileBytes`) 이하인지 본 뒤 `File.arrayBuffer()` → `profile:chooseData` → `profile-flow.js` 의 `chooseData` 가 Uint8Array 만 받고 한도를 다시 보고 OS 임시 폴더(`cafeteria-profile-<임의>`)에 써서 대화상자로 고른 파일과 똑같이 다룬다 (같은 `inspectProfile`, 요약 → 적용, 적용 때 다시 읽기·지문 비교, 게임 켜짐 확인, 되돌리기). 임시 폴더는 적용이 끝나거나(성공·실패), 그만두거나, 다시 고를 때 지운다. 런처가 요약을 보는 중에 강제로 꺼지면 OS 임시 폴더에 남는다.
+- **"모든 파일 (*.*)"**: 프로필 가져오기와 Cafeteria 설정 가져오기의 파일 고르기 창에 두 번째 필터로 넣었다 (각 형식이 먼저). 받으면서 확장자가 바뀐 파일도 고를 수 있다. 어떤 파일을 골라도 내용 검사는 그대로다.
+- Cafeteria 설정 파일(`.cafeteria-settings`)의 끌어다 놓기는 하지 않았다. 설정 가져오기 버튼이 "설정" 화면에 있어서 놓을 곳을 새로 만들어야 하고, 지금 흐름(`importFlow`)은 경로를 받는다.
+- 확인한 것: 단위 테스트(`screenshots.test.js`, `profile-flow.test.js` 의 끌어다 놓은 프로필), Windows 에서 `nativeImage` 썸네일 함수가 도는지. E2E 에 스크린샷 탭(빈 안내문, 최신순 썸네일, 크게 보기, 잘못된 이름 거절), 프로필 끌어다 놓기, 대화상자의 필터 이름을 더했다 (CI 에서만 돈다). **창 밖으로 끌어 놓기(`startDrag`)는 자동 테스트로 확인할 수 없어서 실제 Windows 에서 탐색기·디스코드로 끌어 봐야 한다.**
+
 ## 6. 버전 기록
 
 | 버전 | 내용 |
@@ -425,6 +438,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | 1.6.1 | 모드: HUD 배치 화면의 [설정]·[완료]·선택 위치 초기화 버튼을 화면 아래(핫바를 가림)에서 위쪽 안내문 바로 아래로 옮김. 끄는 동안에는 숨기고, 버튼 자리에 놓인 HUD 요소는 버튼보다 먼저 잡힘. 런처 코드는 그대로(번호만 맞춤) |
 | 1.7.0 | 모드: 포만도 표시, 탭 핑 숫자, 채팅 애니메이션, 한글 채팅(두벌식), 매크로, 백그라운드 절약, 비 입자 줄이기, 세부 설정의 [사용] 버튼, 사용자 지정 색상, 채팅 시간 줄바꿈 들여쓰기, 좌표 HUD 폭 맞춤, HUD 요소 위치 초기화를 우클릭 설정 안으로, 프리룩 보강(Entity#turn), SoupVisuals 와 겹치는 곳 양보(SoupCompat). 런처 코드는 그대로(번호만 맞춤) |
 | 1.7.1 | 모드: 포만도 표시를 AppleSkin 모양으로(닭다리 모양 금색 테두리, 늘어날 포화도 미리보기, 음식 툴팁). 한글 채팅이 실제 키보드에서 낱자(ㅇㅏㄴ)로 나오던 것 수정(글자 키의 키 눌림이 조합을 끊었다), 한/영 키 스캔코드 추가와 알 수 없는 키 스캔코드 로그, 모든 입력칸의 한/A 표시. 매크로: Ctrl·Shift·Alt 조합 키, 편집 단축키(오른쪽 Ctrl), 명령어 자동완성. 런처 코드는 그대로(번호만 맞춤) |
+| 1.8.0 | 모드: 한/영 키 전역 처리와 윈도우 입력기 끄기(한글 상태에서도 WASD), 시계 HUD(형식 직접 수정, 줄 바꿈, 기본 형식 버튼), 토글 달리기 유지, 빗줄기 양 줄이기, 색상 고르기를 색상 막대·큰 네모·불투명도 막대로, 포만도 미리보기 깜빡임 없앰. 런처: 스크린샷 탭(썸네일, 크게 보기, 창 밖으로 끌어 놓기, 폴더 열기), 프로필 가져오기의 "모든 파일" 필터와 끌어다 놓기 |
 
 ## 7. 로컬에서 시작하기
 

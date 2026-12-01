@@ -427,3 +427,112 @@ test('가져오기 흐름: 다시 고르면 마지막에 요약을 본 프로필
   assert.deepEqual(result.installed, ['omega-9.9.jar']);
   assert.deepEqual(modFiles(receiver), ['delta-1.0.jar', 'omega-9.9.jar']);
 });
+
+/** 끌어다 놓은 프로필을 써 둘 임시 폴더를 테스트 폴더 안에 두고 가져오기 흐름을 만든다. 남은 임시 폴더는 leftovers() 로 본다. */
+function dropInto(t, receiver, overrides = {}) {
+  const temporaryRoot = tempDir(t);
+  const { flow } = importInto(receiver, { temporaryRoot, ...overrides });
+  return { flow, leftovers: () => fs.readdirSync(temporaryRoot) };
+}
+
+test('끌어다 놓은 프로필: 내용만 받아서 고른 파일과 같은 요약을 돌려주고, 경로는 넘기지 않는다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = await exportedProfile(t, sender);
+  const receiver = receiverWorld(t);
+  const { flow, leftovers } = dropInto(t, receiver);
+
+  const picked = await importInto(receiverWorld(t)).flow.choose(recorder(filePath));
+  const dropped = await flow.chooseData(fs.readFileSync(filePath));
+
+  assert.deepEqual(dropped, picked);
+  assert.equal(JSON.stringify(dropped).includes('dropped'), false);
+  assert.equal(flow.isPending(), true);
+  assert.equal(leftovers().length, 1, '요약을 보는 동안에는 임시 파일을 남겨 둔다');
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
+});
+
+test('끌어다 놓은 프로필: 적용하면 게임 폴더에 들어가고 임시 파일은 지운다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = await exportedProfile(t, sender);
+  const receiver = receiverWorld(t);
+  const { flow, leftovers } = dropInto(t, receiver);
+
+  // 화면에서는 File.arrayBuffer() 로 읽은 Uint8Array 가 온다.
+  await flow.chooseData(new Uint8Array(fs.readFileSync(filePath)));
+  const result = await flow.apply(true, true);
+
+  assert.deepEqual(result, { installed: ['alpha-1.0.jar'], present: 0, replaced: [], disabled: ['delta-1.0.jar'], settingsApplied: true });
+  assert.deepEqual(modFiles(receiver), ['alpha-1.0.jar', 'delta-1.0.jar.disabled']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsOf(receiver), 'utf8')), SETTINGS);
+  assert.equal(flow.isPending(), false);
+  assert.deepEqual(leftovers(), []);
+  await assert.rejects(flow.apply(true, true), NO_PROFILE);
+});
+
+test('끌어다 놓은 프로필: 그만두거나 다시 고르면 임시 파일을 지운다', async (t) => {
+  const filePath = await exportedProfile(t, senderWorld(t));
+  const data = fs.readFileSync(filePath);
+
+  const cancelled = dropInto(t, receiverWorld(t));
+  await cancelled.flow.chooseData(data);
+  await cancelled.flow.cancel();
+  assert.equal(cancelled.flow.isPending(), false);
+  assert.deepEqual(cancelled.leftovers(), []);
+
+  // 대화상자로 다시 골랐다: 끌어다 놓은 것의 임시 파일은 지우고, 고른 파일은 건드리지 않는다.
+  const replaced = dropInto(t, receiverWorld(t));
+  await replaced.flow.chooseData(data);
+  await replaced.flow.choose(recorder(filePath));
+  assert.deepEqual(replaced.leftovers(), []);
+  assert.equal(fs.existsSync(filePath), true);
+  assert.equal(replaced.flow.isPending(), true);
+});
+
+test('끌어다 놓은 프로필: 게임이 켜져 있으면 적용하지 않고 임시 파일도 지운다', async (t) => {
+  const filePath = await exportedProfile(t, senderWorld(t));
+  const receiver = receiverWorld(t);
+  const { flow, leftovers } = dropInto(t, receiver, { isGameRunning: async () => true });
+
+  await flow.chooseData(fs.readFileSync(filePath));
+  await assert.rejects(flow.apply(true, true), { code: 'GAME_RUNNING' });
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
+  assert.equal(flow.isPending(), false);
+  assert.deepEqual(leftovers(), []);
+});
+
+test('끌어다 놓은 프로필: 프로필이 아니면 기억하지 않고 임시 파일도 남기지 않는다', async (t) => {
+  const receiver = receiverWorld(t);
+  const { flow, leftovers } = dropInto(t, receiver);
+
+  await assert.rejects(flow.chooseData(Buffer.from('zip 이 아니다')), { code: 'BAD_PROFILE' });
+  assert.equal(flow.isPending(), false);
+  assert.deepEqual(leftovers(), []);
+  await assert.rejects(flow.apply(true, true), NO_PROFILE);
+});
+
+test('끌어다 놓은 프로필: 내용이 아닌 값(경로 글자 등)은 받지 않는다', async (t) => {
+  const filePath = await exportedProfile(t, senderWorld(t));
+  const { flow, leftovers } = dropInto(t, receiverWorld(t));
+
+  for (const data of [filePath, undefined, null, 42, [1, 2, 3], { byteLength: 3 }, new ArrayBuffer(8)]) {
+    await assert.rejects(flow.chooseData(data), { code: 'BAD_REQUEST' }, String(data));
+    assert.equal(flow.isPending(), false);
+  }
+
+  assert.deepEqual(leftovers(), []);
+});
+
+test('끌어다 놓은 프로필: 고른 파일과 같은 크기 한도를 디스크에 쓰기 전에 본다', async (t) => {
+  const filePath = await exportedProfile(t, senderWorld(t));
+  const data = fs.readFileSync(filePath);
+  const { LIMITS } = require('../../src/main/profile');
+  const limits = { ...LIMITS, fileBytes: data.length - 1 };
+  const { flow, leftovers } = dropInto(t, receiverWorld(t), { limits });
+
+  await assert.rejects(flow.chooseData(data), { code: 'BAD_PROFILE', message: '프로필 파일이 너무 큽니다.' });
+  assert.equal(flow.isPending(), false);
+  assert.deepEqual(leftovers(), []);
+
+  // 같은 한도로 대화상자에서 고른 파일도 거절된다.
+  await assert.rejects(flow.choose(recorder(filePath)), { code: 'BAD_PROFILE', message: '프로필 파일이 너무 큽니다.' });
+});

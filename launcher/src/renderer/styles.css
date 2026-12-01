@@ -576,6 +576,96 @@ input::placeholder {
   padding: 14px 0 4px;
 }
 
+/* ── 스크린샷 ─────────────────────────────────── */
+
+.shot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.shot-grid > .empty {
+  grid-column: 1 / -1;
+}
+
+.shot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shot:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.shot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.shot-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  background: var(--bg);
+  object-fit: cover;
+}
+
+.shot-thumb.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.shot-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-meta {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.dialog.shot-dialog {
+  width: min(1100px, calc(100vw - 48px));
+}
+
+.shot-preview {
+  display: block;
+  min-height: 0;
+  max-width: 100%;
+  max-height: calc(100vh - 2 * var(--titlebar-height) - 120px);
+  margin: 0 auto;
+  border-radius: 8px;
+  object-fit: contain;
+  cursor: grab;
+}
+
+.shot-dialog-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
 /* ── 설정 ────────────────────────────────────── */
 
 .setting {

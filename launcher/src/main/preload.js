@@ -54,10 +54,20 @@ contextBridge.exposeInMainWorld('cafeteria', {
   exportProfile: (name, includeSettings) => invoke('profile:export', name, includeSettings),
   /** 가져올 프로필 파일을 고르게 하고 그 안에 든 것의 요약을 돌려준다 (취소하면 null). 고른 파일은 메인 프로세스가 기억한다. */
   chooseProfile: () => invoke('profile:choose'),
+  /** 끌어다 놓은 프로필 파일의 내용(Uint8Array)을 보내고 chooseProfile 과 같은 요약을 받는다. 경로는 보내지 않는다. */
+  chooseDroppedProfile: (data) => invoke('profile:chooseData', data),
   /** 방금 요약을 본 프로필을 게임 폴더에 적용한다. */
   applyProfile: (disableOthers, applySettings) => invoke('profile:apply', disableOthers, applySettings),
   /** 요약을 본 프로필을 적용하지 않고 그만둔다. */
   cancelProfile: () => invoke('profile:cancel'),
+
+  /** 스크린샷 목록(최신순)을 offset 번째부터 한 쪽만큼 받는다: { total, pageSize, items: [{ name, size, modified, thumbnail }] }. */
+  listScreenshots: (offset) => invoke('screenshots:list', offset),
+  /** 스크린샷 하나를 크게 보여 줄 data: 주소. 스크린샷은 파일 이름으로만 가리킨다. */
+  viewScreenshot: (name) => invoke('screenshots:view', name),
+  openScreenshotsFolder: () => invoke('screenshots:openFolder'),
+  /** 스크린샷을 창 밖으로 끌어 놓을 수 있게 운영체제의 끌기를 시작한다. dragstart 처리기 안에서 부른다. */
+  startScreenshotDrag: (name) => ipcRenderer.send('screenshots:drag', name),
 
   checkForUpdates: () => invoke('update:check'),
   installUpdate: () => invoke('update:install'),

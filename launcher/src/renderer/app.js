@@ -24,7 +24,14 @@ const state = {
   loginPending: 0,
   /** 설치 복구가 도는 동안 true. 이때만 'repair' 진행률을 복구 버튼에 쓴다. */
   repairing: false,
+  /** 스크린샷 화면: 지금까지 받은 수, 마지막 요청 번호(늦게 온 옛 응답을 버린다) */
+  screenshots: { loaded: 0, requestId: 0 },
 };
+
+/** 끌어다 놓은 프로필을 읽기 전에 보는 최대 크기. 메인 프로세스의 한도(profile-file.js 의 LIMITS.fileBytes)와 같게 둔다. */
+const MAX_PROFILE_BYTES = 200 * 1024 * 1024;
+/** 끌어다 놓은 파일 가운데 프로필로 가져올 것 */
+const PROFILE_FILE_PATTERN = /\.cafeteria-profile$/i;
 
 /** 플레이 버튼 옆 기본 안내 문구 */
 const PLAY_MESSAGES = {
@@ -129,6 +136,8 @@ function showView(name) {
     searchMods(true);
   } else if (name === 'import' && !state.importLoaded) {
     loadImportSources();
+  } else if (name === 'screenshots') {
+    loadScreenshots(true);
   }
 }
 
@@ -929,6 +938,7 @@ function renderProfileSummary(profile) {
   $('#profile-import-progress-fill').style.width = '0';
 }
 
+/** 프로필 내보내기·가져오기 창을 연결한다. 끌어다 놓은 프로필 파일을 가져오기로 보내는 함수를 돌려준다. */
 function bindProfileEvents() {
   const exportDialog = $('#profile-export-dialog');
   const importDialog = $('#profile-import-dialog');
@@ -988,13 +998,19 @@ function bindProfileEvents() {
     }
   });
 
-  // 가져오기
-  $('#profile-import').addEventListener('click', async (event) => {
-    const button = event.currentTarget;
+  // 가져오기. 버튼(대화상자로 고르기)과 끌어다 놓기(아래에서 돌려주는 함수) 모두 여기로 온다.
+  const startImport = async (choose) => {
+    const button = $('#profile-import');
+
+    // 이미 고르는 중이거나 요약을 보고 있으면 겹쳐 시작하지 않는다.
+    if (button.disabled || importDialog.open) {
+      return;
+    }
+
     button.disabled = true;
 
     try {
-      const profile = await unwrap(api.chooseProfile());
+      const profile = await unwrap(choose());
 
       // 파일을 고르지 않았으면 null 이 온다.
       if (profile) {
@@ -1007,7 +1023,19 @@ function bindProfileEvents() {
     } finally {
       button.disabled = false;
     }
-  });
+  };
+
+  $('#profile-import').addEventListener('click', () => startImport(() => api.chooseProfile()));
+
+  /** 끌어다 놓은 프로필 파일. 경로가 아니라 내용을 읽어서 보낸다 (메인 프로세스가 대화상자로 고른 파일과 같게 검사한다). */
+  const dropProfile = (file) => {
+    if (file.size > MAX_PROFILE_BYTES) {
+      toast('프로필 파일이 너무 큽니다.', 'error');
+      return;
+    }
+
+    startImport(async () => api.chooseDroppedProfile(new Uint8Array(await file.arrayBuffer())));
+  };
   $('#profile-import-cancel').addEventListener('click', () => {
     forgetProfile();
     importDialog.close();
@@ -1042,6 +1070,133 @@ function bindProfileEvents() {
     } finally {
       setDialogBusy(importDialog, false);
     }
+  });
+
+  return dropProfile;
+}
+
+/* ── 스크린샷 ─────────────────────────────────── */
+
+const screenshotDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
+
+/** 스크린샷 목록을 불러온다. reset 이면 처음부터, 아니면 이어서 한 쪽 더. */
+async function loadScreenshots(reset) {
+  const grid = $('#screenshots-grid');
+  const more = $('#screenshots-more');
+  const requestId = ++state.screenshots.requestId;
+
+  if (reset) {
+    state.screenshots.loaded = 0;
+    more.hidden = true;
+    grid.replaceChildren(el('div', { className: 'empty', text: '스크린샷을 불러오는 중...' }));
+  }
+
+  more.disabled = true;
+
+  try {
+    const result = await unwrap(api.listScreenshots(state.screenshots.loaded));
+
+    // 그 사이에 새로 고침을 눌렀으면 이 응답은 버린다.
+    if (requestId !== state.screenshots.requestId) {
+      return;
+    }
+
+    if (reset) {
+      grid.replaceChildren();
+    }
+
+    grid.append(...result.items.map(screenshotCard));
+    state.screenshots.loaded += result.items.length;
+
+    if (state.screenshots.loaded === 0) {
+      grid.replaceChildren(el('div', { className: 'empty', text: '아직 스크린샷이 없습니다.\n게임에서 F2 를 누르면 여기에 나타납니다.' }));
+    }
+
+    more.hidden = state.screenshots.loaded >= result.total || result.items.length === 0;
+  } catch (error) {
+    if (requestId === state.screenshots.requestId) {
+      showError(error);
+
+      if (reset) {
+        grid.replaceChildren(el('div', { className: 'empty', text: '스크린샷을 불러오지 못했습니다.' }));
+      }
+    }
+  } finally {
+    more.disabled = false;
+  }
+}
+
+/**
+ * 스크린샷 하나. 누르면 크게 보이고, 끌면 운영체제의 파일 끌기가 시작돼 창 밖에 놓을 수 있다.
+ * 파일 이름은 디스크에 있는 이름이라 textContent 로만 넣는다 (el).
+ */
+function screenshotCard(shot) {
+  const picture = shot.thumbnail
+    ? el('img', { className: 'shot-thumb', attrs: { src: shot.thumbnail, alt: '', draggable: 'false' } })
+    : el('div', { className: 'shot-thumb placeholder', text: '미리 보기 없음' });
+
+  // <button> 은 브라우저에 따라 끌기가 시작되지 않아서 div 에 버튼 역할을 준다.
+  return el(
+    'div',
+    {
+      className: 'shot',
+      attrs: { role: 'button', tabindex: '0', draggable: 'true', title: `${shot.name}\n누르면 크게 보기, 끌어서 다른 곳에 놓기` },
+      on: {
+        click: () => viewScreenshot(shot.name),
+        keydown: (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            viewScreenshot(shot.name);
+          }
+        },
+        dragstart: (event) => startScreenshotDrag(event, shot.name),
+      },
+    },
+    [picture, el('span', { className: 'shot-name', text: shot.name }), el('span', { className: 'shot-meta', text: `${screenshotDate.format(shot.modified)} · ${formatSize(shot.size)}` })],
+  );
+}
+
+/** 브라우저의 끌기 대신 메인 프로세스가 실제 파일을 끌게 한다. */
+function startScreenshotDrag(event, name) {
+  event.preventDefault();
+  api.startScreenshotDrag(name);
+}
+
+async function viewScreenshot(name) {
+  const dialog = $('#screenshot-dialog');
+
+  try {
+    const url = await unwrap(api.viewScreenshot(name));
+    $('#screenshot-image').src = url;
+    $('#screenshot-image').dataset.name = name;
+    $('#screenshot-name').textContent = name;
+
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+  } catch (error) {
+    showError(error);
+  }
+}
+
+function bindScreenshotEvents() {
+  const dialog = $('#screenshot-dialog');
+  const image = $('#screenshot-image');
+
+  $('#screenshots-refresh').addEventListener('click', () => loadScreenshots(true));
+  $('#screenshots-more').addEventListener('click', () => loadScreenshots(false));
+  $('#screenshots-open-folder').addEventListener('click', () => unwrap(api.openScreenshotsFolder()).catch(showError));
+  $('#screenshot-close').addEventListener('click', () => dialog.close());
+  image.addEventListener('dragstart', (event) => startScreenshotDrag(event, image.dataset.name));
+  // 그림 바깥(어두운 배경)을 누르면 닫는다.
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) {
+      dialog.close();
+    }
+  });
+  // 큰 그림은 몇 MB 다. 닫으면 놓아준다.
+  dialog.addEventListener('close', () => {
+    image.removeAttribute('src');
   });
 }
 
@@ -1115,7 +1270,8 @@ function bindEvents() {
   $('#mods-update-all').addEventListener('click', updateAllMods);
   $('#mods-add').addEventListener('click', () => unwrap(api.addModFiles()).then(reportAdded).catch(showError));
   $('#mods-open-folder').addEventListener('click', () => unwrap(api.openModsFolder()).catch(showError));
-  bindProfileEvents();
+  const dropProfile = bindProfileEvents();
+  bindScreenshotEvents();
 
   const modsView = $('#view-mods');
   const overlay = $('#drop-overlay');
@@ -1135,9 +1291,19 @@ function bindEvents() {
   modsView.addEventListener('drop', (event) => {
     dragDepth = 0;
     overlay.hidden = true;
+    const files = Array.from(event.dataTransfer.files);
+    // 프로필 파일은 모드로 넣지 않고 가져오기로 보낸다. 나머지(jar)는 모드로 추가한다.
+    const profiles = files.filter((file) => PROFILE_FILE_PATTERN.test(file.name));
+    const others = files.filter((file) => !PROFILE_FILE_PATTERN.test(file.name));
 
-    if (event.dataTransfer.files.length > 0) {
-      unwrap(api.addDroppedFiles(Array.from(event.dataTransfer.files))).then(reportAdded).catch(showError);
+    if (others.length > 0) {
+      unwrap(api.addDroppedFiles(others)).then(reportAdded).catch(showError);
+    }
+
+    if (profiles.length > 1) {
+      toast('프로필은 한 번에 하나만 가져올 수 있습니다.', 'error');
+    } else if (profiles.length === 1) {
+      dropProfile(profiles[0]);
     }
   });
   // 파일을 창에 떨어뜨렸을 때 브라우저가 그 파일을 열어 버리지 않게 한다.

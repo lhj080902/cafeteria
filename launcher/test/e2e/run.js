@@ -126,7 +126,8 @@ async function main() {
       return fake.save ? { canceled: false, filePath: fake.save } : { canceled: true, filePath: '' };
     };
     dialog.showOpenDialog = async (_window, options) => {
-      fake.calls.push({ kind: 'open', title: options.title });
+      // 파일 종류 목록(오른쪽 아래)이 있는 대화상자는 그 이름들도 적어 둔다.
+      fake.calls.push({ kind: 'open', title: options.title, ...(options.filters ? { filters: options.filters.map((filter) => filter.name) } : {}) });
       return fake.open ? { canceled: false, filePaths: [fake.open] } : { canceled: true, filePaths: [] };
     };
     // Electron 은 화면의 window.confirm 도 이 함수로 띄운다. 그쪽은 Playwright 가 받아서 답하므로(page.on('dialog')),
@@ -204,6 +205,47 @@ async function main() {
     assert.equal(await page.locator('#mods-list .chip', { hasText: '기본 모드' }).count(), 2);
     assert.equal(await page.locator('#mods-list .button.danger').count(), 0, '기본 모드에는 삭제 버튼이 없다');
     await shot('mods-builtin');
+
+    // ── 스크린샷: 없을 때 안내문 → 생기면 최신순 썸네일, 누르면 크게 보기 ──
+    await nav('screenshots');
+    await waitForText('#screenshots-grid .empty', '아직 스크린샷이 없습니다.');
+    assert.equal(await page.locator('#screenshots-more').isHidden(), true);
+    await shot('screenshots-empty');
+
+    const screenshotsDir = path.join(gameDir, 'screenshots');
+    fs.mkdirSync(screenshotsDir, { recursive: true });
+    const picture = path.join(launcherDir, 'resources', 'icon.png');
+
+    for (const [name, seconds] of [['2026-01-01_10.00.00.png', 1000], ['2026-01-02_10.00.00.png', 2000]]) {
+      fs.copyFileSync(picture, path.join(screenshotsDir, name));
+      fs.utimesSync(path.join(screenshotsDir, name), seconds, seconds);
+    }
+
+    fs.writeFileSync(path.join(screenshotsDir, 'notes.txt'), '그림이 아님');
+    await page.locator('#screenshots-refresh').click();
+    await page.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 2);
+    assert.deepEqual(await page.locator('#screenshots-grid .shot-name').allInnerTexts(), ['2026-01-02_10.00.00.png', '2026-01-01_10.00.00.png']);
+    await page.waitForFunction(() => [...document.querySelectorAll('#screenshots-grid img.shot-thumb')].every((image) => image.naturalWidth > 0));
+    assert.equal(await page.locator('#screenshots-grid img.shot-thumb').count(), 2, '썸네일이 보여야 한다');
+    await shot('screenshots-grid');
+
+    await page.locator('#screenshots-grid .shot').first().click();
+    const screenshotDialog = page.locator('#screenshot-dialog');
+    await screenshotDialog.waitFor();
+    assert.equal(await text('#screenshot-name'), '2026-01-02_10.00.00.png');
+    await page.waitForFunction(() => document.querySelector('#screenshot-image').naturalWidth > 0);
+    await shot('screenshots-preview');
+    await page.locator('#screenshot-close').click();
+    await screenshotDialog.waitFor({ state: 'hidden' });
+
+    // 화면은 파일 이름으로만 가리킬 수 있다. 폴더 밖이나 그림이 아닌 파일은 거절한다.
+    for (const name of ['../options.txt', '..\\x.png', path.join(screenshotsDir, '2026-01-01_10.00.00.png'), 'notes.txt']) {
+      const refused = await page.evaluate((value) => window.cafeteria.viewScreenshot(value), name);
+      assert.equal(refused.ok, false, name);
+      assert.equal(refused.error.code, 'BAD_REQUEST', name);
+    }
+
+    fs.rmSync(screenshotsDir, { recursive: true });
 
     // ── 모드 찾기: Modrinth 인기순 → 검색 → 설치 ──
     await nav('browse');
@@ -541,7 +583,8 @@ async function main() {
     const openImportDialog = async () => {
       await page.locator('#profile-import').click();
       await importDialog.waitFor();
-      assert.deepEqual(await takeDialogCalls(), [{ kind: 'open', title: '가져올 프로필 파일 선택' }]);
+      // 받은 파일의 확장자가 바뀌었어도 고를 수 있게 "모든 파일"도 있다 (프로필이 먼저).
+      assert.deepEqual(await takeDialogCalls(), [{ kind: 'open', title: '가져올 프로필 파일 선택', filters: ['Cafeteria 프로필', '모든 파일 (*.*)'] }]);
       // app.js 는 취소 버튼과 Esc 에서 바로 메인 프로세스에 고른 프로필을 잊으라고 알리고, 창이 닫혔다는 이벤트(close)를 받으면 한 번 더 알린다.
       // Chromium 은 그 이벤트를 창이 닫힌 바로 그때가 아니라 조금 뒤에 보낸다. 그 뒤늦은 알림이 다음에 고른 프로필에 걸리지 않게,
       // app.js 다음 차례로 같은 이벤트를 들어 두었다가 그것까지 지나간 뒤에 다음 검사로 넘어간다.
@@ -584,6 +627,26 @@ async function main() {
     await openImportDialog();
     await page.keyboard.press('Escape');
     await assertImportAbandoned('Esc');
+
+    // 끌어다 놓기: 프로필 파일을 "내 모드"에 놓으면 모드로 넣지 않고 같은 가져오기 창이 뜬다. 파일을 고르는 대화상자는 뜨지 않는다.
+    await page.locator('#e2e-files').setInputFiles([profileFile]);
+    await page.evaluate(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(document.querySelector('#e2e-files').files[0]);
+      document.querySelector('#view-mods').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    });
+    await importDialog.waitFor();
+    assert.deepEqual(await takeDialogCalls(), [], '끌어다 놓으면 파일을 고르는 대화상자를 띄우지 않는다');
+    assert.equal(await text('#profile-import-name'), profileName);
+    assert.equal(await summaryRows.count(), 3);
+    assert.equal(await text('#profile-import-warning-files'), 'my-local-mod-0.2.jar');
+    await importDialog.evaluate((dialog) => {
+      window.e2eImportClosed = false;
+      dialog.addEventListener('close', () => (window.e2eImportClosed = true), { once: true });
+    });
+    await shot('profile-import-dropped');
+    await page.locator('#profile-import-cancel').click();
+    await assertImportAbandoned('끌어다 놓은 뒤 취소');
 
     // 적용: 없던 모드 둘이 돌아오고(사이트 모드는 Modrinth 에서 받는다), 예전 버전은 새 버전으로 바뀌고, 프로필에 없는 모드는 꺼지고,
     // 설정이 프로필의 것으로 바뀐다
@@ -831,7 +894,7 @@ async function main() {
     await page.locator('#client-settings-import').click();
     await waitForText('.toast.success', 'Cafeteria 설정을 가져왔습니다. 다음에 게임을 켜면 적용됩니다.');
     assert.deepEqual(await takeDialogCalls(), [
-      { kind: 'open', title: '가져올 Cafeteria 설정 파일 선택' },
+      { kind: 'open', title: '가져올 Cafeteria 설정 파일 선택', filters: ['Cafeteria 설정', '모든 파일 (*.*)'] },
       { kind: 'message', message: 'Cafeteria 설정을 가져올까요?' },
     ]);
     assert.deepEqual(readJson(clientSettingsFile), clientSettings);

@@ -1,8 +1,11 @@
 'use strict';
 
+const fsp = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const { LauncherError } = require('./errors');
 const { assertGameNotRunning } = require('./game-running');
-const { PROFILE_EXTENSION, applyProfile, exportProfile, inspectProfile } = require('./profile');
+const { LIMITS, PROFILE_EXTENSION, applyProfile, exportProfile, inspectProfile } = require('./profile');
 
 /*
  * 모드 프로필을 내보내고 가져오는 한 번의 흐름: 화면이 보낸 값을 검사하고, 고른 파일을 기억하고, 게임이 꺼져 있는지 확인한 뒤 profile.js 에 맡긴다.
@@ -56,6 +59,9 @@ async function exportFlow({ name, includeSettings, chooseFile, exclusive, modMan
  * 고른 파일의 경로와 그 내용의 지문은 여기서 기억하고 화면에는 넘기지 않는다. 화면은 "방금 고른 것을 적용"이라고만 할 수 있어서
  * 다른 파일을 적용하게 만들 수 없고, 요약을 본 뒤에 파일이 바뀌었으면 지문이 달라 적용되지 않는다.
  *
+ * 창에 끌어다 놓은 프로필(chooseData)은 화면이 파일의 내용을 보내온다 (경로는 받지 않는다). 그 내용을 임시 파일로 써 두고
+ * 대화상자로 고른 파일과 똑같이 다룬다: 같은 검사(inspectProfile, applyProfile), 같은 요약 → 적용 흐름. 임시 파일은 잊을 때 지운다.
+ *
  * @param {object} options
  * @param {() => import('./mods').ModManager} options.modManager 지금 쓰는 게임 폴더의 모드 관리자 (게임 폴더는 설정에서 바뀔 수 있다)
  * @param {() => string} options.gameDir 지금 쓰는 게임 폴더
@@ -63,13 +69,37 @@ async function exportFlow({ name, includeSettings, chooseFile, exclusive, modMan
  * @param {() => boolean | Promise<boolean>} options.isGameRunning 지금 게임이 켜져 있는지
  * @param {(task: () => Promise<any>) => Promise<any>} options.exclusive 다른 설치·모드 작업과 겹치지 않게 돌린다
  * @param {(progress: {message: string, fraction: number}) => void} [options.onProgress]
+ * @param {string} [options.temporaryRoot] 끌어다 놓은 프로필을 써 둘 임시 폴더를 만들 곳
+ * @param {typeof LIMITS} [options.limits]
  */
-function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning, exclusive, onProgress }) {
+function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning, exclusive, onProgress, temporaryRoot = os.tmpdir(), limits = LIMITS }) {
   /**
-   * 사용자가 요약을 보고 있는 프로필. 없으면 null.
-   * @type {{filePath: string, fingerprint: string} | null}
+   * 사용자가 요약을 보고 있는 프로필. 없으면 null. temporary 는 끌어다 놓은 것을 써 둔 임시 폴더 (대화상자로 고른 것이면 null).
+   * @type {{filePath: string, fingerprint: string, temporary: string | null} | null}
    */
   let pending = null;
+
+  /** 임시 폴더를 지운다. 지우지 못해도 가져오기는 그대로 둔다. */
+  const removeTemporary = (temporary) => (temporary ? fsp.rm(temporary, { recursive: true, force: true }).catch(() => {}) : Promise.resolve());
+
+  /** 기억하던 프로필을 잊고, 끌어다 놓은 것이었으면 임시 파일도 지운다. */
+  const forget = () => {
+    const previous = pending;
+    pending = null;
+    return removeTemporary(previous && previous.temporary);
+  };
+
+  /** 파일을 검사해서 요약을 돌려주고 기억한다. 읽지 못하면 기억하지 않는다 (임시 파일이면 지운다). */
+  const remember = async (filePath, temporary) => {
+    try {
+      const { fingerprint, ...summary } = await inspectProfile({ filePath, modManager: modManager(), limits });
+      pending = { filePath, fingerprint, temporary };
+      return summary;
+    } catch (error) {
+      await removeTemporary(temporary);
+      throw error;
+    }
+  };
 
   return {
     /** 요약을 보여 주고 적용이나 취소를 기다리는 프로필이 있는지. */
@@ -83,16 +113,45 @@ function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning
      */
     async choose(chooseFile) {
       // 새로 고르기 시작하면 앞서 고른 것은 잊는다. 이번에 고르지 않거나 읽지 못해도, 화면에 요약이 없는 예전 프로필이 남아 있으면 안 된다.
-      pending = null;
+      await forget();
       const filePath = await chooseFile();
 
       if (!filePath) {
         return null;
       }
 
-      const { fingerprint, ...summary } = await inspectProfile({ filePath, modManager: modManager() });
-      pending = { filePath, fingerprint };
-      return summary;
+      return remember(filePath, null);
+    },
+
+    /**
+     * 끌어다 놓은 프로필 파일의 내용을 받아 choose 처럼 요약을 돌려준다. 내용을 임시 파일로 써 두고 그 파일을 고른 것으로 친다.
+     *
+     * @param {unknown} data 화면이 보낸 파일 내용. Uint8Array 만 받는다
+     * @returns {Promise<object>} choose 와 같은 요약
+     */
+    async chooseData(data) {
+      await forget();
+
+      if (!(data instanceof Uint8Array)) {
+        throw new LauncherError('BAD_REQUEST', '끌어다 놓은 파일을 읽지 못했습니다.');
+      }
+
+      // 대화상자로 고른 파일과 같은 한도. readProfile 도 다시 보지만, 디스크에 쓰기 전에 거른다.
+      if (data.byteLength > limits.fileBytes) {
+        throw new LauncherError('BAD_PROFILE', '프로필 파일이 너무 큽니다.');
+      }
+
+      const temporary = await fsp.mkdtemp(path.join(temporaryRoot, 'cafeteria-profile-'));
+      const filePath = path.join(temporary, `dropped.${PROFILE_EXTENSION}`);
+
+      try {
+        await fsp.writeFile(filePath, data);
+      } catch (error) {
+        await removeTemporary(temporary);
+        throw new LauncherError('BAD_PROFILE', '끌어다 놓은 프로필을 읽지 못했습니다.', { cause: error.code });
+      }
+
+      return remember(filePath, temporary);
     },
 
     /**
@@ -107,7 +166,7 @@ function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning
         throw new LauncherError('NO_PROFILE', '적용할 프로필을 먼저 골라 주세요.');
       }
 
-      const { filePath, fingerprint } = pending;
+      const { filePath, fingerprint, temporary } = pending;
 
       try {
         return await exclusive(async () => {
@@ -125,16 +184,18 @@ function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning
             onProgress,
             // 모드를 내려받는 데 몇 분이 걸릴 수도 있다. 그 사이에 런처가 막을 수 없는 길(공식 런처)로 게임이 켜졌으면 모드 파일과 설정을 바꾸지 않는다.
             beforeSwap: () => assertGameNotRunning(isGameRunning),
+            limits,
           });
         });
       } finally {
         pending = null;
+        await removeTemporary(temporary);
       }
     },
 
     /** 요약만 보고 적용하지 않기로 했을 때 부른다. */
     cancel() {
-      pending = null;
+      return forget();
     },
   };
 }
