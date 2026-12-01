@@ -22,6 +22,7 @@ import net.minecraft.client.GuiMessage;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.util.Mth;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
@@ -38,6 +39,9 @@ public abstract class ChatComponentMixin {
 	private int cafeteria$plainWidth;
 	@Unique
 	private double cafeteria$plainScale;
+	/** 채팅창을 위로 올려 본 줄 수 (0 이면 맨 아래). */
+	@Shadow
+	private int chatScrollbarPos;
 
 	/**
 	 * 채팅 시간: 채팅창에 올라가는 메시지 앞에 받은 시각을 붙인다.
@@ -103,10 +107,15 @@ public abstract class ChatComponentMixin {
 		return Modules.INFINITE_CHAT.limit(limit);
 	}
 
-	/** 채팅 애니메이션: 화면에 새 줄이 들어간 시각을 적어 둔다. */
+	/**
+	 * 채팅 애니메이션: 화면에 새 줄이 들어간 시각을 적어 둔다.
+	 * 채팅을 위로 올려 보는 중이면 바닐라가 보던 줄을 그대로 두므로(한 줄 더 올림) 밀어 올리지 않는다. 밀면 다른 사람이 채팅할 때마다 위아래로 흔들린다.
+	 */
 	@Inject(method = "addMessageToDisplayQueue", at = @At("HEAD"), require = 0)
 	private void cafeteria$animateNewLine(GuiMessage message, CallbackInfo ci) {
-		Modules.CHAT_ANIMATION.onMessage();
+		if (chatScrollbarPos == 0) {
+			Modules.CHAT_ANIMATION.onMessage();
+		}
 	}
 
 	/** 채팅 애니메이션: 새 줄이 들어온 직후에는 채팅창 전체를 아래로 내려 그렸다가 끌어올린다. */

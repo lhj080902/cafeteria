@@ -751,6 +751,21 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(10);
 		float end = context.computeOnClient(minecraft -> Modules.CHAT_ANIMATION.offset(9.0));
 		check(end == 0.0F, "채팅 애니메이션이 끝나지 않았습니다: " + end);
+		// 채팅을 위로 올려 보는 중에는 새 채팅이 와도 밀어 올리지 않는다 (흔들리지 않게).
+		context.setScreen(() -> new net.minecraft.client.gui.screens.ChatScreen(""));
+		context.runOnClient(minecraft -> {
+			for (int i = 0; i < 40; i++) {
+				minecraft.gui.getChat().addMessage(Component.literal("채팅 줄 " + i));
+			}
+		});
+		context.waitTicks(10);
+		float scrolled = context.computeOnClient(minecraft -> {
+			minecraft.gui.getChat().scrollChat(5);
+			minecraft.gui.getChat().addMessage(Component.literal("올려 보는 중에 온 채팅"));
+			return Modules.CHAT_ANIMATION.offset(9.0);
+		});
+		check(scrolled == 0.0F, "채팅을 올려 보는 중인데 새 채팅에 채팅창이 움직였습니다: " + scrolled);
+		context.setScreen(() -> null);
 		context.runOnClient(minecraft -> {
 			Modules.CHAT_ANIMATION.setEnabled(false);
 			minecraft.gui.getChat().clearMessages(false);
