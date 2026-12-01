@@ -948,6 +948,17 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			return new int[] {Modules.COORDINATES.width(minecraft), Math.round((minecraft.font.width(text) + 6) * Modules.COORDINATES.scale.asFloat())};
 		});
 		check(Math.abs(widths[0] - widths[1]) <= 1, "좌표 HUD 폭이 글자에 맞지 않습니다: " + widths[0] + " (기대 " + widths[1] + ")");
+		// 핑·CPS 도 자릿수가 적을 때 양옆이 비지 않게 지금 글자에 맞춘다 ("000 ms" 폭으로 고정하지 않는다).
+		int[] small = context.computeOnClient(minecraft -> {
+			String ping = io.github.lhj080902.cafeteria.hud.PingHud.latency(minecraft) + " ms";
+			int left = io.github.lhj080902.cafeteria.hud.ClickTracker.cps(io.github.lhj080902.cafeteria.hud.ClickTracker.LEFT);
+			String cps = Modules.CPS.rightClick.get() ? left + " | " + io.github.lhj080902.cafeteria.hud.ClickTracker.cps(io.github.lhj080902.cafeteria.hud.ClickTracker.RIGHT) + " CPS" : left + " CPS";
+			return new int[] {
+				Modules.PING.width(minecraft), Math.round((minecraft.font.width(ping) + 6) * Modules.PING.scale.asFloat()),
+				Modules.CPS.width(minecraft), Math.round((minecraft.font.width(cps) + 6) * Modules.CPS.scale.asFloat())
+			};
+		});
+		check(Math.abs(small[0] - small[1]) <= 1 && Math.abs(small[2] - small[3]) <= 1, "핑·CPS HUD 폭이 글자에 맞지 않습니다: " + java.util.Arrays.toString(small));
 	}
 
 	/** 비 입자 줄이기: 0% 면 하나도, 100% 면 전부 만들고, 꺼져 있으면 그대로다. 빗줄기 숨기기는 설정을 켰을 때만. */

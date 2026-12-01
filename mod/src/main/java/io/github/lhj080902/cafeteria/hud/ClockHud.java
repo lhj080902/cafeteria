@@ -154,10 +154,4 @@ public class ClockHud extends TextHudElement {
 		actions.addAll(super.actions());
 		return actions;
 	}
-
-	/** 형식에 따라 길이가 크게 달라지므로 지금 글자에 맞춘다. */
-	@Override
-	protected boolean fixedWidth() {
-		return false;
-	}
 }

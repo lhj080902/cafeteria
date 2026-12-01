@@ -23,12 +23,6 @@ public class CoordinatesHud extends TextHudElement {
 		return direction.get() ? text + "  " + I18n.get("cafeteria.direction." + minecraft.player.getDirection().getName()) : text;
 	}
 
-	/** 좌표는 자릿수 차이가 커서 폭을 고정하면 양옆이 많이 빈다. 지금 글자에 맞춘다. */
-	@Override
-	protected boolean fixedWidth() {
-		return false;
-	}
-
 	@Override
 	protected String widestText() {
 		return direction.get() ? "XYZ: -1000 / 100 / -1000  " + I18n.get("cafeteria.direction.north") : "XYZ: -1000 / 100 / -1000";

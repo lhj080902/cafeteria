@@ -23,11 +23,11 @@ public abstract class TextHudElement extends HudElement {
 	protected abstract String widestText();
 
 	/**
-	 * 상자 폭을 widestText 기준으로 고정할지. 고정하지 않으면 지금 글자에 딱 맞춘다 (좌표처럼 글자 길이 차이가 커서
-	 * 고정하면 양옆이 많이 비는 요소). 게임 밖(월드에 들어가기 전)에는 어느 쪽이든 widestText 로 잡는다.
+	 * 상자 폭을 widestText 기준으로 고정할지. 기본은 고정하지 않고 지금 글자에 딱 맞춘다 (고정하면 "35 ms" 처럼 자릿수가 적을 때
+	 * 양옆이 많이 빈다). 게임 밖(월드에 들어가기 전)에는 어느 쪽이든 widestText 로 잡는다.
 	 */
 	protected boolean fixedWidth() {
-		return true;
+		return false;
 	}
 
 	@Override
