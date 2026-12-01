@@ -40,6 +40,8 @@
 	"cafeteria.setting.freelook_mode": "작동 방식",
 	"cafeteria.setting.zoom_factor": "확대 배율",
 	"cafeteria.setting.zoom_smooth": "부드러운 전환",
+	"cafeteria.setting.zoom_speed": "전환 속도",
+	"cafeteria.setting.zoom_speed.desc": "줌이 들어가고 풀리는 빠르기입니다. 1 이 가장 느리고 10 이 가장 빠릅니다. "부드러운 전환"이 켜져 있을 때만 쓰입니다.",
 	"cafeteria.setting.zoom_scroll": "휠로 배율 조절",
 	"cafeteria.setting.zoom_sensitivity": "줌 중 감도 낮춤",
 	"cafeteria.setting.zoom_cinematic": "시네마틱 카메라",

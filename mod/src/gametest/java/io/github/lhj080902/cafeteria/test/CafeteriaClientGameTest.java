@@ -290,6 +290,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	private static void testZoom(ClientGameTestContext context, TestInput input) {
 		check(near(zoomFactor(context), 1.0), "줌 키를 누르기 전에는 배율이 1이어야 합니다");
+		check(Modules.ZOOM.speed.get() == 3.0, "줌 전환 속도의 기본은 3 이어야 합니다");
 		int slot = selectedSlot(context);
 
 		input.holdKey(CafeteriaClient.zoomKey);

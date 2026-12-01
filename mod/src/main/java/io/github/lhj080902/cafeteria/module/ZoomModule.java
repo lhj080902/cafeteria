@@ -21,6 +21,8 @@ public class ZoomModule extends Module {
 
 	public final NumberSetting factor = add(new NumberSetting("zoom_factor", 4.0, 1.5, 10.0, 0.5, "x"));
 	public final BooleanSetting smooth = add(new BooleanSetting("zoom_smooth", true));
+	/** 부드러운 전환의 빠르기 (1 = 가장 느림, 10 = 가장 빠름). 1.8.3 전에는 6 정도의 빠르기였는데 너무 빠르다고 해서 기본을 3 으로 낮췄다. */
+	public final NumberSetting speed = add(new NumberSetting("zoom_speed", 3.0, 1.0, 10.0, 1.0, ""));
 	public final BooleanSetting scrollAdjust = add(new BooleanSetting("zoom_scroll", true));
 	public final BooleanSetting reduceSensitivity = add(new BooleanSetting("zoom_sensitivity", true));
 	public final BooleanSetting cinematic = add(new BooleanSetting("zoom_cinematic", false));
@@ -77,7 +79,7 @@ public class ZoomModule extends Module {
 		if (!smooth.get() || seconds >= 0.5) {
 			current = target;
 		} else {
-			current += (target - current) * (1.0 - Math.exp(-seconds * 18.0));
+			current += (target - current) * (1.0 - Math.exp(-seconds * 3.0 * speed.get()));
 
 			if (Math.abs(target - current) < 0.005) {
 				current = target;

@@ -40,6 +40,8 @@
 	"cafeteria.setting.freelook_mode": "Activation",
 	"cafeteria.setting.zoom_factor": "Zoom Factor",
 	"cafeteria.setting.zoom_smooth": "Smooth Transition",
+	"cafeteria.setting.zoom_speed": "Transition speed",
+	"cafeteria.setting.zoom_speed.desc": "How fast zoom goes in and out. 1 is slowest, 10 is fastest. Used only with smooth transition.",
 	"cafeteria.setting.zoom_scroll": "Scroll to Adjust",
 	"cafeteria.setting.zoom_sensitivity": "Lower Sensitivity",
 	"cafeteria.setting.zoom_cinematic": "Cinematic Camera",
