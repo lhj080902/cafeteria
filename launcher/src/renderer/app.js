@@ -1198,8 +1198,53 @@ function screenshotCard(shot) {
         dragstart: (event) => startScreenshotDrag(event, shot.name),
       },
     },
-    [picture, el('span', { className: 'shot-name', text: shot.name }), el('span', { className: 'shot-meta', text: `${screenshotDate.format(shot.modified)} · ${formatSize(shot.size)}` })],
+    [
+      picture,
+      el('span', { className: 'shot-name', text: shot.name }),
+      el('span', { className: 'shot-meta', text: `${screenshotDate.format(shot.modified)} · ${formatSize(shot.size)}` }),
+      el('button', {
+        className: 'shot-delete',
+        text: '×',
+        attrs: { type: 'button', title: '지우기 (휴지통으로)', 'aria-label': '스크린샷 지우기' },
+        on: {
+          click: (event) => {
+            event.stopPropagation();
+            deleteScreenshot(shot.name);
+          },
+          keydown: (event) => event.stopPropagation(),
+        },
+      }),
+    ],
   );
+}
+
+/**
+ * 스크린샷을 지운다 (휴지통으로). 한 번 묻고, 지운 뒤에는 목록을 다시 불러온다.
+ * 크게 보는 중이었으면 같은 자리의 다음 스크린샷을 보여 주고, 남은 것이 없으면 닫는다.
+ */
+async function deleteScreenshot(name) {
+  if (!name || !window.confirm(`"${name}" 스크린샷을 지울까요?\n휴지통으로 옮겨지므로 다시 되살릴 수 있습니다.`)) {
+    return;
+  }
+
+  const dialog = $('#screenshot-dialog');
+  const viewing = dialog.open ? state.screenshots.viewing : -1;
+
+  try {
+    await unwrap(api.deleteScreenshot(name));
+    toast('스크린샷을 휴지통으로 옮겼습니다.');
+    await loadScreenshots();
+
+    if (viewing >= 0) {
+      if (state.screenshots.items.length === 0) {
+        dialog.close();
+      } else {
+        await viewScreenshotAt(Math.min(viewing, state.screenshots.items.length - 1));
+      }
+    }
+  } catch (error) {
+    showError(error);
+  }
 }
 
 /** 브라우저의 끌기 대신 메인 프로세스가 실제 파일을 끌게 한다. */
@@ -1308,6 +1353,7 @@ function bindScreenshotEvents() {
   $('#screenshot-zoom-in').addEventListener('click', () => setShotZoom(shotZoom.scale * 1.25));
   $('#screenshot-zoom-out').addEventListener('click', () => setShotZoom(shotZoom.scale / 1.25));
   $('#screenshot-zoom-reset').addEventListener('click', () => setShotZoom(1));
+  $('#screenshot-delete').addEventListener('click', () => deleteScreenshot(image.dataset.name));
   image.addEventListener('dragstart', (event) => {
     if (shotZoom.scale > 1) {
       event.preventDefault();
@@ -1341,7 +1387,7 @@ function bindScreenshotEvents() {
   });
   // 키보드: ← → 로 넘기기, + - 0 으로 확대.
   dialog.addEventListener('keydown', (event) => {
-    const keys = { ArrowLeft: () => stepScreenshot(-1), ArrowRight: () => stepScreenshot(1), '+': () => setShotZoom(shotZoom.scale * 1.25), '=': () => setShotZoom(shotZoom.scale * 1.25), '-': () => setShotZoom(shotZoom.scale / 1.25), '0': () => setShotZoom(1) };
+    const keys = { ArrowLeft: () => stepScreenshot(-1), ArrowRight: () => stepScreenshot(1), '+': () => setShotZoom(shotZoom.scale * 1.25), '=': () => setShotZoom(shotZoom.scale * 1.25), '-': () => setShotZoom(shotZoom.scale / 1.25), '0': () => setShotZoom(1), Delete: () => deleteScreenshot(image.dataset.name) };
 
     if (keys[event.key]) {
       event.preventDefault();

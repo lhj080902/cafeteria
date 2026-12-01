@@ -249,6 +249,11 @@ async function main() {
     await shot('screenshots-zoomed');
     await page.locator('#screenshot-zoom-reset').click();
     assert.equal(await text('#screenshot-zoom-level'), '100%');
+    // 지우기: 물음에서 취소하면 파일이 그대로다 (휴지통으로 옮기기는 CI 의 리눅스에 휴지통이 없을 수 있어 여기서 하지 않는다).
+    page.once('dialog', (question) => question.dismiss());
+    await page.locator('#screenshot-delete').click();
+    assert.equal(fs.existsSync(path.join(screenshotsDir, '2026-01-02_10.00.00.png')), true, '취소했는데 스크린샷이 지워졌다');
+    assert.equal(await page.locator('#screenshots-grid .shot-delete').count(), 2, '카드마다 지우기 버튼이 있다');
     await page.locator('#screenshot-close').click();
     await screenshotDialog.waitFor({ state: 'hidden' });
 

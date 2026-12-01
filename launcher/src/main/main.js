@@ -672,6 +672,17 @@ function registerHandlers() {
     return `data:${IMAGE_TYPES[path.extname(file).toLowerCase()]};base64,${data.toString('base64')}`;
   });
 
+  // 스크린샷 지우기: 바로 지우지 않고 휴지통으로 옮긴다 (실수로 지워도 되살릴 수 있게). 이름 검사는 다른 요청과 같다.
+  handle('screenshots:delete', async (name) => {
+    const file = screenshots.resolveScreenshot(screenshotsDir(), name);
+
+    try {
+      await shell.trashItem(file);
+    } catch (error) {
+      throw new LauncherError('SCREENSHOT_TRASH_FAILED', '스크린샷을 휴지통으로 옮기지 못했습니다.', { cause: error.message });
+    }
+  });
+
   handle('screenshots:openFolder', async () => {
     const directory = screenshotsDir();
     await fsp.mkdir(directory, { recursive: true });

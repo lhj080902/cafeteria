@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('cafeteria', {
   /** 스크린샷 하나를 크게 보여 줄 data: 주소. 스크린샷은 파일 이름으로만 가리킨다. */
   viewScreenshot: (name) => invoke('screenshots:view', name),
   openScreenshotsFolder: () => invoke('screenshots:openFolder'),
+  deleteScreenshot: (name) => invoke('screenshots:delete', name),
   /** 스크린샷을 창 밖으로 끌어 놓을 수 있게 운영체제의 끌기를 시작한다. dragstart 처리기 안에서 부른다. */
   startScreenshotDrag: (name) => ipcRenderer.send('screenshots:drag', name),
 
