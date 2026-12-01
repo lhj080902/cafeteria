@@ -852,6 +852,25 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		input.releaseControl();
 		context.waitTicks(10);
 		check(chatMessages(context).stream().anyMatch(line -> line.contains("카페테리아 매크로 테스트")), "Ctrl + F8 을 눌렀는데 조합 매크로가 보내지지 않았습니다");
+
+		// 마우스 엄지 버튼(GLFW 버튼 3)도 매크로 키가 된다. 저장했다 다시 읽어도 마우스 버튼으로 남고, 같은 번호의 키보드 키로는 보내지 않는다.
+		context.setScreen(() -> new MacroScreen(null));
+		context.runOnClient(minecraft -> ((MacroScreen) minecraft.screen).listen(0));
+		input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_4);
+		check(Modules.MACRO.macros().get(0).mouse && Modules.MACRO.macros().get(0).key == GLFW.GLFW_MOUSE_BUTTON_4 && Modules.MACRO.macros().get(0).modifiers == 0,
+			"매크로 키가 마우스 엄지 버튼으로 정해지지 않았습니다: " + Modules.MACRO.macros().get(0).key + " / " + Modules.MACRO.macros().get(0).mouse);
+		context.takeScreenshot("macro-mouse");
+		context.runOnClient(minecraft -> Modules.MACRO.fromJson(Modules.MACRO.toJson()));
+		check(Modules.MACRO.macros().get(0).mouse && Modules.MACRO.macros().get(0).key == GLFW.GLFW_MOUSE_BUTTON_4, "마우스 버튼 매크로가 저장 후 다시 읽을 때 바뀌었습니다");
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> Modules.MACRO.onKeyPressed(minecraft, GLFW.GLFW_MOUSE_BUTTON_4, 0));
+		context.waitTicks(10);
+		check(chatMessages(context).stream().noneMatch(line -> line.contains("카페테리아 매크로 테스트")), "마우스 버튼 매크로가 같은 번호의 키보드 키로 보내졌습니다");
+		input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_4);
+		context.waitTicks(10);
+		check(chatMessages(context).stream().anyMatch(line -> line.contains("카페테리아 매크로 테스트")), "마우스 엄지 버튼을 눌렀는데 매크로가 보내지지 않았습니다");
 		context.runOnClient(minecraft -> {
 			Modules.MACRO.macros().clear();
 			minecraft.gui.getChat().clearMessages(false);

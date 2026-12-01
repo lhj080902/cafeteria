@@ -19,6 +19,7 @@ import java.util.List;
 /**
  * 매크로 편집 화면. 한 줄에 매크로 하나: [키] [보낼 채팅·명령어] [삭제].
  * 키 버튼을 누른 뒤 키를 누르면 그 키로 정해진다. Ctrl·Shift·Alt 를 누른 채 누르면 조작 키처럼 조합(예: Ctrl + F)으로 정해진다.
+ * 키 대신 마우스 가운데·엄지 버튼을 눌러도 그 버튼으로 정해진다.
  * 슬래시(/)로 시작하는 줄은 채팅창처럼 명령어 자동완성이 뜬다 (Tab 으로 고르기, 서버에 접속해 있을 때).
  * Esc 를 누르면 키가 비워진다. 줄이 화면보다 많으면 휠로 내린다. 매크로 편집 키(기본 오른쪽 Ctrl)로 게임 중 바로 연다.
  */
@@ -154,6 +155,7 @@ public class MacroScreen extends Screen {
 			MacroModule.Macro macro = macros().get(listening);
 			boolean clear = keyCode == GLFW.GLFW_KEY_ESCAPE;
 			macro.key = clear ? GLFW.GLFW_KEY_UNKNOWN : keyCode;
+			macro.mouse = false;
 			macro.modifiers = clear ? 0 : MacroModule.currentModifiers(modifiers);
 			listening = -1;
 			rebuildWidgets();
@@ -165,6 +167,17 @@ public class MacroScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		// 키를 기다리는 중에 가운데·엄지 버튼을 누르면 그 버튼으로 정한다 (왼쪽·오른쪽은 평소처럼 화면의 버튼을 누른다).
+		if (listening >= 0 && listening < macros().size() && MacroModule.isMacroMouseButton(button)) {
+			MacroModule.Macro macro = macros().get(listening);
+			macro.key = button;
+			macro.mouse = true;
+			macro.modifiers = MacroModule.currentModifiers(0);
+			listening = -1;
+			rebuildWidgets();
+			return true;
+		}
+
 		if (suggestions != null && suggestions.mouseClicked(mouseX, mouseY, button)) {
 			return true;
 		}

@@ -47,6 +47,11 @@ public abstract class MouseHandlerMixin {
 		if (action == 1 && minecraft.screen == null) {
 			ClickTracker.record(button);
 		}
+
+		// 매크로: 게임 중 누른 마우스 가운데·엄지 버튼에 묶인 채팅·명령어를 보낸다.
+		if (action == 1) {
+			Modules.MACRO.onMousePressed(minecraft, button, modifiers);
+		}
 	}
 
 	/** 줌 중에는 휠이 핫바 대신 줌 배율을 바꾼다. */

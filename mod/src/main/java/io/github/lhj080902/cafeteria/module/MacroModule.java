@@ -17,7 +17,8 @@ import java.util.List;
 /**
  * 매크로. 키 하나에 채팅이나 명령어를 묶어 두고, 게임 중(열린 화면이 없을 때) 그 키를 누르면 보낸다.
  * 슬래시(/)로 시작하면 명령어, 아니면 채팅이다. 목록은 설정 화면의 "매크로 편집"(MacroScreen)에서 고친다.
- * 키 입력은 KeyboardHandlerMixin 이 바닐라 키 설정과 상관없이 직접 넘겨 주므로, 다른 키 설정과 같은 키를 써도 보낸다.
+ * 키 입력은 KeyboardHandlerMixin 이, 마우스 버튼(가운데·엄지 버튼)은 MouseHandlerMixin 이 바닐라 키 설정과 상관없이 직접 넘겨 주므로,
+ * 다른 키 설정과 같은 키를 써도 보낸다.
  */
 public class MacroModule extends Module {
 	public static final int MAX_MACROS = 20;
@@ -27,9 +28,13 @@ public class MacroModule extends Module {
 	/** 조합 키로 보는 수정 키: Ctrl, Shift, Alt. */
 	public static final int MODIFIER_MASK = GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SHIFT | GLFW.GLFW_MOD_ALT;
 
-	/** key 는 GLFW 키 번호(정하지 않았으면 GLFW_KEY_UNKNOWN), modifiers 는 함께 누를 Ctrl·Shift·Alt (GLFW_MOD_* 비트). */
+	/**
+	 * key 는 GLFW 키 번호(정하지 않았으면 GLFW_KEY_UNKNOWN), mouse 가 참이면 GLFW 마우스 버튼 번호다.
+	 * modifiers 는 함께 누를 Ctrl·Shift·Alt (GLFW_MOD_* 비트).
+	 */
 	public static final class Macro {
 		public int key;
+		public boolean mouse;
 		public int modifiers;
 		public String text;
 
@@ -38,7 +43,12 @@ public class MacroModule extends Module {
 		}
 
 		public Macro(int key, int modifiers, String text) {
+			this(key, false, modifiers, text);
+		}
+
+		public Macro(int key, boolean mouse, int modifiers, String text) {
 			this.key = key;
+			this.mouse = mouse && isMacroMouseButton(key);
 			this.modifiers = modifiers & MODIFIER_MASK;
 			this.text = text;
 		}
@@ -59,8 +69,13 @@ public class MacroModule extends Module {
 				name.append("Alt + ");
 			}
 
-			return name.append(InputConstants.Type.KEYSYM.getOrCreate(key).getDisplayName());
+			return name.append((mouse ? InputConstants.Type.MOUSE : InputConstants.Type.KEYSYM).getOrCreate(key).getDisplayName());
 		}
+	}
+
+	/** 매크로로 쓸 수 있는 마우스 버튼: 가운데(2)와 엄지 버튼 등(3~7). 왼쪽·오른쪽 버튼은 공격·사용과 겹쳐서 쓰지 않는다. */
+	public static boolean isMacroMouseButton(int button) {
+		return button >= GLFW.GLFW_MOUSE_BUTTON_MIDDLE && button <= GLFW.GLFW_MOUSE_BUTTON_LAST;
 	}
 
 	/** 수정 키(Ctrl·Shift·Alt) 자체인지. 이 키들은 조합의 일부라서 혼자서는 매크로 키가 되지 않는다. */
@@ -121,7 +136,22 @@ public class MacroModule extends Module {
 		int held = currentModifiers(modifiers);
 
 		for (Macro macro : List.copyOf(macros)) {
-			if (macro.key == keyCode && macro.modifiers == held) {
+			if (!macro.mouse && macro.key == keyCode && macro.modifiers == held) {
+				send(minecraft, macro.text);
+			}
+		}
+	}
+
+	/** 마우스 버튼을 눌렀다 (MouseHandlerMixin 이 부른다). 게임 중이면 그 버튼과 Ctrl·Shift·Alt 조합이 맞는 매크로를 모두 보낸다. */
+	public void onMousePressed(Minecraft minecraft, int button, int modifiers) {
+		if (!isEnabled() || !isMacroMouseButton(button) || minecraft.player == null || minecraft.screen != null) {
+			return;
+		}
+
+		int held = currentModifiers(modifiers);
+
+		for (Macro macro : List.copyOf(macros)) {
+			if (macro.mouse && macro.key == button && macro.modifiers == held) {
 				send(minecraft, macro.text);
 			}
 		}
@@ -154,6 +184,11 @@ public class MacroModule extends Module {
 		for (Macro macro : macros) {
 			JsonObject entry = new JsonObject();
 			entry.addProperty("key", macro.key);
+
+			if (macro.mouse) {
+				entry.addProperty("mouse", true);
+			}
+
 			entry.addProperty("modifiers", macro.modifiers);
 			entry.addProperty("text", macro.text);
 			list.add(entry);
@@ -184,8 +219,10 @@ public class MacroModule extends Module {
 			JsonElement mods = entry.get("modifiers");
 			int modifiers = mods != null && mods.isJsonPrimitive() && mods.getAsJsonPrimitive().isNumber() ? mods.getAsInt() : 0;
 			int code = key != null && key.isJsonPrimitive() && key.getAsJsonPrimitive().isNumber() ? key.getAsInt() : GLFW.GLFW_KEY_UNKNOWN;
+			JsonElement mouse = entry.get("mouse");
+			boolean isMouse = mouse != null && mouse.isJsonPrimitive() && mouse.getAsJsonPrimitive().isBoolean() && mouse.getAsBoolean();
 			String value = text != null && text.isJsonPrimitive() ? text.getAsString() : "";
-			macros.add(new Macro(code, modifiers, value.length() > MAX_LENGTH ? value.substring(0, MAX_LENGTH) : value));
+			macros.add(new Macro(code, isMouse, modifiers, value.length() > MAX_LENGTH ? value.substring(0, MAX_LENGTH) : value));
 		}
 	}
 }
