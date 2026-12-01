@@ -220,6 +220,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testRain(context);
 			testClock(context);
 			testKeepSprint(context);
+			testServerList(context);
 			testHitboxKey(context, input);
 			testCoordinatesWidth(context);
 			testSettingsToggleAndColor(context, input);
@@ -957,6 +958,46 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(kept[1], "부활했는데 달리기 토글이 풀렸습니다");
 		check(!kept[2], "모듈을 껐는데 부활해도 달리기 토글이 남았습니다");
 		context.waitTicks(10);
+	}
+
+	/**
+	 * 게임 중 서버 목록: Esc 메뉴의 연결 끊기 옆에 "서버 목록" 버튼이 있고, 누르면 Esc 메뉴로 돌아오는 서버 목록이 열린다.
+	 * 고른 서버로 바꿔 접속하는 믹스인이 붙었는지도 본다 (실제로 접속하면 테스트 월드에서 나가므로 접속은 하지 않는다).
+	 */
+	private static void testServerList(ClientGameTestContext context) {
+		check(Modules.SERVER_LIST.isEnabled(), "게임 중 서버 목록은 기본으로 켜져 있어야 합니다");
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		context.waitTicks(2);
+		int[] layout = context.computeOnClient(minecraft -> {
+			int[] result = {-1, -1, -1, -1};
+
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.Button button
+					&& button.getMessage().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents contents) {
+					if (contents.getKey().equals("cafeteria.server_list.button")) {
+						result[0] = button.getX();
+						result[1] = button.getY();
+					} else if (contents.getKey().equals("menu.returnToMenu") || contents.getKey().equals("menu.disconnect")) {
+						result[2] = button.getX() + button.getWidth();
+						result[3] = button.getY();
+					}
+				}
+			}
+
+			return result;
+		});
+		context.takeScreenshot("pause-server-list");
+		check(layout[0] >= 0 && layout[1] == layout[3] && layout[0] == layout[2] + 4, "Esc 메뉴의 서버 목록 버튼이 연결 끊기 옆에 없습니다: " + Arrays.toString(layout));
+		context.clickScreenButton("cafeteria.server_list.button");
+		context.waitForScreen(net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen.class);
+		context.takeScreenshot("pause-server-list-open");
+		boolean mixed = java.util.Arrays.stream(net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen.class.getDeclaredMethods())
+			.anyMatch(method -> method.getName().contains("cafeteria$switchServer"));
+		check(mixed, "서버 목록에서 바꿔 접속하는 믹스인이 붙지 않았습니다");
+		context.clickScreenButton("gui.back");
+		context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
 	}
 
 	/** 좌표 HUD 는 지금 좌표 글자에 딱 맞는 폭이다 (양옆 여백 3픽셀씩). */

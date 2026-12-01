@@ -17,6 +17,7 @@
 		"GuiMixin",
 		"HttpUtilMixin",
 		"ItemStackMixin",
+		"JoinMultiplayerScreenMixin",
 		"KeyboardHandlerFirstMixin",
 		"KeyboardHandlerMixin",
 		"LightTextureMixin",

@@ -23,6 +23,8 @@ import net.fabricmc.fabric.api.client.rendering.v1.HudLayerRegistrationCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.IdentifiedLayer;
 import net.fabricmc.fabric.api.client.rendering.v1.TooltipComponentCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
@@ -100,6 +102,12 @@ public class CafeteriaClient implements ClientModInitializer {
 		ClientReceiveMessageEvents.GAME.register(Modules.MENTION::onSystemMessage);
 		ClientSendMessageEvents.CHAT.register(message -> Modules.MENTION.onSent());
 		ClientSendMessageEvents.COMMAND.register(command -> Modules.MENTION.onSent());
+		// 게임 중 서버 목록: Esc 메뉴에 "서버 목록" 버튼을 붙인다.
+		ScreenEvents.AFTER_INIT.register((minecraft, screen, width, height) -> {
+			if (screen instanceof net.minecraft.client.gui.screens.PauseScreen pause) {
+				Modules.SERVER_LIST.addPauseButton(minecraft, pause, Screens.getButtons(pause));
+			}
+		});
 		ClientLifecycleEvents.CLIENT_STOPPING.register(minecraft -> {
 			ConfigManager.save();
 			// 런처는 표지가 없어지면 게임이 꺼졌다고 보고 설정 파일을 바꿀 수 있다. 그 순간에는 설정 저장이 끝나 있어야 하므로 저장 다음에 지운다.
