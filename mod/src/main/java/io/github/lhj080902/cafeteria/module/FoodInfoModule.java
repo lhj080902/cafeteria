@@ -27,6 +27,9 @@ import java.util.Locale;
  *   <li>툴팁: 음식 아이템 설명에 배고픔·포화도 회복량을 붙인다.</li>
  * </ul>
  * 테두리 모양은 지금 쓰는 리소스팩의 배고픔 아이콘에서 잘라 내므로, 아이콘을 바꾼 리소스팩에서도 모양이 맞는다.
+ * <p>먹은 직후 바로 반영: 바닐라는 서버가 "다 먹었다"고 알려 준 뒤에야 배고픔·포화도를 올려서 핑만큼 늦게 보인다.
+ * 그래서 내가 먹는 음식이 다 먹히는 순간을 클라이언트에서 먼저 알아채 먹은 뒤의 값을 바로 그리고(예측),
+ * 서버 값이 그만큼 올라오거나 1.5초가 지나면(먹기가 취소된 경우) 예측을 버리고 실제 값만 그린다.
  * 바닐라가 배고픔 막대를 그린 바로 뒤에 GuiMixin 이 부른다. 포화도는 서버가 체력과 함께 보내 주는 값이라 어느 서버에서나 맞다.
  */
 public class FoodInfoModule extends Module {
@@ -45,8 +48,59 @@ public class FoodInfoModule extends Module {
 	private int outlineWidth = ICON;
 	private int outlineHeight = ICON;
 
+	/** 먹은 뒤로 예측한 배고픔·포화도와 그 예측을 버릴 시각. 예측이 없으면 predictedFood 가 -1. */
+	private static final long PREDICTION_MS = 1500;
+	private int predictedFood = -1;
+	private float predictedSaturation;
+	private long predictedUntil;
+
 	public FoodInfoModule() {
 		super("food_info", true);
+	}
+
+	/** 지금 배고픔·포화도와 먹는 음식으로 먹은 뒤의 값을 구한다: [배고픔, 포화도]. 포화도는 배고픔을 넘지 못한다. */
+	public static float[] afterEating(int food, float saturation, FoodProperties eaten) {
+		int nextFood = Math.min(20, food + eaten.nutrition());
+		return new float[] {nextFood, Math.min(nextFood, saturation + eaten.saturation())};
+	}
+
+	/** 먹고 있는 음식이 이번 틱에 다 먹히면 그 뒤의 값을 예측해 둔다. 서버 값이 따라오면 예측을 버린다. */
+	@Override
+	public void tick(Minecraft minecraft) {
+		Player player = minecraft.player;
+
+		if (!isEnabled() || player == null) {
+			predictedFood = -1;
+			return;
+		}
+
+		FoodData food = player.getFoodData();
+
+		if (predictedFood >= 0 && (net.minecraft.Util.getMillis() > predictedUntil
+			|| (food.getFoodLevel() >= predictedFood && food.getSaturationLevel() >= predictedSaturation - 0.01F))) {
+			predictedFood = -1;
+		}
+
+		if (predictedFood < 0 && player.isUsingItem() && player.getUseItemRemainingTicks() <= 1) {
+			FoodProperties eaten = player.getUseItem().get(DataComponents.FOOD);
+
+			if (eaten != null) {
+				float[] next = afterEating(food.getFoodLevel(), food.getSaturationLevel(), eaten);
+				predictedFood = (int) next[0];
+				predictedSaturation = next[1];
+				predictedUntil = net.minecraft.Util.getMillis() + PREDICTION_MS;
+			}
+		}
+	}
+
+	/** 지금 그릴 배고픔 값 (예측이 있으면 예측과 실제 중 큰 값). */
+	public int shownFood(Player player) {
+		return Math.max(player.getFoodData().getFoodLevel(), predictedFood);
+	}
+
+	/** 지금 그릴 포화도 (예측이 있으면 예측과 실제 중 큰 값). */
+	public float shownSaturation(Player player) {
+		return predictedFood >= 0 ? Math.max(player.getFoodData().getSaturationLevel(), predictedSaturation) : player.getFoodData().getSaturationLevel();
 	}
 
 	/** 포화도 테두리를 그릴 칸 수 (한 칸 = 포화도 2). 반 칸도 한 칸으로 센다. */
@@ -154,8 +208,21 @@ public class FoodInfoModule extends Module {
 		Minecraft minecraft = Minecraft.getInstance();
 		updateOutline(minecraft);
 		FoodData food = player.getFoodData();
-		int level = food.getFoodLevel();
-		float value = food.getSaturationLevel();
+		int actual = food.getFoodLevel();
+		int level = shownFood(player);
+		float value = shownSaturation(player);
+
+		// 서버가 아직 올려 주지 않은 배고픔(예측)을 바닐라 아이콘 위에 그대로 채워 그린다.
+		for (int i = 0; i < 10 && level > actual; i++) {
+			int x = right - i * 8 - ICON;
+			int full = i * 2 + 2;
+
+			if (level >= full && actual < full) {
+				graphics.blitSprite(RenderType::guiTextured, FOOD_FULL, x, y, ICON, ICON);
+			} else if (level == full - 1 && actual < full - 1) {
+				graphics.blitSprite(RenderType::guiTextured, FOOD_HALF, x, y, ICON, ICON);
+			}
+		}
 		// 미리보기는 깜빡이지 않고 반투명으로 둔다 (깜빡이면 먹은 뒤 포만도가 됐다 안 됐다 하는 것처럼 보인다).
 		// 먹는 동안에는 미리보기를 끄고, 먹고 나면 실제 값만 바로 보이게 한다.
 		int blinkAlpha = 0x8C000000;
