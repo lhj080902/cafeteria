@@ -743,6 +743,17 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			return minecraft.player.getFoodData().getSaturationLevel();
 		});
 		check(FoodInfoModule.saturationIcons(saturationNow) == 3, "포화도 5 의 테두리 칸 수가 다릅니다: " + FoodInfoModule.saturationIcons(saturationNow));
+		// 포화도 추정: 서버가 알려 주지 않는 사이에 쌓인 소모도 4 마다 1 씩 줄여 그리고, 서버 값이 오면 센 것을 비운다.
+		check(FoodInfoModule.estimatedSaturation(10.0F, 3.9F) == 10.0F && FoodInfoModule.estimatedSaturation(10.0F, 8.5F) == 8.0F
+			&& FoodInfoModule.estimatedSaturation(1.0F, 40.0F) == 0.0F, "포화도 추정 계산이 다릅니다");
+		float[] estimated = context.computeOnClient(minecraft -> {
+			Modules.FOOD_INFO.onServerFood();
+			Modules.FOOD_INFO.addExhaustion(8.0F);
+			float drained = Modules.FOOD_INFO.estimatedSaturation(minecraft.player);
+			Modules.FOOD_INFO.onServerFood();
+			return new float[] {drained, Modules.FOOD_INFO.estimatedSaturation(minecraft.player), minecraft.player.getFoodData().getSaturationLevel()};
+		});
+		check(estimated[0] == Math.max(0.0F, estimated[2] - 2.0F) && estimated[1] == estimated[2], "포화도 추정이 소모도만큼 줄거나 서버 값으로 돌아오지 않았습니다: " + Arrays.toString(estimated));
 		context.takeScreenshot("food-info");
 		server.runCommand("item replace entity @a weapon.mainhand with minecraft:air");
 		server.runCommand("effect give @a minecraft:saturation 1 255 true");

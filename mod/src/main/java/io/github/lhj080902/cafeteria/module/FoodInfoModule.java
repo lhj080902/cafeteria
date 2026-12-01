@@ -27,6 +27,9 @@ import java.util.Locale;
  *   <li>툴팁: 음식 아이템 설명에 배고픔·포화도 회복량을 붙인다.</li>
  * </ul>
  * 테두리 모양은 지금 쓰는 리소스팩의 배고픔 아이콘에서 잘라 내므로, 아이콘을 바꾼 리소스팩에서도 모양이 맞는다.
+ * <p>포화도 추정: 바닐라 서버는 포화도가 줄어도 배고픔 칸이 바뀌거나 포화도가 0 이 될 때만 알려 준다. 그래서 그 사이에 줄어든 만큼은
+ * 클라이언트가 센다. 달리기·점프·수영·공격(PlayerMixin), 배고픔 효과, 자연 회복(체력이 오른 만큼)으로 쌓인 소모도 4 마다 포화도를 1 씩 빼서 그리고,
+ * 서버 값이 오면(ClientPacketListenerMixin) 센 것을 비운다. 서버가 따로 쌓아 둔 소모도는 알 수 없어서 1 칸쯤 어긋날 수 있다.
  * 바닐라가 배고픔 막대를 그린 바로 뒤에 GuiMixin 이 부른다. 포화도는 서버가 체력과 함께 보내 주는 값이라 어느 서버에서나 맞다.
  */
 public class FoodInfoModule extends Module {
@@ -45,8 +48,60 @@ public class FoodInfoModule extends Module {
 	private int outlineWidth = ICON;
 	private int outlineHeight = ICON;
 
+	/** 서버 값 이후로 클라이언트가 센 소모도와, 자연 회복을 알아채기 위한 지난 틱의 체력. */
+	private float estimatedExhaustion;
+	private float lastHealth = -1.0F;
+
 	public FoodInfoModule() {
 		super("food_info", true);
+	}
+
+	/** 서버가 배고픔·포화도를 보내 줬다. 그 값이 정답이므로 센 소모도를 비운다. */
+	public void onServerFood() {
+		estimatedExhaustion = 0.0F;
+	}
+
+	/** 내 캐릭터가 포화도를 깎는 행동을 했다 (값은 바닐라의 소모도). */
+	public void addExhaustion(float amount) {
+		estimatedExhaustion = Math.min(estimatedExhaustion + Math.max(0.0F, amount), 400.0F);
+	}
+
+	/** 서버의 마지막 포화도에서 클라이언트가 센 소모도만큼(4 마다 1) 뺀 값. */
+	public float estimatedSaturation(Player player) {
+		return estimatedSaturation(player.getFoodData().getSaturationLevel(), estimatedExhaustion);
+	}
+
+	public static float estimatedSaturation(float serverSaturation, float exhaustion) {
+		return Math.max(0.0F, serverSaturation - (float) Math.floor(exhaustion / 4.0F));
+	}
+
+	/** 서버에서만 쌓이는 소모도 가운데 클라이언트가 알 수 있는 것: 배고픔 효과, 자연 회복(포만감으로 체력이 찬 만큼). */
+	@Override
+	public void tick(Minecraft minecraft) {
+		Player player = minecraft.player;
+
+		if (player == null || !isEnabled()) {
+			lastHealth = -1.0F;
+			return;
+		}
+
+		float health = player.getHealth();
+
+		if (!player.getAbilities().invulnerable) {
+			var hunger = player.getEffect(net.minecraft.world.effect.MobEffects.HUNGER);
+
+			if (hunger != null) {
+				addExhaustion(0.005F * (hunger.getAmplifier() + 1));
+			}
+
+			// 바닐라의 자연 회복은 체력 1 을 채울 때마다 소모도 6 을 쓴다. 재생 효과나 흡수로 오른 체력은 세지 않는다.
+			if (lastHealth >= 0.0F && health > lastHealth && player.getFoodData().getFoodLevel() >= 18
+				&& !player.hasEffect(net.minecraft.world.effect.MobEffects.REGENERATION)) {
+				addExhaustion(6.0F * (health - lastHealth));
+			}
+		}
+
+		lastHealth = health;
 	}
 
 	/** 포화도 테두리를 그릴 칸 수 (한 칸 = 포화도 2). 반 칸도 한 칸으로 센다. */
@@ -150,7 +205,7 @@ public class FoodInfoModule extends Module {
 		FoodData food = player.getFoodData();
 		// 포화도는 언제나 내 캐릭터의 실제 값(서버가 보내 준 값)만 그린다. 들고 있는 음식의 값으로 그리지 않는다.
 		int level = food.getFoodLevel();
-		float value = food.getSaturationLevel();
+		float value = estimatedSaturation(player);
 		// 미리보기는 깜빡이지 않고 반투명으로 둔다 (깜빡이면 먹은 뒤 포만도가 됐다 안 됐다 하는 것처럼 보인다).
 		// 먹는 동안에는 미리보기를 끄고, 먹고 나면 실제 값만 바로 보이게 한다.
 		int blinkAlpha = 0x8C000000;
