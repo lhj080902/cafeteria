@@ -42,6 +42,12 @@ public abstract class EditBoxMixin {
 			cafeteria$composer.reset();
 		}
 
+		// 쌍자음은 글자의 대소문자가 아니라 실제로 Shift 를 누르고 있는지로 정한다.
+		// Caps Lock 이 켜져 있으면 Shift 없이도 대문자가 와서 ㄲ·ㅃ 처럼 들어갔다 (Windows 한글 입력기도 Caps Lock 을 무시한다).
+		if (character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z') {
+			character = net.minecraft.client.gui.screens.Screen.hasShiftDown() ? Character.toUpperCase(character) : Character.toLowerCase(character);
+		}
+
 		HangulComposer.Edit edit = cafeteria$composer.type(character);
 
 		if (edit == null) {

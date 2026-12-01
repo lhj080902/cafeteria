@@ -670,6 +670,20 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		check(chatInput(context).equals("안녕"), "키 눌림과 글자 입력이 함께 오면 조합이 끊깁니다: " + chatInput(context));
+		// 쌍자음은 Shift 로만: Caps Lock 처럼 Shift 없이 대문자가 와도 예사소리, Shift 를 누르고 소문자가 와도 쌍자음.
+		input.typeChars(" Rk");
+		input.holdShift();
+		input.typeChars("r");
+		input.releaseShift();
+		input.typeChars("k");
+		check(chatInput(context).equals("안녕 가까"), "쌍자음이 Shift 가 아니라 대소문자로 정해집니다: " + chatInput(context));
+		context.runOnClient(minecraft -> {
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+					box.setValue("안녕");
+				}
+			}
+		});
 		// 한/영 키(스캔코드로만 오는 경우)로도 바뀐다.
 		input.pressKey(InputConstants.Type.SCANCODE.getOrCreate(0xF2));
 		check(!Modules.KOREAN_CHAT.isKorean(), "한/영 키(스캔코드)로 영문으로 바뀌지 않았습니다");
