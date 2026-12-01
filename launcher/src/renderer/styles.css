@@ -646,6 +646,17 @@ input::placeholder {
   width: min(1100px, calc(100vw - 48px));
 }
 
+.shot-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #0d0d0d;
+}
+
 .shot-preview {
   display: block;
   min-height: 0;
@@ -655,6 +666,55 @@ input::placeholder {
   border-radius: 8px;
   object-fit: contain;
   cursor: grab;
+  transform-origin: center center;
+  transition: transform 0.08s ease-out;
+}
+
+.shot-preview.zoomed {
+  cursor: move;
+  transition: none;
+}
+
+.shot-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  width: 44px;
+  height: 64px;
+  transform: translateY(-50%);
+  border: none;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 32px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.shot-nav:hover {
+  background: rgba(0, 0, 0, 0.7);
+}
+
+.shot-nav:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.shot-nav.prev {
+  left: 8px;
+}
+
+.shot-nav.next {
+  right: 8px;
+}
+
+.shot-dialog-info {
+  min-width: 0;
+}
+
+.shot-zoom-level {
+  min-width: 44px;
+  text-align: center;
 }
 
 .shot-dialog-bar {

@@ -25,7 +25,7 @@ const state = {
   /** 설치 복구가 도는 동안 true. 이때만 'repair' 진행률을 복구 버튼에 쓴다. */
   repairing: false,
   /** 스크린샷 화면: 지금까지 받은 수, 마지막 요청 번호(늦게 온 옛 응답을 버린다) */
-  screenshots: { page: 0, order: 'newest', requestId: 0 },
+  screenshots: { page: 0, order: 'newest', requestId: 0, items: [], total: 0, pageCount: 1, viewing: -1 },
 };
 
 /** 끌어다 놓은 프로필을 읽기 전에 보는 최대 크기. 메인 프로세스의 한도(profile-file.js 의 LIMITS.fileBytes)와 같게 둔다. */
@@ -1108,6 +1108,10 @@ async function loadScreenshots(page = state.screenshots.page) {
 
     state.screenshots.page = target;
 
+    state.screenshots.items = result.items.map((item) => item.name);
+    state.screenshots.total = result.total;
+    state.screenshots.pageCount = pageCount;
+
     if (result.total === 0) {
       grid.replaceChildren(el('div', { className: 'empty', text: '아직 스크린샷이 없습니다.\n게임에서 F2 를 누르면 여기에 나타납니다.' }));
     } else {
@@ -1126,7 +1130,13 @@ async function loadScreenshots(page = state.screenshots.page) {
 /** 한 쪽에 보이는 스크린샷 수 (메인의 SCREENSHOT_PAGE_SIZE 와 같다. 응답의 pageSize 가 우선한다). */
 const SHOT_PAGE_SIZE = 24;
 
-/** 쪽 번호 줄: [이전] 1 … 4 5 [6] 7 8 … 20 [다음] · 총 n장. 한 쪽뿐이면 숨긴다. */
+/** 쪽 번호를 다섯 개씩 묶어 보여 준다. */
+const SHOT_PAGE_BLOCK = 5;
+
+/**
+ * 쪽 번호 줄: « ‹ 1 2 3 4 5 › » · 총 n장. 한 쪽뿐이면 숨긴다.
+ * ‹ › 는 다섯 쪽 묶음을 넘기고(넘긴 묶음의 첫 쪽으로 간다), « » 는 맨 처음 쪽과 맨 끝 쪽으로 간다.
+ */
 function renderScreenshotPages(pages, current, pageCount, total) {
   pages.hidden = pageCount <= 1;
 
@@ -1135,35 +1145,29 @@ function renderScreenshotPages(pages, current, pageCount, total) {
     return;
   }
 
-  const button = (label, page, { active = false, disabled = false } = {}) => {
-    const node = el('button', { className: `button page-button${active ? ' active' : ''}`, text: label });
+  const button = (label, page, title, { active = false, disabled = false } = {}) => {
+    const node = el('button', { className: `button page-button${active ? ' active' : ''}`, text: label, attrs: { title } });
     node.type = 'button';
     node.disabled = disabled || active;
     node.dataset.page = String(page);
     node.addEventListener('click', () => loadScreenshots(page));
     return node;
   };
-  const shown = new Set([0, pageCount - 1]);
+  const block = Math.floor(current / SHOT_PAGE_BLOCK);
+  const blockStart = block * SHOT_PAGE_BLOCK;
+  const blockEnd = Math.min(pageCount, blockStart + SHOT_PAGE_BLOCK);
+  const lastBlock = Math.floor((pageCount - 1) / SHOT_PAGE_BLOCK);
+  const children = [
+    button('«', 0, '맨 처음 쪽', { disabled: current === 0 }),
+    button('‹', Math.max(0, blockStart - SHOT_PAGE_BLOCK), '앞 다섯 쪽', { disabled: block === 0 }),
+  ];
 
-  for (let page = current - 2; page <= current + 2; page++) {
-    if (page >= 0 && page < pageCount) {
-      shown.add(page);
-    }
+  for (let page = blockStart; page < blockEnd; page++) {
+    children.push(button(String(page + 1), page, `${page + 1}쪽`, { active: page === current }));
   }
 
-  const children = [button('이전', current - 1, { disabled: current === 0 })];
-  let last = -1;
-
-  for (const page of [...shown].sort((a, b) => a - b)) {
-    if (page - last > 1) {
-      children.push(el('span', { className: 'page-gap', text: '…' }));
-    }
-
-    children.push(button(String(page + 1), page, { active: page === current }));
-    last = page;
-  }
-
-  children.push(button('다음', current + 1, { disabled: current >= pageCount - 1 }));
+  children.push(button('›', Math.min(pageCount - 1, blockStart + SHOT_PAGE_BLOCK), '다음 다섯 쪽', { disabled: block >= lastBlock }));
+  children.push(button('»', pageCount - 1, '맨 끝 쪽', { disabled: current >= pageCount - 1 }));
   children.push(el('span', { className: 'muted page-total', text: `총 ${total}장` }));
   pages.replaceChildren(...children);
 }
@@ -1184,11 +1188,11 @@ function screenshotCard(shot) {
       className: 'shot',
       attrs: { role: 'button', tabindex: '0', draggable: 'true', title: `${shot.name}\n누르면 크게 보기, 끌어서 다른 곳에 놓기` },
       on: {
-        click: () => viewScreenshot(shot.name),
+        click: () => viewScreenshotAt(state.screenshots.items.indexOf(shot.name)),
         keydown: (event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
-            viewScreenshot(shot.name);
+            viewScreenshotAt(state.screenshots.items.indexOf(shot.name));
           }
         },
         dragstart: (event) => startScreenshotDrag(event, shot.name),
@@ -1204,6 +1208,71 @@ function startScreenshotDrag(event, name) {
   api.startScreenshotDrag(name);
 }
 
+/** 크게 보기의 확대 상태: 배율과 끌어서 옮긴 거리(화면 픽셀). */
+const shotZoom = { scale: 1, x: 0, y: 0, panning: null };
+const SHOT_ZOOM_MAX = 8;
+
+function applyShotZoom() {
+  const image = $('#screenshot-image');
+  image.style.transform = `translate(${shotZoom.x}px, ${shotZoom.y}px) scale(${shotZoom.scale})`;
+  // 확대한 동안에는 그림을 끌면 옮겨 보기(이동)이고, 원래 크기일 때만 창 밖으로 끌어 놓기다.
+  image.draggable = shotZoom.scale === 1;
+  image.classList.toggle('zoomed', shotZoom.scale > 1);
+  $('#screenshot-zoom-level').textContent = `${Math.round(shotZoom.scale * 100)}%`;
+}
+
+/** 배율을 바꾼다. 원래 크기로 돌아오면 옮긴 거리도 지운다. */
+function setShotZoom(scale) {
+  shotZoom.scale = Math.min(SHOT_ZOOM_MAX, Math.max(1, Math.round(scale * 100) / 100));
+
+  if (shotZoom.scale === 1) {
+    shotZoom.x = 0;
+    shotZoom.y = 0;
+  }
+
+  applyShotZoom();
+}
+
+/** 지금 쪽의 index 번째 스크린샷을 크게 보여 준다. */
+async function viewScreenshotAt(index) {
+  const name = state.screenshots.items[index];
+
+  if (name === undefined) {
+    return;
+  }
+
+  state.screenshots.viewing = index;
+  await viewScreenshot(name);
+}
+
+/** 크게 보기에서 앞·뒤 스크린샷으로 넘긴다 (쪽 끝이면 옆 쪽을 불러와 이어서). */
+async function stepScreenshot(step) {
+  const shots = state.screenshots;
+  const next = shots.viewing + step;
+
+  if (next >= 0 && next < shots.items.length) {
+    return viewScreenshotAt(next);
+  }
+
+  const page = shots.page + (step > 0 ? 1 : -1);
+
+  if (page < 0 || page >= shots.pageCount) {
+    return;
+  }
+
+  await loadScreenshots(page);
+  return viewScreenshotAt(step > 0 ? 0 : shots.items.length - 1);
+}
+
+/** 몇 번째 스크린샷인지 (전체 기준)와 앞·뒤 버튼을 쓸 수 있는지. */
+function updateShotPosition() {
+  const shots = state.screenshots;
+  const position = shots.page * SHOT_PAGE_SIZE + shots.viewing;
+  $('#screenshot-position').textContent = shots.total > 0 ? `${position + 1} / ${shots.total}` : '';
+  $('#screenshot-prev').disabled = position <= 0;
+  $('#screenshot-next').disabled = position >= shots.total - 1;
+}
+
 async function viewScreenshot(name) {
   const dialog = $('#screenshot-dialog');
 
@@ -1212,6 +1281,8 @@ async function viewScreenshot(name) {
     $('#screenshot-image').src = url;
     $('#screenshot-image').dataset.name = name;
     $('#screenshot-name').textContent = name;
+    setShotZoom(1);
+    updateShotPosition();
 
     if (!dialog.open) {
       dialog.showModal();
@@ -1232,7 +1303,51 @@ function bindScreenshotEvents() {
   });
   $('#screenshots-open-folder').addEventListener('click', () => unwrap(api.openScreenshotsFolder()).catch(showError));
   $('#screenshot-close').addEventListener('click', () => dialog.close());
-  image.addEventListener('dragstart', (event) => startScreenshotDrag(event, image.dataset.name));
+  $('#screenshot-prev').addEventListener('click', () => stepScreenshot(-1));
+  $('#screenshot-next').addEventListener('click', () => stepScreenshot(1));
+  $('#screenshot-zoom-in').addEventListener('click', () => setShotZoom(shotZoom.scale * 1.25));
+  $('#screenshot-zoom-out').addEventListener('click', () => setShotZoom(shotZoom.scale / 1.25));
+  $('#screenshot-zoom-reset').addEventListener('click', () => setShotZoom(1));
+  image.addEventListener('dragstart', (event) => {
+    if (shotZoom.scale > 1) {
+      event.preventDefault();
+      return;
+    }
+
+    startScreenshotDrag(event, image.dataset.name);
+  });
+  // 휠: 확대·축소. 두 번 누르기: 2배와 원래 크기를 오간다.
+  $('#screenshot-stage').addEventListener('wheel', (event) => {
+    event.preventDefault();
+    setShotZoom(shotZoom.scale * (event.deltaY < 0 ? 1.15 : 1 / 1.15));
+  }, { passive: false });
+  image.addEventListener('dblclick', () => setShotZoom(shotZoom.scale > 1 ? 1 : 2));
+  // 확대한 동안 그림을 끌면 옮겨 본다.
+  image.addEventListener('mousedown', (event) => {
+    if (shotZoom.scale > 1 && event.button === 0) {
+      event.preventDefault();
+      shotZoom.panning = { startX: event.clientX - shotZoom.x, startY: event.clientY - shotZoom.y };
+    }
+  });
+  window.addEventListener('mousemove', (event) => {
+    if (shotZoom.panning) {
+      shotZoom.x = event.clientX - shotZoom.panning.startX;
+      shotZoom.y = event.clientY - shotZoom.panning.startY;
+      applyShotZoom();
+    }
+  });
+  window.addEventListener('mouseup', () => {
+    shotZoom.panning = null;
+  });
+  // 키보드: ← → 로 넘기기, + - 0 으로 확대.
+  dialog.addEventListener('keydown', (event) => {
+    const keys = { ArrowLeft: () => stepScreenshot(-1), ArrowRight: () => stepScreenshot(1), '+': () => setShotZoom(shotZoom.scale * 1.25), '=': () => setShotZoom(shotZoom.scale * 1.25), '-': () => setShotZoom(shotZoom.scale / 1.25), '0': () => setShotZoom(1) };
+
+    if (keys[event.key]) {
+      event.preventDefault();
+      keys[event.key]();
+    }
+  });
   // 그림 바깥(어두운 배경)을 누르면 닫는다.
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) {

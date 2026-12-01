@@ -235,6 +235,20 @@ async function main() {
     assert.equal(await text('#screenshot-name'), '2026-01-02_10.00.00.png');
     await page.waitForFunction(() => document.querySelector('#screenshot-image').naturalWidth > 0);
     await shot('screenshots-preview');
+    // 크게 보기: → 로 다음 스크린샷, ← 로 돌아오고, + 로 확대하면 창 밖 끌기 대신 옮겨 보기가 된다.
+    assert.equal(await text('#screenshot-position'), '1 / 2');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('#screenshot-name').textContent === '2026-01-01_10.00.00.png');
+    assert.equal(await text('#screenshot-position'), '2 / 2');
+    assert.equal(await page.locator('#screenshot-next').isDisabled(), true, '마지막 스크린샷에서는 다음 버튼을 쓸 수 없다');
+    await page.locator('#screenshot-prev').click();
+    await page.waitForFunction(() => document.querySelector('#screenshot-name').textContent === '2026-01-02_10.00.00.png');
+    await page.locator('#screenshot-zoom-in').click();
+    assert.equal(await text('#screenshot-zoom-level'), '125%');
+    assert.equal(await page.evaluate(() => document.querySelector('#screenshot-image').draggable), false, '확대한 동안은 창 밖 끌기를 하지 않는다');
+    await shot('screenshots-zoomed');
+    await page.locator('#screenshot-zoom-reset').click();
+    assert.equal(await text('#screenshot-zoom-level'), '100%');
     await page.locator('#screenshot-close').click();
     await screenshotDialog.waitFor({ state: 'hidden' });
 
@@ -257,7 +271,7 @@ async function main() {
     await page.locator('#screenshots-pages .page-button', { hasText: '2' }).click();
     await page.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 3);
     await shot('screenshots-page-2');
-    await page.locator('#screenshots-pages .page-button', { hasText: '이전' }).click();
+    await page.locator('#screenshots-pages .page-button', { hasText: '«' }).click();
     await page.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
 
     // 화면은 파일 이름으로만 가리킬 수 있다. 폴더 밖이나 그림이 아닌 파일은 거절한다.

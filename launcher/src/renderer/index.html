@@ -401,10 +401,23 @@
   <!-- 스크린샷 크게 보기. 그림을 창 밖으로 끌어도 파일이 옮겨진다. -->
   <dialog id="screenshot-dialog" class="dialog shot-dialog" aria-labelledby="screenshot-name">
     <div class="dialog-body">
-      <img id="screenshot-image" class="shot-preview" alt="" draggable="true">
+      <div id="screenshot-stage" class="shot-stage">
+        <button id="screenshot-prev" type="button" class="shot-nav prev" title="앞 스크린샷 (←)" aria-label="앞 스크린샷">‹</button>
+        <img id="screenshot-image" class="shot-preview" alt="" draggable="true">
+        <button id="screenshot-next" type="button" class="shot-nav next" title="다음 스크린샷 (→)" aria-label="다음 스크린샷">›</button>
+      </div>
       <div class="shot-dialog-bar">
-        <div id="screenshot-name" class="row-meta"></div>
-        <button id="screenshot-close" type="button" class="button">닫기</button>
+        <div class="shot-dialog-info">
+          <div id="screenshot-name" class="row-meta"></div>
+          <div id="screenshot-position" class="muted"></div>
+        </div>
+        <div class="actions">
+          <button id="screenshot-zoom-out" type="button" class="button" title="축소 (-)">−</button>
+          <span id="screenshot-zoom-level" class="muted shot-zoom-level">100%</span>
+          <button id="screenshot-zoom-in" type="button" class="button" title="확대 (+, 휠)">+</button>
+          <button id="screenshot-zoom-reset" type="button" class="button" title="원래 크기 (0, 두 번 누르기)">원래 크기</button>
+          <button id="screenshot-close" type="button" class="button">닫기</button>
+        </div>
       </div>
     </div>
   </dialog>
