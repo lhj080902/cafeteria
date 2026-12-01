@@ -114,7 +114,16 @@ async function main() {
     }
   });
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
-  page.on('dialog', (dialog) => dialog.accept());
+  // 화면의 물음(window.confirm)에는 기본으로 "확인"한다. dismissNextDialog 를 켜 두면 다음 한 번만 "취소"한다.
+  let dismissNextDialog = false;
+  page.on('dialog', (dialog) => {
+    if (dismissNextDialog) {
+      dismissNextDialog = false;
+      return dialog.dismiss();
+    }
+
+    return dialog.accept();
+  });
 
   // 운영체제 대화상자는 Playwright 가 누를 수 없다. 메인 프로세스의 dialog 함수를 바꿔치기해서, 정해 둔 답을 돌려주고 불린 것을 적어 두게 한다.
   await app.evaluate(({ dialog }) => {
@@ -250,7 +259,7 @@ async function main() {
     await page.locator('#screenshot-zoom-reset').click();
     assert.equal(await text('#screenshot-zoom-level'), '100%');
     // 지우기: 물음에서 취소하면 파일이 그대로다 (휴지통으로 옮기기는 CI 의 리눅스에 휴지통이 없을 수 있어 여기서 하지 않는다).
-    page.once('dialog', (question) => question.dismiss());
+    dismissNextDialog = true;
     await page.locator('#screenshot-delete').click();
     assert.equal(fs.existsSync(path.join(screenshotsDir, '2026-01-02_10.00.00.png')), true, '취소했는데 스크린샷이 지워졌다');
     assert.equal(await page.locator('#screenshots-grid .shot-delete').count(), 2, '카드마다 지우기 버튼이 있다');
