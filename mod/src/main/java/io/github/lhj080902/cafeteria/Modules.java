@@ -21,7 +21,6 @@ import io.github.lhj080902.cafeteria.module.ChatAnimationModule;
 import io.github.lhj080902.cafeteria.module.ChatTimeModule;
 import io.github.lhj080902.cafeteria.module.ContainerPreviewModule;
 import io.github.lhj080902.cafeteria.module.FastPackModule;
-import io.github.lhj080902.cafeteria.module.FoodInfoModule;
 import io.github.lhj080902.cafeteria.module.FreelookModule;
 import io.github.lhj080902.cafeteria.module.FullbrightModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
@@ -72,7 +71,6 @@ public final class Modules {
 	public static final HealthBarModule HEALTH_BAR = new HealthBarModule();
 	public static final KeepSprintModule KEEP_SPRINT = new KeepSprintModule();
 	public static final RainModule RAIN = new RainModule();
-	public static final FoodInfoModule FOOD_INFO = new FoodInfoModule();
 	public static final TabPingModule TAB_PING = new TabPingModule();
 	public static final ChatAnimationModule CHAT_ANIMATION = new ChatAnimationModule();
 	public static final KoreanChatModule KOREAN_CHAT = new KoreanChatModule();
@@ -98,7 +96,7 @@ public final class Modules {
 	public static final ChatHud CHAT = new ChatHud();
 
 	/** 설정 화면의 "기능" 묶음. */
-	public static final List<Module> FEATURES = List.of(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, FOOD_INFO, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, BACKGROUND_SAVER, FASTPACK);
+	public static final List<Module> FEATURES = List.of(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, BACKGROUND_SAVER, FASTPACK);
 	/** 설정 화면의 "HUD" 묶음이자 화면에 그리는 순서. */
 	public static final List<HudElement> HUD = List.of(FPS, CPS, PING, COORDINATES, KEYSTROKES, ARMOR, POTIONS, COMBO, REACH, INVENTORY, CLOCK, TITLE, SCOREBOARD, BOSSBAR, CHAT);
 	public static final List<Module> ALL;

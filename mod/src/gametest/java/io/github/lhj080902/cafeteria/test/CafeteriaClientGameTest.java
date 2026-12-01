@@ -30,7 +30,6 @@ import io.github.lhj080902.cafeteria.gui.ColorPickerScreen;
 import io.github.lhj080902.cafeteria.gui.MacroScreen;
 import io.github.lhj080902.cafeteria.module.ChatAnimationModule;
 import io.github.lhj080902.cafeteria.module.TabPingModule;
-import io.github.lhj080902.cafeteria.module.FoodInfoModule;
 import io.github.lhj080902.cafeteria.util.HangulComposer;
 import io.github.lhj080902.cafeteria.module.NoFogModule;
 import io.github.lhj080902.cafeteria.module.ScreenshotModule;
@@ -214,7 +213,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testMention(context, input, server);
 			testHangulComposer();
 			testKoreanChat(context, input);
-			testFoodInfo(context, server);
 			testTabPing();
 			testChatAnimation(context);
 			testBackgroundSaver(context);
@@ -714,50 +712,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 			return null;
 		});
-	}
-
-	/** 포만도 표시: 포화도 칸 수, 들고 있는 음식을 먹었을 때의 배고픔. */
-	private static void testFoodInfo(ClientGameTestContext context, TestServerContext server) {
-		check(Modules.FOOD_INFO.isEnabled(), "포만도 표시는 기본으로 켜져 있어야 합니다");
-		check(FoodInfoModule.saturationIcons(0.0F) == 0 && FoodInfoModule.saturationIcons(1.0F) == 1 && FoodInfoModule.saturationIcons(5.0F) == 3
-			&& FoodInfoModule.saturationIcons(20.0F) == 10, "포화도 칸 수 계산이 다릅니다");
-		server.runCommand("effect give @a minecraft:hunger 3 255 true");
-		context.waitTicks(40);
-		server.runCommand("effect clear @a minecraft:hunger");
-		server.runCommand("item replace entity @a weapon.mainhand with minecraft:cooked_beef");
-		context.waitTicks(5);
-		int[] food = context.computeOnClient(minecraft -> new int[] {minecraft.player.getFoodData().getFoodLevel(), FoodInfoModule.foodAfterEating(minecraft.player)});
-		check(food[1] == Math.min(20, food[0] + 8), "익힌 소고기를 먹었을 때의 배고픔 계산이 다릅니다: " + Arrays.toString(food));
-		// 테두리는 배고픔 아이콘(닭다리) 모양에서 잘라 낸다: 픽셀이 있되 아이콘 전체(네모)보다는 적다.
-		int[] outline = context.computeOnClient(minecraft -> new int[] {Modules.FOOD_INFO.outlinePixels(minecraft),
-			minecraft.getGuiSprites().getSprite(net.minecraft.resources.ResourceLocation.withDefaultNamespace("hud/food_full")).contents().width()});
-		check(outline[0] > 4 && outline[0] < outline[1] * outline[1] - 4, "포화도 테두리가 닭다리 모양이 아닙니다: 픽셀 " + outline[0]);
-		String tooltip = context.computeOnClient(minecraft -> {
-			Component line = Modules.FOOD_INFO.tooltipLine(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COOKED_BEEF));
-			return line == null ? null : line.getString();
-		});
-		check(tooltip != null && tooltip.contains("8") && tooltip.contains("12.8"), "익힌 소고기 툴팁의 배고픔·포화도가 다릅니다: " + tooltip);
-		// 포화도 테두리는 내 실제 포화도만 따른다: 포화도를 정해 두면 그 칸 수만큼, 음식을 들고 있어도 그대로다.
-		float saturationNow = context.computeOnClient(minecraft -> {
-			minecraft.player.getFoodData().setSaturation(5.0F);
-			return minecraft.player.getFoodData().getSaturationLevel();
-		});
-		check(FoodInfoModule.saturationIcons(saturationNow) == 3, "포화도 5 의 테두리 칸 수가 다릅니다: " + FoodInfoModule.saturationIcons(saturationNow));
-		// 포화도 추정: 서버가 알려 주지 않는 사이에 쌓인 소모도 4 마다 1 씩 줄여 그리고, 서버 값이 오면 센 것을 비운다.
-		check(FoodInfoModule.estimatedSaturation(10.0F, 3.9F) == 10.0F && FoodInfoModule.estimatedSaturation(10.0F, 8.5F) == 8.0F
-			&& FoodInfoModule.estimatedSaturation(1.0F, 40.0F) == 0.0F, "포화도 추정 계산이 다릅니다");
-		float[] estimated = context.computeOnClient(minecraft -> {
-			Modules.FOOD_INFO.onServerFood();
-			Modules.FOOD_INFO.addExhaustion(8.0F);
-			float drained = Modules.FOOD_INFO.estimatedSaturation(minecraft.player);
-			Modules.FOOD_INFO.onServerFood();
-			return new float[] {drained, Modules.FOOD_INFO.estimatedSaturation(minecraft.player), minecraft.player.getFoodData().getSaturationLevel()};
-		});
-		check(estimated[0] == Math.max(0.0F, estimated[2] - 2.0F) && estimated[1] == estimated[2], "포화도 추정이 소모도만큼 줄거나 서버 값으로 돌아오지 않았습니다: " + Arrays.toString(estimated));
-		context.takeScreenshot("food-info");
-		server.runCommand("item replace entity @a weapon.mainhand with minecraft:air");
-		server.runCommand("effect give @a minecraft:saturation 1 255 true");
-		context.waitTicks(5);
 	}
 
 	/** 탭 핑 숫자: 글자와 색. */
@@ -1838,9 +1792,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		String[] translated = context.computeOnClient(minecraft -> new String[] {
 			net.minecraft.client.resources.language.I18n.get("cafeteria.screen.tab.combat"),
 			net.minecraft.client.resources.language.I18n.get("cafeteria.setting.zoom_speed.desc"),
-			net.minecraft.client.resources.language.I18n.get("cafeteria.module.food_info")
+			net.minecraft.client.resources.language.I18n.get("cafeteria.module.tab_ping")
 		});
-		check(translated[0].equals("전투") && translated[1].contains("부드러운 전환") && translated[2].equals("포만도 표시"),
+		check(translated[0].equals("전투") && translated[1].contains("부드러운 전환") && translated[2].equals("탭 핑 숫자"),
 			"한국어 번역 파일을 읽지 못했습니다 (파일 문법 오류?): " + Arrays.toString(translated));
 		openSettingsWithMenuKey(context, input);
 		context.takeScreenshot("menu");
@@ -1895,19 +1849,19 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 검색: 이름·설명·설정 이름에 검색어가 들어간 모듈만 보이고, 지우면 다시 탭대로다.
 		int[] found = context.computeOnClient(minecraft -> {
 			CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
-			screen.setQuery("포만도");
+			screen.setQuery("핑 숫자");
 			int foodCount = screen.cardCount();
-			boolean food = foodCount > 0 && screen.cardModule(0) == Modules.FOOD_INFO;
+			boolean food = foodCount > 0 && screen.cardModule(0) == Modules.TAB_PING;
 			screen.setQuery("전환 속도");
 			boolean zoom = screen.cardCount() > 0 && screen.cardModule(0) == Modules.ZOOM;
 			screen.setQuery("없는기능이름xyz");
 			int none = screen.cardCount();
 			return new int[] {foodCount, food ? 1 : 0, zoom ? 1 : 0, none};
 		});
-		check(found[0] == 1 && found[1] == 1, "\"포만도\" 검색 결과가 다릅니다: " + found[0]);
+		check(found[0] == 1 && found[1] == 1, "\"핑 숫자\" 검색 결과가 다릅니다: " + found[0]);
 		check(found[2] == 1, "설정 이름(전환 속도)으로 줌이 검색되지 않았습니다");
 		check(found[3] == 0, "없는 이름인데 검색 결과가 나왔습니다");
-		context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).setQuery("포만"));
+		context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).setQuery("핑"));
 		context.takeScreenshot("menu-search");
 		context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).setQuery(""));
 		int[] allTab = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tabCenter(0));

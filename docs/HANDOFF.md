@@ -40,7 +40,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 
 | 묶음 | 모듈 id (기본 상태) |
 | --- | --- |
-| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `keep_sprint`(켜짐), `rain`(켜짐), `food_info`(켜짐), `tab_ping`(켜짐), `chat_animation`(켜짐), `korean_chat`(켜짐), `macro`(켜짐), `background_saver`(켜짐), `fastpack`(켜짐) |
+| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `keep_sprint`(켜짐), `rain`(켜짐), `tab_ping`(켜짐), `chat_animation`(켜짐), `korean_chat`(켜짐), `macro`(켜짐), `background_saver`(켜짐), `fastpack`(켜짐) |
 | HUD | `fps`, `cps`, `ping`, `keystrokes`, `armor`, `potions`(켜짐) / `coordinates`, `combo`, `reach`, `inventory`(꺼짐) |
 
 기본 키: 모드 설정 = 오른쪽 Shift, 프리룩 = 왼쪽 Alt, 줌 = C, 풀브라이트 = G, 매크로 편집 = 오른쪽 Ctrl, 히트박스 켜기/끄기 = 정하지 않음. 컨테이너 미리보기의 Shift 는 키 설정에 없는 고정 키다.
@@ -54,7 +54,6 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `health_bar` | `health_bar_target`(`players` / `living`), `health_bar_name`·`health_bar_number`·`health_bar_armor`(켜짐), `health_bar_scale`(1.0, 0.5~3.0), `health_bar_offset`(0, -3.0~2.0), `health_bar_distance`(32, 8~64), `background`(켜짐) | `module/HealthBarModule.java`, `render/HealthBarRenderer.java`. 믹스인 없음 (Fabric `WorldRenderEvents.END` 와 HUD 레이어) |
 | `keep_sprint` | 없음 | `module/KeepSprintModule.java`, `mixin/LocalPlayerMixin.java` (`respawn` 의 `KeyMapping.resetToggleKeys` 를 감싸 달리기 토글이 켜져 있었으면 다시 켬) |
 | `rain` | `rain_particle_amount`(25%), `rain_streak_amount`(50%, 빗줄기·눈 칸을 위치 해시로 고름, `mixin/WeatherColumnAccessor.java`), `rain_hide_streaks`(꺼짐) | `module/RainModule.java`, `mixin/WeatherEffectRendererMixin.java` |
-| `food_info` | `food_info_saturation`·`food_info_preview`·`food_info_tooltip`(켜짐) | `module/FoodInfoModule.java`. `GuiMixin` 이 `renderFood` 끝에서 부른다. 테두리는 지금 리소스팩의 `hud/food_full` 아이콘에서 가장자리 픽셀을 잘라 그린다(1.7.1, 그 전엔 네모). 툴팁은 Fabric `ItemTooltipCallback` |
 | `tab_ping` | 없음 | `module/TabPingModule.java`, `mixin/PlayerTabOverlayMixin.java` (신호 막대 대신 숫자, 칸 폭의 상수 13 에 13 을 더함) |
 | `chat_animation` | 없음 | `module/ChatAnimationModule.java`. `ChatComponentMixin` 이 새 줄 시각을 적고 `render` 를 감싸 아래로 내려 그림 (150ms). 게임 테스트는 채팅 픽셀 검사를 위해 이 모듈을 끄고 돈다 |
 | `korean_chat` | 없음 (한/영 상태는 저장하지 않고 영문에서 시작). 1.8.0 부터 한/영 키(오른쪽 Alt·한/영 스캔코드)는 `KeyboardHandlerMixin` 이 게임 어디서든 받고, 켜져 있는 동안 `util/ImeControl.java` 가 imm32 `ImmAssociateContextEx` 로 게임 창의 윈도우 입력기를 끈다(Windows 만, 실패하면 아무것도 안 함). Ctrl+Space 는 뺐다 | `module/KoreanChatModule.java`, `util/HangulComposer.java`(두벌식 조합, 순수 계산), `mixin/EditBoxMixin.java`(모든 입력창), 입력칸 오른쪽 끝의 한/A 표시도 `EditBoxMixin`. 전환: 오른쪽 Alt, 한/영 키 스캔코드, Ctrl+Space |
@@ -446,7 +445,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | 1.8.1 | 모드: 배치 화면에서 Delete 로 선택한 HUD 끄기. 런처: 스크린샷 탭에 최신순·오래된순 정렬과 쪽 번호 넘김("더 보기" 대신). 모드: 포만도 표시가 먹은 직후 바로 반영(바닐라는 서버의 "다 먹음" 알림을 받은 뒤 올려서 핑만큼 늦다. 클라이언트에서 다 먹는 틱을 알아채 먹은 뒤 값을 1.5초 동안 예측해 그린다) |
 | 1.8.2 | 모드: SoupVisuals 기능이 켜졌다 꺼졌다 하던 것 수정. SoupVisuals 는 키를 정하지 않은 기능의 키를 -1 로 두고 같은 번호의 키가 오면 켜고 끄는데, 1.8.0 에서 윈도우 입력기를 끄면서 한/영 키가 -1(GLFW_KEY_UNKNOWN)로 들어와 기능이 전부 깜빡였다. `KeyboardHandlerFirstMixin`(우선순위 2000)이 한/영을 먼저 받아 바꾸고, -1 로 오는 한/영 신호와 SoupVisuals 가 있을 때의 -1 키는 넘기지 않는다. 런처 코드는 그대로(번호만 맞춤) |
 | 1.8.3 | 모드: 줌 중 감도 낮춤이 SoupVisuals 와 함께일 때 먹지 않던 것 수정(SoupVisuals 가 `turnPlayer` 의 `LocalPlayer.turn` 호출을 감싸 직접 부르면서 우리 보정을 건너뛰었다. 보정을 `EntityMixin` 의 `Entity#turn` 인수로 옮겼다), 줌 전환 속도 설정(`zoom_speed`, 1~10, 기본 3. 전에는 고정으로 약 6 의 빠르기라 너무 빠르다고 함), 히트박스 켜기/끄기 키(`key.cafeteria.hitbox`, 기본은 정하지 않음, 누르면 핫바 위에 켜짐/꺼짐). 포만도 표시는 내 실제 포화도만 그린다 (사용자 요청). 1.8.1 의 "먹은 직후 예측"과 들고 있는 음식의 "늘어날 포화도" 테두리를 뺐다. 배고픔 칸 미리보기와 툴팁은 그대로. 런처 코드는 그대로(번호만 맞춤) |
-| 1.8.4 | 모드: 포화도 추정(바닐라 서버는 배고픔 칸이 바뀔 때만 포화도를 보내서 화면 값이 멈춰 있었다. `PlayerMixin` 이 `causeFoodExhaustion` 을 클라이언트에서도 세고, 배고픔 효과·자연 회복(체력 1 당 6)을 더해 4 마다 포화도 1 을 빼서 그린다. 서버 값이 오면 `ClientPacketListenerMixin` 이 비운다). 설정 화면(모듈 목록) 검색칸(이름·설명·설정 이름, 띄어쓰기·대소문자 무시, 탭을 누르면 지움). 1.8.3 의 한국어 번역 파일 문법 오류(줌 전환 속도 설명의 따옴표를 이스케이프하지 않음) 때문에 Cafeteria 글자가 전부 영어로 나오던 것 수정. 빌드(processResources)에서 번역 JSON 을 검사하고, 게임 테스트가 한국어 글자를 확인한다. 런처: 스크린샷 크게 보기에서 ← → 와 양옆 버튼으로 한 장씩 넘기기(쪽 끝이면 옆 쪽을 불러옴), 휠·+ - 로 확대와 끌어서 옮겨 보기(확대 중엔 창 밖 끌기 꺼짐), 쪽 번호를 « ‹ 1~5 › » 로 (‹ › 다섯 쪽씩). 모드 코드는 그대로(번호만 맞춤) |
+| 1.8.4 | 모드: 포만도 표시(`food_info`) 제거 — 사용자가 AppleSkin 모드를 쓰기로 함 (바닐라 서버는 포화도를 배고픔 칸이 바뀔 때만 보내서 클라이언트만으로는 정확히 보일 수 없다. 리소스팩으로도 불가능). 모드 코드는 그대로(번호만 맞춤) |
 
 ## 7. 로컬에서 시작하기
 

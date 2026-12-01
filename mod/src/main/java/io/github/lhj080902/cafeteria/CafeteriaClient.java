@@ -16,7 +16,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
@@ -68,14 +67,6 @@ public class CafeteriaClient implements ClientModInitializer {
 		KeyState.track(fullbrightKey);
 		KeyState.track(hitboxKey);
 		ConfigManager.load();
-		// 포만도 표시: 음식 아이템 툴팁에 배고픔·포화도 회복량을 붙인다.
-		ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> {
-			net.minecraft.network.chat.Component line = Modules.FOOD_INFO.tooltipLine(stack);
-
-			if (line != null) {
-				lines.add(line);
-			}
-		});
 		ClientTickEvents.END_CLIENT_TICK.register(CafeteriaClient::tick);
 		AttackEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
 			Minecraft minecraft = Minecraft.getInstance();
