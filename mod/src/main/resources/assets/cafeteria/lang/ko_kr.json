@@ -8,6 +8,8 @@
 	"cafeteria.screen.hint": "스위치: 켜기/끄기 · 카드: 설정",
 	"cafeteria.screen.settings": "설정 ›",
 	"cafeteria.screen.reset": "기본값으로",
+	"cafeteria.screen.search": "검색",
+	"cafeteria.screen.search_empty": "검색 결과가 없습니다",
 	"cafeteria.screen.reset_all": "전체 위치 초기화",
 	"cafeteria.screen.reset_all.title": "모든 HUD 위치를 초기화할까요?",
 	"cafeteria.screen.reset_all.message": "모든 HUD 가 기본 위치로 돌아갑니다. 크기는 그대로입니다.",

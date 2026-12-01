@@ -7,6 +7,7 @@ import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.module.Module;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -22,6 +23,7 @@ import java.util.List;
  * 모듈 목록(설정) 화면. 오른쪽 Shift 로 여는 HUD 배치 화면의 [설정] 버튼으로 들어온다.
  * 스위치를 누르면 켜고 끄고, 카드를 누르면 세부 설정으로 들어간다. 위쪽 탭으로 묶음을 고르고,
  * 아래쪽에는 실수로 누르지 않도록 확인을 거치는 "전체 위치 초기화"가 있다.
+ * 오른쪽 위 검색칸에 글자를 넣으면 탭과 상관없이 이름·설명·설정 이름에 그 글자가 들어간 모듈만 보인다.
  */
 public class CafeteriaScreen extends Screen {
 	public static final int ACCENT = 0xFFF2A65A;
@@ -93,6 +95,9 @@ public class CafeteriaScreen extends Screen {
 	private int cardWidth;
 	private double scroll;
 	private Tab tab = Tab.ALL;
+	/** 검색어 (비어 있으면 탭대로). 다시 열어도 남지 않는다. */
+	private String query = "";
+	private EditBox search;
 
 	public CafeteriaScreen(Screen parent) {
 		super(Component.translatable("cafeteria.screen.title"));
@@ -108,6 +113,18 @@ public class CafeteriaScreen extends Screen {
 		panelX = (width - panelWidth) / 2;
 		panelY = (height - panelHeight) / 2;
 		cardWidth = (panelWidth - PADDING * 2 - GAP * (COLUMNS - 1)) / COLUMNS;
+		// 검색칸: 제목 줄 오른쪽. 글자를 칠 때마다 목록만 다시 늘어놓는다 (검색칸이 다시 만들어지지 않게).
+		int searchWidth = Math.min(160, panelWidth / 2 - PADDING);
+		search = new EditBox(font, panelX + panelWidth - PADDING - searchWidth, panelY + 7, searchWidth, 16, Component.translatable("cafeteria.screen.search"));
+		search.setHint(Component.translatable("cafeteria.screen.search").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+		search.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("cafeteria.screen.hint")));
+		search.setValue(query);
+		search.setResponder(value -> {
+			query = value;
+			scroll = 0;
+			layout();
+		});
+		addRenderableWidget(search);
 		int buttonY = panelY + panelHeight - FOOTER + 5;
 		addRenderableWidget(Button.builder(Component.translatable("cafeteria.screen.reset_all"), button -> confirmResetAll())
 			.bounds(panelX + PADDING, buttonY, 120, 20).build());
@@ -136,6 +153,20 @@ public class CafeteriaScreen extends Screen {
 	private void layout() {
 		cards.clear();
 		sectionTitles.clear();
+
+		if (!query.isBlank()) {
+			List<Module> found = new ArrayList<>();
+
+			for (Module module : Modules.ALL) {
+				if (matches(module, query)) {
+					found.add(module);
+				}
+			}
+
+			contentHeight = found.isEmpty() ? SECTION_TITLE : addSection(null, found, 0);
+			return;
+		}
+
 		List<? extends Module> modules = tab.modules();
 
 		if (modules == null) {
@@ -163,6 +194,36 @@ public class CafeteriaScreen extends Screen {
 		return cardsTop + rows * (CARD_HEIGHT + GAP) - GAP;
 	}
 
+	/** 검색: 모듈 이름, 설명, 설정 이름 중 하나에 검색어가 들어가면 (대소문자 무시, 띄어쓰기 무시). */
+	public static boolean matches(Module module, String query) {
+		String needle = normalize(query);
+
+		if (needle.isEmpty()) {
+			return true;
+		}
+
+		if (normalize(module.name().getString()).contains(needle) || normalize(module.description().getString()).contains(needle) || module.id().contains(needle)) {
+			return true;
+		}
+
+		for (var setting : module.settings()) {
+			if (normalize(setting.label().getString()).contains(needle)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static String normalize(String text) {
+		return text.toLowerCase(java.util.Locale.ROOT).replace(" ", "");
+	}
+
+	/** 검색어를 넣는다 (게임 테스트용, 검색칸에 친 것과 같다). */
+	public void setQuery(String value) {
+		search.setValue(value);
+	}
+
 	/** 지금 고른 탭. */
 	public Tab tab() {
 		return tab;
@@ -170,6 +231,8 @@ public class CafeteriaScreen extends Screen {
 
 	/** 탭을 바꾸고 목록을 맨 위로 올린다. */
 	public void selectTab(Tab tab) {
+		// 탭을 누르면 검색은 지운다 (검색 중에는 탭과 상관없이 결과만 보이므로).
+		this.query = "";
 		this.tab = tab;
 		scroll = 0;
 		rebuildWidgets();
@@ -239,9 +302,11 @@ public class CafeteriaScreen extends Screen {
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		super.render(graphics, mouseX, mouseY, partialTick);
 		graphics.drawString(font, title, panelX + PADDING, panelY + 12, 0xFFFFFFFF);
-		Component hint = Component.translatable("cafeteria.screen.hint");
-		graphics.drawString(font, hint, panelX + panelWidth - PADDING - font.width(hint), panelY + 12, 0xFF8A8A8A, false);
 		renderTabs(graphics, mouseX, mouseY);
+
+		if (!query.isBlank() && cards.isEmpty()) {
+			graphics.drawCenteredString(font, Component.translatable("cafeteria.screen.search_empty"), panelX + panelWidth / 2, listTop() + PADDING + 4, 0xFF8A8A8A);
+		}
 		graphics.enableScissor(panelX, listTop(), panelX + panelWidth, listBottom());
 		boolean mouseInList = mouseY >= listTop() && mouseY < listBottom();
 

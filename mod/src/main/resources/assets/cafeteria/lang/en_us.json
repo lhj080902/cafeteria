@@ -8,6 +8,8 @@
 	"cafeteria.screen.hint": "Switch: on/off · Card: settings",
 	"cafeteria.screen.settings": "Settings ›",
 	"cafeteria.screen.reset": "Reset",
+	"cafeteria.screen.search": "Search",
+	"cafeteria.screen.search_empty": "No results",
 	"cafeteria.screen.reset_all": "Reset All Positions",
 	"cafeteria.screen.reset_all.title": "Reset all HUD positions?",
 	"cafeteria.screen.reset_all.message": "Every HUD element goes back to its default position. Scale is kept.",

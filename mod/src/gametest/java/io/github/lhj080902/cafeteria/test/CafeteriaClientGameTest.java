@@ -1881,6 +1881,24 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			check(tabs == 1, module.id() + " 가 탭 " + tabs + "개에 들어 있습니다");
 		}
 
+		// 검색: 이름·설명·설정 이름에 검색어가 들어간 모듈만 보이고, 지우면 다시 탭대로다.
+		int[] found = context.computeOnClient(minecraft -> {
+			CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
+			screen.setQuery("포만도");
+			int foodCount = screen.cardCount();
+			boolean food = foodCount > 0 && screen.cardModule(0) == Modules.FOOD_INFO;
+			screen.setQuery("전환 속도");
+			boolean zoom = screen.cardCount() > 0 && screen.cardModule(0) == Modules.ZOOM;
+			screen.setQuery("없는기능이름xyz");
+			int none = screen.cardCount();
+			return new int[] {foodCount, food ? 1 : 0, zoom ? 1 : 0, none};
+		});
+		check(found[0] == 1 && found[1] == 1, "\"포만도\" 검색 결과가 다릅니다: " + found[0]);
+		check(found[2] == 1, "설정 이름(전환 속도)으로 줌이 검색되지 않았습니다");
+		check(found[3] == 0, "없는 이름인데 검색 결과가 나왔습니다");
+		context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).setQuery("포만"));
+		context.takeScreenshot("menu-search");
+		context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).setQuery(""));
 		int[] allTab = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tabCenter(0));
 		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(allTab[0], allTab[1], 0));
 		check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tab()) == CafeteriaScreen.Tab.ALL, "전체 탭으로 돌아오지 않았습니다");
