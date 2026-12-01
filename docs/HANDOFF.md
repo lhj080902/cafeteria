@@ -12,6 +12,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 - **1.4.0 은 2026-11-25 에 릴리스했다.** 모드에 두 가지가 들어갔다. HUD 편집 개선(꼭짓점을 끌어 1% 단위로 크기 조절, 타이틀·스코어보드·보스바 위치·크기, 채팅 배율)과 안개 제거(`no_fog`: 거리 안개, 물속, 용암 속). 런처 코드는 바뀌지 않았다(번호만 맞춤). 게임 테스트는 GitHub Actions 에서 통과했고, HUD 편집 쪽은 Windows 개발 PC 에서도 통과했다. **안개 제거는 Windows 에서 돌린 적이 없다** (3번 표). 사용자가 실제로 플레이하며 새 기능을 써 본 적은 아직 없다. 사용자가 안개 제거까지 넣어 1.4.0 으로 한 번에 릴리스하기로 정했다. 태그 `v1.4.0` 은 `main` 의 `04ad109` 이고, 설치 파일도 그 커밋에서 빌드했다 (GitHub Actions 네 작업이 그 커밋에서 통과한 뒤에 올렸다). **설치해 둔 1.3.0 이 1.4.0 으로 자동 업데이트되는 것은 확인하지 못했다.**
 - **1.8.5 은 2026-12-02 에 릴리스했다.** 스크린샷 지우기(위 표). 휴지통으로 옮기는 것은 E2E 에서 하지 않는다(CI 리눅스에 휴지통이 없을 수 있음, 취소 경로만 확인).
 - **1.8.6 은 2026-12-02 에 릴리스했다.** 한글 채팅 쌍자음을 글자의 대소문자가 아니라 실제 Shift 상태로 정한다(Caps Lock 이 켜져 있으면 Shift 없이 ㄲ·ㅃ 가 들어가던 문제). 글자 HUD(FPS·CPS·핑·리치·콤보)도 좌표처럼 지금 글자 폭에 맞춰 양옆 여백을 줄였다.
+- **1.8.8 은 2026-12-01 에 릴리스했다.** 포화도 바로 반영(`SaturationModule`, `saturation_estimate`, 켜짐): 사용자가 AppleSkin 의 포화도가 갱신되지 않는다고 함. 바닐라 서버는 배고픔 칸이 바뀌거나 포화도가 0 이 될 때만 `ClientboundSetHealthPacket` 을 보낸다. 이동 소모도는 서버(`ServerPlayer.checkMovementStatistics`)에서만 쌓이므로 모듈이 틱마다 위치 차이로 같은 규칙을 계산하고, 점프는 `LivingEntityMixin`, 공격은 `PlayerMixin`(`causeFoodExhaustion`), 체력 패킷의 회복(체력 1 당 6)·피해(0.1)는 `ClientPacketListenerMixin` 이 넣는다. 소모도 4 마다 내 `FoodData` 의 포화도를 직접 1 줄여서 AppleSkin 같은 다른 모드도 그 값을 그린다. 실제 서버에서 얼마나 맞는지는 확인하지 못했다. 서버 목록 버튼은 연결 끊기 대신 Mod Menu 의 "모드" 버튼(글자 `modmenu.title`)을 반으로 나눈 오른쪽으로 옮겼다(사용자 요청, 기본 REPLACE 방식에서 그 버튼은 폭 204). Mod Menu 가 없으면 왼쪽 위.
 - **1.8.7 은 2026-12-02 에 릴리스했다.** 매크로 키로 마우스 가운데·엄지 버튼(GLFW 2~7)을 쓸 수 있다. 저장 형식은 `"mouse": true` 를 더한 것뿐이라 예전 설정도 그대로 읽힌다. 게임 중 서버 목록(`ServerListModule`, `server_list`): Esc 메뉴에 버튼, 고르면 나와서 바로 접속(`JoinMultiplayerScreenMixin` 이 `join` 을 가로챔). 실제 접속은 게임 테스트에서 하지 않는다(테스트 월드에서 나가게 되므로), 버튼·화면·믹스인 적용만 확인. 음식 배고픔 미리보기 내장 리소스팩(`resourcepacks/hunger_preview`, `ALWAYS_ENABLED` 라 끌 수 없고 순서만 바꿈). 언어 파일과 글꼴은 `mod/tools/hunger_preview.py` 가 바닐라 Foods/Items 소스와 언어 파일로 만든다(MC 버전을 올리면 다시 돌릴 것). 아이콘은 바닐라 `hud/food_full`·`food_half` 텍스처를 글꼴(U+E2F1, U+E2F2)로 불러 쓴다.
 - **1.8.4 은 2026-12-02 에 릴리스했다.** 스크린샷 탭 보기 개선(위 표).
 - **1.8.3 은 2026-12-02 에 릴리스했다.** 포만도 표시를 내 실제 포화도만 따르게 되돌렸다(위 표).
@@ -43,7 +44,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 
 | 묶음 | 모듈 id (기본 상태) |
 | --- | --- |
-| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `keep_sprint`(켜짐), `rain`(켜짐), `tab_ping`(켜짐), `chat_animation`(켜짐), `korean_chat`(켜짐), `macro`(켜짐), `background_saver`(켜짐), `fastpack`(켜짐) |
+| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `keep_sprint`(켜짐), `rain`(켜짐), `tab_ping`(켜짐), `chat_animation`(켜짐), `korean_chat`(켜짐), `macro`(켜짐), `background_saver`(켜짐), `server_list`(켜짐), `saturation_estimate`(켜짐), `fastpack`(켜짐) |
 | HUD | `fps`, `cps`, `ping`, `keystrokes`, `armor`, `potions`(켜짐) / `coordinates`, `combo`, `reach`, `inventory`(꺼짐) |
 
 기본 키: 모드 설정 = 오른쪽 Shift, 프리룩 = 왼쪽 Alt, 줌 = C, 풀브라이트 = G, 매크로 편집 = 오른쪽 Ctrl, 히트박스 켜기/끄기 = 정하지 않음. 컨테이너 미리보기의 Shift 는 키 설정에 없는 고정 키다.
@@ -451,6 +452,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | 1.8.4 | 모드: 포만도 표시(`food_info`) 제거 — 사용자가 AppleSkin 모드를 쓰기로 함 (바닐라 서버는 포화도를 배고픔 칸이 바뀔 때만 보내서 클라이언트만으로는 정확히 보일 수 없다. 리소스팩으로도 불가능). 모드 코드는 그대로(번호만 맞춤) |
 | 1.8.5 | 런처: 스크린샷 지우기 (카드의 ×, 크게 보기의 지우기·Delete. 한 번 묻고 `shell.trashItem` 으로 휴지통에. 이름 검사는 `resolveScreenshot`). 모드 코드는 그대로(번호만 맞춤) |
 | 1.8.6 | 한글 채팅: 쌍자음·ㅒ·ㅖ 를 `Screen.hasShiftDown()` 으로 정한다 (Caps Lock 이 켜져 있으면 Shift 없이 쌍자음이 들어갔다). `EditBoxMixin`. 글자 HUD 상자를 모두 지금 글자 폭에 맞춤 (`TextHudElement.fixedWidth` 기본값 false) |
+| 1.8.8 | 포화도 바로 반영(`saturation_estimate`): 서버가 알려 주지 않는 사이의 포화도 감소를 클라이언트가 계산해 내 `FoodData` 에 직접 반영 (AppleSkin 표시가 멈춰 있던 것). 서버 목록 버튼을 Mod Menu "모드" 버튼을 반으로 나눈 자리로 |
 | 1.8.7 | 매크로: 마우스 가운데·엄지 버튼을 매크로 키로 (`Macro.mouse`, `MacroModule.onMousePressed` 를 `MouseHandlerMixin` 이 부름, 편집 화면은 키를 기다릴 때 버튼 2 이상을 받음). 왼쪽·오른쪽 버튼은 받지 않는다. 게임 중 서버 목록 (Esc 메뉴 → 서버 목록 → 고르면 나와서 바로 접속). 음식 배고픔 미리보기 내장 리소스팩 (항상 켜짐, 순서만 바꿈) |
 
 ## 7. 로컬에서 시작하기

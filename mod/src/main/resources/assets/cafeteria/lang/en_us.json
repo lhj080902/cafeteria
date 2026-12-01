@@ -187,6 +187,8 @@
 	"cafeteria.module.server_list": "In-game Server List",
 	"cafeteria.module.server_list.desc": "Pick a server from the pause menu list to leave and join it right away",
 	"cafeteria.server_list.button": "Server List",
+	"cafeteria.module.saturation_estimate": "Live Saturation",
+	"cafeteria.module.saturation_estimate.desc": "Keeps saturation displays (AppleSkin etc.) moving by estimating drain from sprinting, jumping, attacking and regeneration",
 	"cafeteria.pack.hunger_preview": "Cafeteria: Food Hunger Preview",
 	"cafeteria.module.rain": "Less Rain",
 	"cafeteria.module.rain.desc": "Fewer rain particles",

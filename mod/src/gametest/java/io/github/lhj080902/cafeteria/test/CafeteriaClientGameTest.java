@@ -222,6 +222,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testKeepSprint(context);
 			testServerList(context);
 			testHungerPreview(context);
+			testSaturationEstimate();
 			testHitboxKey(context, input);
 			testCoordinatesWidth(context);
 			testSettingsToggleAndColor(context, input);
@@ -962,6 +963,32 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
+	 * 포화도 바로 반영: 서버와 같은 규칙으로 소모도를 세고, 4 를 넘으면 포화도를 1 줄인다.
+	 * 달리며 1m 0.1, 걷기 0, 물속 1m 0.01. 자연 회복은 체력 1 당 6, 맞으면 0.1, 재생 효과·한 번에 크게 오른 체력은 0.
+	 */
+	private static void testSaturationEstimate() {
+		check(Modules.SATURATION.isEnabled(), "포화도 바로 반영은 기본으로 켜져 있어야 합니다");
+		float sprint = io.github.lhj080902.cafeteria.module.SaturationModule.movementExhaustion(false, false, false, false, true, true, 3.0, 0.0, 4.0);
+		float walk = io.github.lhj080902.cafeteria.module.SaturationModule.movementExhaustion(false, false, false, false, true, false, 3.0, 0.0, 4.0);
+		float swim = io.github.lhj080902.cafeteria.module.SaturationModule.movementExhaustion(true, true, true, false, false, false, 0.0, 3.0, 4.0);
+		check(Math.abs(sprint - 0.5F) < 1.0E-4F && walk == 0.0F && Math.abs(swim - 0.05F) < 1.0E-4F, "이동 소모도가 다릅니다: " + sprint + ", " + walk + ", " + swim);
+		check(io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(1.0F, 20, false) == 6.0F
+			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(-2.0F, 20, false) == 0.1F
+			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(1.0F, 20, true) == 0.0F
+			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(4.0F, 20, false) == 0.0F
+			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(1.0F, 17, false) == 0.0F, "체력 변화 소모도가 다릅니다");
+		net.minecraft.world.food.FoodData food = new net.minecraft.world.food.FoodData();
+		food.setSaturation(2.0F);
+		float left = 8.5F;
+
+		for (int i = 0; i < 4; i++) {
+			left = io.github.lhj080902.cafeteria.module.SaturationModule.drain(food, left);
+		}
+
+		check(food.getSaturationLevel() == 0.0F && Math.abs(left - 0.5F) < 1.0E-4F && food.getFoodLevel() == 20, "포화도 줄이기가 다릅니다: " + food.getSaturationLevel() + ", " + left);
+	}
+
+	/**
 	 * 음식 배고픔 미리보기: 내장 리소스팩이 켜져 있고(끌 수 없고 순서만 바꿀 수 있다), 음식 이름 뒤에 배고픔 아이콘이 붙는다.
 	 * 빵은 배고픔 5 라서 닭다리 둘 반, 사과는 4 라서 닭다리 둘.
 	 */
@@ -1003,7 +1030,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 						result[0] = button.getX();
 						result[1] = button.getY();
 					} else if (contents.getKey().equals("menu.returnToMenu") || contents.getKey().equals("menu.disconnect")) {
-						result[2] = button.getX() + button.getWidth();
+						result[2] = button.getWidth();
 						result[3] = button.getY();
 					}
 				}
@@ -1012,7 +1039,17 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			return result;
 		});
 		context.takeScreenshot("pause-server-list");
-		check(layout[0] >= 0 && layout[1] == layout[3] && layout[0] == layout[2] + 4, "Esc 메뉴의 서버 목록 버튼이 연결 끊기 옆에 없습니다: " + Arrays.toString(layout));
+		// Mod Menu 가 없으면 "모드" 버튼이 없어서 왼쪽 위에 둔다. 연결 끊기 버튼은 건드리지 않는다.
+		check(layout[0] == 6 && layout[1] == 6 && layout[2] == 204, "Mod Menu 가 없을 때 서버 목록 버튼 자리가 다릅니다: " + Arrays.toString(layout));
+		// Mod Menu 의 "모드" 버튼(글자 modmenu.title + 모드 수)이 있으면 반으로 줄이고 그 오른쪽에 둔다.
+		int[] split = context.computeOnClient(minecraft -> {
+			var mods = net.minecraft.client.gui.components.Button.builder(Component.translatable("modmenu.title").append(" (42)"), button -> {}).bounds(100, 80, 204, 20).build();
+			java.util.List<net.minecraft.client.gui.components.AbstractWidget> buttons = new java.util.ArrayList<>(java.util.List.of(mods));
+			Modules.SERVER_LIST.addPauseButton(minecraft, (net.minecraft.client.gui.screens.PauseScreen) minecraft.screen, buttons);
+			var list = buttons.get(buttons.size() - 1);
+			return new int[] {buttons.size(), mods.getWidth(), list.getX(), list.getY(), list.getWidth()};
+		});
+		check(Arrays.equals(split, new int[] {2, 100, 204, 80, 100}), "서버 목록 버튼이 모드 버튼을 반으로 나눈 자리에 없습니다: " + Arrays.toString(split));
 		context.clickScreenButton("cafeteria.server_list.button");
 		context.waitForScreen(net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen.class);
 		context.takeScreenshot("pause-server-list-open");

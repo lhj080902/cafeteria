@@ -187,6 +187,8 @@
 	"cafeteria.module.server_list": "게임 중 서버 목록",
 	"cafeteria.module.server_list.desc": "Esc 메뉴의 서버 목록에서 고르면 지금 서버에서 나와 바로 접속",
 	"cafeteria.server_list.button": "서버 목록",
+	"cafeteria.module.saturation_estimate": "포화도 바로 반영",
+	"cafeteria.module.saturation_estimate.desc": "배고픔 막대의 포화도 표시(AppleSkin 등)가 멈춰 있지 않게, 달리기·점프·공격·자연 회복으로 줄어드는 포화도를 계산해 바로 반영",
 	"cafeteria.pack.hunger_preview": "Cafeteria: 음식 배고픔 미리보기",
 	"cafeteria.module.rain": "비 입자 줄이기",
 	"cafeteria.module.rain.desc": "비 올 때 빗방울 입자를 줄임",

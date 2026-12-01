@@ -16,7 +16,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import java.util.List;
 
 /**
- * 게임 중 서버 목록. Esc 메뉴의 "연결 끊기" 옆에 "서버 목록" 버튼을 두고, 그 목록에서 서버를 고르면
+ * 게임 중 서버 목록. Esc 메뉴의 "모드" 버튼(Mod Menu) 옆에 "서버 목록" 버튼을 두고, 그 목록에서 서버를 고르면
  * 지금 서버(또는 싱글플레이 월드)에서 나와 고른 서버로 바로 접속한다.
  * 버튼은 CafeteriaClient 가 화면이 열린 뒤(ScreenEvents.AFTER_INIT) 붙이고, 바꿔 접속하기는 JoinMultiplayerScreenMixin 이 부른다.
  */
@@ -27,7 +27,7 @@ public class ServerListModule extends Module {
 		super("server_list", true);
 	}
 
-	/** Esc 메뉴에 "서버 목록" 버튼을 붙인다. 연결 끊기 버튼을 반으로 줄여 그 오른쪽에 둔다. 그 버튼을 찾지 못하면 왼쪽 위에 둔다. */
+	/** Esc 메뉴에 "서버 목록" 버튼을 붙인다. Mod Menu 의 "모드" 버튼을 반으로 줄여 그 오른쪽에 둔다. 그 버튼이 없으면(Mod Menu 를 안 쓰면) 왼쪽 위에 둔다. */
 	public void addPauseButton(Minecraft minecraft, PauseScreen screen, List<AbstractWidget> buttons) {
 		if (!isEnabled() || !screen.showsPauseMenu()) {
 			return;
@@ -37,7 +37,7 @@ public class ServerListModule extends Module {
 			.bounds(6, 6, 100, 20).build();
 
 		for (AbstractWidget widget : buttons) {
-			if (isDisconnectButton(widget) && widget.getWidth() >= 204) {
+			if (isModsButton(widget) && widget.getWidth() >= 40) {
 				int half = (widget.getWidth() - 4) / 2;
 				widget.setWidth(half);
 				list.setPosition(widget.getX() + half + 4, widget.getY());
@@ -49,9 +49,9 @@ public class ServerListModule extends Module {
 		buttons.add(list);
 	}
 
-	private static boolean isDisconnectButton(AbstractWidget widget) {
-		return widget.getMessage().getContents() instanceof TranslatableContents contents
-			&& (contents.getKey().equals("menu.disconnect") || contents.getKey().equals("menu.returnToMenu"));
+	/** Mod Menu 가 Esc 메뉴에 넣는 "모드" 버튼 (글자가 modmenu.title 로 시작한다. 뒤에 모드 수가 붙을 수 있다). */
+	private static boolean isModsButton(AbstractWidget widget) {
+		return widget.getMessage().getContents() instanceof TranslatableContents contents && contents.getKey().equals("modmenu.title");
 	}
 
 	/**
