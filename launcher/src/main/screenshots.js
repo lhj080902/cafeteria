@@ -78,14 +78,15 @@ function resolveScreenshot(directory, name) {
 }
 
 /**
- * screenshots 폴더의 스크린샷을 최신순(고친 시각)으로 offset 부터 limit 개 돌려준다. 폴더가 없으면 빈 목록.
+ * screenshots 폴더의 스크린샷을 최신순(order 가 'oldest' 면 오래된순, 고친 시각 기준)으로 offset 부터 limit 개 돌려준다.
+ * 폴더가 없으면 빈 목록.
  *
  * @param {string} directory screenshots 폴더
- * @param {{offset?: number, limit?: number}} [options]
+ * @param {{offset?: number, limit?: number, order?: string}} [options] order 는 'newest'(기본) 또는 'oldest'. 그 밖의 값은 최신순.
  * @returns {Promise<{total: number, items: {name: string, file: string, size: number, modified: number}[]}>}
  *   file 은 메인 프로세스가 썸네일을 만들 때 쓴다 (화면에는 넘기지 않는다)
  */
-async function listScreenshots(directory, { offset = 0, limit = SCREENSHOT_PAGE_SIZE } = {}) {
+async function listScreenshots(directory, { offset = 0, limit = SCREENSHOT_PAGE_SIZE, order = 'newest' } = {}) {
   let entries;
 
   try {
@@ -117,6 +118,11 @@ async function listScreenshots(directory, { offset = 0, limit = SCREENSHOT_PAGE_
 
   // 같은 시각이면 이름의 역순 (게임이 붙이는 이름은 찍은 시각 순이다).
   found.sort((a, b) => b.modified - a.modified || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+
+  if (order === 'oldest') {
+    found.reverse();
+  }
+
   const start = Math.max(0, Math.floor(Number(offset) || 0));
   const count = Math.max(1, Math.min(SCREENSHOT_PAGE_SIZE, Math.floor(Number(limit) || SCREENSHOT_PAGE_SIZE)));
 

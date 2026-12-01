@@ -134,14 +134,16 @@
             <p class="muted">게임에서 F2 로 찍은 스크린샷입니다. 누르면 크게 보이고, 탐색기나 메신저 창으로 끌어다 놓으면 파일이 옮겨 갑니다.</p>
           </div>
           <div class="actions">
+            <select id="screenshots-order" class="select" aria-label="정렬">
+              <option value="newest">최신순</option>
+              <option value="oldest">오래된순</option>
+            </select>
             <button id="screenshots-refresh" type="button" class="button">새로 고침</button>
             <button id="screenshots-open-folder" type="button" class="button primary">스크린샷 폴더 열기</button>
           </div>
         </div>
         <div id="screenshots-grid" class="shot-grid"></div>
-        <div class="browse-more">
-          <button id="screenshots-more" type="button" class="button" hidden>더 보기</button>
-        </div>
+        <nav id="screenshots-pages" class="shot-pages" aria-label="쪽" hidden></nav>
       </section>
 
       <!-- 설정 가져오기 -->

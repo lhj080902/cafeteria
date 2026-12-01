@@ -648,8 +648,9 @@ function registerHandlers() {
   });
 
   // 스크린샷: 화면은 파일 이름만 보내고, 여기서 이름을 검사한 뒤에만 읽거나 끌어 준다 (screenshots.js 의 resolveScreenshot).
-  handle('screenshots:list', async (offset) => {
-    const { total, items } = await screenshots.listScreenshots(screenshotsDir(), { offset });
+  handle('screenshots:list', async (request) => {
+    const { offset, order } = request && typeof request === 'object' ? request : {};
+    const { total, items } = await screenshots.listScreenshots(screenshotsDir(), { offset, order: order === 'oldest' ? 'oldest' : 'newest' });
     const shown = [];
 
     for (const { name, file, size, modified } of items) {

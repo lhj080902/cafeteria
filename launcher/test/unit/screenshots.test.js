@@ -82,6 +82,13 @@ test('스크린샷 목록: 한 번에 한 쪽씩 나눠서 준다', async (t) =>
   assert.equal((await listScreenshots(directory, { offset: 1000 })).items.length, 0);
 });
 
+test('스크린샷 목록: 오래된순으로도 준다 (이상한 정렬 값은 최신순)', async (t) => {
+  const directory = shotsFolder(t, { 'a.png': 1000, 'b.png': 2000, 'c.png': 3000 });
+  assert.deepEqual((await listScreenshots(directory, { order: 'oldest' })).items.map((item) => item.name), ['a.png', 'b.png', 'c.png']);
+  assert.deepEqual((await listScreenshots(directory, { order: 'oldest', offset: 2 })).items.map((item) => item.name), ['c.png']);
+  assert.deepEqual((await listScreenshots(directory, { order: '../../etc' })).items.map((item) => item.name), ['c.png', 'b.png', 'a.png']);
+});
+
 test('스크린샷 이름 검사: 폴더 안의 그림 파일 이름이면 그 경로를 돌려준다', (t) => {
   const directory = shotsFolder(t, { '2026-01-01_10.00.00.png': 1000, '사진 1.jpg': 1000 });
 

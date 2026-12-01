@@ -1079,3 +1079,45 @@ input[type="range"] {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* 스크린샷 쪽 번호 */
+.shot-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 16px 0 4px;
+}
+
+.shot-pages .page-button {
+  min-width: 36px;
+  padding: 6px 10px;
+}
+
+.shot-pages .page-button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  opacity: 1;
+}
+
+.shot-pages .page-gap {
+  padding: 0 2px;
+  opacity: 0.6;
+}
+
+.shot-pages .page-total {
+  margin-left: 8px;
+}
+
+.select {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

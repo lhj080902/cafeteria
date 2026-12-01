@@ -62,7 +62,7 @@ contextBridge.exposeInMainWorld('cafeteria', {
   cancelProfile: () => invoke('profile:cancel'),
 
   /** 스크린샷 목록(최신순)을 offset 번째부터 한 쪽만큼 받는다: { total, pageSize, items: [{ name, size, modified, thumbnail }] }. */
-  listScreenshots: (offset) => invoke('screenshots:list', offset),
+  listScreenshots: (offset, order) => invoke('screenshots:list', { offset, order }),
   /** 스크린샷 하나를 크게 보여 줄 data: 주소. 스크린샷은 파일 이름으로만 가리킨다. */
   viewScreenshot: (name) => invoke('screenshots:view', name),
   openScreenshotsFolder: () => invoke('screenshots:openFolder'),

@@ -209,7 +209,7 @@ async function main() {
     // ── 스크린샷: 없을 때 안내문 → 생기면 최신순 썸네일, 누르면 크게 보기 ──
     await nav('screenshots');
     await waitForText('#screenshots-grid .empty', '아직 스크린샷이 없습니다.');
-    assert.equal(await page.locator('#screenshots-more').isHidden(), true);
+    assert.equal(await page.locator('#screenshots-pages').isHidden(), true, '한 쪽뿐이면 쪽 번호를 숨긴다');
     await shot('screenshots-empty');
 
     const screenshotsDir = path.join(gameDir, 'screenshots');
@@ -237,6 +237,28 @@ async function main() {
     await shot('screenshots-preview');
     await page.locator('#screenshot-close').click();
     await screenshotDialog.waitFor({ state: 'hidden' });
+
+    // 오래된순으로 바꾸면 순서가 뒤집힌다.
+    await page.locator('#screenshots-order').selectOption('oldest');
+    await page.waitForFunction(() => document.querySelector('#screenshots-grid .shot-name')?.textContent === '2026-01-01_10.00.00.png');
+    await page.locator('#screenshots-order').selectOption('newest');
+    await page.waitForFunction(() => document.querySelector('#screenshots-grid .shot-name')?.textContent === '2026-01-02_10.00.00.png');
+
+    // 한 쪽(24장)을 넘으면 쪽 번호가 나오고, 2쪽을 누르면 나머지가 보인다.
+    for (let i = 0; i < 25; i++) {
+      const name = `2025-06-01_10.00.${String(i).padStart(2, '0')}.png`;
+      fs.copyFileSync(picture, path.join(screenshotsDir, name));
+      fs.utimesSync(path.join(screenshotsDir, name), 100 + i, 100 + i);
+    }
+
+    await page.locator('#screenshots-refresh').click();
+    await page.locator('#screenshots-pages').waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await page.locator('#screenshots-pages .page-button', { hasText: '2' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 3);
+    await shot('screenshots-page-2');
+    await page.locator('#screenshots-pages .page-button', { hasText: '이전' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
 
     // 화면은 파일 이름으로만 가리킬 수 있다. 폴더 밖이나 그림이 아닌 파일은 거절한다.
     for (const name of ['../options.txt', '..\\x.png', path.join(screenshotsDir, '2026-01-01_10.00.00.png'), 'notes.txt']) {

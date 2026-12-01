@@ -25,7 +25,7 @@ const state = {
   /** 설치 복구가 도는 동안 true. 이때만 'repair' 진행률을 복구 버튼에 쓴다. */
   repairing: false,
   /** 스크린샷 화면: 지금까지 받은 수, 마지막 요청 번호(늦게 온 옛 응답을 버린다) */
-  screenshots: { loaded: 0, requestId: 0 },
+  screenshots: { page: 0, order: 'newest', requestId: 0 },
 };
 
 /** 끌어다 놓은 프로필을 읽기 전에 보는 최대 크기. 메인 프로세스의 한도(profile-file.js 의 LIMITS.fileBytes)와 같게 둔다. */
@@ -137,7 +137,7 @@ function showView(name) {
   } else if (name === 'import' && !state.importLoaded) {
     loadImportSources();
   } else if (name === 'screenshots') {
-    loadScreenshots(true);
+    loadScreenshots(0);
   }
 }
 
@@ -1079,51 +1079,93 @@ function bindProfileEvents() {
 
 const screenshotDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 
-/** 스크린샷 목록을 불러온다. reset 이면 처음부터, 아니면 이어서 한 쪽 더. */
-async function loadScreenshots(reset) {
+/**
+ * 스크린샷 목록의 한 쪽을 불러온다. page 는 0 부터. 정렬은 state.screenshots.order (최신순·오래된순).
+ * 아래에 쪽 번호가 나와서 오래된 스크린샷도 바로 찾아갈 수 있다.
+ */
+async function loadScreenshots(page = state.screenshots.page) {
   const grid = $('#screenshots-grid');
-  const more = $('#screenshots-more');
+  const pages = $('#screenshots-pages');
   const requestId = ++state.screenshots.requestId;
-
-  if (reset) {
-    state.screenshots.loaded = 0;
-    more.hidden = true;
-    grid.replaceChildren(el('div', { className: 'empty', text: '스크린샷을 불러오는 중...' }));
-  }
-
-  more.disabled = true;
+  grid.replaceChildren(el('div', { className: 'empty', text: '스크린샷을 불러오는 중...' }));
 
   try {
-    const result = await unwrap(api.listScreenshots(state.screenshots.loaded));
+    const target = Math.max(0, page);
+    let result = await unwrap(api.listScreenshots(target * SHOT_PAGE_SIZE, state.screenshots.order));
 
-    // 그 사이에 새로 고침을 눌렀으면 이 응답은 버린다.
+    // 그 사이에 다른 쪽을 눌렀으면 이 응답은 버린다.
     if (requestId !== state.screenshots.requestId) {
       return;
     }
 
-    if (reset) {
-      grid.replaceChildren();
+    const pageSize = result.pageSize || SHOT_PAGE_SIZE;
+    const pageCount = Math.max(1, Math.ceil(result.total / pageSize));
+
+    // 스크린샷이 지워져 쪽 수가 줄었으면 마지막 쪽으로 간다.
+    if (target >= pageCount && result.total > 0) {
+      return loadScreenshots(pageCount - 1);
     }
 
-    grid.append(...result.items.map(screenshotCard));
-    state.screenshots.loaded += result.items.length;
+    state.screenshots.page = target;
 
-    if (state.screenshots.loaded === 0) {
+    if (result.total === 0) {
       grid.replaceChildren(el('div', { className: 'empty', text: '아직 스크린샷이 없습니다.\n게임에서 F2 를 누르면 여기에 나타납니다.' }));
+    } else {
+      grid.replaceChildren(...result.items.map(screenshotCard));
     }
 
-    more.hidden = state.screenshots.loaded >= result.total || result.items.length === 0;
+    renderScreenshotPages(pages, target, pageCount, result.total);
   } catch (error) {
     if (requestId === state.screenshots.requestId) {
       showError(error);
-
-      if (reset) {
-        grid.replaceChildren(el('div', { className: 'empty', text: '스크린샷을 불러오지 못했습니다.' }));
-      }
+      grid.replaceChildren(el('div', { className: 'empty', text: '스크린샷을 불러오지 못했습니다.' }));
     }
-  } finally {
-    more.disabled = false;
   }
+}
+
+/** 한 쪽에 보이는 스크린샷 수 (메인의 SCREENSHOT_PAGE_SIZE 와 같다. 응답의 pageSize 가 우선한다). */
+const SHOT_PAGE_SIZE = 24;
+
+/** 쪽 번호 줄: [이전] 1 … 4 5 [6] 7 8 … 20 [다음] · 총 n장. 한 쪽뿐이면 숨긴다. */
+function renderScreenshotPages(pages, current, pageCount, total) {
+  pages.hidden = pageCount <= 1;
+
+  if (pageCount <= 1) {
+    pages.replaceChildren();
+    return;
+  }
+
+  const button = (label, page, { active = false, disabled = false } = {}) => {
+    const node = el('button', { className: `button page-button${active ? ' active' : ''}`, text: label });
+    node.type = 'button';
+    node.disabled = disabled || active;
+    node.dataset.page = String(page);
+    node.addEventListener('click', () => loadScreenshots(page));
+    return node;
+  };
+  const shown = new Set([0, pageCount - 1]);
+
+  for (let page = current - 2; page <= current + 2; page++) {
+    if (page >= 0 && page < pageCount) {
+      shown.add(page);
+    }
+  }
+
+  const children = [button('이전', current - 1, { disabled: current === 0 })];
+  let last = -1;
+
+  for (const page of [...shown].sort((a, b) => a - b)) {
+    if (page - last > 1) {
+      children.push(el('span', { className: 'page-gap', text: '…' }));
+    }
+
+    children.push(button(String(page + 1), page, { active: page === current }));
+    last = page;
+  }
+
+  children.push(button('다음', current + 1, { disabled: current >= pageCount - 1 }));
+  children.push(el('span', { className: 'muted page-total', text: `총 ${total}장` }));
+  pages.replaceChildren(...children);
 }
 
 /**
@@ -1183,8 +1225,11 @@ function bindScreenshotEvents() {
   const dialog = $('#screenshot-dialog');
   const image = $('#screenshot-image');
 
-  $('#screenshots-refresh').addEventListener('click', () => loadScreenshots(true));
-  $('#screenshots-more').addEventListener('click', () => loadScreenshots(false));
+  $('#screenshots-refresh').addEventListener('click', () => loadScreenshots());
+  $('#screenshots-order').addEventListener('change', (event) => {
+    state.screenshots.order = event.target.value === 'oldest' ? 'oldest' : 'newest';
+    loadScreenshots(0);
+  });
   $('#screenshots-open-folder').addEventListener('click', () => unwrap(api.openScreenshotsFolder()).catch(showError));
   $('#screenshot-close').addEventListener('click', () => dialog.close());
   image.addEventListener('dragstart', (event) => startScreenshotDrag(event, image.dataset.name));
