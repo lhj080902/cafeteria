@@ -20,7 +20,7 @@
 	"cafeteria.screen.tab.misc": "기타",
 	"cafeteria.hud_edit.settings": "설정",
 	"cafeteria.hud_edit.title": "HUD 위치 편집",
-	"cafeteria.hud_edit.hint": "끌어서 이동 · Shift 누른 채 끌면 가장자리에 맞춤",
+	"cafeteria.hud_edit.hint": "끌어서 이동 · Shift 누른 채 끌면 가장자리에 맞춤 · Delete: 끄기",
 	"cafeteria.module.freelook": "프리룩",
 	"cafeteria.module.freelook.desc": "시점만 360° 자유 회전",
 	"cafeteria.module.zoom": "줌",

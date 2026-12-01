@@ -28,6 +28,7 @@ import java.util.Set;
  *   <li>방향키: 선택한 요소를 1픽셀씩 이동 (Shift 와 함께 누르면 10픽셀).</li>
  *   <li>꼭짓점 손잡이를 끌기: 크기 조절 (1% 단위). 반대쪽 꼭짓점은 제자리에 있다.</li>
  *   <li>휠: 크기 조절 (10% 단위). 오른쪽 클릭: 그 요소의 설정 열기.</li>
+ *   <li>Delete: 선택한 요소를 끈다 (설정의 HUD 탭에서 다시 켠다). 채팅창은 끄지 않는다.</li>
  *   <li>R: 선택한 요소만 기본 위치로 (요소 하나는 우클릭 설정 화면의 "위치 초기화"로도). 크기는 그대로 둔다.
  *       모든 요소를 한꺼번에 되돌리는 "전체 위치 초기화"는 실수로 누르지 않도록 [설정] 안(CafeteriaScreen)에 확인을 거쳐 둔다.</li>
  *   <li>옮길 수 없는 요소(채팅): 눌렀다 떼면 그것만 선택된다. 다른 요소와 함께 선택되지 않고, 박스 선택·Ctrl+A·Ctrl+클릭에 들어가지 않는다.
@@ -717,6 +718,20 @@ public class HudEditScreen extends Screen {
 		if (!selection.isEmpty() && dragging == null && resizing == null) {
 			if (keyCode == GLFW.GLFW_KEY_R) {
 				resetPositions();
+				return true;
+			}
+
+			// Delete: 선택한 요소를 끈다 (지우는 것이 아니라 꺼짐으로 바꾼다. 설정의 HUD 탭에서 다시 켤 수 있다).
+			// 채팅창은 끄면 배율만 100% 로 돌아가고 채팅은 그대로라 뜻이 없어서 끄지 않는다.
+			if (keyCode == GLFW.GLFW_KEY_DELETE) {
+				for (HudElement element : List.copyOf(selection)) {
+					if (element.movable()) {
+						element.setEnabled(false);
+					}
+				}
+
+				selection.clear();
+				ConfigManager.save();
 				return true;
 			}
 

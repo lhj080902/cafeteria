@@ -186,6 +186,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testResetAllConfirm(context);
 			testHudResizeHandles(context);
 			testHudBoxSelection(context, input);
+			testHudDeleteKey(context, input);
 			testTitlePlacement(context, server);
 			testScoreboardPlacement(context, server);
 			testBossbarPlacement(context, server);
@@ -1313,6 +1314,26 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** HUD 요소가 기본으로 켜져 있는지. 좌표·콤보·리치·인벤토리만 꺼져 있고 나머지는 켜져 있다. */
 	private static boolean defaultHudEnabled(HudElement element) {
 		return element != Modules.COORDINATES && element != Modules.COMBO && element != Modules.REACH && element != Modules.INVENTORY && element != Modules.CLOCK;
+	}
+
+	/** 배치 화면에서 요소를 고르고 Delete 를 누르면 그 요소가 꺼진다 (채팅창은 꺼지지 않는다). */
+	private static void testHudDeleteKey(ClientGameTestContext context, TestInput input) {
+		check(Modules.FPS.isEnabled() && Modules.CHAT.isEnabled(), "FPS 와 채팅 요소는 켜져 있어야 합니다");
+		context.setScreen(() -> new HudEditScreen(null));
+		context.runOnClient(minecraft -> {
+			int x = Modules.FPS.x(minecraft, minecraft.screen.width) + 2;
+			int y = Modules.FPS.y(minecraft, minecraft.screen.height) + 2;
+			minecraft.screen.mouseClicked(x, y, 0);
+			minecraft.screen.mouseReleased(x, y, 0);
+		});
+		check(selection(context).contains(Modules.FPS), "FPS 가 선택되지 않았습니다: " + names(selection(context)));
+		input.pressKey(GLFW.GLFW_KEY_DELETE);
+		check(!Modules.FPS.isEnabled(), "Delete 를 눌렀는데 FPS 가 꺼지지 않았습니다");
+		check(selection(context).isEmpty(), "끈 요소가 선택에 남아 있습니다");
+		context.takeScreenshot("hud-edit-delete");
+		context.runOnClient(minecraft -> Modules.FPS.setEnabled(true));
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
 	}
 
 	/** HUD 위치 편집: 빈 곳을 끌어 박스로 여러 개 선택하고 함께 옮긴다. */

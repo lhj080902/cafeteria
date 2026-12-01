@@ -20,7 +20,7 @@
 	"cafeteria.screen.tab.misc": "Other",
 	"cafeteria.hud_edit.settings": "Settings",
 	"cafeteria.hud_edit.title": "Edit HUD Layout",
-	"cafeteria.hud_edit.hint": "Drag to move · Hold Shift while dragging to snap",
+	"cafeteria.hud_edit.hint": "Drag to move · Hold Shift while dragging to snap · Delete: hide",
 	"cafeteria.module.freelook": "Freelook",
 	"cafeteria.module.freelook.desc": "Rotate the camera freely",
 	"cafeteria.module.zoom": "Zoom",
