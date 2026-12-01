@@ -23,6 +23,8 @@ import io.github.lhj080902.cafeteria.module.FastPackModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import io.github.lhj080902.cafeteria.module.MentionModule;
 import io.github.lhj080902.cafeteria.module.Module;
+import com.mojang.blaze3d.platform.InputConstants;
+import io.github.lhj080902.cafeteria.hud.ClockHud;
 import net.minecraft.client.gui.components.AbstractButton;
 import io.github.lhj080902.cafeteria.gui.ColorPickerScreen;
 import io.github.lhj080902.cafeteria.gui.MacroScreen;
@@ -217,6 +219,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testBackgroundSaver(context);
 			testMacro(context, input);
 			testRain(context);
+			testClock(context);
+			testKeepSprint(context);
 			testCoordinatesWidth(context);
 			testSettingsToggleAndColor(context, input);
 			testChatIndent(context);
@@ -655,9 +659,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		check(chatInput(context).equals("안녕"), "키 눌림과 글자 입력이 함께 오면 조합이 끊깁니다: " + chatInput(context));
 		// 한/영 키(스캔코드로만 오는 경우)로도 바뀐다.
-		context.runOnClient(minecraft -> minecraft.screen.keyPressed(GLFW.GLFW_KEY_UNKNOWN, 0xF2, 0));
+		input.pressKey(InputConstants.Type.SCANCODE.getOrCreate(0xF2));
 		check(!Modules.KOREAN_CHAT.isKorean(), "한/영 키(스캔코드)로 영문으로 바뀌지 않았습니다");
-		context.runOnClient(minecraft -> minecraft.screen.keyPressed(GLFW.GLFW_KEY_UNKNOWN, 0xF2, 0));
+		input.pressKey(InputConstants.Type.SCANCODE.getOrCreate(0xF2));
 		check(Modules.KOREAN_CHAT.isKorean(), "한/영 키(스캔코드)로 한글로 바뀌지 않았습니다");
 		context.runOnClient(minecraft -> {
 			for (var child : minecraft.screen.children()) {
@@ -666,15 +670,23 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				}
 			}
 		});
-		input.holdControl();
-		input.pressKey(GLFW.GLFW_KEY_SPACE);
-		input.releaseControl();
-		check(!Modules.KOREAN_CHAT.isKorean(), "Ctrl+Space 로 영문으로 바뀌지 않았습니다");
+		input.pressKey(GLFW.GLFW_KEY_RIGHT_ALT);
+		check(!Modules.KOREAN_CHAT.isKorean(), "오른쪽 Alt 로 영문으로 바뀌지 않았습니다");
 		input.typeChars("ab");
 		check(chatInput(context).equals("안녕하세ㅇ 1ab"), "영문으로 바꾼 뒤의 채팅이 다릅니다: " + chatInput(context));
-		context.runOnClient(minecraft -> Modules.KOREAN_CHAT.setKorean(false));
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
+
+		// 채팅창이 닫혀 있어도(게임 중) 한/영 키가 먹는다. 한글 상태여도 움직임 키는 그대로 먹는다.
+		input.pressKey(GLFW.GLFW_KEY_RIGHT_ALT);
+		check(Modules.KOREAN_CHAT.isKorean(), "게임 중에 오른쪽 Alt 로 한글로 바뀌지 않았습니다");
+		input.holdKey(options -> options.keyUp);
+		context.waitTicks(2);
+		boolean moving = context.computeOnClient(minecraft -> minecraft.options.keyUp.isDown());
+		input.releaseKey(options -> options.keyUp);
+		check(moving, "한글 상태에서 앞으로 가기 키가 먹지 않았습니다");
+		input.pressKey(GLFW.GLFW_KEY_RIGHT_ALT);
+		check(!Modules.KOREAN_CHAT.isKorean(), "게임 중에 오른쪽 Alt 로 영문으로 바뀌지 않았습니다");
 	}
 
 	/** 채팅 입력줄의 글자. */
@@ -847,6 +859,59 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 	}
 
+	/** 시계: 기본은 꺼져 있고, 형식 글자대로 보이며, 틀린 형식은 "형식 오류"로 알려 준다. */
+	private static void testClock(ClientGameTestContext context) {
+		check(!Modules.CLOCK.isEnabled() && Modules.CLOCK.format.get().equals(ClockHud.DEFAULT_FORMAT), "시계는 기본으로 꺼져 있고 기본 형식이어야 합니다");
+		java.time.LocalDateTime time = java.time.LocalDateTime.of(2026, 12, 25, 9, 5, 7);
+		String[] texts = context.computeOnClient(minecraft -> {
+			Modules.CLOCK.format.set("yyyy/MM/dd HH:mm:ss");
+			String plain = Modules.CLOCK.format(time);
+			Modules.CLOCK.format.set("M'월' d'일'");
+			String quoted = Modules.CLOCK.format(time);
+			Modules.CLOCK.format.set("yyyy'");
+			String broken = Modules.CLOCK.format(time);
+			Modules.CLOCK.format.reset();
+			Modules.CLOCK.setEnabled(true);
+			return new String[] {plain, quoted, broken, net.minecraft.client.resources.language.I18n.get("cafeteria.clock.invalid")};
+		});
+		check(texts[0].equals("2026/12/25 09:05:07"), "시계 형식대로 나오지 않았습니다: " + texts[0]);
+		check(texts[1].equals("12월 25일"), "시계 형식의 글자가 그대로 나오지 않았습니다: " + texts[1]);
+		check(texts[2].equals(texts[3]), "틀린 형식인데 오류로 알리지 않았습니다: " + texts[2]);
+		context.waitTicks(2);
+		context.takeScreenshot("clock-hud");
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.CLOCK));
+		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.CLOCK.format.id()) instanceof net.minecraft.client.gui.components.EditBox),
+			"시계 형식이 입력칸으로 나오지 않았습니다");
+		context.takeScreenshot("settings-clock");
+		context.setScreen(() -> null);
+		context.runOnClient(minecraft -> Modules.CLOCK.setEnabled(false));
+	}
+
+	/** 토글 달리기 유지: 달리기가 토글이고 켜져 있으면 부활해도 켜진 채로 남는다. 모듈을 끄면 바닐라처럼 풀린다. */
+	private static void testKeepSprint(ClientGameTestContext context) {
+		check(Modules.KEEP_SPRINT.isEnabled(), "토글 달리기 유지는 기본으로 켜져 있어야 합니다");
+		boolean[] kept = context.computeOnClient(minecraft -> {
+			minecraft.options.toggleSprint().set(true);
+			KeyMapping sprint = minecraft.options.keySprint;
+			KeyMapping.resetToggleKeys();
+			sprint.setDown(true);
+			boolean before = sprint.isDown();
+			minecraft.player.respawn();
+			boolean after = sprint.isDown();
+			Modules.KEEP_SPRINT.setEnabled(false);
+			minecraft.player.respawn();
+			boolean vanilla = sprint.isDown();
+			Modules.KEEP_SPRINT.setEnabled(true);
+			KeyMapping.resetToggleKeys();
+			minecraft.options.toggleSprint().set(false);
+			return new boolean[] {before, after, vanilla};
+		});
+		check(kept[0], "달리기 토글이 켜지지 않았습니다");
+		check(kept[1], "부활했는데 달리기 토글이 풀렸습니다");
+		check(!kept[2], "모듈을 껐는데 부활해도 달리기 토글이 남았습니다");
+		context.waitTicks(10);
+	}
+
 	/** 좌표 HUD 는 지금 좌표 글자에 딱 맞는 폭이다 (양옆 여백 3픽셀씩). */
 	private static void testCoordinatesWidth(ClientGameTestContext context) {
 		int[] widths = context.computeOnClient(minecraft -> {
@@ -899,6 +964,30 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			}
 		});
 		check(context.computeOnClient(minecraft -> ((ColorPickerScreen) minecraft.screen).color()) == 0xFF3A7BD5, "16진수로 입력한 색이 반영되지 않았습니다");
+		// 큰 네모의 왼쪽 위는 흰색, 아래쪽은 검정. 색상 막대를 누르면 색상이 바뀐다.
+		int[] picked = context.computeOnClient(minecraft -> {
+			ColorPickerScreen picker = (ColorPickerScreen) minecraft.screen;
+			int[] square = picker.squareBounds();
+			picker.mouseClicked(square[0], square[1], 0);
+			picker.mouseReleased(square[0], square[1], 0);
+			int white = picker.color();
+			picker.mouseClicked(square[0] + square[2] - 1, square[1] + square[2] - 1, 0);
+			picker.mouseReleased(square[0] + square[2] - 1, square[1] + square[2] - 1, 0);
+			int black = picker.color();
+			picker.mouseClicked(square[0] + square[2] - 1, square[1], 0);
+			picker.mouseReleased(square[0] + square[2] - 1, square[1], 0);
+			int[] hueBar = picker.hueBarBounds();
+			picker.mouseClicked(hueBar[0] + 1, hueBar[1] + hueBar[3] / 2, 0);
+			picker.mouseReleased(hueBar[0] + 1, hueBar[1] + hueBar[3] / 2, 0);
+			int red = picker.color();
+			picker.mouseClicked(hueBar[0] + hueBar[2] / 3, hueBar[1] + hueBar[3] / 2, 0);
+			picker.mouseReleased(hueBar[0] + hueBar[2] / 3, hueBar[1] + hueBar[3] / 2, 0);
+			int green = picker.color();
+			return new int[] {white, black, red, green};
+		});
+		check((picked[0] & 0xFFFFFF) == 0xFFFFFF && (picked[1] & 0xFFFFFF) == 0, "큰 네모의 흰색·검정 끝이 다릅니다: " + Integer.toHexString(picked[0]) + ", " + Integer.toHexString(picked[1]));
+		check((picked[2] >> 16 & 0xFF) > 200 && (picked[2] >> 8 & 0xFF) < 40 && (picked[3] >> 8 & 0xFF) > 200 && (picked[3] >> 16 & 0xFF) < 60,
+			"색상 막대로 빨강·초록이 고르지지 않습니다: " + Integer.toHexString(picked[2]) + ", " + Integer.toHexString(picked[3]));
 		context.takeScreenshot("color-picker");
 		context.clickScreenButton("gui.cancel");
 		context.waitForScreen(ModuleSettingsScreen.class);
@@ -1206,7 +1295,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	/** HUD 요소가 기본으로 켜져 있는지. 좌표·콤보·리치·인벤토리만 꺼져 있고 나머지는 켜져 있다. */
 	private static boolean defaultHudEnabled(HudElement element) {
-		return element != Modules.COORDINATES && element != Modules.COMBO && element != Modules.REACH && element != Modules.INVENTORY;
+		return element != Modules.COORDINATES && element != Modules.COMBO && element != Modules.REACH && element != Modules.INVENTORY && element != Modules.CLOCK;
 	}
 
 	/** HUD 위치 편집: 빈 곳을 끌어 박스로 여러 개 선택하고 함께 옮긴다. */

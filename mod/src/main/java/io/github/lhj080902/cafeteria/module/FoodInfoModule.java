@@ -2,7 +2,6 @@ package io.github.lhj080902.cafeteria.module;
 
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
@@ -24,7 +23,7 @@ import java.util.Locale;
  * 포만도 표시 (AppleSkin 과 같은 모양).
  * <ul>
  *   <li>포화도: 배고픔 아이콘(닭다리) 모양 그대로 금색 테두리를 덧그린다. 한 칸이 포화도 2 이고, 모자란 칸은 오른쪽부터 그 비율만큼만 그린다.</li>
- *   <li>음식 미리보기: 음식을 들고 있으면 먹었을 때 찰 배고픔 칸과 늘어날 포화도 테두리가 깜빡인다.</li>
+ *   <li>음식 미리보기: 음식을 들고 있으면 먹었을 때 찰 배고픔 칸과 늘어날 포화도 테두리를 반투명으로 보여 준다 (먹는 동안은 숨긴다).</li>
  *   <li>툴팁: 음식 아이템 설명에 배고픔·포화도 회복량을 붙인다.</li>
  * </ul>
  * 테두리 모양은 지금 쓰는 리소스팩의 배고픔 아이콘에서 잘라 내므로, 아이콘을 바꾼 리소스팩에서도 모양이 맞는다.
@@ -157,9 +156,10 @@ public class FoodInfoModule extends Module {
 		FoodData food = player.getFoodData();
 		int level = food.getFoodLevel();
 		float value = food.getSaturationLevel();
-		float blink = 0.25F + 0.55F * (float) (0.5 + 0.5 * Math.sin(Util.getMillis() / 180.0));
-		int blinkAlpha = (int) (blink * 255.0F) << 24;
-		boolean holding = preview.get() && foodAfterEating(player) >= 0;
+		// 미리보기는 깜빡이지 않고 반투명으로 둔다 (깜빡이면 먹은 뒤 포만도가 됐다 안 됐다 하는 것처럼 보인다).
+		// 먹는 동안에는 미리보기를 끄고, 먹고 나면 실제 값만 바로 보이게 한다.
+		int blinkAlpha = 0x8C000000;
+		boolean holding = preview.get() && !player.isUsingItem() && foodAfterEating(player) >= 0;
 
 		if (holding) {
 			int after = foodAfterEating(player);

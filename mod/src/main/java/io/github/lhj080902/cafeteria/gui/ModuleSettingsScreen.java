@@ -8,6 +8,8 @@ import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import io.github.lhj080902.cafeteria.module.setting.ModeSetting;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
 import io.github.lhj080902.cafeteria.module.setting.Setting;
+import io.github.lhj080902.cafeteria.module.setting.TextSetting;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractSliderButton;
@@ -117,6 +119,16 @@ public class ModuleSettingsScreen extends Screen {
 			NumberSlider slider = new NumberSlider(x, y, number);
 			slider.setTooltip(tooltip);
 			return slider;
+		}
+
+		if (setting instanceof TextSetting text) {
+			EditBox box = new EditBox(font, x, y, WIDGET_WIDTH, 20, setting.label());
+			box.setMaxLength(text.maxLength());
+			box.setValue(text.get());
+			box.setHint(setting.label().copy().withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+			box.setResponder(text::set);
+			box.setTooltip(tooltip);
+			return box;
 		}
 
 		if (setting instanceof ColorSetting color) {

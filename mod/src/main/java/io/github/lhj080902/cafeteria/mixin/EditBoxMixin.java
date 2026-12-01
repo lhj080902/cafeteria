@@ -28,6 +28,9 @@ public abstract class EditBoxMixin {
 	private String cafeteria$value;
 	@Unique
 	private static int cafeteria$unknownKeysLogged;
+	/** 마지막으로 조합할 때의 한/영 전환 횟수. 그 사이에 바뀌었으면 조합을 새로 시작한다. */
+	@Unique
+	private int cafeteria$generation;
 
 	@Inject(method = "charTyped", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$composeHangul(char character, int modifiers, CallbackInfoReturnable<Boolean> cir) {
@@ -57,8 +60,8 @@ public abstract class EditBoxMixin {
 			return;
 		}
 
+		// 한/영 키는 KeyboardHandlerMixin 이 먼저 받아 바꿨다. 입력창에서는 다른 일에 쓰이지 않게 여기서 끝낸다.
 		if (KoreanChatModule.isToggleKey(keyCode, scanCode, modifiers)) {
-			Modules.KOREAN_CHAT.toggleKorean();
 			cafeteria$composer.reset();
 			cir.setReturnValue(true);
 			return;
@@ -90,7 +93,7 @@ public abstract class EditBoxMixin {
 
 	@Unique
 	private boolean cafeteria$inSync() {
-		return cafeteria$composer.isComposing() && cafeteria$self().getCursorPosition() == cafeteria$cursor && cafeteria$self().getValue().equals(cafeteria$value) && cafeteria$self().getHighlighted().isEmpty();
+		return cafeteria$composer.isComposing() && cafeteria$generation == Modules.KOREAN_CHAT.generation() && cafeteria$self().getCursorPosition() == cafeteria$cursor && cafeteria$self().getValue().equals(cafeteria$value) && cafeteria$self().getHighlighted().isEmpty();
 	}
 
 	@Unique
@@ -110,6 +113,7 @@ public abstract class EditBoxMixin {
 			cafeteria$composer.reset();
 		}
 
+		cafeteria$generation = Modules.KOREAN_CHAT.generation();
 		cafeteria$cursor = cafeteria$self().getCursorPosition();
 		cafeteria$value = cafeteria$self().getValue();
 	}

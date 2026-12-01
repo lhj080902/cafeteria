@@ -3,6 +3,7 @@ package io.github.lhj080902.cafeteria;
 import io.github.lhj080902.cafeteria.hud.ArmorHud;
 import io.github.lhj080902.cafeteria.hud.BossbarHud;
 import io.github.lhj080902.cafeteria.hud.ChatHud;
+import io.github.lhj080902.cafeteria.hud.ClockHud;
 import io.github.lhj080902.cafeteria.hud.ComboHud;
 import io.github.lhj080902.cafeteria.hud.CoordinatesHud;
 import io.github.lhj080902.cafeteria.hud.CpsHud;
@@ -26,6 +27,7 @@ import io.github.lhj080902.cafeteria.module.FullbrightModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import io.github.lhj080902.cafeteria.module.HitboxModule;
 import io.github.lhj080902.cafeteria.module.InfiniteChatModule;
+import io.github.lhj080902.cafeteria.module.KeepSprintModule;
 import io.github.lhj080902.cafeteria.module.KoreanChatModule;
 import io.github.lhj080902.cafeteria.module.LowFireModule;
 import io.github.lhj080902.cafeteria.module.MacroModule;
@@ -68,6 +70,7 @@ public final class Modules {
 	public static final ScreenshotModule SCREENSHOT = new ScreenshotModule();
 	public static final ContainerPreviewModule CONTAINER_PREVIEW = new ContainerPreviewModule();
 	public static final HealthBarModule HEALTH_BAR = new HealthBarModule();
+	public static final KeepSprintModule KEEP_SPRINT = new KeepSprintModule();
 	public static final RainModule RAIN = new RainModule();
 	public static final FoodInfoModule FOOD_INFO = new FoodInfoModule();
 	public static final TabPingModule TAB_PING = new TabPingModule();
@@ -86,6 +89,7 @@ public final class Modules {
 	public static final KeystrokesHud KEYSTROKES = new KeystrokesHud(RIGHT, 0.93);
 	public static final ComboHud COMBO = new ComboHud(0.5, 0.62);
 	public static final ReachHud REACH = new ReachHud(0.5, 0.68);
+	public static final ClockHud CLOCK = new ClockHud(0.5, 0.075);
 	public static final InventoryHud INVENTORY = new InventoryHud(RIGHT, 0.005);
 	/** 바닐라가 그리는 HUD. 기본 자리는 바닐라가 정하고, 옮기거나 크기를 바꿨을 때만 손을 댄다. */
 	public static final TitleHud TITLE = new TitleHud();
@@ -94,9 +98,9 @@ public final class Modules {
 	public static final ChatHud CHAT = new ChatHud();
 
 	/** 설정 화면의 "기능" 묶음. */
-	public static final List<Module> FEATURES = List.of(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, RAIN, FOOD_INFO, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, BACKGROUND_SAVER, FASTPACK);
+	public static final List<Module> FEATURES = List.of(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, FOOD_INFO, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, BACKGROUND_SAVER, FASTPACK);
 	/** 설정 화면의 "HUD" 묶음이자 화면에 그리는 순서. */
-	public static final List<HudElement> HUD = List.of(FPS, CPS, PING, COORDINATES, KEYSTROKES, ARMOR, POTIONS, COMBO, REACH, INVENTORY, TITLE, SCOREBOARD, BOSSBAR, CHAT);
+	public static final List<HudElement> HUD = List.of(FPS, CPS, PING, COORDINATES, KEYSTROKES, ARMOR, POTIONS, COMBO, REACH, INVENTORY, CLOCK, TITLE, SCOREBOARD, BOSSBAR, CHAT);
 	public static final List<Module> ALL;
 
 	static {
