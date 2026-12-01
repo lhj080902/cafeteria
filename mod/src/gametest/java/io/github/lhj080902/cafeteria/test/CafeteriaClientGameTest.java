@@ -1823,6 +1823,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitFor(minecraft -> minecraft.getOverlay() == null, 2400);
 		context.waitTicks(10);
 
+		// 한국어 번역 파일이 깨지면 바닐라는 경고만 남기고 파일 전체를 건너뛰어 모든 글자가 영어로 나온다 (1.8.3 에서 실제로 있었다).
+		String[] translated = context.computeOnClient(minecraft -> new String[] {
+			net.minecraft.client.resources.language.I18n.get("cafeteria.screen.tab.combat"),
+			net.minecraft.client.resources.language.I18n.get("cafeteria.setting.zoom_speed.desc"),
+			net.minecraft.client.resources.language.I18n.get("cafeteria.module.food_info")
+		});
+		check(translated[0].equals("전투") && translated[1].contains("부드러운 전환") && translated[2].equals("포만도 표시"),
+			"한국어 번역 파일을 읽지 못했습니다 (파일 문법 오류?): " + Arrays.toString(translated));
 		openSettingsWithMenuKey(context, input);
 		context.takeScreenshot("menu");
 
