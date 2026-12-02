@@ -723,7 +723,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		Modules.KOREAN_CHAT.setKorean(true);
 
 		// 표지판: 글자는 화면의 String[] 칸에 들어간다 (배포 환경에서는 이름이 바뀌어 형식으로 찾는다).
-		context.setScreen(() -> new net.minecraft.client.gui.screens.inventory.SignEditScreen(new net.minecraft.world.level.block.entity.SignBlockEntity(net.minecraft.core.BlockPos.ZERO, net.minecraft.world.level.block.Blocks.OAK_SIGN.defaultBlockState()), true, false));
+		// 바닐라는 표지판 글자가 바뀔 때마다 월드에 알리므로, 표지판을 클라이언트 월드에 연결해 둔다.
+		context.setScreen(() -> {
+			var signEntity = new net.minecraft.world.level.block.entity.SignBlockEntity(net.minecraft.core.BlockPos.ZERO, net.minecraft.world.level.block.Blocks.OAK_SIGN.defaultBlockState());
+			signEntity.setLevel(Minecraft.getInstance().level);
+			return new net.minecraft.client.gui.screens.inventory.SignEditScreen(signEntity, true, false);
+		});
 		input.typeChars("dkssud");
 		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
 		String sign = context.computeOnClient(minecraft -> ((String[]) fieldOfType(minecraft.screen, String[].class))[0]);
