@@ -213,6 +213,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testMention(context, input, server);
 			testHangulComposer();
 			testKoreanChat(context, input);
+			testKoreanSignAndBook(context, input);
 			testTabPing();
 			testChatAnimation(context);
 			testBackgroundSaver(context);
@@ -715,6 +716,53 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(moving, "한글 상태에서 앞으로 가기 키가 먹지 않았습니다");
 		input.pressKey(GLFW.GLFW_KEY_RIGHT_ALT);
 		check(!Modules.KOREAN_CHAT.isKorean(), "게임 중에 오른쪽 Alt 로 영문으로 바뀌지 않았습니다");
+	}
+
+	/** 한글 채팅: 표지판과 책(본문, 제목)에도 한글로 친다. 바닐라는 이 둘에 채팅창과 다른 입력(TextFieldHelper)을 쓴다. */
+	private static void testKoreanSignAndBook(ClientGameTestContext context, TestInput input) {
+		Modules.KOREAN_CHAT.setKorean(true);
+
+		// 표지판: 글자는 화면의 String[] 칸에 들어간다 (배포 환경에서는 이름이 바뀌어 형식으로 찾는다).
+		context.setScreen(() -> new net.minecraft.client.gui.screens.inventory.SignEditScreen(new net.minecraft.world.level.block.entity.SignBlockEntity(net.minecraft.core.BlockPos.ZERO, net.minecraft.world.level.block.Blocks.OAK_SIGN.defaultBlockState()), true, false));
+		input.typeChars("dkssud");
+		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		String sign = context.computeOnClient(minecraft -> ((String[]) fieldOfType(minecraft.screen, String[].class))[0]);
+		check(sign.equals("안녀"), "표지판에 한글이 들어가지 않았습니다: " + sign);
+		context.takeScreenshot("korean-sign");
+
+		// 책 본문: 바닐라가 글자를 charTyped 없이 바로 넣는 곳. 쪽 글자는 화면의 List 칸에 있다.
+		context.setScreen(() -> new net.minecraft.client.gui.screens.inventory.BookEditScreen(Minecraft.getInstance().player, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WRITABLE_BOOK), net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.component.WritableBookContent.EMPTY));
+		input.typeChars("gksrmf 1");
+		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		input.typeChars("ckq");
+		String page = context.computeOnClient(minecraft -> String.valueOf(((java.util.List<?>) fieldOfType(minecraft.screen, java.util.List.class)).get(0)));
+		check(page.equals("한글찹"), "책 본문에 한글이 들어가지 않았습니다: " + page);
+		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		page = context.computeOnClient(minecraft -> String.valueOf(((java.util.List<?>) fieldOfType(minecraft.screen, java.util.List.class)).get(0)));
+		check(page.equals("한글차"), "책 본문에서 지우기가 조합 중인 글자를 되돌리지 않았습니다: " + page);
+		context.takeScreenshot("korean-book");
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+		Modules.KOREAN_CHAT.setKorean(false);
+	}
+
+	/** 형식이 맞는 첫 필드의 값 (부모 클래스까지 찾는다). */
+	private static Object fieldOfType(Object target, Class<?> type) {
+		for (Class<?> c = target.getClass(); c != null; c = c.getSuperclass()) {
+			for (java.lang.reflect.Field field : c.getDeclaredFields()) {
+				if (field.getType() == type && !java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+					try {
+						field.setAccessible(true);
+						return field.get(target);
+					} catch (IllegalAccessException e) {
+						throw new RuntimeException(e);
+					}
+				}
+			}
+		}
+
+		throw new AssertionError(type.getSimpleName() + " 필드를 찾지 못했습니다: " + target.getClass().getName());
 	}
 
 	/** 채팅 입력줄의 글자. */
