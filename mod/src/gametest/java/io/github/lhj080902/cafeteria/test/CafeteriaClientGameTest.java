@@ -214,6 +214,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHangulComposer();
 			testKoreanChat(context, input);
 			testKoreanSignAndBook(context, input);
+
+			// Xaero's Minimap 이 함께 올라와 있으면 (CI 의 xaero 작업) 그 웨이포인트 화면에서도 한글 이름이 그대로 저장되는지 본다.
+			if (FabricLoader.getInstance().isModLoaded("xaerominimap")) {
+				testKoreanXaeroWaypoint(context, input);
+			}
+
+			testKoreanSingleChange(context, input);
 			testTabPing();
 			testChatAnimation(context);
 			testBackgroundSaver(context);
@@ -747,6 +754,69 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		page = context.computeOnClient(minecraft -> String.valueOf(((java.util.List<?>) fieldOfType(minecraft.screen, java.util.List.class)).get(0)));
 		check(page.equals("한글차"), "책 본문에서 지우기가 조합 중인 글자를 되돌리지 않았습니다: " + page);
 		context.takeScreenshot("korean-book");
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+		Modules.KOREAN_CHAT.setKorean(false);
+	}
+
+	/**
+	 * 한글 채팅: 글자 하나를 칠 때 입력칸의 "내용이 바뀜" 알림은 한 번만, 바뀐 뒤의 내용으로 간다.
+	 * 조합 중인 글자를 지우고 다시 넣는 두 단계로 알리면, 키 한 번에 첫 알림만 받는 화면(Xaero 웨이포인트 이름칸)은 지운 직후의 내용을 저장한다.
+	 */
+	private static void testKoreanSingleChange(ClientGameTestContext context, TestInput input) {
+		Modules.KOREAN_CHAT.setKorean(true);
+		List<String> changes = new java.util.concurrent.CopyOnWriteArrayList<>();
+		context.setScreen(() -> new ChatScreen(""));
+		context.runOnClient(minecraft -> {
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+					box.setResponder(changes::add);
+				}
+			}
+		});
+		input.typeChars("gksrmf");
+		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		check(changes.equals(List.of("ㅎ", "하", "한", "한ㄱ", "한그", "한글", "한그")), "글자 하나를 칠 때 입력칸 변경 알림이 한 번씩, 바뀐 뒤의 내용으로 가지 않았습니다: " + changes);
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+		Modules.KOREAN_CHAT.setKorean(false);
+	}
+
+	/**
+	 * 한글 채팅 + Xaero's Minimap: 웨이포인트 추가 화면의 이름칸에 한글로 친 이름이 웨이포인트에 그대로 들어간다.
+	 * Xaero 는 키 한 번에 입력칸 변경 알림을 첫 번째 것만 받아 저장할 이름을 고친다 (GuiAddWaypoint.postType).
+	 * Xaero 의 클래스는 난독화되지 않아 이름으로 찾는다.
+	 */
+	private static void testKoreanXaeroWaypoint(ClientGameTestContext context, TestInput input) {
+		KeyMapping key = context.computeOnClient(minecraft -> Arrays.stream(minecraft.options.keyMappings).filter(mapping -> mapping.getName().equals("gui.xaero_new_waypoint")).findFirst().orElse(null));
+		check(key != null, "Xaero 의 웨이포인트 추가 키를 찾지 못했습니다");
+		input.pressKey(options -> key);
+		context.waitFor(minecraft -> minecraft.screen != null && minecraft.screen.getClass().getName().equals("xaero.common.gui.GuiAddWaypoint"), 100);
+		Modules.KOREAN_CHAT.setKorean(true);
+		// 이름칸을 비운다 (Ctrl+A, 지우기). Xaero 의 키 처리를 거치므로 저장될 이름도 함께 비워진다.
+		input.holdControl();
+		input.pressKey(GLFW.GLFW_KEY_A);
+		input.releaseControl();
+		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		input.typeChars("gksrmf");
+		String[] names = context.computeOnClient(minecraft -> {
+			try {
+				Object screen = minecraft.screen;
+				java.lang.reflect.Field field = screen.getClass().getDeclaredField("nameTextField");
+				field.setAccessible(true);
+				java.lang.reflect.Method current = screen.getClass().getDeclaredMethod("getCurrent");
+				current.setAccessible(true);
+				Object form = current.invoke(screen);
+				java.lang.reflect.Field name = form.getClass().getDeclaredField("name");
+				name.setAccessible(true);
+				return new String[] {((net.minecraft.client.gui.components.EditBox) field.get(screen)).getValue(), (String) name.get(form)};
+			} catch (ReflectiveOperationException e) {
+				throw new AssertionError("Xaero 웨이포인트 화면의 이름을 읽지 못했습니다", e);
+			}
+		});
+		context.takeScreenshot("korean-xaero-waypoint");
+		check(names[0].equals("한글"), "Xaero 웨이포인트 이름칸에 한글이 들어가지 않았습니다: " + names[0]);
+		check(names[1].equals("한글"), "Xaero 웨이포인트에 저장될 이름이 이름칸과 다릅니다: 이름칸 " + names[0] + ", 저장될 이름 " + names[1]);
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
 		Modules.KOREAN_CHAT.setKorean(false);
