@@ -77,7 +77,7 @@ public class CafeteriaScreen extends Screen {
 				case ALL -> null;
 				case COMBAT -> List.of(Modules.FREELOOK, Modules.ZOOM, Modules.HITBOX, Modules.HEALTH_BAR, Modules.TAB_PING, Modules.KEEP_SPRINT);
 				case VISUAL -> List.of(Modules.FULLBRIGHT, Modules.LOW_FIRE, Modules.NO_FOG, Modules.MENU_BACKGROUND, Modules.NO_TUTORIAL, Modules.CONTAINER_PREVIEW, Modules.SCREENSHOT, Modules.RAIN);
-				case CHAT -> List.of(Modules.CHAT_TIME, Modules.INFINITE_CHAT, Modules.MENTION, Modules.CHAT_ANIMATION, Modules.KOREAN_CHAT, Modules.MACRO);
+				case CHAT -> List.of(Modules.CHAT_TIME, Modules.INFINITE_CHAT, Modules.CHAT_COPY, Modules.MENTION, Modules.CHAT_ANIMATION, Modules.KOREAN_CHAT, Modules.MACRO);
 				case HUD -> Modules.HUD;
 				case MISC -> List.of(Modules.FASTPACK, Modules.BACKGROUND_SAVER, Modules.SERVER_LIST, Modules.SATURATION);
 			};

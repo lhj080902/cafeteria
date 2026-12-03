@@ -18,6 +18,7 @@ import io.github.lhj080902.cafeteria.hud.ScoreboardHud;
 import io.github.lhj080902.cafeteria.hud.TitleHud;
 import io.github.lhj080902.cafeteria.module.BackgroundSaverModule;
 import io.github.lhj080902.cafeteria.module.ChatAnimationModule;
+import io.github.lhj080902.cafeteria.module.ChatCopyModule;
 import io.github.lhj080902.cafeteria.module.ChatTimeModule;
 import io.github.lhj080902.cafeteria.module.ContainerPreviewModule;
 import io.github.lhj080902.cafeteria.module.FastPackModule;
@@ -67,6 +68,7 @@ public final class Modules {
 	public static final MenuBackgroundModule MENU_BACKGROUND = new MenuBackgroundModule();
 	public static final ChatTimeModule CHAT_TIME = new ChatTimeModule();
 	public static final InfiniteChatModule INFINITE_CHAT = new InfiniteChatModule();
+	public static final ChatCopyModule CHAT_COPY = new ChatCopyModule();
 	public static final MentionModule MENTION = new MentionModule();
 	public static final ScreenshotModule SCREENSHOT = new ScreenshotModule();
 	public static final ContainerPreviewModule CONTAINER_PREVIEW = new ContainerPreviewModule();
@@ -100,7 +102,7 @@ public final class Modules {
 	public static final ChatHud CHAT = new ChatHud();
 
 	/** 설정 화면의 "기능" 묶음. */
-	public static final List<Module> FEATURES = List.of(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, BACKGROUND_SAVER, SERVER_LIST, SATURATION, FASTPACK);
+	public static final List<Module> FEATURES = List.of(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, CHAT_COPY, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, BACKGROUND_SAVER, SERVER_LIST, SATURATION, FASTPACK);
 	/** 설정 화면의 "HUD" 묶음이자 화면에 그리는 순서. */
 	public static final List<HudElement> HUD = List.of(FPS, CPS, PING, COORDINATES, KEYSTROKES, ARMOR, POTIONS, COMBO, REACH, INVENTORY, CLOCK, TITLE, SCOREBOARD, BOSSBAR, CHAT);
 	public static final List<Module> ALL;

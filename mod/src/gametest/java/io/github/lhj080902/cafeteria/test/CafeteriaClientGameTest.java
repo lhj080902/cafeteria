@@ -221,6 +221,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			}
 
 			testKoreanSingleChange(context, input);
+			testChatCopy(context, input);
 			testTabPing();
 			testChatAnimation(context);
 			testBackgroundSaver(context);
@@ -820,6 +821,96 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
 		Modules.KOREAN_CHAT.setKorean(false);
+	}
+
+	/**
+	 * 채팅 복사: 채팅창에서 메시지를 Ctrl+좌클릭하면 그 메시지 하나(줄바꿈된 줄 전부)의 글자가 시간 없이 클립보드에 들어간다.
+	 * 서버가 아이콘으로 쓰는 개인 영역 글자(U+E000~U+F8FF)와 보이지 않는 글자(U+200B 등)는 빼고 넣는다.
+	 * Ctrl 없이 누르거나 모듈이 꺼져 있으면 복사하지 않는다.
+	 */
+	private static void testChatCopy(ClientGameTestContext context, TestInput input) {
+		check(Modules.CHAT_COPY.isEnabled() && Modules.CHAT_TIME.isEnabled(), "채팅 복사와 채팅 시간은 기본으로 켜져 있어야 합니다");
+		String longMessage = "<Steve> " + "줄이 넘어가는 긴 채팅 복사 검사".repeat(8);
+		context.runOnClient(minecraft -> {
+			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.getChat().addMessage(Component.literal("<Alex> 위의 메시지"));
+			minecraft.gui.getChat().addMessage(Component.literal(longMessage));
+			minecraft.gui.getChat().addMessage(Component.literal(" Imtlol: <​ 안녕"));
+			minecraft.keyboardHandler.setClipboard("복사 전");
+		});
+		context.setScreen(() -> new ChatScreen(""));
+		context.runOnClient(minecraft -> minecraft.gui.getChat().resetChatScroll());
+		context.waitTicks(2);
+		// 줄 번호는 아래에서부터 0: 0 은 아이콘 메시지, 1 ~ longLines 는 긴 메시지(1 이 마지막 줄), longLines + 1 은 맨 위 메시지.
+		int longLines = context.computeOnClient(minecraft -> chatLineCount(minecraft)) - 2;
+		check(longLines >= 2, "긴 메시지가 줄바꿈되지 않아 검사할 수 없습니다: " + longLines + "줄");
+		clickChatLine(context, input, longLines, false);
+		check(clipboard(context).equals("복사 전"), "Ctrl 없이 눌렀는데 복사됐습니다: " + clipboard(context));
+		clickChatLine(context, input, longLines, true);
+		check(clipboard(context).equals(longMessage), "긴 메시지의 첫 줄을 Ctrl+클릭했는데 메시지 전체가 시간 없이 복사되지 않았습니다: " + clipboard(context));
+		context.takeScreenshot("chat-copy");
+		context.runOnClient(minecraft -> minecraft.keyboardHandler.setClipboard("복사 전"));
+		clickChatLine(context, input, 1, true);
+		check(clipboard(context).equals(longMessage), "긴 메시지의 마지막 줄을 Ctrl+클릭했는데 메시지 전체가 복사되지 않았습니다: " + clipboard(context));
+		clickChatLine(context, input, 0, true);
+		check(clipboard(context).equals("Imtlol: < 안녕"), "아이콘 글자와 보이지 않는 글자를 빼고 복사하지 않았습니다: " + clipboard(context));
+		clickChatLine(context, input, longLines + 1, true);
+		check(clipboard(context).equals("<Alex> 위의 메시지"), "맨 위 메시지를 Ctrl+클릭했는데 다른 글자가 복사됐습니다: " + clipboard(context));
+		context.runOnClient(minecraft -> {
+			Modules.CHAT_COPY.setEnabled(false);
+			minecraft.keyboardHandler.setClipboard("복사 전");
+		});
+		clickChatLine(context, input, 0, true);
+		check(clipboard(context).equals("복사 전"), "채팅 복사를 껐는데 복사됐습니다: " + clipboard(context));
+		context.runOnClient(minecraft -> Modules.CHAT_COPY.setEnabled(true));
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+	}
+
+	/** 열린 채팅창에서 아래에서부터 line 번째 줄(줄바꿈된 줄 단위)의 왼쪽을 누른다. control 이면 Ctrl 을 누른 채로. */
+	private static void clickChatLine(ClientGameTestContext context, TestInput input, int line, boolean control) {
+		if (control) {
+			input.holdControl();
+		}
+
+		context.runOnClient(minecraft -> {
+			ChatComponent chat = minecraft.gui.getChat();
+			double scale = chat.getScale();
+			int lineHeight = (int) (9.0 * (minecraft.options.chatLineSpacing().get() + 1.0));
+			double y = minecraft.getWindow().getGuiScaledHeight() - 40.0 - (line + 0.5) * scale * lineHeight;
+			minecraft.screen.mouseClicked(20.0 * scale, y, 0);
+		});
+
+		if (control) {
+			input.releaseControl();
+		}
+	}
+
+	private static String clipboard(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> minecraft.keyboardHandler.getClipboard());
+	}
+
+	/** 채팅창에 보이는 줄(줄바꿈된 줄 단위)의 수. */
+	private static int chatLineCount(Minecraft minecraft) {
+		try {
+			for (Field field : ChatComponent.class.getDeclaredFields()) {
+				if (!List.class.isAssignableFrom(field.getType())) {
+					continue;
+				}
+
+				field.setAccessible(true);
+				List<?> list = (List<?>) field.get(minecraft.gui.getChat());
+
+				if (!list.isEmpty() && list.get(0) instanceof GuiMessage.Line) {
+					return list.size();
+				}
+			}
+		} catch (IllegalAccessException e) {
+			throw new AssertionError("채팅 줄을 읽을 수 없습니다", e);
+		}
+
+		throw new AssertionError("채팅 줄 목록을 찾지 못했습니다");
 	}
 
 	/** 형식이 맞는 첫 필드의 값 (부모 클래스까지 찾는다). */
