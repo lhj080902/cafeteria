@@ -106,13 +106,13 @@ public abstract class EditBoxMixin {
 	private void cafeteria$apply(HangulComposer.Edit edit) {
 		String before = cafeteria$self().getValue();
 
+		// 지울 글자를 선택해 두고 넣을 글자로 한 번에 바꾼다. 지우기와 넣기를 따로 하면 입력칸의 "내용이 바뀜" 알림이 두 번 가는데,
+		// 키 한 번에 첫 알림만 받는 화면(Xaero 웨이포인트 이름칸)은 지운 직후의 내용을 저장한다.
 		if (edit.delete() > 0 && cafeteria$self().getHighlighted().isEmpty()) {
-			cafeteria$self().deleteChars(-edit.delete());
+			cafeteria$self().setHighlightPos(cafeteria$self().getCursorPosition() - edit.delete());
 		}
 
-		if (!edit.insert().isEmpty()) {
-			cafeteria$self().insertText(edit.insert());
-		}
+		cafeteria$self().insertText(edit.insert());
 
 		// 길이 제한 등으로 넣지 못했으면 조합을 끝낸다 (입력창의 글자와 조합기가 어긋나지 않게).
 		if (cafeteria$self().getValue().length() != before.length() - edit.delete() + edit.insert().length()) {
