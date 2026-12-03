@@ -4,6 +4,9 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.sugar.Local;
+import io.github.lhj080902.cafeteria.module.ChatCopyModule;
+import io.github.lhj080902.cafeteria.util.ChatLineLookup;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -21,6 +24,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import net.minecraft.client.GuiMessage;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.util.Mth;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -33,7 +37,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
  * 적용하지 못하면 그 기능만 동작하지 않는다.
  */
 @Mixin(ChatComponent.class)
-public abstract class ChatComponentMixin {
+public abstract class ChatComponentMixin implements ChatLineLookup {
 	/** 채팅 배율을 곱하기 전의 채팅 폭과 글자 배율. 아래 getWidth, getScale 주입이 부를 때마다 적어 둔다. */
 	@Unique
 	private int cafeteria$plainWidth;
@@ -42,6 +46,25 @@ public abstract class ChatComponentMixin {
 	/** 채팅창을 위로 올려 본 줄 수 (0 이면 맨 아래). */
 	@Shadow
 	private int chatScrollbarPos;
+	/** 채팅창에 보이는 줄 (줄바꿈된 줄 단위, 0 이 맨 아래). */
+	@Shadow
+	@Final
+	private List<GuiMessage.Line> trimmedMessages;
+
+	@Shadow
+	private double screenToChatX(double x) {
+		throw new AssertionError();
+	}
+
+	@Shadow
+	private double screenToChatY(double y) {
+		throw new AssertionError();
+	}
+
+	@Shadow
+	private int getMessageLineIndexAt(double chatX, double chatY) {
+		throw new AssertionError();
+	}
 
 	/**
 	 * 채팅 시간: 채팅창에 올라가는 메시지 앞에 받은 시각을 붙인다.
@@ -176,5 +199,19 @@ public abstract class ChatComponentMixin {
 		}
 
 		return lines;
+	}
+
+	/** 채팅 복사: 줄을 만들 때 그 줄이 어느 메시지의 것인지 적어 둔다 (긴 메시지는 줄 여러 개가 같은 메시지를 가리킨다). */
+	@ModifyExpressionValue(method = "addMessageToDisplayQueue", at = @At(value = "NEW", target = "net/minecraft/client/GuiMessage$Line"), require = 0)
+	private GuiMessage.Line cafeteria$rememberMessage(GuiMessage.Line line, @Local(argsOnly = true) GuiMessage message) {
+		ChatCopyModule.remember(line, message);
+		return line;
+	}
+
+	/** 채팅 복사: 화면 좌표의 줄을 바닐라가 클릭을 처리할 때와 같은 계산으로 찾고, 그 줄의 메시지를 돌려준다. */
+	@Override
+	public GuiMessage cafeteria$messageAt(double mouseX, double mouseY) {
+		int index = getMessageLineIndexAt(screenToChatX(mouseX), screenToChatY(mouseY));
+		return index >= 0 && index < trimmedMessages.size() ? ChatCopyModule.messageOf(trimmedMessages.get(index)) : null;
 	}
 }
