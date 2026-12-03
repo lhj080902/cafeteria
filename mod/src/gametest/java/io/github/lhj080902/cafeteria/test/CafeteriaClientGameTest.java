@@ -11,6 +11,7 @@ import io.github.lhj080902.cafeteria.fastpack.FastPackState;
 import io.github.lhj080902.cafeteria.fastpack.PackKeeper;
 import io.github.lhj080902.cafeteria.fastpack.ServerPackOrder;
 import io.github.lhj080902.cafeteria.gui.CafeteriaScreen;
+import io.github.lhj080902.cafeteria.module.KoreanChatModule;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import io.github.lhj080902.cafeteria.gui.ModuleSettingsScreen;
@@ -221,6 +222,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			}
 
 			testKoreanSingleChange(context, input);
+			testKoreanImeScreens(context);
 			testChatCopy(context, input);
 			testTabPing();
 			testChatAnimation(context);
@@ -784,6 +786,94 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
+	 * 한글 채팅: 입력칸을 직접 만든 다른 모드의 화면에서는 윈도우 입력기에 맡기고(입력기를 켬),
+	 * 게임 중·바닐라 화면·Cafeteria 화면·EditBox 에 글을 쓰는 중에는 Cafeteria 가 조합한다(입력기를 끔).
+	 * 입력기를 실제로 켜고 끄는 것은 Windows 에서만 일어나서, 여기서는 어느 쪽으로 판단하는지만 본다.
+	 */
+	private static void testKoreanImeScreens(ClientGameTestContext context) {
+		String wrong = context.computeOnClient(minecraft -> {
+			StringBuilder result = new StringBuilder();
+			net.minecraft.client.gui.components.EditBox box = new net.minecraft.client.gui.components.EditBox(minecraft.font, 0, 0, 100, 20, Component.empty());
+			CustomFieldScreen custom = new CustomFieldScreen();
+
+			if (KoreanChatModule.usesWindowsIme(null)) {
+				result.append("게임 중, ");
+			}
+
+			if (KoreanChatModule.usesWindowsIme(new ChatScreen(""))) {
+				result.append("채팅창, ");
+			}
+
+			if (KoreanChatModule.usesWindowsIme(new InventoryScreen(minecraft.player))) {
+				result.append("인벤토리, ");
+			}
+
+			if (KoreanChatModule.usesWindowsIme(new CafeteriaScreen(null))) {
+				result.append("Cafeteria 설정, ");
+			}
+
+			custom.setFocused(custom.field);
+
+			if (!KoreanChatModule.usesWindowsIme(custom)) {
+				result.append("다른 모드가 직접 만든 입력칸에 글을 쓰는 중, ");
+			}
+
+			custom.setFocused(box);
+
+			if (KoreanChatModule.usesWindowsIme(custom)) {
+				result.append("다른 모드 화면의 EditBox 에 글을 쓰는 중, ");
+			}
+
+			// 목록 안의 입력칸(Cloth Config 설정처럼 목록 → 줄 → EditBox 로 초점이 이어지는 경우).
+			EditBoxHolder holder = new EditBoxHolder(box);
+			custom.setFocused(holder);
+			holder.setFocused(box);
+
+			if (KoreanChatModule.usesWindowsIme(custom)) {
+				result.append("다른 모드 화면의 목록 안 EditBox 에 글을 쓰는 중, ");
+			}
+
+			return result.toString();
+		});
+		check(wrong.isEmpty(), "윈도우 입력기에 맡길 화면인지를 잘못 판단했습니다: " + wrong);
+	}
+
+	/** 다른 모드처럼 입력칸을 EditBox 없이 직접 만든 화면. */
+	private static final class CustomFieldScreen extends net.minecraft.client.gui.screens.Screen {
+		final net.minecraft.client.gui.components.events.GuiEventListener field = new net.minecraft.client.gui.components.events.GuiEventListener() {
+			private boolean focused;
+
+			@Override
+			public void setFocused(boolean focused) {
+				this.focused = focused;
+			}
+
+			@Override
+			public boolean isFocused() {
+				return focused;
+			}
+		};
+
+		CustomFieldScreen() {
+			super(Component.literal("직접 만든 입력칸"));
+		}
+	}
+
+	/** EditBox 하나를 담은 목록 (초점이 목록을 거쳐 EditBox 로 이어진다). */
+	private static final class EditBoxHolder extends net.minecraft.client.gui.components.events.AbstractContainerEventHandler {
+		private final net.minecraft.client.gui.components.EditBox box;
+
+		EditBoxHolder(net.minecraft.client.gui.components.EditBox box) {
+			this.box = box;
+		}
+
+		@Override
+		public List<? extends net.minecraft.client.gui.components.events.GuiEventListener> children() {
+			return List.of(box);
+		}
+	}
+
+	/**
 	 * 한글 채팅 + Xaero's Minimap: 웨이포인트 추가 화면의 이름칸에 한글로 친 이름이 웨이포인트에 그대로 들어간다.
 	 * Xaero 는 키 한 번에 입력칸 변경 알림을 첫 번째 것만 받아 저장할 이름을 고친다 (GuiAddWaypoint.postType).
 	 * Xaero 의 클래스는 난독화되지 않아 이름으로 찾는다.
@@ -793,6 +883,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(key != null, "Xaero 의 웨이포인트 추가 키를 찾지 못했습니다");
 		input.pressKey(options -> key);
 		context.waitFor(minecraft -> minecraft.screen != null && minecraft.screen.getClass().getName().equals("xaero.common.gui.GuiAddWaypoint"), 100);
+		check(!context.computeOnClient(minecraft -> KoreanChatModule.usesWindowsIme(minecraft.screen)), "Xaero 웨이포인트 이름칸(EditBox)에 쓰는 중인데 윈도우 입력기에 맡기려 합니다");
 		Modules.KOREAN_CHAT.setKorean(true);
 		// 이름칸을 비운다 (Ctrl+A, 지우기). Xaero 의 키 처리를 거치므로 저장될 이름도 함께 비워진다.
 		input.holdControl();

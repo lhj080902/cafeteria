@@ -46,6 +46,11 @@ public class KoreanChatModule extends Module {
 		io.github.lhj080902.cafeteria.util.ImeControl.setDisabled(minecraft.getWindow().getWindow(), isEnabled());
 	}
 
+	/** 윈도우 입력기에 맡길 화면인지 (아직 판단하지 않음). */
+	public static boolean usesWindowsIme(net.minecraft.client.gui.screens.Screen screen) {
+		return false;
+	}
+
 	/** 한/영 전환 키인지: 오른쪽 Alt(한/영 키), 또는 한/영 키가 스캔코드로만 오는 자판 (0x72, 0xF2 와 확장 키 표시가 붙은 값). */
 	public static boolean isToggleKey(int keyCode, int scanCode, int modifiers) {
 		if (keyCode == GLFW.GLFW_KEY_RIGHT_ALT) {
