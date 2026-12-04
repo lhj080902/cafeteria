@@ -35,6 +35,9 @@ import java.util.Set;
  *       그 위에서 끌면 빈 곳처럼 박스 선택이 된다.</li>
  *   <li>채팅 검색칸: 채팅 검색이 켜져 있으면 채팅을 열었을 때의 자리에 나와서 다른 요소처럼 옮긴다. 크기는 바꿀 수 없고(손잡이·휠 없음),
  *       Delete 로 끄지 않으며, 우클릭하면 채팅 검색 설정을 연다.</li>
+ *   <li>[설정]·[완료] 버튼과 겹친 요소는 버튼 아래에 깔리고, 겹친 자리는 버튼이 먼저 눌린다 (요소는 버튼 밖으로 나온 곳을 잡는다).
+ *       버튼 자리 안에 다 들어간 요소만 버튼 위에 그리고 먼저 잡는다 (버튼에 가려 다시 옮길 수 없게 되지 않도록).
+ *       채팅 검색칸은 GUI 높이 300 안팎에서 기본 자리가 버튼 줄에 걸린다.</li>
  * </ul>
  */
 public class HudEditScreen extends Screen {
@@ -172,24 +175,37 @@ public class HudEditScreen extends Screen {
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		// 끌거나 크기를 바꾸거나 박스로 고르는 동안에는 버튼을 숨겨서 아래 요소가 보이게 한다.
 		boolean busy = dragging != null || resizing != null || boxSelecting;
+		// 버튼은 아래에서 요소 사이에 직접 그린다. Screen.render 가 배경과 함께 먼저 그리지 않도록 그동안만 숨긴다.
+		settingsButton.visible = false;
+		doneButton.visible = false;
+		super.render(graphics, mouseX, mouseY, partialTick);
 		settingsButton.visible = !busy;
 		doneButton.visible = !busy;
-		super.render(graphics, mouseX, mouseY, partialTick);
 		renderHint(graphics);
 		selection.removeIf(element -> !element.isEnabled());
 		List<HudElement> elements = enabledElements();
 
+		// 버튼과 겹친 요소는 버튼 아래에, 버튼 자리 안에 다 들어간 요소는 버튼 위에 그린다. 누를 때의 차례와 같다 (elementAt).
 		for (HudElement element : elements) {
-			element.render(graphics, minecraft);
-			int color = selection.contains(element) ? CafeteriaScreen.ACCENT : contains(element, mouseX, mouseY) && !busy ? 0xFFFFFFFF : 0x80FFFFFF;
-			graphics.renderOutline(element.x(minecraft, width) - 1, element.y(minecraft, height) - 1, element.width(minecraft) + 2, element.height(minecraft) + 2, color);
+			if (!insideButtons(element)) {
+				renderElement(graphics, element, mouseX, mouseY, busy);
+			}
+		}
+
+		settingsButton.render(graphics, mouseX, mouseY, partialTick);
+		doneButton.render(graphics, mouseX, mouseY, partialTick);
+
+		for (HudElement element : elements) {
+			if (insideButtons(element)) {
+				renderElement(graphics, element, mouseX, mouseY, busy);
+			}
 		}
 
 		// 손잡이는 다른 요소에 가리지 않게 요소를 모두 그린 뒤에 그린다.
 		Handle hovered = busy ? null : handleAt(mouseX, mouseY);
 
 		for (HudElement element : elements) {
-			boolean pointed = !busy && (contains(element, mouseX, mouseY) || hovered != null && hovered.element() == element);
+			boolean pointed = !busy && (reachable(element, mouseX, mouseY) || hovered != null && hovered.element() == element);
 
 			if (element == resizing || resizing == null && (selection.contains(element) || pointed)) {
 				renderHandles(graphics, element, hovered);
@@ -217,6 +233,13 @@ public class HudEditScreen extends Screen {
 		if (!selection.isEmpty()) {
 			renderSelectionInfo(graphics);
 		}
+	}
+
+	/** 요소와 그 테두리 (선택: 강조색, 마우스를 올림: 흰색, 그 밖: 반투명 흰색). */
+	private void renderElement(GuiGraphics graphics, HudElement element, int mouseX, int mouseY, boolean busy) {
+		element.render(graphics, minecraft);
+		int color = selection.contains(element) ? CafeteriaScreen.ACCENT : reachable(element, mouseX, mouseY) && !busy ? 0xFFFFFFFF : 0x80FFFFFF;
+		graphics.renderOutline(element.x(minecraft, width) - 1, element.y(minecraft, height) - 1, element.width(minecraft) + 2, element.height(minecraft) + 2, color);
 	}
 
 	private void renderHandles(GuiGraphics graphics, HudElement element, Handle hovered) {
@@ -286,18 +309,19 @@ public class HudEditScreen extends Screen {
 		List<HudElement> elements = new ArrayList<>();
 
 		// 넓은 요소를 먼저 넣어 아래에 깐다. 그 위에 놓인 요소가 가려지거나 클릭을 빼앗기지 않는다.
-		// 맨 아래는 옮길 수 없는 채팅, 그 위가 타이틀·스코어보드·보스바, 맨 위가 나머지다.
+		// 맨 아래는 옮길 수 없는 채팅, 그 위가 타이틀·스코어보드·보스바, 그 위가 채팅 검색칸(켜져 있을 때), 맨 위가 나머지다.
+		// 채팅 검색칸은 GUI 높이 240 안팎에서 기본 자리가 보스바 예시와 겹치는데, 옮기려고 찾는 쪽은 검색칸이라 보스바 위에 둔다.
+		// 나머지(FPS 같은 작은 요소)보다는 아래에 둔다. 넓은 검색칸이 위에 있으면 그 밑에 들어간 작은 요소를 잡을 수 없지만, 반대면 둘 다 잡힌다.
 		for (int layer = 0; layer < 3; layer++) {
+			if (layer == 2 && Modules.CHAT_SEARCH_BAR.isEnabled()) {
+				elements.add(Modules.CHAT_SEARCH_BAR);
+			}
+
 			for (HudElement element : Modules.HUD) {
 				if (element.isEnabled() && layer(element) == layer) {
 					elements.add(element);
 				}
 			}
-		}
-
-		// 채팅 검색칸은 작은 요소라 맨 위에 둔다 (채팅 검색이 켜져 있을 때만).
-		if (Modules.CHAT_SEARCH_BAR.isEnabled()) {
-			elements.add(Modules.CHAT_SEARCH_BAR);
 		}
 
 		return elements;
@@ -318,9 +342,22 @@ public class HudEditScreen extends Screen {
 		return mouseX >= x && mouseX < x + element.width(minecraft) && mouseY >= y && mouseY < y + element.height(minecraft);
 	}
 
-	/** 마우스 아래에 있는 요소 중 가장 위에 그려진 것. */
+	/**
+	 * 그 자리를 누르면 잡히는 요소. 그려진 차례대로 위에서부터 찾는다: 버튼 자리 안에 다 들어간 요소, 버튼, 나머지 요소.
+	 * 버튼이 먼저 눌리는 자리면 null.
+	 */
 	private HudElement elementAt(double mouseX, double mouseY) {
 		List<HudElement> elements = enabledElements();
+
+		for (int i = elements.size() - 1; i >= 0; i--) {
+			if (insideButtons(elements.get(i)) && contains(elements.get(i), mouseX, mouseY)) {
+				return elements.get(i);
+			}
+		}
+
+		if (onButton(mouseX, mouseY)) {
+			return null;
+		}
 
 		for (int i = elements.size() - 1; i >= 0; i--) {
 			if (contains(elements.get(i), mouseX, mouseY)) {
@@ -329,6 +366,32 @@ public class HudEditScreen extends Screen {
 		}
 
 		return null;
+	}
+
+	/** 보이는 [설정]·[완료] 버튼 위인지 (끌거나 박스로 고르는 동안에는 버튼이 숨어서 아니다). */
+	private boolean onButton(double mouseX, double mouseY) {
+		return settingsButton.isMouseOver(mouseX, mouseY) || doneButton.isMouseOver(mouseX, mouseY);
+	}
+
+	/** 그 자리에서 이 요소를 잡을 수 있는지: 요소 안이고, 요소를 덮은 버튼 위가 아니다. 마우스를 올렸을 때의 흰 테두리와 손잡이도 이것으로 정한다. */
+	private boolean reachable(HudElement element, double mouseX, double mouseY) {
+		return contains(element, mouseX, mouseY) && (insideButtons(element) || !onButton(mouseX, mouseY));
+	}
+
+	/**
+	 * 요소가 보이는 버튼의 자리([설정]·[완료]를 감싸는 네모) 안에 다 들어갔는지. 그런 요소는 버튼 밖에서 잡을 수 없어서 버튼 위에 그리고 먼저 잡는다.
+	 * 버튼과 조금이라도 어긋난 요소는 버튼 아래에 깔리고 버튼 밖으로 나온 곳으로 잡는다.
+	 */
+	private boolean insideButtons(HudElement element) {
+		if (!settingsButton.visible || !doneButton.visible) {
+			return false;
+		}
+
+		int x = element.x(minecraft, width);
+		int y = element.y(minecraft, height);
+		return x >= Math.min(settingsButton.getX(), doneButton.getX()) && y >= Math.min(settingsButton.getY(), doneButton.getY())
+			&& x + element.width(minecraft) <= Math.max(settingsButton.getRight(), doneButton.getRight())
+			&& y + element.height(minecraft) <= Math.max(settingsButton.getBottom(), doneButton.getBottom());
 	}
 
 	private void selectOnly(HudElement element) {
@@ -387,7 +450,7 @@ public class HudEditScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		// HUD 요소를 버튼 자리로 옮겨 놓았으면 요소를 먼저 잡는다 (버튼이 요소를 가려 다시 옮길 수 없게 되지 않도록).
+		// 손잡이와 요소를 버튼보다 먼저 잡는다. 다만 버튼과 겹친 요소는 버튼 아래에 깔려서 그 자리는 버튼이 먼저다 (elementAt).
 		boolean onHud = (button == 0 && handleAt(mouseX, mouseY) != null) || elementAt(mouseX, mouseY) != null;
 
 		if (!onHud && super.mouseClicked(mouseX, mouseY, button)) {

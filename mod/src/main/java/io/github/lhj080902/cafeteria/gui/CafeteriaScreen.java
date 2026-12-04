@@ -475,9 +475,9 @@ public class CafeteriaScreen extends Screen {
 		return false;
 	}
 
-	/** 세부 설정 화면이 있는 모듈인지 (설정이나 동작 버튼이 하나라도 있으면). */
+	/** 세부 설정 화면이 있는 모듈인지 (설정, 동작 버튼, 키 버튼 중 하나라도 있으면). */
 	private static boolean hasDetails(Module module) {
-		return !module.settings().isEmpty() || !module.actions().isEmpty();
+		return !module.settings().isEmpty() || !module.actions().isEmpty() || module.keyMapping() != null;
 	}
 
 	@Override

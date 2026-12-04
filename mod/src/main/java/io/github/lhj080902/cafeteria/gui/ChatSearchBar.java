@@ -59,10 +59,11 @@ public class ChatSearchBar extends EditBox {
 
 	/**
 	 * 오른쪽 Shift 배치 화면의 예시: 비어 있는 검색칸 모습(배경, 손잡이 점, 안내 글). (0, 0) 이 검색칸의 왼쪽 위다.
-	 * 안내 글은 채팅 화면의 입력칸과 같은 자리(손잡이 오른쪽 1, 위에서 2)에 그린다.
+	 * 안내 글은 채팅 화면의 입력칸과 같은 자리(손잡이 오른쪽 1, 위에서 2)에 그린다. 배경은 검색 중에 개수가 나오는 오른쪽 자리까지
+	 * 칠해서, 배치 화면에서 잡히는 영역(자리를 잡을 때 쓰는 전체 폭 WIDTH)이 그대로 보이게 한다.
 	 */
 	public static void drawPreview(GuiGraphics graphics, Minecraft minecraft) {
-		graphics.fill(0, 0, HANDLE_WIDTH + FIELD_WIDTH, HEIGHT, minecraft.options.getBackgroundColor(Integer.MIN_VALUE));
+		graphics.fill(0, 0, WIDTH, HEIGHT, minecraft.options.getBackgroundColor(Integer.MIN_VALUE));
 		drawGrip(graphics, 0, 0, GRIP_COLOR);
 		graphics.drawString(minecraft.font, hint(), HANDLE_WIDTH + 1, 2, 0xFFFFFFFF);
 	}
