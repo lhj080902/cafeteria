@@ -8,10 +8,13 @@ import com.llamalad7.mixinextras.sugar.Local;
 import io.github.lhj080902.cafeteria.module.ChatCopyModule;
 import io.github.lhj080902.cafeteria.module.InfiniteChatModule;
 import io.github.lhj080902.cafeteria.util.ChatLineLookup;
+import io.github.lhj080902.cafeteria.util.ChatSearchView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.MessageSignature;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.lhj080902.cafeteria.module.ChatTimeModule;
 import net.minecraft.client.gui.Font;
@@ -20,6 +23,7 @@ import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import io.github.lhj080902.cafeteria.Modules;
 import net.minecraft.client.GuiMessage;
@@ -38,22 +42,41 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
  * 적용하지 못하면 그 기능만 동작하지 않는다.
  */
 @Mixin(ChatComponent.class)
-public abstract class ChatComponentMixin implements ChatLineLookup {
+public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchView {
 	/** 채팅 배율을 곱하기 전의 채팅 폭과 글자 배율. 아래 getWidth, getScale 주입이 부를 때마다 적어 둔다. */
 	@Unique
 	private int cafeteria$plainWidth;
 	@Unique
 	private double cafeteria$plainScale;
-	/** 표시 줄을 처음부터 다시 만드는 중인지 (refreshTrimmedMessages 안). */
+	/** 채팅 검색이 표시 줄을 다시 만드는 중인지 (검색 결과를 보일 때, 검색을 풀고 되돌릴 때). */
 	@Unique
 	private boolean cafeteria$refreshing;
+	/** 채팅 검색을 시작할 때의 표시 줄. 검색 중이 아니면 null. (다른 모드와 검사가 채팅 줄 목록을 List 형식으로 찾으므로 배열로 둔다.) */
+	@Unique
+	private GuiMessage.Line[] cafeteria$linesBeforeSearch;
+	/** 채팅 검색을 시작할 때 채팅 기록의 가장 최근 메시지 (기록이 비어 있었으면 null). 이보다 최근 것이 검색하는 동안 온 메시지다. */
+	@Unique
+	private GuiMessage cafeteria$newestBeforeSearch;
+	@Unique
+	private int cafeteria$scrollBeforeSearch;
+	@Unique
+	private boolean cafeteria$newSinceScrollBeforeSearch;
+	/** 검색하는 동안 바닐라가 표시 줄을 다시 만들었는지. 그러면 남겨 둔 줄은 더 이상 맞지 않는다. */
+	@Unique
+	private boolean cafeteria$linesChangedDuringSearch;
 	/** 채팅창을 위로 올려 본 줄 수 (0 이면 맨 아래). */
 	@Shadow
 	private int chatScrollbarPos;
+	@Shadow
+	private boolean newMessageSinceScroll;
 	/** 채팅창에 보이는 줄 (줄바꿈된 줄 단위, 0 이 맨 아래). */
 	@Shadow
 	@Final
 	private List<GuiMessage.Line> trimmedMessages;
+	/** 채팅 기록 (메시지 단위, 0 이 가장 최근). */
+	@Shadow
+	@Final
+	private List<GuiMessage> allMessages;
 
 	@Shadow
 	private double screenToChatX(double x) {
@@ -145,7 +168,7 @@ public abstract class ChatComponentMixin implements ChatLineLookup {
 	/**
 	 * 채팅 애니메이션: 화면에 새 줄이 들어간 시각을 적어 둔다.
 	 * 채팅을 위로 올려 보는 중이면 바닐라가 보던 줄을 그대로 두므로(한 줄 더 올림) 밀어 올리지 않는다. 밀면 다른 사람이 채팅할 때마다 위아래로 흔들린다.
-	 * 표시 줄을 처음부터 다시 만드는 중(채팅 검색 결과, 검색을 풀 때 등)에 넣는 줄은 새 채팅이 아니므로 밀어 올리지 않는다.
+	 * 채팅 검색이 표시 줄을 다시 만드는 동안(검색 결과를 보일 때, 검색을 풀고 되돌릴 때) 넣는 줄은 새 채팅이 아니므로 밀어 올리지 않는다.
 	 */
 	@Inject(method = "addMessageToDisplayQueue", at = @At("HEAD"), require = 0)
 	private void cafeteria$animateNewLine(GuiMessage message, CallbackInfo ci) {
@@ -171,19 +194,49 @@ public abstract class ChatComponentMixin implements ChatLineLookup {
 	}
 
 	/**
-	 * 채팅 검색: 표시 줄을 다시 만들 때(검색어가 바뀔 때, 배율 변경, 메시지 삭제 등) 검색 중이면 채팅 기록 대신 검색 결과로 채운다.
-	 * 결과는 바닐라 줄바꿈을 그대로 거치므로 시간·들여쓰기·채팅 복사가 그대로 붙는다.
+	 * 채팅 검색: 바닐라가 표시 줄을 다시 만들 때(배율·창 크기 변경, 서버의 메시지 삭제) 검색 중이면 채팅 기록 대신 검색 결과로 채운다.
+	 * 그러면 검색 전에 남겨 둔 줄은 더 이상 맞지 않으므로, 검색을 풀 때 처음부터 다시 만들게 적어 둔다.
 	 */
 	@WrapMethod(method = "refreshTrimmedMessages", require = 0)
-	private void cafeteria$showSearchResults(Operation<Void> original) {
+	private void cafeteria$refreshDuringSearch(Operation<Void> original) {
+		if (cafeteria$linesBeforeSearch != null) {
+			cafeteria$linesChangedDuringSearch = true;
+		}
+
+		if (Modules.CHAT_SEARCH.filtering()) {
+			cafeteria$showSearchResults();
+		} else {
+			original.call();
+		}
+	}
+
+	/**
+	 * 채팅 검색: 서버가 메시지를 지우면 검색 기록에서도 서명으로 찾아 뺀다. 채팅 기록에서 이미 밀려나거나 지워진 메시지도 뺀다
+	 * (바닐라는 채팅 기록에 있는 메시지만 지운다). 검색 중이면 결과를 바로 다시 만든다.
+	 */
+	@Inject(method = "deleteMessageOrDelay", at = @At("HEAD"), require = 0)
+	private void cafeteria$forgetDeletedMessage(MessageSignature signature, CallbackInfoReturnable<?> cir) {
+		if (Modules.CHAT_SEARCH.forget(signature) && Modules.CHAT_SEARCH.filtering()) {
+			cafeteria$showSearchResults();
+		}
+	}
+
+	/** 채팅 검색을 시작한다. 검색을 풀 때 채팅 기록 전체를 다시 줄바꿈하지 않고 되돌릴 수 있게, 지금 표시 줄과 스크롤 자리를 남겨 둔다. */
+	@Override
+	public void cafeteria$beginSearch() {
+		cafeteria$linesBeforeSearch = trimmedMessages.toArray(new GuiMessage.Line[0]);
+		cafeteria$newestBeforeSearch = allMessages.isEmpty() ? null : allMessages.get(0);
+		cafeteria$scrollBeforeSearch = chatScrollbarPos;
+		cafeteria$newSinceScrollBeforeSearch = newMessageSinceScroll;
+		cafeteria$linesChangedDuringSearch = false;
+	}
+
+	/** 표시 줄을 지금 검색 결과로 다시 만든다. 결과는 바닐라 줄바꿈을 그대로 거치므로 시간·들여쓰기·채팅 복사가 그대로 붙는다. */
+	@Override
+	public void cafeteria$showSearchResults() {
 		cafeteria$refreshing = true;
 
 		try {
-			if (!Modules.CHAT_SEARCH.filtering()) {
-				original.call();
-				return;
-			}
-
 			trimmedMessages.clear();
 			// 줄을 넣을 때 위로 올려 보던 자리만큼 따라 올라가지 않게 맨 아래에서 시작한다.
 			((ChatComponent) (Object) this).resetChatScroll();
@@ -196,14 +249,51 @@ public abstract class ChatComponentMixin implements ChatLineLookup {
 		}
 	}
 
-	/** 채팅 검색: 서버가 지운 메시지는 검색 기록에서도 뺀다 (검색 결과에 지운 내용이 다시 보이지 않게). */
-	@WrapOperation(
-		method = "deleteMessageOrDelay",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;createDeletedMarker(Lnet/minecraft/client/GuiMessage;)Lnet/minecraft/client/GuiMessage;"),
-		require = 0)
-	private GuiMessage cafeteria$forgetDeletedMessage(ChatComponent chat, GuiMessage message, Operation<GuiMessage> original) {
-		Modules.CHAT_SEARCH.forget(message);
-		return original.call(chat, message);
+	/**
+	 * 채팅 검색을 끝낸다. 남겨 둔 표시 줄과 스크롤 자리를 되돌리고, 검색하는 동안 온 메시지만 온 순서대로 바닐라처럼 더한다.
+	 * 그사이 바닐라가 표시 줄을 다시 만들었거나, 남겨 둔 가장 최근 메시지가 채팅 기록에 없으면(채팅 비우기, 기록 한도) 처음부터 다시 만든다.
+	 */
+	@Override
+	public void cafeteria$endSearch() {
+		GuiMessage.Line[] lines = cafeteria$linesBeforeSearch;
+		int arrived = lines == null || cafeteria$linesChangedDuringSearch ? -1 : cafeteria$countNewerThan(cafeteria$newestBeforeSearch);
+		cafeteria$linesBeforeSearch = null;
+		cafeteria$newestBeforeSearch = null;
+		cafeteria$refreshing = true;
+
+		try {
+			if (arrived < 0) {
+				((ChatComponent) (Object) this).rescaleChat();
+				return;
+			}
+
+			trimmedMessages.clear();
+			trimmedMessages.addAll(Arrays.asList(lines));
+			chatScrollbarPos = cafeteria$scrollBeforeSearch;
+			newMessageSinceScroll = cafeteria$newSinceScrollBeforeSearch;
+
+			for (int i = arrived - 1; i >= 0; i--) {
+				addMessageToDisplayQueue(allMessages.get(i));
+			}
+		} finally {
+			cafeteria$refreshing = false;
+		}
+	}
+
+	/** 채팅 기록에서 newest 보다 최근인 메시지 수. newest 가 null 이면 기록 전체, 기록에 없으면 -1. (GuiMessage 는 record 라서 같은 객체인지로 찾는다.) */
+	@Unique
+	private int cafeteria$countNewerThan(GuiMessage newest) {
+		if (newest == null) {
+			return allMessages.size();
+		}
+
+		for (int i = 0; i < allMessages.size(); i++) {
+			if (allMessages.get(i) == newest) {
+				return i;
+			}
+		}
+
+		return -1;
 	}
 
 	/** 채팅 애니메이션: 새 줄이 들어온 직후에는 채팅창 전체를 아래로 내려 그렸다가 끌어올린다. */

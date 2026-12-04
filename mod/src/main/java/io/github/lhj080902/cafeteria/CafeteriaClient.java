@@ -118,6 +118,12 @@ public class CafeteriaClient implements ClientModInitializer {
 				Modules.CHAT_SEARCH.attach(minecraft, chat);
 			}
 		});
+		// 채팅 검색: 창 크기가 바뀌어 채팅 화면을 다시 만들 때 검색칸의 초점을 이어 준다.
+		ScreenEvents.BEFORE_INIT.register((minecraft, screen, width, height) -> {
+			if (screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
+				Modules.CHAT_SEARCH.beforeInit(screen);
+			}
+		});
 		ClientLifecycleEvents.CLIENT_STOPPING.register(minecraft -> {
 			ConfigManager.save();
 			// 런처는 표지가 없어지면 게임이 꺼졌다고 보고 설정 파일을 바꿀 수 있다. 그 순간에는 설정 저장이 끝나 있어야 하므로 저장 다음에 지운다.

@@ -36,6 +36,7 @@
 		"PlayerMixin",
 		"PlayerTabOverlayMixin",
 		"ScreenEffectRendererMixin",
+		"ScreenInvoker",
 		"ScreenMixin",
 		"ScreenshotMixin",
 		"ShulkerBoxBlockMixin",

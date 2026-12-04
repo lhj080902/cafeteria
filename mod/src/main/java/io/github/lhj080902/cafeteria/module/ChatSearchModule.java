@@ -6,16 +6,19 @@ import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.gui.ChatSearchBar;
 import io.github.lhj080902.cafeteria.mixin.ChatScreenAccessor;
 import io.github.lhj080902.cafeteria.mixin.MinecraftInvoker;
+import io.github.lhj080902.cafeteria.mixin.ScreenInvoker;
+import io.github.lhj080902.cafeteria.util.ChatSearchView;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
-import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.GuiMessage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MessageSignature;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.Mth;
@@ -60,6 +63,10 @@ public class ChatSearchModule extends Module {
 	private double anchorY = Double.NaN;
 	/** 채팅 검색 키로 채팅을 여는 중인지. 그때 붙는 검색칸에 초점을 준다. */
 	private boolean focusOnOpen;
+	/** 창 크기가 바뀌어 채팅 화면을 다시 만들기 직전에 검색칸에 초점이 있었는지. 다시 붙이는 검색칸에 초점을 돌려준다. */
+	private boolean keepFocus;
+	/** 열린 채팅 화면에 붙어 있는 검색칸. 없으면 null. */
+	private ChatSearchBar attachedBar;
 
 	public ChatSearchModule() {
 		super("chat_search", true);
@@ -100,15 +107,18 @@ public class ChatSearchModule extends Module {
 		}
 
 		matchCount++;
-		return highlight(entry);
+		return highlight(message);
 	}
 
-	/** 서버가 지운 메시지를 기록에서 뺀다 (검색 결과에 지운 내용이 다시 보이지 않게). */
-	public void forget(GuiMessage message) {
-		log.removeIf(entry -> entry.message() == message);
+	/** 서버가 지운 메시지(서명으로 찾는다)를 기록에서 뺀다 (검색 결과에 지운 내용이 다시 보이지 않게). 뺀 것이 있으면 true. */
+	public boolean forget(MessageSignature signature) {
+		return log.removeIf(entry -> signature.equals(entry.message().signature()));
 	}
 
-	/** 검색어를 바꾸고 채팅창 표시를 다시 만든다. 빈 검색어면 원래 채팅창으로 돌아간다. */
+	/**
+	 * 검색어를 바꾸고 채팅창 표시를 다시 만든다. 빈 검색어면 원래 채팅창으로 돌아간다.
+	 * 검색을 시작할 때 남겨 둔 표시 줄을 되돌리므로, 검색을 풀 때 채팅 기록 전체를 다시 줄바꿈하지 않는다 (ChatComponentMixin).
+	 */
 	public void setQuery(ChatComponent chat, String query) {
 		String next = isEnabled() ? query : "";
 
@@ -116,10 +126,21 @@ public class ChatSearchModule extends Module {
 			return;
 		}
 
+		boolean starting = this.query.isEmpty();
 		this.query = next;
 		folded = fold(next);
-		// 바닐라가 표시 줄을 다시 만드는 곳(refreshTrimmedMessages)을 ChatComponentMixin 이 감싸서, 검색 중이면 results() 로 채운다.
-		chat.rescaleChat();
+		ChatSearchView view = (ChatSearchView) chat;
+
+		if (next.isEmpty()) {
+			view.cafeteria$endSearch();
+			return;
+		}
+
+		if (starting) {
+			view.cafeteria$beginSearch();
+		}
+
+		view.cafeteria$showSearchResults();
 	}
 
 	public String query() {
@@ -151,7 +172,7 @@ public class ChatSearchModule extends Module {
 				matchCount++;
 
 				if (shown.size() < SHOW_LIMIT) {
-					shown.add(highlight(entry));
+					shown.add(highlight(entry.message()));
 				}
 			}
 		}
@@ -191,27 +212,34 @@ public class ChatSearchModule extends Module {
 	 * Fabric 은 화면을 다시 만들 때 화면별 이벤트를 새로 만들므로 붙일 때마다 다시 건다.
 	 */
 	public void attach(Minecraft minecraft, ChatScreen screen) {
-		if (!isEnabled()) {
+		EditBox input = ((ChatScreenAccessor) screen).cafeteria$input();
+
+		// 바닐라 init() 을 건너뛰어 입력칸이 없는 채팅 화면(다른 모드가 만든 것)에는 붙이지 않는다.
+		if (!isEnabled() || input == null) {
 			return;
 		}
 
 		ChatComponent chat = minecraft.gui.getChat();
-		EditBox input = ((ChatScreenAccessor) screen).cafeteria$input();
 		// 창 크기가 바뀌면 바닐라가 위젯을 모두 지우고 다시 만들므로, 그때마다 새 검색칸을 지금 검색어로 붙인다.
-		ChatSearchBar bar = new ChatSearchBar(minecraft, screen.width, screen.height, query, value -> setQuery(chat, value));
-		Screens.getButtons(screen).add(bar);
+		// 바닐라와 같은 방법으로 위젯 목록의 맨 뒤에 더해서, 바닐라 위젯(채팅 입력칸)의 순서는 그대로 둔다.
+		ChatSearchBar bar = ((ScreenInvoker) screen).cafeteria$addRenderableWidget(
+			new ChatSearchBar(minecraft, screen.width, screen.height, query, value -> setQuery(chat, value)));
+		attachedBar = bar;
 		// 바닐라 입력칸은 초점을 놓지 않게 돼 있다. 검색칸에 초점이 있을 때 입력칸의 커서가 같이 깜빡이지 않게 놓을 수 있게 한다.
 		input.setCanLoseFocus(true);
 
-		if (focusOnOpen) {
+		// 채팅 검색 키로 열었거나, 창 크기가 바뀌기 전에 검색칸에 초점이 있었으면 검색칸에 초점을 준다.
+		if (focusOnOpen || keepFocus) {
 			screen.setFocused(bar);
 		}
 
 		// 검색칸에서는 Enter·↑·↓·Tab 을 막는다. 바닐라는 이 키를 초점과 상관없이 채팅 입력칸에 쓴다 (보내기, 보낸 기록 넘기기, 초점 옮기기).
 		ScreenKeyboardEvents.allowKeyPress(screen).register((current, key, scancode, modifiers) -> current.getFocused() != bar || !blocked(key));
-		// 검색칸 위의 클릭은 그 아래의 채팅 줄(링크 등)보다 검색칸이 먼저 받는다.
+		// 검색칸 위의 클릭은 그 아래의 채팅 줄(링크 등)과 입력칸보다 검색칸이 먼저 받는다.
+		// 명령어 자동 완성 목록이 떠 있으면 바닐라에 맡긴다. 바닐라는 클릭을 자동 완성 목록(검색칸보다 위에 그려진다)에 가장 먼저 주고,
+		// 목록 밖의 클릭은 위젯 목록을 거쳐 검색칸에 준다 (검색칸이 가린 채팅 줄은 ChatScreenMixin 이 클릭을 받지 않게 한다).
 		ScreenMouseEvents.allowMouseClick(screen).register((current, mouseX, mouseY, button) -> {
-			if (!bar.isMouseOver(mouseX, mouseY)) {
+			if (!bar.isMouseOver(mouseX, mouseY) || ((ChatScreenAccessor) screen).cafeteria$commandSuggestions().isVisible()) {
 				return true;
 			}
 
@@ -232,7 +260,22 @@ public class ChatSearchModule extends Module {
 			}
 		});
 		// 채팅을 닫으면 검색을 지우고 채팅창을 원래대로.
-		ScreenEvents.remove(screen).register(current -> setQuery(chat, ""));
+		ScreenEvents.remove(screen).register(current -> {
+			attachedBar = null;
+			setQuery(chat, "");
+			// 바닐라는 채팅을 닫을 때(removed) 스크롤을 맨 아래로 돌리는데, 검색을 풀면서 검색 전의 스크롤 자리로 되돌렸으므로 다시 맨 아래로.
+			chat.resetChatScroll();
+		});
+	}
+
+	/** 채팅 화면을 (다시) 만들기 직전. 창 크기가 바뀌어 다시 만드는 것이면 검색칸에 초점이 있었는지 적어 둔다 (바닐라는 다시 만들 때 초점을 채팅 입력칸에 준다). */
+	public void beforeInit(Screen screen) {
+		keepFocus = attachedBar != null && screen.getFocused() == attachedBar;
+	}
+
+	/** 화면 좌표 (mouseX, mouseY) 가 열린 채팅의 검색칸 위인지. 검색칸이 가린 채팅 줄은 클릭과 마우스 올림 툴팁을 받지 않는다 (ChatScreenMixin). */
+	public boolean covers(double mouseX, double mouseY) {
+		return attachedBar != null && attachedBar.isMouseOver(mouseX, mouseY);
 	}
 
 	private static boolean blocked(int key) {
@@ -316,13 +359,15 @@ public class ChatSearchModule extends Module {
 	/**
 	 * 메시지 본문에서 검색어와 맞는 부분만 노란색 밑줄로 바꾼 복사본. 받은 시각·서명·태그와 글자의 클릭·마우스 올림 동작은 그대로 둔다.
 	 * 시간을 붙인 메시지는 시간을 그대로 두고 다시 묶는다 (그래야 줄바꿈 들여쓰기와 채팅 복사가 그대로 동작한다).
+	 * 맞는 자리는 기록할 때의 글자가 아니라 지금 보이는 글자에서 다시 찾는다 (번역 글자는 언어를 바꾸면 달라진다).
 	 */
-	private GuiMessage highlight(Entry entry) {
-		GuiMessage message = entry.message();
+	private GuiMessage highlight(GuiMessage message) {
 		Component[] parts = ChatTimeModule.split(message.content());
-		BitSet marked = new BitSet(entry.text().length());
+		Component shownBody = parts != null ? parts[1] : message.content();
+		String text = fold(visible(shownBody));
+		BitSet marked = new BitSet(text.length());
 
-		for (int at = entry.text().indexOf(folded); at >= 0; at = entry.text().indexOf(folded, at + 1)) {
+		for (int at = text.indexOf(folded); at >= 0; at = text.indexOf(folded, at + 1)) {
 			marked.set(at, at + folded.length());
 		}
 
@@ -331,8 +376,8 @@ public class ChatSearchModule extends Module {
 		Style[] runStyle = {null};
 		int[] offset = {0};
 		// 글자마다 실제로 보이는 모양(색 코드까지 적용한 스타일)을 받아서, 모양이 같은 글자끼리 한 조각으로 다시 만든다.
-		// offset 은 그 글자가 검색용 글자(entry.text)에서 시작하는 자리다. 검색용 글자를 만들 때와 같은 순서·같은 소문자 변환으로 센다.
-		StringDecomposer.iterateFormatted(parts != null ? parts[1] : message.content(), Style.EMPTY, (index, style, codePoint) -> {
+		// offset 은 그 글자가 찾은 글자(text)에서 시작하는 자리다. text 를 만들 때와 같은 순서·같은 소문자 변환으로 센다.
+		StringDecomposer.iterateFormatted(shownBody, Style.EMPTY, (index, style, codePoint) -> {
 			Style shown = marked.get(offset[0]) ? style.withColor(HIGHLIGHT).withUnderlined(true) : style;
 			offset[0] += Character.charCount(Character.toLowerCase(codePoint));
 
@@ -357,8 +402,13 @@ public class ChatSearchModule extends Module {
 	/** 화면에 보이는 본문 글자: 채팅 시간은 빼고, 색 코드(§)는 적용해서 보이는 글자만. */
 	private static String visibleBody(Component content) {
 		Component[] parts = ChatTimeModule.split(content);
+		return visible(parts != null ? parts[1] : content);
+	}
+
+	/** 화면에 보이는 글자: 색 코드(§)는 적용해서 보이는 글자만. */
+	private static String visible(Component content) {
 		StringBuilder text = new StringBuilder();
-		StringDecomposer.iterateFormatted(parts != null ? parts[1] : content, Style.EMPTY, (index, style, codePoint) -> {
+		StringDecomposer.iterateFormatted(content, Style.EMPTY, (index, style, codePoint) -> {
 			text.appendCodePoint(codePoint);
 			return true;
 		});
