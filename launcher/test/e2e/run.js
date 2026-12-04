@@ -376,7 +376,7 @@ async function main() {
       assert.equal(refused.error.code, 'FORBIDDEN', call);
     }
     await shot('patchnotes-window');
-    await closePageWindow(patchnotesWindow, () => patchnotesWindow.locator('.page-close').click());
+    await closePageWindow(patchnotesWindow, () => patchnotesWindow.locator('.page:not([hidden]) .page-close').click());
     await page.locator('#footer-pill [data-page="patchnotes"][aria-pressed="false"]').waitFor({ timeout: 5000 });
 
     // 알약: 세 칸이 한 덩어리(같은 부모, 둥근 테두리, 칸 사이 1px 세로선)이고 버전 아래에 있다.
@@ -432,7 +432,7 @@ async function main() {
       ['true', 'true', 'false'],
     );
     await closePageWindow(notesAgain, () => notesAgain.keyboard.press('Escape'));
-    await closePageWindow(shotsAgain, () => shotsAgain.locator('.page-close').click());
+    await closePageWindow(shotsAgain, () => shotsAgain.locator('.page:not([hidden]) .page-close').click());
     assert.equal(await windowCount(), 1);
 
     // 계정 줄은 사이드바 아래쪽, 버전 바로 위에 있다. 바로 실행 방식이거나 로그인했을 때만 보이므로 이 검사에서는 잠깐 꺼내서 위치를 잰다.
@@ -565,7 +565,7 @@ async function main() {
 
     fs.rmSync(screenshotsDir, { recursive: true });
 
-    await closePageWindow(shotsWindow, () => shotsWindow.locator('.page-close').click());
+    await closePageWindow(shotsWindow, () => shotsWindow.locator('.page:not([hidden]) .page-close').click());
 
     // ── 모드 찾기: Modrinth 인기순 → 검색 → 설치 ──
     await nav('browse');
@@ -1121,7 +1121,7 @@ async function main() {
     await toastGone();
     // 가져오기는 누르는 즉시 끝난다. 바꾼 설정이 없으므로 닫아도 settings.json 은 그대로다.
     const settingsBeforeClose = fs.readFileSync(settingsFile, 'utf8');
-    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page-close').click());
+    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page:not([hidden]) .page-close').click());
     assert.equal(fs.readFileSync(settingsFile, 'utf8'), settingsBeforeClose);
 
     // ── CurseForge: 키가 없으면 안내 후 설정 창의 CurseForge 칸으로 ──
@@ -1252,7 +1252,7 @@ async function main() {
     await settingsWindow.locator('#setting-mod-update-check').uncheck();
     await settingsWindow.waitForTimeout(300);
     assert.equal(readJson(settingsFile).autoUpdate, true, '닫기 전에는 저장하지 않는다');
-    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page-close').click());
+    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page:not([hidden]) .page-close').click());
     saved = readJson(settingsFile);
     assert.equal(saved.autoUpdate, false);
     assert.equal(saved.modUpdateCheck, false);
@@ -1275,7 +1275,7 @@ async function main() {
     const settingsBackup = fs.readFileSync(settingsFile);
     fs.rmSync(settingsFile);
     fs.mkdirSync(settingsFile);
-    await settingsWindow.locator('.page-close').click();
+    await settingsWindow.locator('.page:not([hidden]) .page-close').click();
     await waitForText('.toast.error', '설정을 저장하지 못했습니다');
     assert.equal(settingsWindow.isClosed(), false, '저장하지 못하면 창이 그대로 있다');
     assert.equal((await mainSettings()).memoryGb, 8, '파일에 쓰지 못하면 메인 프로세스도 저장 전 값을 그대로 들고 있다');
@@ -1285,14 +1285,14 @@ async function main() {
     await settingsWindow.locator('#settings-revert').click();
     await waitForText('#setting-memory-value', '8 GB');
     assert.equal(await settingsWindow.locator('#settings-dirty').isHidden(), true);
-    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page-close').click());
+    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page:not([hidden]) .page-close').click());
     assert.equal((await mainSettings()).memoryGb, 8);
     await toastGone();
     await toastGone();
     // 다시 바꾸고 저장하지 못한 뒤, 파일을 되살리고 저장하면 초안의 값이 메인 프로세스와 파일에 들어간다.
     settingsWindow = await openPage('settings');
     await setSlider('#setting-memory', '6');
-    await settingsWindow.locator('.page-close').click();
+    await settingsWindow.locator('.page:not([hidden]) .page-close').click();
     // 파일을 되살리기 전에 이 저장이 끝났는지(실패했는지) 확인한다. 저장은 누르는 순간 시작된다.
     await settingsWindow.waitForFunction(() => state.settingsPage.saving === null);
     await waitForText('.toast.error', '설정을 저장하지 못했습니다');
@@ -1640,7 +1640,7 @@ async function main() {
     assert.equal(await settingsWindow.locator('#setting-mod-update-check').isChecked(), true);
     await settingsWindow.waitForTimeout(300);
     assert.equal(readJson(settingsFile).memoryGb, 6, '기본값을 눌러도 저장하기 전에는 그대로다');
-    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page-close').click());
+    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page:not([hidden]) .page-close').click());
     saved = readJson(settingsFile);
     assert.equal(saved.memoryGb, 4);
     assert.equal(saved.jvmArgs, '');
