@@ -317,6 +317,63 @@ test('지금 스킨이 이미 라이브러리 항목이면 이전 스킨을 또 
   assert.equal(state.library.some((entry) => entry.name === '이전 스킨'), false);
 });
 
+test('지금 스킨과 같은 그림이 라이브러리에 있으면 이전 스킨을 또 만들지 않는다 (런처 밖에서 예전 스킨으로 되돌린 뒤)', async (t) => {
+  const current = { url: 'http://textures.minecraft.net/texture/skinA' };
+  const { service, fetch } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: () => ({ json: profile({ skinUrl: current.url }) }),
+      [SKINS_URL]: () => {
+        current.url = 'http://textures.minecraft.net/texture/skinB';
+        return { json: profile({ skinUrl: current.url }) };
+      },
+    }),
+  );
+  const other = (await addLibrarySkin(service, '다른 것', 'classic', png(64, 64, 10))).library[0].id;
+  // 처음 적용: 라이브러리에 없는 지금 스킨(skinA)을 이전 스킨으로 보관한다.
+  let state = await service.applySkin({ skin: other, variant: 'classic', cape: null });
+  assert.equal(state.library.filter((entry) => entry.name === '이전 스킨').length, 1);
+
+  // 런처 밖에서 skinA 로 되돌렸다. 보관해 둔 항목은 다른 스킨을 올릴 때 주소 기록을 잃었지만 그림은 같다.
+  current.url = 'http://textures.minecraft.net/texture/skinA';
+  state = await service.applySkin({ skin: other, variant: 'classic', cape: null });
+  assert.equal(fetch.calls.filter((call) => call.method === 'POST').length, 2);
+  assert.equal(state.library.filter((entry) => entry.name === '이전 스킨').length, 1, '같은 그림을 두 번 보관하지 않는다');
+  assert.equal(state.library.length, 2);
+});
+
+test('같은 그림의 항목을 보관 대신 쓴다: 라이브러리가 가득 차도 바꾸고, 올리지 못하면 그 항목이 지금 스킨으로 보인다', async (t) => {
+  const upload = { status: 200 };
+  const { service, fetch } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: { json: profile() },
+      [SKINS_URL]: () => (upload.status === 200 ? { json: profile({ skinUrl: 'http://textures.minecraft.net/texture/skinB' }) } : { status: upload.status, json: {} }),
+    }),
+  );
+  // 지금 스킨(skinA)과 같은 그림을 등록해 둔다. 주소 기록은 없다.
+  let state = await addLibrarySkin(service, '지금 것', 'classic', SKIN_A);
+  const same = state.library[0].id;
+
+  for (let i = 1; i < 60; i += 1) {
+    state = await addLibrarySkin(service, `s${i}`, 'classic', png(64, 64, 10));
+  }
+
+  const target = state.library.find((entry) => entry.name === 's1').id;
+  upload.status = 500;
+  await assert.rejects(service.applySkin({ skin: target, variant: 'classic', cape: null }), { code: 'SKIN_FAILED' });
+  state = await service.cachedState();
+  assert.equal(state.library.length, 60, '가득 차 있어도 SKIN_LIBRARY_FULL 로 막지 않고, 새로 보관하지도 않는다');
+  assert.equal(state.library.find((entry) => entry.id === same).current, true, '올리지 못했으니 계정의 스킨은 그대로 같은 그림의 항목이다');
+
+  upload.status = 200;
+  state = await service.applySkin({ skin: target, variant: 'classic', cape: null });
+  assert.equal(fetch.calls.filter((call) => call.method === 'POST').length, 2);
+  assert.equal(state.library.length, 60);
+  assert.equal(state.library.some((entry) => entry.name === '이전 스킨'), false);
+  assert.equal(state.library.find((entry) => entry.id === target).current, true);
+});
+
 test("'current' + 모델만 바뀌면 지금 텍스처를 그 모델로 다시 올린다", async (t) => {
   let uploadedBody;
   const { service, fetch } = make(
@@ -382,6 +439,9 @@ test('망토: 바뀐 것만 PUT 으로 켜고 DELETE 로 끈다', async (t) => {
 test('오류 번호를 코드로 옮기고 어떤 오류에도 토큰이 들어가지 않는다', async (t) => {
   const cases = [
     [401, 'SKIN_AUTH', { error: 'Unauthorized' }],
+    [403, 'SKIN_FORBIDDEN', { error: 'Forbidden' }],
+    // 프로필을 받을 때가 아닌 404 는 보통의 실패다 (Java Edition 프로필이 없다는 안내는 프로필을 받을 때만).
+    [404, 'SKIN_FAILED', {}],
     [429, 'SKIN_RATE_LIMITED', {}],
     [400, 'SKIN_REJECTED', { errorMessage: `Invalid skin ${TOKEN}` }],
     [500, 'SKIN_FAILED', {}],
@@ -402,6 +462,23 @@ test('오류 번호를 코드로 옮기고 어떤 오류에도 토큰이 들어�
 
   const { service } = make(t, { [PROFILE_URL]: { status: 429, json: {} } });
   assert.equal((await service.getSkins()).profileError.code, 'SKIN_RATE_LIMITED');
+});
+
+test('403 은 다시 로그인하라고 하지 않고 거절됐다고 알린다. 프로필을 받을 때의 404 는 Java Edition 프로필이 없다는 뜻이다', async (t) => {
+  {
+    const { service } = make(t, { [PROFILE_URL]: { status: 403, json: {} } });
+    const { profileError } = await service.getSkins();
+    assert.equal(profileError.code, 'SKIN_FORBIDDEN');
+    assert.match(profileError.message, /HTTP 403/);
+    assert.doesNotMatch(profileError.message, /로그인/, '다시 로그인해도 달라지지 않으므로 그렇게 안내하지 않는다');
+  }
+
+  {
+    const { service } = make(t, { [PROFILE_URL]: { status: 404, json: {} } });
+    const { profileError } = await service.getSkins();
+    assert.equal(profileError.code, 'SKIN_NO_PROFILE');
+    assert.match(profileError.message, /이 계정에는 Minecraft: Java Edition 프로필이 없습니다/);
+  }
 });
 
 test('네트워크 오류에도 토큰이 들어가지 않는다', async (t) => {

@@ -33,8 +33,12 @@ const state = {
   /**
    * 설정 페이지: saved 는 마지막으로 저장된 값(메인 프로세스가 들고 있는 값), draft 는 화면에서 고치는 초안.
    * curseforgeClear 는 "키 지우기"를 눌러 둔 것, saving 은 저장하는 중이면 그 작업.
+   * reportedDirty 는 저장하지 않은 변경 사항이 있는지 메인에 마지막으로 알린 값이다 (바뀔 때만 알린다).
    */
-  settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null },
+  settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null, reportedDirty: false },
+  /** 런처를 닫는 중이면 그 작업 (설정을 저장한 뒤에 닫는다). closeApproved 는 닫기로 정해져서 beforeunload 가 다시 막지 않는다는 뜻이다. */
+  closing: null,
+  closeApproved: false,
   /** 버전별 패치노트 (최신이 맨 앞). 받지 못했으면 null */
   patchNotes: null,
   /**
@@ -264,6 +268,11 @@ async function runUpdateAction() {
 
   try {
     if (update.status === 'ready') {
+      // 런처가 꺼졌다가 다시 켜진다. 열린 페이지를 먼저 닫는다 (설정은 저장한 뒤에). 저장하지 못하면 페이지를 두고 설치하지 않는다.
+      if (!(await closePage())) {
+        return;
+      }
+
       await unwrap(api.installUpdate());
     } else if (update.status === 'available') {
       await unwrap(api.openExternal(releasesUrl));
@@ -338,7 +347,9 @@ function sourceCard(source) {
   }
 
   const overwrite = el('input', { attrs: { type: 'checkbox' } });
-  const button = el('button', { className: 'button primary', text: '가져오기', attrs: { type: 'button' } });
+  // 저장된 게임 폴더로 복사한다. 새로 고른 게임 폴더를 저장하기 전에는 막는다 (renderSavedValueLock).
+  const button = el('button', { className: 'button primary', text: '가져오기', attrs: { type: 'button', 'data-needs-saved': 'gameDir' } });
+  renderSavedValueLock(button);
   button.addEventListener('click', async () => {
     const itemIds = [...checkboxes].filter(([, checkbox]) => checkbox.checked).map(([id]) => id);
 
@@ -347,7 +358,7 @@ function sourceCard(source) {
       return;
     }
 
-    button.disabled = true;
+    setButtonBusy(button, true);
     button.textContent = '복사 중...';
 
     try {
@@ -357,7 +368,7 @@ function sourceCard(source) {
     } catch (error) {
       showError(error);
     } finally {
-      button.disabled = false;
+      setButtonBusy(button, false);
       button.textContent = '가져오기';
     }
   });
@@ -1477,6 +1488,25 @@ function closePage() {
   return state.pageClosing;
 }
 
+/**
+ * 런처를 닫는다 (제목 줄의 X, 그리고 X 를 거치지 않은 닫기). 열린 페이지를 먼저 닫고(설정은 저장한 뒤에), 저장하지 못했으면
+ * 저장하지 않고 닫을지 묻는다. 닫기로 정하면 closeApproved 를 켜서 beforeunload 가 다시 막지 않게 한다.
+ */
+function closeLauncher() {
+  if (!state.closing) {
+    state.closing = (async () => {
+      if ((await closePage()) || window.confirm('설정을 저장하지 못했습니다.\n저장하지 않고 런처를 닫을까요?')) {
+        state.closeApproved = true;
+        api.close();
+      }
+    })().finally(() => {
+      state.closing = null;
+    });
+  }
+
+  return state.closing;
+}
+
 async function closePageNow() {
   const name = state.page;
 
@@ -1568,23 +1598,72 @@ function renderSettingsDraft() {
   $('#setting-mod-update-check').checked = draft.modUpdateCheck;
   // 게임 폴더가 비어 있으면 기본 위치다. 그때는 메인이 알려 준 지금 폴더를 보여 준다.
   $('#setting-game-dir').textContent = draft.gameDir || info.gameDir;
-  // "열기"는 저장된 폴더를 연다. 새로 고른 폴더가 보이는 동안에는 다른 폴더가 열리지 않게 막아 둔다.
-  const gameDirUnsaved = draft.gameDir !== state.settingsPage.saved.gameDir;
-  $('#setting-open-game-dir').disabled = gameDirUnsaved;
-  $('#setting-open-game-dir').title = gameDirUnsaved ? '바꾼 게임 폴더는 저장한 뒤에 열 수 있습니다' : '';
   $('#setting-launcher-path').textContent = draft.launcherPath || '자동으로 찾기';
+
+  for (const button of document.querySelectorAll('#page-settings [data-needs-saved]')) {
+    renderSavedValueLock(button);
+  }
+
   renderCurseforgeState();
   renderSettingsDirty();
 }
 
+/**
+ * 누르는 즉시 메인이 저장된 설정으로 일하는 버튼(data-needs-saved 에 기대는 항목을 적어 둔다: 게임 폴더 열기, 설정 가져오기,
+ * 설정 공유, 설치 복구, 로그 폴더)을 막아야 하는 까닭. 그 항목을 바꾼 채 저장하지 않았으면 화면에 보이는 새 값이 아니라
+ * 예전 값으로 일하게 되므로(새 폴더를 골라 두고 가져오면 예전 폴더에 복사된다) 막는다. 막을 까닭이 없으면 ''.
+ */
+function unsavedReason(button) {
+  const { saved, draft } = state.settingsPage;
+  const needs = button.dataset.needsSaved.split(' ');
+  // 메인의 launchMode() 처럼, 바로 실행을 지원하지 않으면 저장된 값과 상관없이 공식 런처로 실행한다.
+  const mode = (value) => (state.info.launch.directSupported && value === 'direct' ? 'direct' : 'official');
+
+  if (needs.includes('gameDir') && draft.gameDir !== saved.gameDir) {
+    return '바꾼 게임 폴더는 저장한 뒤에 쓸 수 있습니다';
+  }
+
+  if (needs.includes('launchMode') && mode(draft.launchMode) !== mode(saved.launchMode)) {
+    return '바꾼 실행 방식은 저장한 뒤에 쓸 수 있습니다';
+  }
+
+  return '';
+}
+
+/** 저장된 설정에 기대는 버튼을 막거나 푼다. 자기 일을 하는 중(data-busy)이어도 막아 둔다. */
+function renderSavedValueLock(button) {
+  const reason = unsavedReason(button);
+  button.disabled = button.hasAttribute('data-busy') || reason !== '';
+  button.title = reason;
+}
+
+/** 버튼이 자기 일을 하는 동안 막고, 끝나면 푼다 (저장하지 않은 설정에 기대면 끝나도 막아 둔다). */
+function setButtonBusy(button, busy) {
+  button.toggleAttribute('data-busy', busy);
+  renderSavedValueLock(button);
+}
+
 const settingsChanged = () => SETTING_KEYS.some((name) => state.settingsPage.draft[name] !== state.settingsPage.saved[name]);
 const curseforgePending = () => $('#curseforge-key').value.trim() !== '' || state.settingsPage.curseforgeClear;
+/** 설정 페이지에 저장하지 않은 변경 사항이 있거나 저장하는 중인지. 그동안은 런처를 닫거나 다시 시작할 때 먼저 저장해야 한다. */
+const settingsPageUnsaved = () => state.page === 'settings' && (settingsChanged() || curseforgePending() || Boolean(state.settingsPage.saving));
 
 /** 아래 줄의 "저장하지 않은 변경 사항"과 되돌리기 버튼. 저장하지 못한 변경 사항도 초안에 남아 있으므로 여기에 보인다. */
 function renderSettingsDirty() {
   const dirty = settingsChanged() || curseforgePending();
   $('#settings-dirty').hidden = !dirty;
   $('#settings-revert').disabled = !dirty || Boolean(state.settingsPage.saving);
+  reportSettingsDirty();
+}
+
+/** 저장하지 않은 변경 사항이 생기거나 없어지면 메인에 알린다. 있는 동안 메인은 업데이트를 설치하려고 스스로 다시 시작하지 않는다. */
+function reportSettingsDirty() {
+  const dirty = settingsPageUnsaved();
+
+  if (dirty !== state.settingsPage.reportedDirty) {
+    state.settingsPage.reportedDirty = dirty;
+    api.setSettingsDirty(dirty);
+  }
 }
 
 /** CurseForge 키 상태: 저장된 키가 있는지, 입력칸에 새 키를 썼는지, 지우기로 표시해 뒀는지 */
@@ -2264,10 +2343,14 @@ function bindSkinAddEvents() {
 
 function bindEvents() {
   $('#window-minimize').addEventListener('click', () => api.minimize());
-  // 열린 페이지를 먼저 닫는다 (설정은 저장한 뒤에). 저장하지 못했으면 저장하지 않고 닫을지 묻는다.
-  $('#window-close').addEventListener('click', async () => {
-    if ((await closePage()) || window.confirm('설정을 저장하지 못했습니다.\n저장하지 않고 런처를 닫을까요?')) {
-      api.close();
+  $('#window-close').addEventListener('click', () => closeLauncher());
+  // 제목 줄의 X 를 거치지 않고 창을 닫을 때(Alt+F4, 작업 표시줄의 창 닫기)도 저장하지 않은 설정을 잃지 않게 한다.
+  // 닫기를 멈추고(Electron 은 묻지 않고 그대로 멈춘다) X 와 같은 길로 다시 닫는다. 닫기로 정한 뒤에는 막지 않는다.
+  window.addEventListener('beforeunload', (event) => {
+    if (!state.closeApproved && settingsPageUnsaved()) {
+      event.preventDefault();
+      event.returnValue = false;
+      setTimeout(() => closeLauncher());
     }
   });
 
@@ -2520,7 +2603,7 @@ function bindEvents() {
   const clientSettingsButtons = [$('#client-settings-export'), $('#client-settings-import')];
   const shareClientSettings = async (call, successMessage) => {
     for (const button of clientSettingsButtons) {
-      button.disabled = true;
+      setButtonBusy(button, true);
     }
 
     try {
@@ -2534,7 +2617,7 @@ function bindEvents() {
       showError(error);
     } finally {
       for (const button of clientSettingsButtons) {
-        button.disabled = false;
+        setButtonBusy(button, false);
       }
     }
   };
@@ -2548,7 +2631,7 @@ function bindEvents() {
 
   $('#setting-repair').addEventListener('click', async (event) => {
     const button = event.currentTarget;
-    button.disabled = true;
+    setButtonBusy(button, true);
     button.textContent = '복구 중...';
     state.repairing = true;
 
@@ -2559,7 +2642,7 @@ function bindEvents() {
       showError(error);
     } finally {
       state.repairing = false;
-      button.disabled = false;
+      setButtonBusy(button, false);
       button.textContent = '복구';
       refreshState().catch(showError);
     }

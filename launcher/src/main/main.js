@@ -27,6 +27,7 @@ const { loadPatchNotes } = require('./patch-notes');
 const screenshots = require('./screenshots');
 const { SkinService } = require('./skins');
 const { SettingsStore } = require('./settings');
+const { createUnsavedSettings } = require('./unsaved-settings');
 const { UpdateManager, createAttemptStore } = require('./updater');
 const curseforge = require('./sources/curseforge');
 const modrinth = require('./sources/modrinth');
@@ -89,6 +90,15 @@ let modUpdateCheck = null;
  * 자동 업데이트 설정이 바뀌었는지 볼 수 있게 받아 둔 런처 업데이트를 다시 판단한다. updates 는 앱이 준비된 뒤에 만들어진다.
  */
 const inFlight = createInFlight(() => {
+  if (updates) {
+    updates.reconsider();
+  }
+});
+/**
+ * 화면의 설정 페이지에 저장하지 않은 변경 사항이 있는지 (화면이 settings:dirty 로 알려 준다). 있는 동안은 런처가 업데이트를 설치하려고
+ * 스스로 다시 시작하지 않는다 (createUpdateManager 의 isBusy). 값이 바뀌면(저장, 되돌리기, 화면을 다시 읽음) 받아 둔 업데이트를 다시 판단한다.
+ */
+const unsavedSettings = createUnsavedSettings(() => {
   if (updates) {
     updates.reconsider();
   }
@@ -183,7 +193,8 @@ const profileImport = profileFlow.createProfileImport({
  * 자동 업데이트 관리자를 만든다. 설치 파일로 설치한 Windows 런처에서만 스스로 설치까지 하고,
  * 압축본으로 실행 중이면 새 버전이 있다는 것만 알려 준다.
  * 다 받은 업데이트는 자동 업데이트가 켜져 있고 런처가 하는 일이 없을 때(처리 중인 요청, 플레이 준비, 로그인, 켜져 있는 게임,
- * 가져오기 창에서 요약을 보고 있는 프로필이 없고 이번 실행에서 공식 런처를 띄운 적도 없을 때) 스스로 다시 시작해서 설치한다.
+ * 가져오기 창에서 요약을 보고 있는 프로필, 설정 페이지의 저장하지 않은 변경 사항이 없고 이번 실행에서 공식 런처를 띄운 적도 없을 때)
+ * 스스로 다시 시작해서 설치한다.
  */
 function createUpdateManager() {
   const supported = app.isPackaged && process.platform === 'win32';
@@ -199,7 +210,8 @@ function createUpdateManager() {
       : '설치 파일로 설치한 Windows 런처에서만 자동 업데이트를 지원합니다.',
     onChange: (state) => send('update', state),
     autoInstall: () => settings.get('autoUpdate'),
-    isBusy: () => inFlight.active() > 0 || playing || loggingIn || game !== null || officialLaunched || profileImport.isPending(),
+    isBusy: () =>
+      inFlight.active() > 0 || playing || loggingIn || game !== null || officialLaunched || profileImport.isPending() || unsavedSettings.active(),
     attempts: createAttemptStore(path.join(app.getPath('userData'), 'update-state.json')),
     log: (message, code) => console.error('[update]', message, code),
   });
@@ -320,6 +332,9 @@ function createWindow() {
   window.on('closed', () => {
     window = null;
   });
+  // 화면을 다시 읽거나 화면 프로세스가 죽으면 설정 페이지의 초안도 없어진다. 업데이트를 계속 막지 않게 지운다.
+  window.webContents.on('did-finish-load', () => unsavedSettings.set(false));
+  window.webContents.on('render-process-gone', () => unsavedSettings.set(false));
   window.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
@@ -851,6 +866,12 @@ function registerHandlers() {
     return view;
   });
   handle('settings:defaults', () => settings.defaultsView());
+  // 설정 페이지에 저장하지 않은 변경 사항이 생기거나 없어질 때 화면이 알려 준다. 답할 것이 없어서 handle 이 아니라 on 으로 받는다.
+  ipcMain.on('settings:dirty', (event, dirty) => {
+    if (window && event.sender === window.webContents) {
+      unsavedSettings.set(dirty);
+    }
+  });
 
   // 고르기만 하고 저장하지 않는다. 저장은 화면의 저장 버튼(settings:update)이 한다.
   handle('settings:chooseJava', async () => {

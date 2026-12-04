@@ -78,15 +78,25 @@ function loginRequired() {
 
 /**
  * Mojang 응답 상태를 오류로 옮긴다. 메시지와 details 에는 토큰을 넣지 않는다 (Mojang 이 돌려준 글에서도 지운다).
+ * @param {boolean} fetchingProfile 프로필을 받는 요청(GET)이었는지. 그때의 404 는 계정에 Java Edition 프로필이 없다는 뜻이다
  * @returns {LauncherError | null} 성공(2xx)이면 null
  */
-function statusError(status, body, token) {
+function statusError(status, body, token, fetchingProfile) {
   if (status >= 200 && status < 300) {
     return null;
   }
 
-  if (status === 401 || status === 403) {
+  if (status === 401) {
     return new LauncherError('SKIN_AUTH', '로그인이 만료되었습니다. 다시 로그인한 뒤 시도해 주세요.', { status });
+  }
+
+  // 로그인은 받아들였지만 이 요청을 허락하지 않았다. 다시 로그인해도 달라지지 않으므로 그렇게 안내하지 않는다.
+  if (status === 403) {
+    return new LauncherError('SKIN_FORBIDDEN', `Mojang 서버가 요청을 거절했습니다 (HTTP ${status}).`, { status });
+  }
+
+  if (status === 404 && fetchingProfile) {
+    return new LauncherError('SKIN_NO_PROFILE', '이 계정에는 Minecraft: Java Edition 프로필이 없습니다.', { status });
   }
 
   if (status === 429) {
@@ -352,6 +362,19 @@ class SkinService {
     return cached ? cached.texture : null;
   }
 
+  /** 라이브러리에서 그림 파일의 내용이 buffer 와 바이트까지 같은 항목. 없으면 null. 읽을 수 없는 파일은 건너뛴다. */
+  async findSameImage(library, buffer) {
+    for (const entry of library) {
+      const file = await fsp.readFile(path.join(this.dir, `${entry.id}.png`)).catch(() => null);
+
+      if (file && file.equals(buffer)) {
+        return entry;
+      }
+    }
+
+    return null;
+  }
+
   /**
    * 스킨을 적용한다. skin 이 'current' 면 지금 스킨의 모델만 바꾸고, 라이브러리 id 면 그 스킨을 올린다.
    * 지금 상태와 같은 부분은 서버를 부르지 않는다.
@@ -416,16 +439,23 @@ class SkinService {
             throw new LauncherError('SKIN_FAILED', '지금 스킨 이미지를 받지 못해 보관할 수 없어서 바꾸지 않았습니다. 잠시 뒤에 다시 시도해 주세요.');
           }
 
-          if (library.length >= MAX_LIBRARY) {
+          // 같은 그림이 이미 라이브러리에 있으면(보관해 둔 뒤 다른 스킨을 올려 주소 기록을 잃은 항목 등) 새로 보관하지 않고 그 항목을 쓴다.
+          const same = await this.findSameImage(library, cached.buffer);
+
+          if (!same && library.length >= MAX_LIBRARY) {
             throw new LauncherError('SKIN_LIBRARY_FULL', `지금 스킨을 보관할 자리가 없습니다. 등록한 스킨을 하나 지운 뒤 다시 시도해 주세요 (최대 ${MAX_LIBRARY}개).`);
           }
 
-          backup = { variant: current.variant, buffer: cached.buffer, url: current.url };
+          backup = { variant: current.variant, buffer: cached.buffer, url: current.url, entry: same };
         }
       }
     }
 
-    if (backup) {
+    if (backup && backup.entry) {
+      // 새로 보관한 항목처럼, 올리지 못하고 끝나면 이 항목이 지금 스킨으로 보이게 한다.
+      backup.entry.appliedUrl = backup.url;
+      await this.saveLibrary();
+    } else if (backup) {
       await this.insertEntry(PREVIOUS_NAME, backup.variant, backup.buffer, backup.url);
     }
 
@@ -489,7 +519,7 @@ class SkinService {
 
     const response = await http.sendBytes(url, { method, headers, body: payload, maxBytes: 1024 * 1024 });
     const parsed = response.buffer ? parseJson(response.buffer) : null;
-    const failure = statusError(response.status, parsed, token);
+    const failure = statusError(response.status, parsed, token, method === 'GET');
 
     if (failure) {
       throw failure;

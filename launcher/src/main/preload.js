@@ -77,6 +77,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   updateSettings: (partial) => invoke('settings:update', partial),
   /** 기본값의 화면용 사본. 게임 폴더와 CurseForge 키 유무는 지금 값이다. */
   getSettingsDefaults: () => invoke('settings:defaults'),
+  /** 설정 페이지에 저장하지 않은 변경 사항이 있는지(true/false) 바뀔 때마다 알린다. 있는 동안은 런처가 업데이트하려고 스스로 다시 시작하지 않는다. */
+  setSettingsDirty: (dirty) => ipcRenderer.send('settings:dirty', dirty === true),
   /** 아래 세 개는 고른 경로(취소하면 null)만 돌려주고 저장하지 않는다. */
   chooseJava: () => invoke('settings:chooseJava'),
   setCurseforgeKey: (key) => invoke('settings:setCurseforgeKey', key),

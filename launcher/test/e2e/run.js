@@ -170,8 +170,14 @@ async function main() {
   });
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
   // 화면의 물음(window.confirm)에는 기본으로 "확인"한다. dismissNextDialog 를 켜 두면 다음 한 번만 "취소"한다.
+  // 닫기를 멈추는 beforeunload 도 Playwright 에 물음으로 온다. 실제 런처(Electron 은 묻지 않고 멈춘다)처럼 머무르기로 답하고,
+  // Electron 이 이미 답해서 Playwright 가 답할 물음이 없다는 오류가 나면 넘긴다. dismissNextDialog 는 쓰지 않는다.
   let dismissNextDialog = false;
   page.on('dialog', (dialog) => {
+    if (dialog.type() === 'beforeunload') {
+      return dialog.dismiss().catch(() => {});
+    }
+
     if (dismissNextDialog) {
       dismissNextDialog = false;
       return dialog.dismiss();
@@ -1091,6 +1097,17 @@ async function main() {
     await page.locator('#setting-choose-game-dir').click();
     await waitForText('#setting-game-dir', otherGameDir);
     assert.equal(await page.locator('#setting-open-game-dir').isDisabled(), true, '고른 게임 폴더를 저장하기 전에는 열기를 누를 수 없다 (저장된 폴더가 열리므로)');
+    // 저장된 게임 폴더로 바로 일하는 버튼도 모두 막힌다 (새 폴더를 골라 두고 가져오면 예전 폴더에 복사되므로). 저장된 값과 상관없는 버튼은 그대로다.
+    const savedGameDirButtons = ['#import-rescan', '#import-choose', '#import-sources .source .button.primary', '#client-settings-export', '#client-settings-import', '#setting-repair', '#setting-open-logs'];
+    await page.locator('#import-sources .source .button.primary').first().waitFor();
+
+    for (const selector of savedGameDirButtons) {
+      assert.equal(await page.locator(selector).first().isDisabled(), true, `${selector}: 고른 게임 폴더를 저장하기 전에는 누를 수 없다`);
+    }
+
+    assert.equal(await page.locator('#setting-repair').getAttribute('title'), '바꾼 게임 폴더는 저장한 뒤에 쓸 수 있습니다');
+    assert.equal(await page.locator('#setting-remove-profile').isDisabled(), false, '프로필 제거는 게임 폴더와 상관없다');
+    assert.equal(await page.locator('#setting-check-update').isDisabled(), false);
     assert.deepEqual(
       (await takeDialogCalls()).map((call) => call.title),
       ['Java 실행 파일 선택 (javaw.exe 또는 java)', '게임 폴더 선택 (모드와 설정이 저장될 곳)'],
@@ -1113,6 +1130,11 @@ async function main() {
     assert.notEqual(await text('#setting-game-dir'), otherGameDir);
     assert.equal(await page.locator('#curseforge-key').inputValue(), '');
     assert.equal(await page.locator('#setting-open-game-dir').isDisabled(), false);
+
+    for (const selector of savedGameDirButtons) {
+      assert.equal(await page.locator(selector).first().isDisabled(), false, `${selector}: 되돌리면 다시 누를 수 있다`);
+    }
+
     assert.equal(await page.locator('#settings-dirty').isHidden(), true);
     await answerDialogs({ open: null });
 
@@ -1187,6 +1209,16 @@ async function main() {
     // 파일을 되살리기 전에 이 저장이 끝났는지(실패했는지) 확인한다. 저장은 누르는 순간 시작된다.
     await page.waitForFunction(() => state.settingsPage.saving === null);
     await waitForText('.toast.error', '설정을 저장하지 못했습니다');
+    assert.equal(await settingsPage.isVisible(), true);
+    assert.equal((await mainSettings()).memoryGb, 8);
+    // 제목 줄의 X 를 거치지 않고 창을 닫아도(Alt+F4, 작업 표시줄) 저장하지 않은 설정을 그냥 버리지 않는다: 닫기를 멈추고 X 처럼 먼저 저장해 본다.
+    // 저장하지 못하면 저장하지 않고 닫을지 묻고, "취소"하면 런처와 페이지가 그대로 있다.
+    dismissNextDialog = true;
+    const discardAsked = page.waitForEvent('dialog', (dialog) => dialog.type() === 'confirm');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+    assert.match((await discardAsked).message(), /저장하지 않고 런처를 닫을까요/);
+    await page.waitForFunction(() => state.closing === null);
+    assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1, '"취소"하면 런처가 닫히지 않는다');
     assert.equal(await settingsPage.isVisible(), true);
     assert.equal((await mainSettings()).memoryGb, 8);
     fs.rmSync(settingsFile, { recursive: true });
