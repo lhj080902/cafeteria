@@ -8,6 +8,7 @@
 	"cafeteria.screen.hint": "스위치: 켜기/끄기 · 카드: 설정",
 	"cafeteria.screen.settings": "설정 ›",
 	"cafeteria.screen.reset": "기본값으로",
+	"cafeteria.screen.key": "키: %s",
 	"cafeteria.screen.search": "검색",
 	"cafeteria.screen.search_empty": "검색 결과가 없습니다",
 	"cafeteria.screen.reset_all": "전체 위치 초기화",

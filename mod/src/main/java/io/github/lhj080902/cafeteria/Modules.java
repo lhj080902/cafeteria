@@ -3,6 +3,7 @@ package io.github.lhj080902.cafeteria;
 import io.github.lhj080902.cafeteria.hud.ArmorHud;
 import io.github.lhj080902.cafeteria.hud.BossbarHud;
 import io.github.lhj080902.cafeteria.hud.ChatHud;
+import io.github.lhj080902.cafeteria.hud.ChatSearchHud;
 import io.github.lhj080902.cafeteria.hud.ClockHud;
 import io.github.lhj080902.cafeteria.hud.ComboHud;
 import io.github.lhj080902.cafeteria.hud.CoordinatesHud;
@@ -102,6 +103,11 @@ public final class Modules {
 	public static final ScoreboardHud SCOREBOARD = new ScoreboardHud();
 	public static final BossbarHud BOSSBAR = new BossbarHud();
 	public static final ChatHud CHAT = new ChatHud();
+	/**
+	 * 오른쪽 Shift 배치 화면에서 채팅 검색칸을 옮기는 자리 표시. 자리와 켜짐은 채팅 검색 모듈(CHAT_SEARCH)의 것이라서
+	 * 모듈 목록(ALL, HUD)과 설정 파일에는 넣지 않는다. 배치 화면(HudEditScreen)만 쓴다.
+	 */
+	public static final ChatSearchHud CHAT_SEARCH_BAR = new ChatSearchHud();
 
 	/** 설정 화면의 "기능" 묶음. */
 	public static final List<Module> FEATURES = List.of(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, CHAT_COPY, CHAT_SEARCH, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, BACKGROUND_SAVER, SERVER_LIST, SATURATION, FASTPACK);

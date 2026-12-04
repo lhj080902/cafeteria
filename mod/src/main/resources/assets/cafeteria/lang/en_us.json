@@ -8,6 +8,7 @@
 	"cafeteria.screen.hint": "Switch: on/off · Card: settings",
 	"cafeteria.screen.settings": "Settings ›",
 	"cafeteria.screen.reset": "Reset",
+	"cafeteria.screen.key": "Key: %s",
 	"cafeteria.screen.search": "Search",
 	"cafeteria.screen.search_empty": "No results",
 	"cafeteria.screen.reset_all": "Reset All Positions",

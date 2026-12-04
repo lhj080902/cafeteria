@@ -138,6 +138,8 @@ public class CafeteriaScreen extends Screen {
 		minecraft.setScreen(new ConfirmScreen(confirmed -> {
 			if (confirmed) {
 				Modules.HUD.forEach(HudElement::resetPosition);
+				// 채팅 검색칸도 배치 화면에서 옮기므로 함께 되돌린다.
+				Modules.CHAT_SEARCH_BAR.resetPosition();
 				ConfigManager.save();
 			}
 

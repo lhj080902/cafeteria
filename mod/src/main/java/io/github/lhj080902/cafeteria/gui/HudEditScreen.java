@@ -33,6 +33,8 @@ import java.util.Set;
  *       모든 요소를 한꺼번에 되돌리는 "전체 위치 초기화"는 실수로 누르지 않도록 [설정] 안(CafeteriaScreen)에 확인을 거쳐 둔다.</li>
  *   <li>옮길 수 없는 요소(채팅): 눌렀다 떼면 그것만 선택된다. 다른 요소와 함께 선택되지 않고, 박스 선택·Ctrl+A·Ctrl+클릭에 들어가지 않는다.
  *       그 위에서 끌면 빈 곳처럼 박스 선택이 된다.</li>
+ *   <li>채팅 검색칸: 채팅 검색이 켜져 있으면 채팅을 열었을 때의 자리에 나와서 다른 요소처럼 옮긴다. 크기는 바꿀 수 없고(손잡이·휠 없음),
+ *       Delete 로 끄지 않으며, 우클릭하면 채팅 검색 설정을 연다.</li>
  * </ul>
  */
 public class HudEditScreen extends Screen {
@@ -50,6 +52,8 @@ public class HudEditScreen extends Screen {
 	private static final int[][] CORNERS = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
 	/** 옮길 수 없는 요소는 왼쪽 아래가 고정이라 오른쪽 위 손잡이만 있다. */
 	private static final int[][] TOP_RIGHT_CORNER = {{1, -1}};
+	/** 크기를 바꿀 수 없는 요소(채팅 검색칸)에는 손잡이가 없다. */
+	private static final int[][] NO_CORNERS = {};
 
 	private final Screen parent;
 	private Button settingsButton;
@@ -265,7 +269,7 @@ public class HudEditScreen extends Screen {
 
 		if (shown.size() == 1) {
 			HudElement only = shown.iterator().next();
-			info = only.name().getString() + "  " + left + ", " + top + "  " + Math.round(only.scale.get() * 100.0) + "%";
+			info = only.name().getString() + "  " + left + ", " + top + (only.resizable() ? "  " + Math.round(only.scale.get() * 100.0) + "%" : "");
 		} else {
 			info = Component.translatable("cafeteria.hud_edit.selected_count", selection.size()).getString();
 		}
@@ -289,6 +293,11 @@ public class HudEditScreen extends Screen {
 					elements.add(element);
 				}
 			}
+		}
+
+		// 채팅 검색칸은 작은 요소라 맨 위에 둔다 (채팅 검색이 켜져 있을 때만).
+		if (Modules.CHAT_SEARCH_BAR.isEnabled()) {
+			elements.add(Modules.CHAT_SEARCH_BAR);
 		}
 
 		return elements;
@@ -332,6 +341,10 @@ public class HudEditScreen extends Screen {
 	}
 
 	private static int[][] corners(HudElement element) {
+		if (!element.resizable()) {
+			return NO_CORNERS;
+		}
+
 		return element.movable() ? CORNERS : TOP_RIGHT_CORNER;
 	}
 
@@ -424,7 +437,7 @@ public class HudEditScreen extends Screen {
 
 		if (button == 1 && element != null) {
 			selectOnly(element);
-			minecraft.setScreen(new ModuleSettingsScreen(this, element));
+			minecraft.setScreen(new ModuleSettingsScreen(this, element.settingsModule()));
 			return true;
 		}
 
@@ -689,7 +702,9 @@ public class HudEditScreen extends Screen {
 		}
 
 		for (HudElement element : selection) {
-			element.rescale(minecraft, element.scale.get() + Math.signum(scrollY) * 0.1, width, height);
+			if (element.resizable()) {
+				element.rescale(minecraft, element.scale.get() + Math.signum(scrollY) * 0.1, width, height);
+			}
 		}
 
 		return true;
@@ -722,10 +737,10 @@ public class HudEditScreen extends Screen {
 			}
 
 			// Delete: 선택한 요소를 끈다 (지우는 것이 아니라 꺼짐으로 바꾼다. 설정의 HUD 탭에서 다시 켤 수 있다).
-			// 채팅창은 끄면 배율만 100% 로 돌아가고 채팅은 그대로라 뜻이 없어서 끄지 않는다.
+			// 채팅창은 끄면 배율만 100% 로 돌아가고 채팅은 그대로라 뜻이 없어서 끄지 않는다. 채팅 검색칸은 기능이라 설정에서 끈다.
 			if (keyCode == GLFW.GLFW_KEY_DELETE) {
 				for (HudElement element : List.copyOf(selection)) {
-					if (element.movable()) {
+					if (element.removable()) {
 						element.setEnabled(false);
 					}
 				}

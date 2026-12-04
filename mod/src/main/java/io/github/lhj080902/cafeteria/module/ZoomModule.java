@@ -4,6 +4,7 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 
@@ -38,6 +39,12 @@ public class ZoomModule extends Module {
 
 	public ZoomModule() {
 		super("zoom", true);
+	}
+
+	/** 모드 설정 화면의 키 버튼이 바꾸는 키. */
+	@Override
+	public KeyMapping keyMapping() {
+		return CafeteriaClient.zoomKey;
 	}
 
 	public boolean isZooming() {

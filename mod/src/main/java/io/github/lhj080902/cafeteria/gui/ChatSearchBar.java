@@ -28,6 +28,8 @@ public class ChatSearchBar extends EditBox {
 	private static final int COUNT_WIDTH = 76;
 	/** 자리를 잡을 때 쓰는 검색칸 전체의 폭. 이만큼은 화면 안에 들어오게 둔다. */
 	public static final int WIDTH = HANDLE_WIDTH + FIELD_WIDTH + COUNT_WIDTH;
+	/** 손잡이 점의 평소 색. 끄는 중이거나 마우스를 올리면 흰색. */
+	private static final int GRIP_COLOR = 0xFF909090;
 
 	private final Minecraft minecraft;
 	private final int screenWidth;
@@ -44,10 +46,36 @@ public class ChatSearchBar extends EditBox {
 		this.screenHeight = screenHeight;
 		setBordered(false);
 		setMaxLength(256);
-		setHint(Component.translatable("cafeteria.chat_search.hint", CafeteriaClient.chatSearchKey.getTranslatedKeyMessage()).withStyle(ChatFormatting.GRAY));
+		setHint(hint());
 		setValue(query);
 		setResponder(responder);
 		place();
+	}
+
+	/** 비어 있을 때 보이는 안내 글: "채팅 검색 (키)". */
+	private static Component hint() {
+		return Component.translatable("cafeteria.chat_search.hint", CafeteriaClient.chatSearchKey.getTranslatedKeyMessage()).withStyle(ChatFormatting.GRAY);
+	}
+
+	/**
+	 * 오른쪽 Shift 배치 화면의 예시: 비어 있는 검색칸 모습(배경, 손잡이 점, 안내 글). (0, 0) 이 검색칸의 왼쪽 위다.
+	 * 안내 글은 채팅 화면의 입력칸과 같은 자리(손잡이 오른쪽 1, 위에서 2)에 그린다.
+	 */
+	public static void drawPreview(GuiGraphics graphics, Minecraft minecraft) {
+		graphics.fill(0, 0, HANDLE_WIDTH + FIELD_WIDTH, HEIGHT, minecraft.options.getBackgroundColor(Integer.MIN_VALUE));
+		drawGrip(graphics, 0, 0, GRIP_COLOR);
+		graphics.drawString(minecraft.font, hint(), HANDLE_WIDTH + 1, 2, 0xFFFFFFFF);
+	}
+
+	/** 손잡이: 점 두 줄. */
+	private static void drawGrip(GuiGraphics graphics, int left, int top, int color) {
+		for (int row = 0; row < 3; row++) {
+			for (int column = 0; column < 2; column++) {
+				int x = left + 2 + column * 3;
+				int y = top + 3 + row * 3;
+				graphics.fill(x, y, x + 2, y + 2, color);
+			}
+		}
 	}
 
 	/** 검색칸(손잡이 포함)의 왼쪽 끝. */
@@ -128,18 +156,9 @@ public class ChatSearchBar extends EditBox {
 		graphics.pose().pushPose();
 		graphics.pose().translate(0.0F, 0.0F, 100.0F);
 		graphics.fill(left, top, fieldRight(), top + HEIGHT, background);
-		// 손잡이: 점 두 줄. 끄는 중이거나 마우스를 올리면 밝게.
+		// 손잡이: 끄는 중이거나 마우스를 올리면 밝게.
 		boolean hovered = mouseX >= left && mouseX < left + HANDLE_WIDTH && mouseY >= top && mouseY < top + HEIGHT;
-		int grip = grab != null || hovered ? 0xFFFFFFFF : 0xFF909090;
-
-		for (int row = 0; row < 3; row++) {
-			for (int column = 0; column < 2; column++) {
-				int x = left + 2 + column * 3;
-				int y = top + 3 + row * 3;
-				graphics.fill(x, y, x + 2, y + 2, grip);
-			}
-		}
-
+		drawGrip(graphics, left, top, grab != null || hovered ? 0xFFFFFFFF : GRIP_COLOR);
 		super.renderWidget(graphics, mouseX, mouseY, partialTick);
 
 		if (count != null) {

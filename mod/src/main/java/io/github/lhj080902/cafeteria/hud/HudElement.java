@@ -72,6 +72,21 @@ public abstract class HudElement extends Module {
 		return true;
 	}
 
+	/** 편집 화면에서 크기를 바꿀 수 있는지 (꼭짓점 손잡이·휠). 채팅 검색칸처럼 크기가 정해진 요소는 false. */
+	public boolean resizable() {
+		return true;
+	}
+
+	/** 편집 화면의 Delete 로 끌 수 있는지. 채팅창과 채팅 검색칸은 끄지 않는다. */
+	public boolean removable() {
+		return movable();
+	}
+
+	/** 편집 화면에서 우클릭하면 설정을 여는 모듈. 보통은 이 요소 자신이다. */
+	public Module settingsModule() {
+		return this;
+	}
+
 	/** 크기를 바꾼다. 요소의 왼쪽 위 모서리는 제자리에 둔다. (편집 화면의 휠) */
 	public void rescale(Minecraft minecraft, double value, int screenWidth, int screenHeight) {
 		int x = x(minecraft, screenWidth);

@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.module;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.gui.ChatSearchBar;
 import io.github.lhj080902.cafeteria.mixin.ChatScreenAccessor;
@@ -12,6 +13,7 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.minecraft.client.GuiMessage;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.components.EditBox;
@@ -70,6 +72,12 @@ public class ChatSearchModule extends Module {
 
 	public ChatSearchModule() {
 		super("chat_search", true);
+	}
+
+	/** 모드 설정 화면의 키 버튼이 바꾸는 키. */
+	@Override
+	public KeyMapping keyMapping() {
+		return CafeteriaClient.chatSearchKey;
 	}
 
 	/** 끄면 검색을 풀고 채팅창을 원래대로 돌린다. 검색 기록은 지우지 않는다. */
@@ -302,7 +310,7 @@ public class ChatSearchModule extends Module {
 		return new int[] {(int) Math.round(anchorX * freeX), (int) Math.round(anchorY * freeY)};
 	}
 
-	/** 검색칸을 (x, y) 로 옮긴다 (손잡이를 끌 때). 창 크기가 바뀌어도 화면 안의 같은 비율 자리에 오도록 남는 공간에 대한 비율로 둔다. */
+	/** 검색칸을 (x, y) 로 옮긴다 (손잡이를 끌 때, 오른쪽 Shift 배치 화면에서 옮길 때). 창 크기가 바뀌어도 화면 안의 같은 비율 자리에 오도록 남는 공간에 대한 비율로 둔다. */
 	public void setPosition(double x, double y, int screenWidth, int screenHeight) {
 		int freeX = screenWidth - ChatSearchBar.WIDTH;
 		int freeY = screenHeight - ChatSearchBar.HEIGHT;

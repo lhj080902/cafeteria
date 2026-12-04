@@ -3,7 +3,9 @@ package io.github.lhj080902.cafeteria.module;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.gui.MacroScreen;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.screens.Screen;
@@ -111,6 +113,12 @@ public class MacroModule extends Module {
 
 	public MacroModule() {
 		super("macro", true);
+	}
+
+	/** 모드 설정 화면의 키 버튼이 바꾸는 키. */
+	@Override
+	public KeyMapping keyMapping() {
+		return CafeteriaClient.macroKey;
 	}
 
 	public List<Macro> macros() {

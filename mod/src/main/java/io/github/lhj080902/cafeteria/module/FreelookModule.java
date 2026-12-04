@@ -24,6 +24,12 @@ public class FreelookModule extends Module {
 		super("freelook", true);
 	}
 
+	/** 모드 설정 화면의 키 버튼이 바꾸는 키. */
+	@Override
+	public KeyMapping keyMapping() {
+		return CafeteriaClient.freelookKey;
+	}
+
 	public boolean isActive() {
 		return active;
 	}

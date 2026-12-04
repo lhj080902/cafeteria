@@ -2,9 +2,11 @@ package io.github.lhj080902.cafeteria.module;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import io.github.lhj080902.cafeteria.module.setting.ModeSetting;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShapeRenderer;
 import net.minecraft.world.entity.Entity;
@@ -28,6 +30,12 @@ public class HitboxModule extends Module {
 
 	public HitboxModule() {
 		super("hitbox", true);
+	}
+
+	/** 모드 설정 화면의 키 버튼이 바꾸는 키. */
+	@Override
+	public KeyMapping keyMapping() {
+		return CafeteriaClient.hitboxKey;
 	}
 
 	public boolean shouldRender(Entity entity) {

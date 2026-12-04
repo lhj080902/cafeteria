@@ -3,6 +3,7 @@ package io.github.lhj080902.cafeteria.module;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.module.setting.Setting;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
@@ -71,6 +72,11 @@ public abstract class Module {
 	/** 설정 화면에서 설정 아래에 버튼으로 보여 줄 동작. */
 	public List<ModuleAction> actions() {
 		return List.of();
+	}
+
+	/** 이 모듈의 키 (조작 설정에도 있는 키 설정). 있으면 모드 설정 화면 맨 앞 칸에 키 버튼이 나온다. 없으면 null. */
+	public KeyMapping keyMapping() {
+		return null;
 	}
 
 	/** 설정 화면 아래쪽에 보여 줄 한 줄. 없으면 null. */
