@@ -10,7 +10,7 @@ Minecraft **1.21.4 (Fabric)** 용 PvP 클라이언트 모드와 Windows 런처. 
 | 폴더 | 내용 |
 | --- | --- |
 | `mod/` | Cafeteria Client – Fabric 모드 (Java 21, Mojang 공식 매핑, Mixin + MixinExtras) |
-| `launcher/` | Cafeteria 런처 – Electron. Microsoft 로그인, 게임 파일 받기와 게임 바로 실행(Windows x64, 공식 Minecraft 런처 불필요), 모드 관리. 설정에서 공식 런처에 프로필을 등록하고 여는 예전 방식도 고를 수 있음 |
+| `launcher/` | Cafeteria 런처 – Electron. Microsoft 로그인, 스킨 탭(스킨 등록·적용), 패치노트, 게임 파일 받기와 게임 바로 실행(Windows x64, 공식 Minecraft 런처 불필요), 모드 관리. 설정에서 공식 런처에 프로필을 등록하고 여는 예전 방식도 고를 수 있음 |
 | `branding/`, `tools/` | 아이콘과 아이콘 생성 스크립트 |
 | `docs/` | 인수인계 문서, README 용 스크린샷 |
 
@@ -51,7 +51,7 @@ npm run build:win       # dist/ 에 Setup.exe, zip, latest.yml, .blockmap
 
 - **전달 전에 실제로 돌려서 확인한다.** 사용자는 "오류 점검 후 작동까지 확인하고 전달"을 원한다. 모드를 고쳤으면 게임 테스트를, 런처를 고쳤으면 단위 테스트(화면이 바뀌면 E2E 도)를 돌린다. 확인하지 못한 것(특히 Windows 실제 동작)은 못 했다고 분명히 말한다.
 - **새 기능에는 게임 테스트를 같이 넣는다.** `mod/src/gametest/.../CafeteriaClientGameTest.java` 는 스크린샷 픽셀까지 재서 검사한다. 배포 환경에서는 클래스·필드 이름이 난독화돼 있으니 리플렉션은 이름이 아니라 형식으로 찾는다.
-- **믹스인**: 핵심 기능(줌, 프리룩, 히트박스, 키 입력)은 필수, 부가 기능(채팅, 메뉴 배경, 스크린샷, 손 숨기기, 포션 아이콘, 안개 제거, 컨테이너 미리보기, FastPack 의 서버 리소스팩 유지·나눠 받기·완료 처리·서버 팩 순서)은 `require = 0` 으로 둬서 다른 모드와 겹쳐도 게임이 꺼지지 않게 한다. `@Redirect`·`@ModifyConstant` 대신 MixinExtras(`@WrapOperation`, `@ModifyExpressionValue` 등)를 쓴다. 체력바와 멘션 알림은 믹스인 없이 Fabric API 의 이벤트로 만들었다.
+- **믹스인**: 핵심 기능(줌, 프리룩, 히트박스, 키 입력)은 필수, 부가 기능(채팅, 채팅 검색, 메뉴 배경, 스크린샷, 손 숨기기, 포션 아이콘, 안개 제거, 컨테이너 미리보기, FastPack 의 서버 리소스팩 유지·나눠 받기·완료 처리·서버 팩 순서)은 `require = 0` 으로 둬서 다른 모드와 겹쳐도 게임이 꺼지지 않게 한다. `@Redirect`·`@ModifyConstant` 대신 MixinExtras(`@WrapOperation`, `@ModifyExpressionValue` 등)를 쓴다. 체력바와 멘션 알림은 믹스인 없이 Fabric API 의 이벤트로 만들었다.
 - **FastPack 내장 기능**: 독립 FastPack 모드(Fabric 모드 id `fastpack`)가 함께 올라오면 내장 기능은 잠기고 아무것도 하지 않는다. 모듈 밖의 코드(믹스인 포함)는 모듈의 켜짐 값을 직접 보지 말고 `FastPack.active()`, `rejoin()`, `restart()`, `parallel()`, `serverOrder()` 를 묻는다. 바닐라 클래스에 더하는 필드와 메서드 이름은 `cafeteria$` 로 시작한다 (독립 모드가 같은 클래스에 같은 일을 하는 것들을 더한다). 마지막 서버 팩 기록(`config/fastpack-lastpack.properties`)은 독립 모드와 같은 파일·같은 형식이므로 형식을 바꾸지 않는다. FastPack 이 리소스를 다시 읽을 때는 바닐라의 호출 도중(팩 물음의 콜백, 월드 열기 등)에 시작하지 않는다. 그 자리에서는 상태만 정리하고 다시 읽기는 틱 끝의 `FastPack.reloadIfDeferred()` 에 맡긴다 (`docs/HANDOFF.md` 5번 "리소스를 다시 읽는 곳"). 로그에는 팩 주소의 호스트만 남긴다 (`FastPack.host`, `safeText`).
 - **게임 실행 표지 파일**: 모드가 `config/cafeteria.running` 을 5초마다 갱신하고(`RunningMarker.java`), 런처는 20초 안에 갱신된 것이면 게임이 켜져 있다고 본다(`game-running.js`). 두 숫자는 함께 바꾼다. 런처에서 게임이 꺼져 있어야 하는 일(Cafeteria 설정 가져오기, 프로필 적용 등)을 더할 때는 `game-running.js` 로 확인한다.
 - **설정 id 를 바꾸면 저장된 값이 버려진다** (`config/cafeteria.json` 은 id 로 읽는다). 기본값을 모든 사용자에게 새로 적용하려는 경우가 아니면 id 를 바꾸지 않는다.
@@ -59,15 +59,16 @@ npm run build:win       # dist/ 에 Setup.exe, zip, latest.yml, .blockmap
 - **런처 보안 규칙**: 화면(renderer)은 `preload.js` 에 노출한 함수만 쓴다. 다운로드는 `constants.js` 의 `DOWNLOAD_HOSTS` 에 있는 곳에서만, 해시 검증 후에 받는다. CurseForge API 키 값은 화면으로 넘기지 않는다. 사용자에게 비밀 값을 채팅에 붙여 넣으라고 하지 않는다.
 - **로그인·게임 실행 보안 규칙**: 토큰(`access_token`, `refresh_token`, Xbox 토큰)은 메인 프로세스 밖으로 나가지 않는다 (화면, 로그, 오류 `details` 모두). 실행 인수 전체는 기록하지 않는다 (`--accessToken` 이 들어 있다). 게임 파일은 `constants.js` 에 고정한 해시에서 이어지는 sha1 로 검증한 것만 쓴다.
 - **프로필·설정 공유 보안 규칙**: 받은 `.cafeteria-profile` 과 `.cafeteria-settings` 파일은 믿지 않는다. 내려받을 주소는 파일에서 읽지 않고, sha1 을 Modrinth API 에 물어 받은 주소를 `DOWNLOAD_HOSTS` 와 해시 검증을 거쳐서만 쓴다. 크기·개수 한도(`profile-file.js` 의 `LIMITS`)와 받지 않는 모드 id(기본 모드, `SUPERSEDED_MOD_IDS`, 로더가 쓰는 id) 검사를 건너뛰는 길을 만들지 않는다. 고른 파일의 경로와 지문은 메인 프로세스만 기억하고 화면에서 받지 않는다. 내보내는 파일에는 토큰, CurseForge 키, 계정 정보, 런처 설정을 넣지 않는다. 프로필 적용과 Cafeteria 설정 가져오기는 게임이 켜져 있으면 거절하고(`game-running.js`), 프로필 적용이 도중에 실패하면 바꾼 것을 되돌린다.
+- **스킨 보안 규칙**: 스킨·망토 텍스처는 `constants.js` 의 `TEXTURE_HOSTS` 에 있는 곳에서만, https 로, 크기 한도와 PNG 검사를 거쳐 받는다. 화면에는 data: 주소로만 넘기고 게임 폴더에는 쓰지 않는다. 액세스 토큰을 쓰는 Mojang 호출은 메인 프로세스에서만 한다. 오류 메시지와 `details` 에 토큰이나 PC 의 경로를 넣지 않는다. 고른 스킨 파일의 경로는 메인 프로세스만 기억하고, 화면은 경로를 보내지 않는다.
 - **Cafeteria 에 내장한 기능과 겹치는 모드**는 `constants.js` 의 `SUPERSEDED_MOD_IDS` 에 모드 id 를 넣는다 (지금은 `fastpack`). 런처가 플레이할 때 그 모드를 꺼 두고, 켜기·추가·프로필에 넣기를 거절한다.
 - **Minecraft·Fabric 로더·Java 버전을 올릴 때**는 `constants.js` 의 `MINECRAFT_VERSION_JSON`, `JAVA_RUNTIME`, `FABRIC`(Fabric 라이브러리 8개의 이름과 sha1 포함)을 같이 바꾸고 `constants.test.js` 로 확인한다.
-- **버전을 올릴 때 고칠 곳**: `mod/gradle.properties`(`mod_version`), `launcher/package.json` 과 `package-lock.json`(맨 위 두 군데), `launcher/src/main/constants.js`(`USER_AGENT`), `launcher/test/unit/http.test.js`, `README.md` 의 파일 이름.
+- **버전을 올릴 때 고칠 곳**: `mod/gradle.properties`(`mod_version`), `launcher/package.json` 과 `package-lock.json`(맨 위 두 군데), `launcher/src/main/constants.js`(`USER_AGENT`), `launcher/test/unit/http.test.js`, `launcher/src/main/patch-notes.json`(맨 위에 새 버전 항목을 더한다. 첫 항목의 버전이 `package.json` 과 다르면 `patch-notes.test.js` 가 실패한다), `README.md` 의 파일 이름.
 - **electron-builder 버전은 고정**돼 있다. `scripts/build-win.js` 가 내부 모듈을 건드려 Wine 없이 설치 파일을 만들기 때문이다. 올리려면 빌드 스크립트를 함께 확인한다.
 - **Loom 은 1.13.x** 를 쓴다. 더 새 Loom 은 Java 25 를 요구한다.
 
 ## 새 버전 내기
 
-1. 위 "버전을 올릴 때 고칠 곳"을 모두 고친다.
+1. 패치노트(`patch-notes.json`)를 먼저 쓰고, 위 "버전을 올릴 때 고칠 곳"을 모두 고친다.
 2. `mod/` 에서 `./gradlew build`, 게임 테스트 통과 확인.
 3. `launcher/` 에서 `npm test`, `npm run build:win`.
 4. GitHub 저장소 `lhj080902/cafeteria` 에 `v<버전>` 태그로 릴리스를 만들고 `launcher/dist/` 의 세 파일을 **이름 그대로** 올린다:

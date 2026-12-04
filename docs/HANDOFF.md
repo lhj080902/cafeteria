@@ -1,4 +1,4 @@
-# Cafeteria 인수인계 (2026-11-30 기준)
+# Cafeteria 인수인계 (2026-12-04 기준)
 
 Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)로 넘기기 위한 문서다.
 코드 규칙과 명령어는 저장소 루트의 `CLAUDE.md`, 사용자용 설명은 `README.md` 에 있다. 여기에는 **지금 상태, 남은 일, 왜 이렇게 만들었는지**만 적는다.
@@ -6,6 +6,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 ## 1. 지금 상태
 
 - 저장소: https://github.com/lhj080902/cafeteria (`main`, 공개)
+- **1.9.0 은 작업 브랜치 `feature/1.9.0` 에서 만들었고 아직 릴리스하지 않았다** (`main` 에 합치지 않았고 태그도 없다). 내용은 모드의 채팅 검색(`chat_search`)과 런처 화면 개편(스킨 탭, 패치노트, 설정 페이지, 아래쪽 세 칸 버튼). 아래 "1.9.0 의 ..." 항목과 3번 표 참고.
 - 릴리스된 최신 버전: **1.8.7** (모드와 런처가 같은 번호를 쓴다)
 - 릴리스: [v1.8.7](https://github.com/lhj080902/cafeteria/releases/tag/v1.8.7) – `Cafeteria-Setup-1.8.7.exe`, `.blockmap`, `latest.yml` 세 파일. 이전: [v1.8.6](https://github.com/lhj080902/cafeteria/releases/tag/v1.8.6), [v1.8.5](https://github.com/lhj080902/cafeteria/releases/tag/v1.8.5), [v1.8.4](https://github.com/lhj080902/cafeteria/releases/tag/v1.8.4), [v1.8.3](https://github.com/lhj080902/cafeteria/releases/tag/v1.8.3), [v1.8.2](https://github.com/lhj080902/cafeteria/releases/tag/v1.8.2), [v1.8.1](https://github.com/lhj080902/cafeteria/releases/tag/v1.8.1), [v1.8.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.8.0), [v1.7.1](https://github.com/lhj080902/cafeteria/releases/tag/v1.7.1), [v1.7.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.7.0), [v1.6.1](https://github.com/lhj080902/cafeteria/releases/tag/v1.6.1), [v1.6.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.6.0), [v1.5.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.5.0), [v1.4.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.4.0) – `Cafeteria-Setup-1.4.0.exe`, `.blockmap`, `latest.yml` 세 파일이 올라가 있다. 릴리스에서 받은 `latest.yml` 이 빌드 결과와 같고, 그 해시·크기가 설치 파일과 일치하며, 올라간 세 파일의 sha256 이 빌드 결과와 같은 것을 확인했다. ([v1.3.0](https://github.com/lhj080902/cafeteria/releases/tag/v1.3.0) 도 같은 확인을 했다)
 - **1.3.0 은 2026-11-24 에 릴리스했다.** 런처 안 Microsoft 로그인과 게임 바로 실행을 넣었고, 모드 코드는 바뀌지 않았다(번호만 맞춤). 같은 날 실제 Windows PC 에서 로그인, 게임 실행, 1.2.2 설치본의 자동 업데이트를 확인했다(3번 표). 태그 `v1.3.0` 은 `main` 의 `6021fde` 이고, 설치 파일은 그 바로 앞 커밋 `9d5f98f` 에서 빌드했다. 두 커밋의 차이는 게임 테스트 소스(`src/gametest`) 한 줄뿐이고 배포용 jar 와 런처에는 들어가지 않는다.
@@ -44,10 +45,10 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 
 | 묶음 | 모듈 id (기본 상태) |
 | --- | --- |
-| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `keep_sprint`(켜짐), `rain`(켜짐), `tab_ping`(켜짐), `chat_animation`(켜짐), `korean_chat`(켜짐), `macro`(켜짐), `background_saver`(켜짐), `server_list`(켜짐), `saturation_estimate`(켜짐), `fastpack`(켜짐) |
+| 기능 | `freelook`(켜짐), `zoom`(켜짐), `hitbox`(켜짐), `fullbright`(꺼짐), `low_fire`(꺼짐), `no_fog`(꺼짐), `no_tutorial`(켜짐), `menu_background`(켜짐), `chat_time`(켜짐), `infinite_chat`(켜짐), `mention`(꺼짐), `screenshot`(켜짐), `container_preview`(켜짐), `health_bar`(꺼짐), `keep_sprint`(켜짐), `rain`(켜짐), `tab_ping`(켜짐), `chat_animation`(켜짐), `korean_chat`(켜짐), `macro`(켜짐), `background_saver`(켜짐), `server_list`(켜짐), `saturation_estimate`(켜짐), `chat_search`(켜짐), `fastpack`(켜짐) |
 | HUD | `fps`, `cps`, `ping`, `keystrokes`, `armor`, `potions`(켜짐) / `coordinates`, `combo`, `reach`, `inventory`(꺼짐) |
 
-기본 키: 모드 설정 = 오른쪽 Shift, 프리룩 = 왼쪽 Alt, 줌 = C, 풀브라이트 = G, 매크로 편집 = 오른쪽 Ctrl, 히트박스 켜기/끄기 = 정하지 않음. 컨테이너 미리보기의 Shift 는 키 설정에 없는 고정 키다.
+기본 키: 모드 설정 = 오른쪽 Shift, 프리룩 = 왼쪽 Alt, 줌 = C, 풀브라이트 = G, 채팅 검색 = Y, 매크로 편집 = 오른쪽 Ctrl, 히트박스 켜기/끄기 = 정하지 않음. 컨테이너 미리보기의 Shift 는 키 설정에 없는 고정 키다.
 
 1.5.0 에서 더한 모듈:
 
@@ -65,6 +66,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `macro` | 설정 없음. `macros` 배열(`key` = GLFW 키 번호, `modifiers` = Ctrl·Shift·Alt 비트, `text`)을 모듈 JSON 에 따로 저장. 편집 화면 키 `key.cafeteria.macro`(기본 오른쪽 Ctrl) | `module/MacroModule.java`, `gui/MacroScreen.java`. `KeyboardHandlerMixin` 이 열린 화면이 없을 때 눌린 키를 넘긴다. 최대 20개, 256자 |
 | `background_saver` | `background_fps`(15, 1~60), `background_minimized_fps`(1, 1~30) | `module/BackgroundSaverModule.java`, `mixin/FramerateLimitTrackerMixin.java`. 게임 테스트 환경(xvfb)은 창 포커스가 없어서 다른 검사 동안 끈다 |
 | `fastpack` | `fastpack_rejoin`(켜짐), `fastpack_restart`(켜짐), `fastpack_reapply_on_done`(꺼짐), `fastpack_parallel`(켜짐), `fastpack_chat`(켜짐), `fastpack_server_order`(꺼짐) | `module/FastPackModule.java`, `fastpack/` 의 여섯 파일. 믹스인 `DownloadedPackSourceMixin`, `ConnectScreenMixin`, `HttpUtilMixin`, `OptionsMixin`, `PackMixin`, `PackRepositoryMixin`, 그리고 `MinecraftMixin` 의 `doWorldLoad` |
+| `chat_search` | 설정 없음. 검색칸 위치(`x`, `y` 비율)만 모듈 JSON 에 저장하고, 모듈 설정의 "위치 초기화" 버튼(`chat_search_reset_position`)이 지운다. 키 `key.cafeteria.chat_search`(기본 Y) | `module/ChatSearchModule.java`, `gui/ChatSearchBar.java`, `util/ChatSearchView.java`, 믹스인 `ChatScreenAccessor`, `MinecraftInvoker`, `ScreenInvoker`, 그리고 `ChatComponentMixin`·`ChatScreenMixin` 의 걸이. 이번 게임에서 받은 채팅의 기록(메모리, 최대 10만 줄)을 모듈이 켜져 있는 동안 쌓고, 채팅창이 열려 있으면 검색칸이 위에 붙는다. 자세한 것은 5번 "1.9.0 의 채팅 검색" |
 | `mention` | `mention_volume`(30, 5~100), `mention_system`(켜짐) | `module/MentionModule.java`. 믹스인 없음 (Fabric `ClientReceiveMessageEvents`, `ClientSendMessageEvents`) |
 
 코드 길잡이 (`mod/src/main/java/io/github/lhj080902/cafeteria/`):
@@ -82,12 +84,15 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `fastpack/` | 내장 FastPack: `FastPack`(동작해도 되는지와 알림), `FastPackServer`(지금 들어가는 서버의 주소), `FastPackState`(마지막 서버 팩 기록과 미리 불러오기 표지), `PackKeeper`(남겨 둔 팩을 다루는 믹스인 쪽 메서드), `ParallelDownload`(나눠 받기), `ServerPackOrder`(서버 팩 순서) |
 | `mixin/` | 바닐라에 끼워 넣는 부분. 무엇을 왜 건드리는지 각 파일 주석에 적혀 있다 |
 | `util/ScreenshotClipboard.java` | 스크린샷을 클립보드에 그림으로 넣기 |
+| `module/ChatSearchModule.java` | 채팅 검색: 기록 쌓기, 검색어에 맞는 줄 고르기, 검색칸 붙이기와 위치 저장, 키 처리 |
+| `gui/ChatSearchBar.java`, `util/ChatSearchView.java` | 검색칸 위젯(왼쪽 끌기 손잡이 포함)과, 믹스인이 모듈에 묻는 보기 인터페이스 |
+| `mixin/ChatScreenAccessor.java`, `mixin/MinecraftInvoker.java`, `mixin/ScreenInvoker.java` | 채팅 화면의 필드·메서드를 모듈에서 부르기 위한 접근자 (`cafeteria$` 접두) |
 
 테스트용 도구 (`mod/tools/`): `pack_server.py` 는 테스트용 리소스팩을 만들어 HTTP 로 내보내고, `stub_mod.py` 는 `fabric.mod.json` 만 든 빈 모드 jar 를 만든다 (FastPack 잠김 검사에 쓴다).
 
 ### 런처 (`launcher/`)
 
-홈(계정, 플레이), 내 모드(추가·켜기/끄기·삭제·업데이트, 프로필 내보내기·가져오기, 프로필 끌어다 놓기), 모드 찾기(Modrinth, CurseForge), 스크린샷(썸네일, 크게 보기, 창 밖으로 끌어 놓기, 폴더 열기), 설정 가져오기(루나·기본 마인크래프트), 설정(게임 실행 방식, Cafeteria 설정 공유 포함), 런처 자동 업데이트(1.5.0 부터 스스로 설치).
+홈(계정, 플레이, 가장 최근 패치노트), 내 모드(추가·켜기/끄기·삭제·업데이트, 프로필 내보내기·가져오기, 프로필 끌어다 놓기), 모드 찾기(Modrinth, CurseForge), 스킨(1.9.0), 그리고 아래쪽 세 칸 버튼으로 여는 페이지 셋: 스크린샷(썸네일, 크게 보기, 창 밖으로 끌어 놓기, 폴더 열기), 패치노트(1.9.0), 설정(설정 가져오기·루나·기본 마인크래프트, 게임 실행 방식, Cafeteria 설정 공유 포함. 1.9.0 부터 저장·되돌리기·기본값). 런처 자동 업데이트(1.5.0 부터 스스로 설치).
 
 | 파일 (`src/main/`) | 역할 |
 | --- | --- |
@@ -113,9 +118,12 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `profile.js` | 프로필에 무엇을 넣을지(내보내기), 요약, 게임 폴더에 적용(임시 폴더에 준비한 뒤 바꾸고, 실패하면 되돌리기) |
 | `profile-flow.js` | 프로필 내보내기·가져오기 한 번의 흐름: 화면이 보낸 값 검사, 고른 파일 기억(끌어다 놓은 것은 내용을 임시 파일로 써서), 게임이 꺼져 있는지 확인 |
 | `screenshots.js` | "스크린샷" 화면: 게임 폴더 `screenshots` 의 목록(최신순, 24장씩)과 화면이 보낸 파일 이름 검사. 썸네일·끌기(`nativeImage`, `startDrag`)는 `main.js` |
-| `settings.js`, `http.js`, `paths.js`, `constants.js`, `fs-util.js` | 설정 저장, 다운로드(호스트 허용 목록·해시 검증), 경로, 버전 상수, 파일 도우미(임시 파일에 쓴 뒤 이름 바꾸기 등) |
+| `skins.js` | 스킨 서비스 (1.9.0): Mojang Minecraft Services 의 프로필·스킨·망토 조회와 적용, 스킨 보관함(userData `skins/`, 최대 60개), 텍스처 받기(`TEXTURE_HOSTS` = textures.minecraft.net, https, 크기 한도, PNG 검사)를 화면에 data: 주소로 넘기기, 바꾸기 전 현재 직접 올린 스킨을 "이전 스킨"으로 자동 보관, 바꾸는 일은 차례대로(직렬) 처리 |
+| `patch-notes.json`, `patch-notes.js` | 패치노트 (1.9.0): 새 버전이 맨 앞. 단위 테스트가 첫 항목의 버전이 `package.json` 과 같은지 본다. `patch-notes.js` 가 읽고 검사해 화면에 넘김 |
+| `renderer/skin-viewer.js` | 스킨 미리보기 (CSS 3D, 끌어서 회전). WebGL·skinview3d 는 쓰지 않음 |
+| `settings.js`, `http.js`, `paths.js`, `constants.js`, `fs-util.js` | 설정 저장(1.9.0 부터 임시 파일에 써서 이름을 바꾸고 차례대로 쓴다. `settings:defaults` 가 기본값을 주고 `settings:reset` 은 없어졌다), 다운로드(호스트 허용 목록·해시 검증. 1.9.0 에서 `http.sendBytes` 추가), 경로, 버전 상수, 파일 도우미(임시 파일에 쓴 뒤 이름 바꾸기 등) |
 
-테스트: 단위 테스트는 `launcher/test/unit/`(313개), 화면 흐름 검사(E2E)는 `launcher/test/e2e/run.js` 하나다 (앞 단계가 만든 상태를 뒤 단계가 이어 쓰는 긴 스크립트다).
+테스트: 단위 테스트는 `launcher/test/unit/`(1.5.0 때 313개, 1.9.0 에서 `skins.test.js`·`patch-notes.test.js` 등이 늘었다), 화면 흐름 검사(E2E)는 `launcher/test/e2e/run.js` 하나다 (앞 단계가 만든 상태를 뒤 단계가 이어 쓰는 긴 스크립트다).
 
 ## 3. 검증한 것과 못 한 것
 
@@ -171,6 +179,10 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | **E2E 테스트를 Windows 에서 실행** | 미검증. 가짜 공식 런처가 셸 스크립트라서 그대로는 안 될 가능성이 높다. Linux 에서는 1.5.0 부터 GitHub Actions 가 돌린다 |
 | **모드 1.5.0 게임 테스트** (`testInventoryHud`, `testContainerPreview`, `testHealthBar`, `testFastPack`, `testFastPackState`, `testServerPackOrder`, `testFastPackLocked`, `testMention`, `testRunningMarker`, `testConfig` 추가분) | 통과 (2026-11-30, GitHub Actions(Linux, xvfb, 소프트웨어 렌더링), 모드 코드의 마지막 커밋 `32f5a73`, 실행 `46363950431`, 여섯 작업 모두). 배포용 jar 작업은 번호 붙은 스크린샷 113장을 찍고 끝까지 돌았다. 버전을 1.5.0 으로 올린 뒤의 `f7290ae` 에서도 여섯 작업 모두 통과했다 (실행 `46369487504`). 멘션 알림과 서버 팩 순서의 새 단정은 고치기 전 코드에서 실패하는 모습을 실행으로 보지 못했다 (게임을 로컬에서 띄울 수 없어 코드를 읽고 판단했다). 브랜치 전체 검토 뒤 모드를 고친 `21b0b7b` 에서 단정이 늘었다: 컨테이너 미리보기(셜커 상자가 든 꾸러미는 글자 줄을 그대로 두고, 미리보기가 나오는 셜커 상자는 글자 줄이 없다), FastPack 의 로그 글(호스트만 남기는지), 틱마다 미뤄 둔 다시 읽기를 한 번 묻는지. 그 커밋의 실행은 `46419568730` 이다: 여섯 작업 모두 통과. **Windows 와 실제 그래픽 카드에서는 돌린 적이 없고, 사람이 실제 게임에서 새 기능을 써 본 적도 없다** |
 | **모드 1.5.0 서버 리소스팩 작업** (`ServerResourcePackTest`, 게임 다섯 번) | 통과 (같은 실행). `21b0b7b` 에서 실행 1 과 3 에 "월드에 들어와 있다가 꼭 받아야 하는 팩을 거절해 접속이 끊기는 경우"(플레이 단계에서 서버가 팩을 보내고 "연결 끊기"를 누른다. 끊긴 화면이 나오고, 리소스를 정확히 한 번 다시 읽고, 기록이 없어야 한다)를, 실행 3 에 "서버 팩을 남겨 둔 채 리소스팩(`resources.zip`)이 든 싱글 월드 열기"(한 번만 다시 읽고, 월드 팩은 올라가고 서버 팩은 내려가며 기록이 없어야 한다)를 더했다. 게임은 여전히 다섯 번 켠다. 그 실행(`46419568730`): 여섯 작업 모두 통과. 테스트 서버는 같은 JVM 의 전용 서버(실행 3 에서는 "다른 서버"를 위해 포트 하나를 더 쓴다)와 로컬 웹 서버 셋이다: 12MB 팩, 내용이 바뀐 1MB 팩, 깨진 1MB 팩. **미검증**: 실제 서버(리다이렉트하는 파일 호스팅, 팩이 여러 개인 서버, 프록시 서버), 서버 이동(transfer)과 Realms 접속, 진짜 독립 FastPack 모드 jar 와 함께 켠 경우(모드 id 만 같은 빈 모드로 잠김만 확인), 미리 불러온 팩 때문에 게임이 실제로 죽고 다음에 살아나는 흐름(표지 파일의 규칙만 검사), Windows. 서버 팩 순서는 사람이 리소스팩 화면을 손으로(서버 팩 항목의 마우스 화살표로) 조작해 본 적이 없고, 팩을 여러 개 보내는 실제 서버, 스위치를 켠 채 게임을 다시 켜는 실행, 팩 목록을 바꾸는 다른 모드와 함께인 실행도 없다. 릴리스 전에 Windows 에서 손으로 한 번 확인하는 것이 좋다 |
+| **모드 1.9.0 게임 테스트** (`testChatSearch` 와 `testConfig` 추가분) | 통과 (2026-12-04, GitHub Actions(Linux, xvfb, 소프트웨어 렌더링), 여섯 작업 모두, 실행 `47352426193`). **Windows 와 실제 그래픽 카드에서는 돌린 적이 없다. Windows 의 키보드·한글 입력기로 검색칸에 입력하는 것은 확인하지 못했다** (한글 입력기는 윈도우 입력기를 거치므로 CI 로 볼 수 없다) |
+| **런처 1.9.0 단위 테스트와 E2E** (스킨, 패치노트, 설정 페이지, 아래쪽 세 칸 버튼) | 통과 (2026-12-04, GitHub Actions(Linux), 단위 테스트와 E2E 둘 다). 스킨은 가짜 Mojang 응답으로만 검사했다. E2E 는 새 구조에 맞게 고쳤다 (스킨 탭, 패치노트 페이지, 설정 페이지의 저장·되돌리기·기본값, 아래쪽 세 칸 버튼, X·Esc 로 닫기) |
+| **실제 계정으로 스킨·망토 바꾸기** (1.9.0) | **미검증.** Mojang 서버에 실제로 요청해 스킨과 망토를 바꿔 본 적이 없다 (가짜 응답 단위 테스트뿐). 모델(클래식·슬림), 망토 고르기, "이전 스킨" 자동 보관도 실제 계정에서는 해 보지 못했다 |
+| **새 런처 화면을 실제 Windows 에서** (1.9.0) | **미검증.** 사이드바 아래쪽 배치, 둥근 세 칸 버튼, 페이지 열고 닫기(X·Esc), 설정 페이지의 저장 흐름, 스킨 3D 미리보기를 Windows 에서 사람이 써 본 적이 없다 |
 | **런처 1.5.0 단위 테스트 298개** (Mojang·Fabric·Modrinth 실제 서버 포함) | Windows 개발 PC: 295 통과, 3 건너뜀(Windows 에서 돌지 않는 검사), 실패 0 (2026-11-30, 런처의 마지막 커밋 `d569bf7`). GitHub Actions(Linux): 298 통과 (2026-11-30, `e9a3bb3` 의 실행 `46400039458` 과 `d569bf7` 의 실행 `46402193631`, 둘 다 첫 시도) |
 | **런처 1.5.0 E2E** (GitHub Actions, 소스 실행) | 통과 (2026-11-30, 런처의 마지막 커밋 `d569bf7`, 실행 `46402193631`, 첫 시도, 스크린샷 23장. 그 앞의 `e9a3bb3`, 실행 `46400039458` 도 첫 시도에 통과). 그 전 `f7290ae`(실행 `46369483005`)의 첫 시도는 맨 마지막 단계에서 실패했다 (이 표 위의 "E2E 의 맨 마지막 단계" 항목. 그 뒤 고쳤다). 1.5.0 에서 더한 검사: 가장 작은 창(920×600)에서 "내 모드"의 버튼 줄, 프로필 내보내기·가져오기(취소 버튼과 Esc 포함, 설정 없이 내보낼 때의 알림, 예전 버전이 바뀔 때의 "바꾼 모드" 알림), 긴 오류 알림, 내장 기능과 겹치는 모드, 자동 업데이트 설명 문구, 설정 공유, 게임이 켜져 있을 때 Cafeteria 설정 가져오기 거절. E2E 에는 없고 단위 테스트에만 있는 것: 게임이 켜져 있을 때의 프로필 적용(모드를 준비하는 사이에 켜진 경우 포함), 내보낸 프로필에서 겹치는 모드가 빠지는 것, 메인 프로세스가 겹치는 모드 켜기를 거절하는 것, 깨진 프로필 파일 |
 | **내려받은 업데이트를 스스로 설치** (1.5.0): 한가할 때 스스로 다시 시작, 런처를 끌 때 조용히 설치 | **둘 다 실제 Windows 미검증.** 판단 로직(기다림, 취소, 버전마다 한 번, 시도 기록)은 가짜 업데이터 단위 테스트로만 확인했다. 실제 PC 에서 확인된 것은 버튼으로 설치하는 것뿐이다 (1.2.2 → 1.3.0). 1.3.0·1.4.0 설치본도 끌 때 조용히 설치하므로(`autoInstallOnAppQuit`) 그 길은 1.5.0 을 릴리스할 때 볼 수 있다. 스스로 다시 시작하는 것은 1.4.0 이하에 없어서 1.5.0 다음 릴리스에서야 실제로 볼 수 있다 |
@@ -194,6 +206,9 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 9. **서버 팩 순서 기억을 서버마다 따로 둘지** (지금은 모든 서버 공통).
 10. **사용자의 게임 폴더에 들어 있는 독립 FastPack 모드 파일을 언제 지울지.** 1.5.0 런처는 플레이할 때 그 파일을 꺼 두기만 한다. 지우는 것은 1.5.0 을 설치해서 확인한 뒤로 미뤄 뒀다.
 11. **1.5.0 의 설계·계획 문서를 저장소에 올릴지.** 지금은 올리지 않았고, 결정과 이유는 이 문서의 5번에 옮겨 적었다.
+12. **채팅 검색의 기본 키 Y 가 Xaero's Minimap 의 "Minimap Settings" 키(기본 Y)와 겹친다.** Cafeteria 는 키를 직접 세기 때문에 둘 다 동작하는데, 채팅을 열면서 미니맵 설정 화면도 열릴 수 있다 (게임 테스트는 이 검사 동안 겹치는 키를 비워 둔다). 기본 키를 다른 키로 바꿀지, 그대로 두고 안내만 할지 사용자의 결정을 기다린다.
+13. **채팅 검색의 한도가 알맞은지**: 기록 10만 줄(메모리), 결과 최근 1000줄. 임의로 정한 값이다.
+14. **1.9.0 을 `main` 에 합치고 릴리스할지.** 합치기, 설치 파일 빌드, 릴리스, 실제 계정으로 스킨 적용 확인은 아직 하지 않았다.
 
 ### 1.3.0 에서 해결한 것: Microsoft 로그인 + 게임 직접 실행
 
@@ -420,6 +435,27 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 - "내 모드"에서 대상 모드를 켜는 것과 파일로 추가하는 것은 거절한다. 끄기와 지우기는 된다. 목록에는 "Cafeteria 에 내장" 꼬리표가 붙는다. 프로필에는 넣지 않고, 받은 프로필에 들어 있으면 받지 않는다. 모드 업데이트 확인에서도 뺀다 ("확인한 모드 N개"에 세지 않고 "확인할 수 없는 모드"에도 나오지 않는다. 새 버전을 받아도 켤 수 없다).
 - 새로 내장하는 기능이 생기면 `SUPERSEDED_MOD_IDS` 에 그 모드 id 를 더하고, 모드 쪽에는 `lockedReason()` 으로 잠김을 넣는다.
 
+### 1.9.0 의 채팅 검색 (`chat_search`)
+
+- 사용자 요청: 채팅에서 글자를 찾는 검색칸. 기본 켜짐, 기본 키 Y.
+- **기록**: 모듈이 켜져 있는 동안 받은 채팅을 메모리에 쌓는다 (최대 10만 줄, 저장하지 않으므로 게임을 끄면 사라진다). 서버를 옮기거나 채팅을 지워도 남고, 서버가 지운 메시지는 기록에서도 뺀다. 채팅 시간 글자(`ChatTimeModule`)는 검색 대상에서 뺀다. 대소문자는 가리지 않는다.
+- **결과는 채팅창 자체를 걸러서 보여 준다** (최근 1000줄). 따로 결과 목록 화면을 만들지 않았다. 맞은 글자에 노란 밑줄을 긋고 개수를 보여 준다. 검색을 풀면 원래 채팅이 돌아온다. 걸이는 `ChatComponentMixin`(줄 목록과 그리기)과 `ChatScreenMixin`.
+- 검색칸에 초점이 있는 동안 Enter·위·아래·Tab 은 채팅 입력으로 넘어가지 않게 막는다. 검색칸이 가린 채팅 줄은 클릭과 마우스 올림 툴팁을 받지 않는다 (`ChatSearchModule.covers`).
+- **Y 키**: 열린 화면이 없을 때만 먹고, 채팅을 열면서 바로 검색칸에 입력이 들어간다 (`MinecraftInvoker`, `ScreenInvoker`, `ChatScreenAccessor` 로 채팅 화면을 모듈에서 연다). 기본 위치는 채팅창 위이고 세부 좌표는 더 손볼 수 있다 (모듈 코드의 `DEFAULT_X`, `defaultY`).
+- **위치는 HUD 편집 화면 대신 끌기 손잡이로 옮긴다.** 검색칸은 채팅 화면에서만 나타나서 배치 화면에 올릴 수 없다. 왼쪽 손잡이를 끌어 옮기고, 화면 여유 공간에 대한 비율로 모듈 JSON 에 저장한다. "위치 초기화" 버튼이 지운다.
+- 번역 키 `cafeteria.module.chat_search`, `cafeteria.chat_search.*`, 설정 `key.cafeteria.chat_search`. 게임 테스트 `testChatSearch`.
+- **알려진 문제**: 기본 키 Y 가 Xaero's Minimap 의 "Minimap Settings" 와 겹친다 (4번 12). 한도 값은 임의로 정했다 (4번 13). Windows 한글 입력기로 검색칸에 쓰는 것은 확인하지 못했다.
+
+### 1.9.0 의 런처 화면 개편 (스킨 탭, 패치노트, 설정 페이지)
+
+- **구성**: 사이드바 홈·내 모드·모드 찾기·스킨. 사이드바 아래는 업데이트 안내 → 계정 줄(바로 실행 방식이거나 로그인했을 때만) → Minecraft·런처 버전 → 둥근 세 칸 버튼(카메라 = 스크린샷 페이지, 두루마리 = 패치노트 페이지, 톱니바퀴 = 설정 페이지. 이름은 마우스를 올리면 나온다). 스크린샷·패치노트·설정은 내용 영역을 덮는 페이지이고 X 와 Esc 로 닫는다. 홈은 "포함된 PvP 기능" 대신 가장 최근 패치노트를 보여 준다.
+- **페이지로 만들고 별도 창을 쓰지 않았다.** 스크린샷·패치노트·설정은 한 창 안에서 내용 영역을 덮는 페이지로 열고 X·Esc 로 닫는다 (창을 새로 띄우지 않는다).
+- **설정은 초안 모델이다.** 설정 페이지의 값은 초안이고 **저장** / **되돌리기** / **기본값** 으로 다룬다. X·Esc·다른 곳으로 가기는 저장으로 친다. 저장이 실패하면 페이지가 닫히지 않고 남는다. 바뀐 항목만 저장하고, 저장하는 동안에는 입력을 잠근다. Java 실행 파일·공식 런처 위치·게임 폴더 고르기는 경로만 돌려주고(`settings:choose*`가 바로 저장하지 않는다) 저장은 설정 페이지가 한다. `settings:defaults` 는 기본값을 주고(게임 폴더와 CurseForge 키는 그대로), 예전의 `settings:reset` 은 없앴다. `SettingsStore` 는 임시 파일에 써서 이름을 바꾸고, 쓰기를 차례대로 처리한다.
+- **스킨 탭**: 보관함은 최신순 격자(최대 60개)이고 "사용"·"지우기"·"새 스킨 추가"가 있다. 미리보기는 **CSS 3D(`skin-viewer.js`)** 로 만들고 끌어서 회전한다. 클래식·슬림, 망토를 고르고 "적용". WebGL·skinview3d 는 쓰지 않았고 새 npm 의존성도 없다.
+- **스킨 서비스(`skins.js`) 규칙**: Mojang Minecraft Services 호출(프로필, 스킨, 망토)은 메인 프로세스에서만 하고 액세스 토큰은 밖으로 나가지 않는다. 텍스처는 `TEXTURE_HOSTS`(textures.minecraft.net)에서 https 로만, 크기 한도와 PNG 검사를 거쳐 받고 화면에는 data: 주소로 넘긴다. 게임 폴더에는 쓰지 않는다 (보관함은 userData `skins/`). 오류 메시지·`details` 에 토큰이나 경로를 넣지 않는다. 고른 스킨 파일의 경로는 메인 프로세스만 기억한다. 다른 스킨으로 바꾸기 전에 지금 쓰는 직접 올린 스킨을 "이전 스킨"으로 자동 보관한다. 바꾸는 일은 한 번에 하나씩 차례대로 처리한다 (CLAUDE.md 의 스킨 보안 규칙).
+- **패치노트**: `patch-notes.json`(새 버전이 맨 앞)을 `patch-notes.js` 가 읽어 화면에 준다. 새 버전을 낼 때 맨 위에 항목을 더하지 않으면 `patch-notes.test.js` 가 실패한다.
+- 확인한 것은 가짜 Mojang 응답 단위 테스트와 Linux E2E 뿐이다 (3번 표). **실제 계정 스킨 적용과 Windows 화면은 미검증.**
+
 ### 1.7.1 다음의 런처: 스크린샷 탭, 프로필 끌어다 놓기, "모든 파일" 필터
 
 - 사용자 요청: 런처에 스크린샷 탭(보기, 폴더 열기, 끌어서 다른 곳에 옮기기), 프로필 가져오기 창에서 받은 프로필이 안 보이는 사람이 있으니 끌어다 놓아도 되게 하고 파일 종류를 "전체"로 고를 수 있게.
@@ -454,6 +490,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | 1.8.5 | 런처: 스크린샷 지우기 (카드의 ×, 크게 보기의 지우기·Delete. 한 번 묻고 `shell.trashItem` 으로 휴지통에. 이름 검사는 `resolveScreenshot`). 모드 코드는 그대로(번호만 맞춤) |
 | 1.8.6 | 한글 채팅: 쌍자음·ㅒ·ㅖ 를 `Screen.hasShiftDown()` 으로 정한다 (Caps Lock 이 켜져 있으면 Shift 없이 쌍자음이 들어갔다). `EditBoxMixin`. 글자 HUD 상자를 모두 지금 글자 폭에 맞춤 (`TextHudElement.fixedWidth` 기본값 false) |
 | 1.8.11 | 한글 채팅을 표지판과 책과 깃펜(본문, 제목)에도 적용. 바닐라는 이 둘에 `EditBox` 가 아닌 `TextFieldHelper` 를 써서, 윈도우 입력기를 꺼 둔 상태로는 한글을 칠 수 없었다 (`TextFieldHelperMixin`, `BookEditScreenMixin`). 표지판·책 화면에는 한/A 표시가 없다. 런처 코드는 그대로(번호만 맞춤) |
+| 1.9.0 | 모드: 채팅 검색(`chat_search`, 기본 키 Y). 런처: 스킨 탭(보관함, 3D 미리보기, 클래식·슬림, 망토, 적용), 패치노트(홈에 최근 것, 페이지), 설정 페이지(저장·되돌리기·기본값, 초안 모델), 사이드바 아래 구성 변경(계정 줄, 버전, 스크린샷·패치노트·설정의 세 칸 버튼), 스크린샷·패치노트·설정을 별도 창이 아닌 페이지로. 설정 저장을 원자적으로. **릴리스 전** (`feature/1.9.0`) |
 | 1.8.12 | 한글 채팅이 다른 모드의 기본 입력칸에서도 제대로 저장되게(Xaero 웨이포인트 이름이 "한글" → "한" 으로 저장되던 것). 입력칸을 직접 만든 모드 화면은 윈도우 한글 입력기에 맡김. 새 모듈 채팅 복사(`chat_copy`, Ctrl+좌클릭). `<` 뒤 네모 글자는 서버가 넣는 U+200B 라서 고치지 않음(사용자 결정). 런처 코드는 그대로(번호만 맞춤) |
 | 1.8.10 | 채팅 애니메이션: 채팅을 위로 올려 보는 중(`chatScrollbarPos` > 0)에는 새 줄이 와도 밀어 올리지 않음 (다른 사람이 채팅할 때마다 위아래로 흔들렸다) |
 | 1.8.9 | 음식 배고픔 미리보기 내장 리소스팩 제거 (사용자 요청). 서버 팩(dose.kr)이 기본 글꼴의 U+E2F0~ 을 칭호 아이콘에 써서, 우리 팩의 U+E2F1·E2F2 닭다리가 닉네임 옆 칭호를 덮었다. 다시 만들 일이 있으면 기본 글꼴의 사설 영역(U+E000~F8FF)은 피할 것 |
