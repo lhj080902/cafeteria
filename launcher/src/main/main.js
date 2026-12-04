@@ -23,7 +23,9 @@ const paths = require('./paths');
 const { playDirect, repairDirect } = require('./play-direct');
 const { PROFILE_EXTENSION } = require('./profile');
 const profileFlow = require('./profile-flow');
+const { loadPatchNotes } = require('./patch-notes');
 const screenshots = require('./screenshots');
+const { SkinService } = require('./skins');
 const { SettingsStore } = require('./settings');
 const { UpdateManager, createAttemptStore } = require('./updater');
 const curseforge = require('./sources/curseforge');
@@ -57,6 +59,7 @@ let window = null;
 let settings;
 /** @type {AccountManager} */
 let account;
+let skins;
 /** @type {UpdateManager} */
 let updates;
 let playing = false;
@@ -834,9 +837,22 @@ function registerHandlers() {
   handle('update:check', () => updates.check(true));
   handle('update:install', () => updates.install());
 
-  handle('settings:update', (partial) => settings.update(partial));
-  handle('settings:reset', () => settings.reset());
+  handle('app:patchNotes', () => loadPatchNotes());
 
+  // 게임 폴더가 바뀌면 모드 목록도 달라지므로, 예전 폴더 기준의 업데이트 목록은 버린다.
+  handle('settings:update', async (partial) => {
+    const before = settings.get('gameDir');
+    const view = await settings.update(partial);
+
+    if (view.gameDir !== before) {
+      setModUpdates({ updates: [], checked: 0, unknown: [], notes: [], checkedAt: null });
+    }
+
+    return view;
+  });
+  handle('settings:defaults', () => settings.defaultsView());
+
+  // 고르기만 하고 저장하지 않는다. 저장은 화면의 저장 버튼(settings:update)이 한다.
   handle('settings:chooseJava', async () => {
     const result = await dialog.showOpenDialog(window, {
       title: 'Java 실행 파일 선택 (javaw.exe 또는 java)',
@@ -844,7 +860,7 @@ function registerHandlers() {
       properties: ['openFile'],
     });
 
-    return result.canceled ? settings.publicView() : settings.update({ javaPath: result.filePaths[0] });
+    return result.canceled ? null : result.filePaths[0];
   });
   handle('settings:setCurseforgeKey', (key) => settings.setCurseforgeKey(key));
 
@@ -855,7 +871,7 @@ function registerHandlers() {
       properties: ['openFile'],
     });
 
-    return result.canceled ? settings.publicView() : settings.update({ launcherPath: result.filePaths[0] });
+    return result.canceled ? null : result.filePaths[0];
   });
 
   handle('settings:chooseGameDir', async () => {
@@ -864,15 +880,24 @@ function registerHandlers() {
       properties: ['openDirectory', 'createDirectory'],
     });
 
-    if (result.canceled) {
-      return settings.publicView();
-    }
-
-    const view = await settings.update({ gameDir: result.filePaths[0] });
-    // 게임 폴더가 바뀌면 모드 목록도 달라지므로, 예전 폴더 기준의 업데이트 목록은 버린다.
-    setModUpdates({ updates: [], checked: 0, unknown: [], notes: [], checkedAt: null });
-    return view;
+    return result.canceled ? null : result.filePaths[0];
   });
+
+  handle('skins:get', () => skins.getSkins());
+  // 고른 파일의 경로와 내용은 메인만 기억한다. 화면에는 이름과 미리보기만 보낸다.
+  handle('skins:choose', async () => {
+    skins.clearPending();
+    const result = await dialog.showOpenDialog(window, {
+      title: '스킨 파일 선택 (64x64 또는 64x32 PNG)',
+      filters: [{ name: 'PNG 이미지 (*.png)', extensions: ['png'] }],
+      properties: ['openFile'],
+    });
+
+    return result.canceled ? null : skins.chooseFilePath(result.filePaths[0]);
+  });
+  handle('skins:add', (name, variant) => skins.addSkin(name, variant));
+  handle('skins:remove', (id) => skins.removeSkin(id));
+  handle('skins:apply', (options) => skins.applySkin(options || {}));
 
   handle('app:openExternal', async (url) => {
     let parsed;
@@ -934,6 +959,7 @@ if (!app.requestSingleInstanceLock()) {
     };
     settings = await new SettingsStore(path.join(app.getPath('userData'), 'settings.json'), vault).load();
     account = await new AccountManager({ file: path.join(app.getPath('userData'), 'account.json'), vault }).load();
+    skins = new SkinService({ account, dir: path.join(app.getPath('userData'), 'skins') });
     updates = createUpdateManager();
     registerHandlers();
     createWindow();

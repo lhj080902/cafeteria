@@ -105,6 +105,69 @@ async function sendJson(url, { method = 'GET', headers = {}, json, form } = {}) 
   }
 }
 
+/**
+ * 요청을 보내고 상태 코드와 본문 바이트를 돌려준다. 2xx 가 아니어도 던지지 않는다.
+ * 본문이 maxBytes 를 넘으면 더 읽지 않고 tooLarge 로 알린다 (buffer 는 null).
+ * 요청 헤더(토큰 등)는 오류 정보에 넣지 않는다.
+ *
+ * @param {string} url
+ * @param {{method?: string, headers?: object, body?: Buffer, maxBytes: number}} options
+ * 본문이 없는 응답(204 등)은 빈 buffer 로 돌려준다. url 은 리다이렉트 뒤의 최종 주소.
+ * @returns {Promise<{status: number, buffer: Buffer | null, tooLarge: boolean, url: string}>}
+ */
+async function sendBytes(url, { method = 'GET', headers = {}, body, maxBytes }) {
+  let response;
+
+  try {
+    response = await fetchImpl(url, {
+      method,
+      body,
+      headers: { 'User-Agent': USER_AGENT, ...headers },
+      signal: AbortSignal.timeout(JSON_TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw new LauncherError('NETWORK', '서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.', {
+      url: String(url),
+      cause: error.message,
+    });
+  }
+
+  // 리다이렉트를 따라갔다면 최종 주소. 받는 쪽이 허용 호스트인지 다시 확인한다.
+  const finalUrl = response.url || String(url);
+  const tooLarge = () => ({ status: response.status, buffer: null, tooLarge: true, url: finalUrl });
+
+  if (!response.body) {
+    return { status: response.status, buffer: Buffer.alloc(0), tooLarge: false, url: finalUrl };
+  }
+
+  const declared = Number(response.headers && response.headers.get('content-length')) || 0;
+
+  if (declared > maxBytes) {
+    // 읽지 않는 본문은 닫아서 연결을 놓아 준다.
+    await Promise.resolve(response.body.cancel && response.body.cancel()).catch(() => {});
+    return tooLarge();
+  }
+
+  const chunks = [];
+  let received = 0;
+
+  try {
+    for await (const chunk of response.body) {
+      received += chunk.length;
+
+      if (received > maxBytes) {
+        return tooLarge();
+      }
+
+      chunks.push(Buffer.from(chunk));
+    }
+  } catch (error) {
+    throw new LauncherError('NETWORK', '서버 응답을 받는 중에 연결이 끊겼습니다. 다시 시도해 주세요.', { url: String(url), cause: error.message });
+  }
+
+  return { status: response.status, buffer: Buffer.concat(chunks), tooLarge: false, url: finalUrl };
+}
+
 /** 폴더 만들기, 임시 파일 열기·쓰기, 이름 바꾸기처럼 이 컴퓨터 안에서 난 실패. 연결 문제가 아니므로 다시 시도하지 않는다. */
 function writeFailed(error) {
   return new LauncherError('WRITE_FAILED', '파일을 저장하지 못했습니다. 디스크 공간과 폴더 권한을 확인한 뒤 다시 시도해 주세요.', {
@@ -225,4 +288,4 @@ async function download(url, destination, { allowedHosts, hashes = {}, onProgres
   }
 }
 
-module.exports = { setFetch, getJson, postJson, sendJson, download };
+module.exports = { setFetch, getJson, postJson, sendJson, sendBytes, download };

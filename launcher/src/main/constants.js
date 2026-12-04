@@ -38,13 +38,16 @@ module.exports = {
    */
   SUPERSEDED_MOD_IDS: ['fastpack'],
 
-  USER_AGENT: 'CafeteriaLauncher/1.8.12',
+  USER_AGENT: 'CafeteriaLauncher/1.9.0',
 
   /** 새 버전 설치 파일이 올라오는 곳 (자동 업데이트를 지원하지 않는 실행 방식에서 안내하는 페이지). */
   RELEASES_URL: 'https://github.com/lhj080902/cafeteria/releases/latest',
 
   /** 다운로드를 허용하는 호스트. 검색 결과에 다른 주소가 들어 있어도 여기 없는 곳에서는 받지 않는다. */
   DOWNLOAD_HOSTS: ['cdn.modrinth.com', 'edge.forgecdn.net', 'mediafilez.forgecdn.net', 'maven.fabricmc.net', 'piston-meta.mojang.com', 'piston-data.mojang.com', 'libraries.minecraft.net', 'resources.download.minecraft.net'],
+
+  /** 스킨·망토 텍스처를 받을 수 있는 호스트. */
+  TEXTURE_HOSTS: ['textures.minecraft.net'],
 
   /** 바로 실행에 쓰는 Minecraft 버전 정보. 주소가 내용의 sha1 로 정해지므로 내용이 바뀌지 않는다. */
   MINECRAFT_VERSION_JSON: {

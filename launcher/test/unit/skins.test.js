@@ -1,0 +1,564 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { test } = require('node:test');
+const { LauncherError } = require('../../src/main/errors');
+const http = require('../../src/main/http');
+const { SkinService, parsePng } = require('../../src/main/skins');
+const { tempDir, fakeFetch } = require('./helpers');
+
+const TOKEN = 'TOKEN-abc123-secret';
+const PROFILE_URL = 'https://api.minecraftservices.com/minecraft/profile';
+const SKINS_URL = `${PROFILE_URL}/skins`;
+const CAPE_URL = `${PROFILE_URL}/capes/active`;
+
+/** 서명과 IHDR 만 있는 최소한의 PNG. extra 만큼 뒤에 덧붙여 크기를 키울 수 있다. */
+function png(width = 64, height = 64, extra = 0) {
+  const header = Buffer.alloc(8 + 4 + 4 + 13 + 4);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(header, 0);
+  header.writeUInt32BE(13, 8);
+  header.write('IHDR', 12, 'latin1');
+  header.writeUInt32BE(width, 16);
+  header.writeUInt32BE(height, 20);
+  return Buffer.concat([header, Buffer.alloc(extra)]);
+}
+
+const dataUrl = (buffer) => `data:image/png;base64,${buffer.toString('base64')}`;
+
+function fakeAccount({ loggedIn = true } = {}) {
+  return {
+    publicView: () => ({ loggedIn, name: 'Tester' }),
+    session: async () => {
+      if (!loggedIn) {
+        throw new LauncherError('LOGIN_REQUIRED', '로그인해 주세요.');
+      }
+
+      return { accessToken: TOKEN, name: 'Tester', uuid: 'u', xuid: 'x' };
+    },
+  };
+}
+
+function profile({ skinUrl = 'http://textures.minecraft.net/texture/skinA', variant = 'CLASSIC', alias, capes = [] } = {}) {
+  return {
+    id: 'u',
+    name: 'Tester',
+    skins: [{ id: 's1', state: 'ACTIVE', url: skinUrl, variant, ...(alias ? { alias } : {}) }],
+    capes,
+  };
+}
+
+const SKIN_A = png(64, 64);
+const CAPE_PNG = png(64, 32);
+
+function textureRoutes(extra = {}) {
+  return {
+    'https://textures.minecraft.net/texture/skinA': { body: SKIN_A },
+    'https://textures.minecraft.net/texture/skinB': { body: png(64, 64, 10) },
+    'https://textures.minecraft.net/texture/capeX': { body: CAPE_PNG },
+    ...extra,
+  };
+}
+
+function make(t, routes, accountOptions) {
+  const fetch = fakeFetch(routes);
+  http.setFetch(fetch);
+  t.after(() => http.setFetch((...args) => globalThis.fetch(...args)));
+  const dir = tempDir(t);
+  const service = new SkinService({ account: fakeAccount(accountOptions), dir, now: (() => { let n = 1000; return () => (n += 1); })() });
+  return { service, fetch, dir };
+}
+
+async function addLibrarySkin(service, name = '내 스킨', variant = 'classic', buffer = SKIN_A) {
+  await service.chooseFile(buffer, 'x.png');
+  return service.addSkin(name, variant);
+}
+
+test('parsePng 는 크기를 읽고 PNG 가 아니면 거절한다', () => {
+  assert.deepEqual(parsePng(png(64, 32)), { width: 64, height: 32 });
+  assert.throws(() => parsePng(Buffer.from('not a png at all, definitely not')), { code: 'SKIN_FILE_INVALID' });
+  assert.throws(() => parsePng(Buffer.alloc(5)), { code: 'SKIN_FILE_INVALID' });
+  const broken = png();
+  broken.write('XXXX', 12, 'latin1');
+  assert.throws(() => parsePng(broken), { code: 'SKIN_FILE_INVALID' });
+});
+
+test('스킨 파일은 64x64 와 64x32 만, 1 MB 이하만 받는다', async (t) => {
+  const { service } = make(t, {});
+  assert.deepEqual((await service.chooseFile(png(64, 32), 'a.png')).width, 64);
+  await service.chooseFile(png(64, 64), 'a.png');
+  await assert.rejects(service.chooseFile(png(128, 128), 'a.png'), { code: 'SKIN_FILE_INVALID' });
+  await assert.rejects(service.chooseFile(png(64, 64, 1024 * 1024), 'a.png'), { code: 'SKIN_FILE_INVALID' });
+  await assert.rejects(service.chooseFile(Buffer.from('plain text'), 'a.png'), { code: 'SKIN_FILE_INVALID' });
+});
+
+test('chooseFile 은 파일 이름에서 확장자를 뗀 이름과 미리보기 data 주소를 돌려준다', async (t) => {
+  const { service } = make(t, {});
+  const result = await service.chooseFile(SKIN_A, 'My Skin.png');
+  assert.deepEqual(result, { name: 'My Skin', texture: dataUrl(SKIN_A), width: 64, height: 64 });
+});
+
+test('chooseFilePath 는 파일을 읽어 보류하고 큰 파일은 읽기 전에 거절한다', async (t) => {
+  const { service } = make(t, {});
+  const folder = tempDir(t);
+  fs.writeFileSync(path.join(folder, 'steve.png'), SKIN_A);
+  fs.writeFileSync(path.join(folder, 'big.png'), png(64, 64, 2 * 1024 * 1024));
+  assert.equal((await service.chooseFilePath(path.join(folder, 'steve.png'))).name, 'steve');
+  assert.equal((await service.addSkin('a', 'classic')).library.length, 1);
+  await assert.rejects(service.chooseFilePath(path.join(folder, 'big.png')), { code: 'SKIN_FILE_INVALID' });
+});
+
+test('라이브러리: 추가하면 최신이 앞에 오고 다시 읽어도 남는다', async (t) => {
+  const { service, dir } = make(t, {});
+  await addLibrarySkin(service, '첫째');
+  const state = await addLibrarySkin(service, '둘째', 'slim');
+  assert.deepEqual(state.library.map((entry) => entry.name), ['둘째', '첫째']);
+  assert.equal(state.library[0].variant, 'slim');
+  assert.equal(state.library[0].texture, dataUrl(SKIN_A));
+  assert.equal(state.loggedIn, true);
+
+  const reloaded = new SkinService({ account: fakeAccount(), dir });
+  assert.deepEqual((await reloaded.cachedState()).library.map((entry) => entry.name), ['둘째', '첫째']);
+});
+
+test('라이브러리: 이름을 다듬고 보류한 파일이 없거나 모델이 틀리면 거절한다', async (t) => {
+  const { service } = make(t, {});
+  await assert.rejects(service.addSkin('a', 'classic'), { code: 'SKIN_NO_FILE' });
+  const state = await addLibrarySkin(service, '  \u0000앞뒤\u0007공백  ');
+  assert.equal(state.library[0].name, '앞뒤공백');
+  assert.equal((await addLibrarySkin(service, '가'.repeat(50))).library[0].name.length, 32);
+  assert.equal((await addLibrarySkin(service, '   ')).library[0].name, '스킨');
+  await service.chooseFile(SKIN_A, 'a.png');
+  await assert.rejects(service.addSkin('x', 'wide'), { code: 'SKIN_FILE_INVALID' });
+  // 보류한 파일은 한 번 쓰면 비워진다
+  await service.chooseFile(SKIN_A, 'a.png');
+  await service.addSkin('x', 'classic');
+  await assert.rejects(service.addSkin('y', 'classic'), { code: 'SKIN_NO_FILE' });
+});
+
+test('라이브러리: 60개를 넘으면 거절하고 지우면 파일도 사라진다', async (t) => {
+  const { service, dir } = make(t, {});
+  let state;
+
+  for (let i = 0; i < 60; i += 1) {
+    state = await addLibrarySkin(service, `s${i}`);
+  }
+
+  assert.equal(state.library.length, 60);
+  await service.chooseFile(SKIN_A, 'a.png');
+  await assert.rejects(service.addSkin('넘침', 'classic'), { code: 'SKIN_LIBRARY_FULL' });
+
+  const target = state.library[0].id;
+  assert.ok(fs.existsSync(path.join(dir, `${target}.png`)));
+  state = await service.removeSkin(target);
+  assert.equal(state.library.length, 59);
+  assert.equal(fs.existsSync(path.join(dir, `${target}.png`)), false);
+  assert.equal((await service.removeSkin('없는-id')).library.length, 59);
+});
+
+test('library.json 이 망가져 있으면 빈 라이브러리로 시작하고 계속 쓸 수 있다', async (t) => {
+  const { service, dir } = make(t, {});
+  fs.writeFileSync(path.join(dir, 'library.json'), '{ 깨진');
+  assert.deepEqual((await service.cachedState()).library, []);
+  assert.equal((await addLibrarySkin(service, '새로')).library.length, 1);
+
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ entries: [{ id: '../evil', name: 'x', variant: 'classic' }, 5] }));
+  const fresh = new SkinService({ account: fakeAccount(), dir });
+  assert.deepEqual((await fresh.cachedState()).library, [], '이상한 항목은 버린다');
+});
+
+test('프로필을 Bearer 토큰으로 받고 현재 스킨·망토 텍스처를 https 로 받는다', async (t) => {
+  const { service, fetch } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: {
+        json: profile({
+          capes: [
+            { id: 'c1', state: 'ACTIVE', url: 'http://textures.minecraft.net/texture/capeX', alias: 'Migrator' },
+            { id: 'c2', state: 'INACTIVE', url: 'http://textures.minecraft.net/texture/capeX', alias: 'Other' },
+          ],
+        }),
+      },
+    }),
+  );
+  const state = await service.getSkins();
+  assert.equal(fetch.calls[0].url, PROFILE_URL);
+  assert.equal(fetch.calls[0].headers.Authorization, `Bearer ${TOKEN}`);
+  assert.ok(fetch.calls.slice(1).every((call) => call.url.startsWith('https://textures.minecraft.net/')));
+  assert.equal(state.profileError, null);
+  assert.deepEqual(state.current, { variant: 'classic', texture: dataUrl(SKIN_A), libraryId: null });
+  assert.deepEqual(
+    state.capes.map(({ id, alias, active }) => ({ id, alias, active })),
+    [
+      { id: 'c1', alias: 'Migrator', active: true },
+      { id: 'c2', alias: 'Other', active: false },
+    ],
+  );
+  assert.equal(state.capes[0].texture, dataUrl(CAPE_PNG));
+});
+
+test('허용되지 않은 호스트·큰 텍스처·PNG 가 아닌 텍스처는 그것만 빼고 계속한다', async (t) => {
+  const { service, fetch } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: {
+        json: profile({
+          skinUrl: 'https://evil.example.com/skin',
+          capes: [
+            { id: 'c1', state: 'ACTIVE', url: 'https://textures.minecraft.net/texture/big', alias: 'Big' },
+            { id: 'c2', state: 'INACTIVE', url: 'https://textures.minecraft.net/texture/text', alias: 'Text' },
+            { id: 'c3', state: 'INACTIVE', url: 'https://textures.minecraft.net/texture/capeX', alias: 'Ok' },
+          ],
+        }),
+      },
+      'https://textures.minecraft.net/texture/big': { body: png(64, 32, 300 * 1024) },
+      'https://textures.minecraft.net/texture/text': { body: 'hello' },
+    }),
+  );
+  const state = await service.getSkins();
+  assert.equal(state.profileError, null);
+  assert.equal(fetch.calls.some((call) => call.url.includes('evil.example.com')), false);
+  assert.equal(state.current.texture, null);
+  assert.deepEqual(state.capes.map((cape) => cape.texture === null), [true, true, false]);
+});
+
+test('프로필을 못 받아도 getSkins 는 던지지 않고 profileError 와 라이브러리를 돌려준다', async (t) => {
+  const { service } = make(t, { [PROFILE_URL]: { status: 401, json: { error: 'x' } } });
+  await addLibrarySkin(service, '유지');
+  const state = await service.getSkins();
+  assert.equal(state.profileError.code, 'SKIN_AUTH');
+  assert.equal(state.current, null);
+  assert.equal(state.library.length, 1);
+});
+
+test('로그인하지 않았으면 네트워크 없이 loggedIn false 로 돌려준다', async (t) => {
+  const { service, fetch } = make(t, {}, { loggedIn: false });
+  await addLibrarySkin(service, '내 것');
+  const state = await service.getSkins();
+  assert.equal(state.loggedIn, false);
+  assert.equal(state.current, null);
+  assert.deepEqual(state.capes, []);
+  assert.equal(state.library.length, 1);
+  assert.equal(fetch.calls.length, 0);
+  await assert.rejects(service.applySkin({ skin: 'current', variant: 'classic', cape: null }), { code: 'NOT_LOGGED_IN' });
+});
+
+test('라이브러리 스킨 적용: multipart 로 올리고 성공하면 현재 스킨으로 표시한다', async (t) => {
+  const uploaded = png(64, 64, 10);
+  let uploadedBody;
+  const { service, fetch } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: { json: profile({ alias: 'Steve' }) },
+      [SKINS_URL]: (url, options) => {
+        uploadedBody = options.body;
+        return { json: profile({ skinUrl: 'http://textures.minecraft.net/texture/skinB', variant: 'SLIM' }) };
+      },
+    }),
+  );
+  const { library } = await addLibrarySkin(service, '새 스킨', 'classic', uploaded);
+  const state = await service.applySkin({ skin: library[0].id, variant: 'slim', cape: null });
+
+  const post = fetch.calls.find((call) => call.method === 'POST');
+  assert.equal(post.url, SKINS_URL);
+  assert.equal(post.headers.Authorization, `Bearer ${TOKEN}`);
+  assert.match(post.headers['Content-Type'], /^multipart\/form-data; boundary=.+/);
+  const boundary = post.headers['Content-Type'].split('boundary=')[1];
+  const text = uploadedBody.toString('latin1');
+  assert.ok(text.includes(`--${boundary}\r\n`) && text.includes(`--${boundary}--`));
+  assert.match(text, /name="variant"\r\n\r\nslim\r\n/);
+  assert.match(text, /name="file"; filename="[^"]+"\r\nContent-Type: image\/png\r\n\r\n/);
+  assert.ok(uploadedBody.includes(uploaded));
+
+  assert.equal(state.current.variant, 'slim');
+  assert.equal(state.current.libraryId, library[0].id);
+  assert.equal(state.library[0].current, true);
+  assert.equal(state.library[0].variant, 'slim');
+  assert.equal(state.library.length, 1, '기본 스킨(alias)은 이전 스킨으로 저장하지 않는다');
+  assert.equal(fetch.calls.some((call) => call.method === 'PUT' || call.method === 'DELETE'), false, '망토는 그대로라 호출하지 않는다');
+});
+
+test('현재 스킨이 라이브러리에 없고 기본 스킨도 아니면 이전 스킨으로 먼저 저장한다', async (t) => {
+  const { service } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: { json: profile() },
+      [SKINS_URL]: { json: profile({ skinUrl: 'http://textures.minecraft.net/texture/skinB' }) },
+    }),
+  );
+  const { library } = await addLibrarySkin(service, '다른 것', 'classic', png(64, 64, 10));
+  const state = await service.applySkin({ skin: library[0].id, variant: 'classic', cape: null });
+  assert.deepEqual(state.library.map((entry) => entry.name).sort(), ['다른 것', '이전 스킨']);
+  const previous = state.library.find((entry) => entry.name === '이전 스킨');
+  assert.equal(previous.texture, dataUrl(SKIN_A));
+  assert.equal(previous.current, false);
+  assert.equal(state.library.find((entry) => entry.name === '다른 것').current, true);
+});
+
+test('지금 스킨이 이미 라이브러리 항목이면 이전 스킨을 또 만들지 않는다', async (t) => {
+  const current = { url: 'http://textures.minecraft.net/texture/skinA', alias: 'Steve' };
+  const { service } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: () => ({ json: profile({ skinUrl: current.url, alias: current.alias }) }),
+      [SKINS_URL]: () => {
+        current.url = 'http://textures.minecraft.net/texture/skinB';
+        current.alias = undefined;
+        return { json: profile({ skinUrl: current.url }) };
+      },
+    }),
+  );
+  const first = (await addLibrarySkin(service, 'A', 'classic', png(64, 64, 10))).library[0].id;
+  await service.applySkin({ skin: first, variant: 'classic', cape: null });
+  const second = (await addLibrarySkin(service, 'B', 'classic', png(64, 64, 20))).library[0].id;
+  // 지금 스킨(skinB)은 A 항목이 올린 것이라 라이브러리에 있다
+  const state = await service.applySkin({ skin: second, variant: 'classic', cape: null });
+  assert.equal(state.library.some((entry) => entry.name === '이전 스킨'), false);
+});
+
+test("'current' + 모델만 바뀌면 지금 텍스처를 그 모델로 다시 올린다", async (t) => {
+  let uploadedBody;
+  const { service, fetch } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: { json: profile() },
+      [SKINS_URL]: (url, options) => {
+        uploadedBody = options.body;
+        return { json: profile({ variant: 'SLIM' }) };
+      },
+    }),
+  );
+  const state = await service.applySkin({ skin: 'current', variant: 'slim', cape: null });
+  assert.ok(uploadedBody.includes(SKIN_A));
+  assert.match(uploadedBody.toString('latin1'), /name="variant"\r\n\r\nslim\r\n/);
+  assert.equal(state.current.variant, 'slim');
+  assert.equal(fetch.calls.filter((call) => call.method === 'POST').length, 1);
+});
+
+test("'current' 이고 모델도 그대로면 아무것도 올리지 않는다", async (t) => {
+  const { service, fetch } = make(t, textureRoutes({ [PROFILE_URL]: { json: profile() } }));
+  const state = await service.applySkin({ skin: 'current', variant: 'classic', cape: null });
+  assert.equal(state.current.variant, 'classic');
+  assert.equal(fetch.calls.some((call) => call.method !== 'GET'), false);
+});
+
+test('망토: 바뀐 것만 PUT 으로 켜고 DELETE 로 끈다', async (t) => {
+  const capes = [
+    { id: 'c1', state: 'ACTIVE', url: 'https://textures.minecraft.net/texture/capeX', alias: 'One' },
+    { id: 'c2', state: 'INACTIVE', url: 'https://textures.minecraft.net/texture/capeX', alias: 'Two' },
+  ];
+  const swapped = capes.map((cape) => ({ ...cape, state: cape.id === 'c2' ? 'ACTIVE' : 'INACTIVE' }));
+  const off = capes.map((cape) => ({ ...cape, state: 'INACTIVE' }));
+  let putBody;
+  const { service, fetch } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: { json: profile({ capes }) },
+      [CAPE_URL]: (url, options) => {
+        if (options.method === 'PUT') {
+          putBody = JSON.parse(options.body);
+          return { json: profile({ capes: swapped }) };
+        }
+
+        return { json: profile({ capes: off }) };
+      },
+    }),
+  );
+
+  let state = await service.applySkin({ skin: 'current', variant: 'classic', cape: 'c1' });
+  assert.equal(fetch.calls.some((call) => call.method !== 'GET'), false, '그대로면 호출 없음');
+
+  state = await service.applySkin({ skin: 'current', variant: 'classic', cape: 'c2' });
+  assert.deepEqual(putBody, { capeId: 'c2' });
+  assert.equal(state.capes.find((cape) => cape.id === 'c2').active, true);
+
+  state = await service.applySkin({ skin: 'current', variant: 'classic', cape: null });
+  assert.equal(fetch.calls.filter((call) => call.method === 'DELETE').length, 1);
+  assert.equal(state.capes.some((cape) => cape.active), false);
+  await assert.rejects(service.applySkin({ skin: 'current', variant: 'classic', cape: 'nope' }), { code: 'SKIN_REJECTED' });
+});
+
+test('오류 번호를 코드로 옮기고 어떤 오류에도 토큰이 들어가지 않는다', async (t) => {
+  const cases = [
+    [401, 'SKIN_AUTH', { error: 'Unauthorized' }],
+    [429, 'SKIN_RATE_LIMITED', {}],
+    [400, 'SKIN_REJECTED', { errorMessage: `Invalid skin ${TOKEN}` }],
+    [500, 'SKIN_FAILED', {}],
+  ];
+
+  for (const [status, code, body] of cases) {
+    const { service } = make(t, textureRoutes({ [PROFILE_URL]: { json: profile() }, [SKINS_URL]: { status, json: body } }));
+    const { library } = await addLibrarySkin(service, 'x', 'classic', png(64, 64, 10));
+
+    try {
+      await service.applySkin({ skin: library[0].id, variant: 'classic', cape: null });
+      assert.fail('던져야 한다');
+    } catch (error) {
+      assert.equal(error.code, code);
+      assert.equal(`${error.message}${JSON.stringify(error.details)}${error.stack}`.includes(TOKEN), false, `${code} 에 토큰`);
+    }
+  }
+
+  const { service } = make(t, { [PROFILE_URL]: { status: 429, json: {} } });
+  assert.equal((await service.getSkins()).profileError.code, 'SKIN_RATE_LIMITED');
+});
+
+test('네트워크 오류에도 토큰이 들어가지 않는다', async (t) => {
+  const { service } = make(t, { [PROFILE_URL]: () => { throw new Error('연결 끊김'); } });
+  const state = await service.getSkins();
+  assert.equal(state.profileError.code, 'NETWORK');
+  assert.equal(JSON.stringify(state).includes(TOKEN), false);
+});
+
+test('지금 스킨을 보관할 수 없으면 덮어쓰지 않는다: 라이브러리가 가득 찼을 때', async (t) => {
+  const { service, fetch } = make(t, textureRoutes({ [PROFILE_URL]: { json: profile() }, [SKINS_URL]: { json: profile() } }));
+  let state;
+
+  for (let i = 0; i < 60; i += 1) {
+    state = await addLibrarySkin(service, `s${i}`, 'classic', png(64, 64, 10));
+  }
+
+  await assert.rejects(service.applySkin({ skin: state.library[0].id, variant: 'classic', cape: null }), { code: 'SKIN_LIBRARY_FULL' });
+  assert.equal(fetch.calls.some((call) => call.method === 'POST'), false);
+  assert.equal((await service.cachedState()).library.length, 60);
+});
+
+test('지금 스킨을 보관할 수 없으면 덮어쓰지 않는다: 현재 텍스처를 못 받았을 때', async (t) => {
+  const { service, fetch } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: { json: profile() },
+      'https://textures.minecraft.net/texture/skinA': { status: 500, body: 'x' },
+      [SKINS_URL]: { json: profile() },
+    }),
+  );
+  const { library } = await addLibrarySkin(service, '다른 것', 'classic', png(64, 64, 10));
+  await assert.rejects(service.applySkin({ skin: library[0].id, variant: 'classic', cape: null }), { code: 'SKIN_FAILED' });
+  assert.equal(fetch.calls.some((call) => call.method === 'POST'), false);
+  assert.equal((await service.cachedState()).library.length, 1);
+});
+
+test('바꾸기 응답이 본문 없이 성공(204)하면 프로필을 다시 받는다', async (t) => {
+  const capes = [{ id: 'c1', state: 'INACTIVE', url: 'https://textures.minecraft.net/texture/capeX', alias: 'One' }];
+  let gets = 0;
+  const { service, fetch } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: () => {
+        gets += 1;
+        return { json: profile({ capes: gets > 1 ? [{ ...capes[0], state: 'ACTIVE' }] : capes }) };
+      },
+      [CAPE_URL]: { status: 204, body: '' },
+    }),
+  );
+  const state = await service.applySkin({ skin: 'current', variant: 'classic', cape: 'c1' });
+  assert.equal(fetch.calls.filter((call) => call.method === 'PUT').length, 1);
+  assert.equal(gets, 2);
+  assert.equal(state.capes[0].active, true);
+});
+
+test('텍스처가 허용되지 않은 호스트로 리다이렉트되면 버린다', async (t) => {
+  const { service } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: { json: profile() },
+      'https://textures.minecraft.net/texture/skinA': { body: SKIN_A, finalUrl: 'https://evil.example.com/skin' },
+    }),
+  );
+  assert.equal((await service.getSkins()).current.texture, null);
+});
+
+test('겹쳐 부른 적용은 한 줄로 처리되어 이전 스킨 보관과 POST 가 한 번씩이다', async (t) => {
+  const state = { url: 'http://textures.minecraft.net/texture/skinA' };
+  let active = 0;
+  let overlapped = false;
+  const { service, fetch } = make(
+    t,
+    textureRoutes({
+      [PROFILE_URL]: () => ({ json: profile({ skinUrl: state.url }) }),
+      [SKINS_URL]: () => {
+        active += 1;
+        overlapped = overlapped || active > 1;
+        state.url = 'http://textures.minecraft.net/texture/skinB';
+        active -= 1;
+        return { json: profile({ skinUrl: state.url }) };
+      },
+    }),
+  );
+  const { library } = await addLibrarySkin(service, '새 것', 'classic', png(64, 64, 10));
+  const options = { skin: library[0].id, variant: 'classic', cape: null };
+  const results = await Promise.all([service.applySkin(options), service.applySkin(options)]);
+  assert.equal(fetch.calls.filter((call) => call.method === 'POST').length, 1, '두 번째는 이미 적용돼 있어 올리지 않는다');
+  assert.equal(results[1].library.filter((entry) => entry.name === '이전 스킨').length, 1);
+  assert.equal(overlapped, false);
+});
+
+test('동시에 추가해도 라이브러리가 깨지지 않는다', async (t) => {
+  const { service } = make(t, {});
+  await service.chooseFile(SKIN_A, 'a.png');
+  const results = await Promise.allSettled([service.addSkin('a', 'classic'), service.addSkin('b', 'classic')]);
+  assert.equal(results[0].status, 'fulfilled');
+  assert.equal(results[1].status, 'rejected', '보류한 파일은 한 번만 쓸 수 있다');
+  assert.equal((await service.cachedState()).library.length, 1);
+});
+
+test('입력은 서버를 바꾸기 전에 모두 확인한다: 없는 망토면 스킨도 이전 스킨도 바뀌지 않는다', async (t) => {
+  const { service, fetch } = make(t, textureRoutes({ [PROFILE_URL]: { json: profile() }, [SKINS_URL]: { json: profile() } }));
+  const { library } = await addLibrarySkin(service, '다른 것', 'classic', png(64, 64, 10));
+  await assert.rejects(service.applySkin({ skin: library[0].id, variant: 'classic', cape: 'nope' }), { code: 'SKIN_REJECTED' });
+  assert.equal(fetch.calls.some((call) => call.method !== 'GET'), false);
+  assert.equal((await service.cachedState()).library.length, 1);
+});
+
+test('cape 를 생략하면 망토를 그대로 두고 null 일 때만 벗긴다', async (t) => {
+  const capes = [{ id: 'c1', state: 'ACTIVE', url: 'https://textures.minecraft.net/texture/capeX', alias: 'One' }];
+  const { service, fetch } = make(t, textureRoutes({ [PROFILE_URL]: { json: profile({ capes }) }, [CAPE_URL]: { json: profile() } }));
+  await service.applySkin({ skin: 'current', variant: 'classic' });
+  assert.equal(fetch.calls.some((call) => call.method === 'DELETE'), false);
+  await service.applySkin({ skin: 'current', variant: 'classic', cape: null });
+  assert.equal(fetch.calls.filter((call) => call.method === 'DELETE').length, 1);
+});
+
+test('고르기에 실패하거나 취소하면 앞서 고른 파일은 비워진다', async (t) => {
+  const { service } = make(t, {});
+  await service.chooseFile(SKIN_A, 'a.png');
+  await assert.rejects(service.chooseFile(Buffer.from('nope'), 'b.png'), { code: 'SKIN_FILE_INVALID' });
+  await assert.rejects(service.addSkin('x', 'classic'), { code: 'SKIN_NO_FILE' });
+
+  await service.chooseFile(SKIN_A, 'a.png');
+  await assert.rejects(service.chooseFilePath(path.join(tempDir(t), 'missing.png')), { code: 'SKIN_FS_FAILED' });
+  await assert.rejects(service.addSkin('x', 'classic'), { code: 'SKIN_NO_FILE' });
+});
+
+test('파일 저장 실패는 경로 없는 안내문의 SKIN_FS_FAILED 로 바뀐다', async (t) => {
+  const { service, dir } = make(t, {});
+  fs.mkdirSync(path.join(dir, 'library.json'), { recursive: true });
+  await service.chooseFile(SKIN_A, 'a.png');
+
+  try {
+    await service.addSkin('x', 'classic');
+    assert.fail('던져야 한다');
+  } catch (error) {
+    assert.equal(error.code, 'SKIN_FS_FAILED');
+    assert.equal(error.message.includes(dir), false);
+  }
+
+  assert.equal((await service.cachedState()).library.length, 0, '실패하면 되돌린다');
+});
+
+test('clearPending 은 취소한 뒤에도 앞서 고른 파일이 등록되지 않게 한다', async (t) => {
+  const { service } = make(t, {});
+  await service.chooseFile(SKIN_A, 'a.png');
+  service.clearPending();
+  await assert.rejects(service.addSkin('x', 'classic'), { code: 'SKIN_NO_FILE' });
+});
+
+test('등록하는 동안 새로 고른 파일은 지워지지 않는다', async (t) => {
+  const { service } = make(t, {});
+  await service.chooseFile(SKIN_A, 'a.png');
+  const adding = service.addSkin('첫째', 'classic');
+  await service.chooseFile(png(64, 32), 'b.png');
+  await adding;
+  assert.equal((await service.addSkin('둘째', 'classic')).library.length, 2);
+});

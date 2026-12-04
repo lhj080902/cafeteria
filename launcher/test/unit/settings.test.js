@@ -125,21 +125,21 @@ test('창 크기·JVM 인수·Java 경로 설정은 보정된 뒤 프로필 옵�
   assert.equal(store.get('jvmArgs').length, 1000);
 });
 
-test('설정 초기화는 게임 폴더와 CurseForge 키를 남기고 나머지를 기본값으로 되돌린다', async (t) => {
-  const file = path.join(tempDir(t), 'settings.json');
-  const store = await new SettingsStore(file, fakeVault).load();
-  await store.update({ memoryGb: 12, closeOnLaunch: true, gameDir: '/games/cafe', launcherPath: '/opt/launcher', jvmArgs: '-Dx=1', resolutionEnabled: true });
+test('defaultsView 는 기본값에 지금 게임 폴더와 키 유무만 얹고 키 값은 담지 않는다', async (t) => {
+  const store = await new SettingsStore(path.join(tempDir(t), 'settings.json'), fakeVault).load();
+  await store.update({ memoryGb: 12, closeOnLaunch: true, gameDir: '/games/cafe', launcherPath: '/opt/launcher', jvmArgs: '-Dx=1' });
   await store.setCurseforgeKey('secret');
 
-  const view = await store.reset();
+  const view = store.defaultsView();
   assert.equal(view.memoryGb, 4);
   assert.equal(view.closeOnLaunch, false);
   assert.equal(view.launcherPath, '');
   assert.equal(view.jvmArgs, '');
-  assert.equal(view.resolutionEnabled, false);
   assert.equal(view.gameDir, '/games/cafe');
   assert.equal(view.hasCurseforgeKey, true);
-  assert.equal((await new SettingsStore(file, fakeVault).load()).get('memoryGb'), 4);
+  assert.equal('curseforgeKey' in view, false);
+  assert.equal(JSON.stringify(view).includes('secret'), false);
+  assert.equal(store.get('memoryGb'), 12, '저장된 값은 건드리지 않는다');
 });
 
 test('자동 업데이트는 기본으로 켜져 있고 끌 수 있다', async (t) => {
@@ -157,5 +157,5 @@ test('실행 방식은 direct 가 기본이고 direct, official 만 받는다', 
   assert.equal(store.get('launchMode'), 'direct');
   assert.equal((await store.update({ launchMode: 'official' })).launchMode, 'official');
   assert.equal((await store.update({ launchMode: 'offline' })).launchMode, 'official');
-  assert.equal((await store.reset()).launchMode, 'direct');
+  assert.equal(store.defaultsView().launchMode, 'direct');
 });

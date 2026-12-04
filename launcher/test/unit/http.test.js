@@ -150,7 +150,7 @@ test('요청마다 런처 User-Agent 를 붙인다', async () => {
   const fetch = fakeFetch({ [URL_OK]: { json: { ok: true } } });
   http.setFetch(fetch);
   assert.deepEqual(await http.getJson(URL_OK, { headers: { 'x-api-key': 'k' } }), { ok: true });
-  assert.equal(fetch.calls[0].headers['User-Agent'], 'CafeteriaLauncher/1.8.12');
+  assert.equal(fetch.calls[0].headers['User-Agent'], 'CafeteriaLauncher/1.9.0');
   assert.equal(fetch.calls[0].headers['x-api-key'], 'k');
 });
 
@@ -161,7 +161,7 @@ test('postJson 은 JSON 본문을 POST 로 보낸다', async () => {
   assert.equal(fetch.calls[0].method, 'POST');
   assert.equal(fetch.calls[0].body, '{"hashes":["a"],"algorithm":"sha1"}');
   assert.equal(fetch.calls[0].headers['Content-Type'], 'application/json');
-  assert.equal(fetch.calls[0].headers['User-Agent'], 'CafeteriaLauncher/1.8.12');
+  assert.equal(fetch.calls[0].headers['User-Agent'], 'CafeteriaLauncher/1.9.0');
 });
 
 test('sendJson 은 2xx 가 아니어도 상태 코드와 본문을 돌려준다', async () => {
@@ -187,4 +187,42 @@ test('sendJson 은 연결에 실패하면 NETWORK 오류를 낸다', async () =>
     throw new Error('offline');
   });
   await assert.rejects(http.sendJson('https://auth.example.com/token'), { code: 'NETWORK' });
+});
+
+function bytesFetch(response) {
+  http.setFetch(async () => response);
+}
+
+test('sendBytes: 한도를 넘으면 중간에 멈추고 tooLarge 로 알린다', async () => {
+  bytesFetch({ status: 200, url: 'https://a.test/x', headers: new Headers(), body: (async function* chunks() { yield Buffer.alloc(60); yield Buffer.alloc(60); })() });
+  const result = await http.sendBytes('https://a.test/x', { maxBytes: 100 });
+  assert.deepEqual({ tooLarge: result.tooLarge, buffer: result.buffer }, { tooLarge: true, buffer: null });
+});
+
+test('sendBytes: content-length 가 한도를 넘으면 본문을 닫는다', async () => {
+  let cancelled = false;
+  bytesFetch({ status: 200, url: 'https://a.test/x', headers: new Headers({ 'content-length': '500' }), body: { cancel: async () => { cancelled = true; } } });
+  const result = await http.sendBytes('https://a.test/x', { maxBytes: 100 });
+  assert.equal(result.tooLarge, true);
+  assert.equal(cancelled, true);
+});
+
+test('sendBytes: 받는 도중 끊기면 NETWORK 오류이고 요청 헤더는 담지 않는다', async () => {
+  bytesFetch({ status: 200, url: 'https://a.test/x', headers: new Headers(), body: (async function* chunks() { yield Buffer.alloc(5); throw new Error('reset'); })() });
+
+  try {
+    await http.sendBytes('https://a.test/x', { maxBytes: 100, headers: { Authorization: 'Bearer SECRET-T' } });
+    assert.fail('던져야 한다');
+  } catch (error) {
+    assert.equal(error.code, 'NETWORK');
+    assert.equal(JSON.stringify(error.details).includes('SECRET-T'), false);
+  }
+});
+
+test('sendBytes: 본문 없는 응답(204)은 빈 buffer 이고 최종 주소를 돌려준다', async () => {
+  bytesFetch({ status: 204, url: 'https://b.test/final', headers: new Headers(), body: null });
+  const result = await http.sendBytes('https://a.test/x', { maxBytes: 100 });
+  assert.equal(result.status, 204);
+  assert.equal(result.buffer.length, 0);
+  assert.equal(result.url, 'https://b.test/final');
 });

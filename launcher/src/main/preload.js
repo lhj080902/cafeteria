@@ -73,12 +73,28 @@ contextBridge.exposeInMainWorld('cafeteria', {
   checkForUpdates: () => invoke('update:check'),
   installUpdate: () => invoke('update:install'),
 
+  /** 설정을 저장한다. 게임 폴더가 바뀌면 메인이 모드 업데이트 목록을 비운다. */
   updateSettings: (partial) => invoke('settings:update', partial),
-  resetSettings: () => invoke('settings:reset'),
+  /** 기본값의 화면용 사본. 게임 폴더와 CurseForge 키 유무는 지금 값이다. */
+  getSettingsDefaults: () => invoke('settings:defaults'),
+  /** 아래 세 개는 고른 경로(취소하면 null)만 돌려주고 저장하지 않는다. */
   chooseJava: () => invoke('settings:chooseJava'),
   setCurseforgeKey: (key) => invoke('settings:setCurseforgeKey', key),
   chooseLauncher: () => invoke('settings:chooseLauncher'),
   chooseGameDir: () => invoke('settings:chooseGameDir'),
+
+  /** 버전별 패치노트 (최신이 맨 앞). */
+  getPatchNotes: () => invoke('app:patchNotes'),
+
+  /** 스킨 상태 { loggedIn, profileError, current, capes, library }. 로그인했으면 프로필을 새로 받는다. texture 는 data: 주소 string 이거나 읽을 수 없으면 null. */
+  getSkins: () => invoke('skins:get'),
+  /** 스킨 PNG 를 고르게 한다 (취소하면 null). 고른 파일은 메인 프로세스가 보류해 둔다. */
+  chooseSkinFile: () => invoke('skins:choose'),
+  /** 보류한 파일을 라이브러리에 등록한다. variant 는 'classic' | 'slim'. */
+  addSkin: (name, variant) => invoke('skins:add', name, variant),
+  removeSkin: (id) => invoke('skins:remove', id),
+  /** skin 은 'current' 또는 라이브러리 id, cape 는 망토 id 또는 null(벗기). */
+  applySkin: (options) => invoke('skins:apply', options),
 
   openExternal: (url) => invoke('app:openExternal', url),
   minimize: () => invoke('window:minimize'),

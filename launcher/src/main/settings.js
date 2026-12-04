@@ -76,11 +76,10 @@ class SettingsStore {
     return this.publicView();
   }
 
-  /** 게임·런처 설정을 기본값으로 되돌린다. 게임 폴더 위치와 CurseForge 키는 그대로 둔다. */
-  async reset() {
-    this.values = { ...DEFAULTS, gameDir: this.values.gameDir, curseforgeKey: this.values.curseforgeKey };
-    await this.save();
-    return this.publicView();
+  /** 기본값의 화면용 사본. 게임 폴더는 지금 값을 그대로 두고, CurseForge 키는 값 없이 있는지만 알린다. */
+  defaultsView() {
+    const { curseforgeKey, ...rest } = DEFAULTS;
+    return { ...rest, gameDir: this.values.gameDir, hasCurseforgeKey: Boolean(this.curseforgeKey()) };
   }
 
   /** 게임 실행 옵션. 바로 실행에서는 실행 인수를 만들 때 쓰고, 공식 런처로 실행에서는 공식 런처 프로필에 넣는다. */
