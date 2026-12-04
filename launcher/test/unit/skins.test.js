@@ -374,6 +374,34 @@ test('같은 그림의 항목을 보관 대신 쓴다: 라이브러리가 가득
   assert.equal(state.library.find((entry) => entry.id === target).current, true);
 });
 
+test('같은 그림의 항목을 보관 대신 쓰면 그 항목의 모델을 지금 입은 모델로 바꿔 저장한다 (같은 그림을 다른 모델로 입고 있을 때)', async (t) => {
+  // 올리기가 성공해도, 실패해서 보관만 하고 끝나도 같아야 한다.
+  for (const status of [200, 500]) {
+    const { service, dir } = make(
+      t,
+      textureRoutes({
+        // 계정은 skinA 를 슬림으로 입고 있다.
+        [PROFILE_URL]: { json: profile({ variant: 'SLIM' }) },
+        [SKINS_URL]: status === 200 ? { json: profile({ skinUrl: 'http://textures.minecraft.net/texture/skinB' }) } : { status, json: {} },
+      }),
+    );
+    // 같은 그림을 클래식으로 등록해 두었다. 주소 기록은 없다.
+    const same = (await addLibrarySkin(service, '지금 것', 'classic', SKIN_A)).library[0].id;
+    const target = (await addLibrarySkin(service, '다른 것', 'classic', png(64, 64, 10))).library[0].id;
+    const applying = service.applySkin({ skin: target, variant: 'classic', cape: null });
+
+    if (status === 200) {
+      await applying;
+    } else {
+      await assert.rejects(applying, { code: 'SKIN_FAILED' });
+    }
+
+    const { library } = await new SkinService({ account: fakeAccount(), dir }).cachedState();
+    assert.equal(library.length, 2, `${status}: 새로 보관하지 않는다`);
+    assert.equal(library.find((entry) => entry.id === same).variant, 'slim', `${status}: 그 항목을 다시 고르면 입고 있던 모델로 돌아간다`);
+  }
+});
+
 test("'current' + 모델만 바뀌면 지금 텍스처를 그 모델로 다시 올린다", async (t) => {
   let uploadedBody;
   const { service, fetch } = make(

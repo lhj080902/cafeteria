@@ -1720,6 +1720,12 @@ function saveSettingsPage() {
       focused.blur();
     }
 
+    // 바꾼 것이 없으면 저장하지 않는다. 저장 중으로 잠그지도 않아서 메인에 "저장하지 않은 변경 사항"을 알리지 않는다
+    // (깨끗한 페이지를 닫을 때마다 알림이 켜졌다 꺼지면, 업데이트를 곧 설치하려고 세던 3초를 메인이 취소하고 다시 센다).
+    if (!settingsChanged() && !curseforgePending()) {
+      return Promise.resolve(true);
+    }
+
     page.saving = persistSettingsDraft().finally(() => {
       page.saving = null;
       lockSettingsPage(false);
@@ -1749,10 +1755,6 @@ async function persistSettingsDraft() {
   const key = $('#curseforge-key').value.trim();
   const clearKey = page.curseforgeClear && !key;
   const gameDirChanged = page.draft.gameDir !== page.saved.gameDir;
-
-  if (changed.length === 0 && !key && !clearKey) {
-    return true;
-  }
 
   try {
     if (changed.length > 0) {

@@ -29,6 +29,34 @@ test('true 만 저장하지 않은 변경 사항으로 보고, 값이 바뀔 때
   assert.equal(changes, 2);
 });
 
+test('화면이 새 문서로 바뀌기 시작할 때 지우고, 새 문서가 읽기를 마칠 때는 지우지 않는다', () => {
+  const contents = new EventEmitter();
+  const unsaved = createUnsavedSettings(() => {});
+  unsaved.watch(contents);
+  // Electron 의 did-start-navigation 처럼: details 와 (예전 방식의) 낱낱의 값들.
+  const navigate = (changes) => {
+    const details = { url: 'file:///launcher/index.html', isSameDocument: false, isMainFrame: true, frame: null, ...changes };
+    contents.emit('did-start-navigation', details, details.url, details.isSameDocument, details.isMainFrame, 1, 1);
+  };
+
+  unsaved.set(true);
+  navigate({});
+  assert.equal(unsaved.active(), false, '다시 읽기 시작: 예전 문서의 초안은 없어진다');
+
+  // 새 문서가 읽기를 마치기 전에 보낸 "있음"은 읽기가 끝나도 남아야 한다. 화면은 값이 바뀔 때만 보내므로 다시 보내지 않는다.
+  unsaved.set(true);
+  contents.emit('did-finish-load');
+  assert.equal(unsaved.active(), true);
+
+  // 같은 문서 안의 이동(#주소, pushState)과 하위 프레임의 이동은 문서를 바꾸지 않는다.
+  navigate({ isSameDocument: true });
+  navigate({ isMainFrame: false });
+  assert.equal(unsaved.active(), true);
+
+  contents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 });
+  assert.equal(unsaved.active(), false, '화면 프로세스가 죽으면 지운다');
+});
+
 test('설정 페이지에 저장하지 않은 변경 사항이 있는 동안은 스스로 설치하지 않고, 없어지면 기다리던 설치를 이어 간다', () => {
   const updater = new EventEmitter();
   updater.installed = [];

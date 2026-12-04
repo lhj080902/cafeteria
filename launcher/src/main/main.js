@@ -333,8 +333,7 @@ function createWindow() {
     window = null;
   });
   // 화면을 다시 읽거나 화면 프로세스가 죽으면 설정 페이지의 초안도 없어진다. 업데이트를 계속 막지 않게 지운다.
-  window.webContents.on('did-finish-load', () => unsavedSettings.set(false));
-  window.webContents.on('render-process-gone', () => unsavedSettings.set(false));
+  unsavedSettings.watch(window.webContents);
   window.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 

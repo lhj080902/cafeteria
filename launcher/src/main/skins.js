@@ -452,7 +452,9 @@ class SkinService {
     }
 
     if (backup && backup.entry) {
-      // 새로 보관한 항목처럼, 올리지 못하고 끝나면 이 항목이 지금 스킨으로 보이게 한다.
+      // 새로 보관한 항목처럼, 올리지 못하고 끝나면 이 항목이 지금 스킨으로 보이게 한다. 같은 그림을 다른 모델로 입고 있었을 수 있으니
+      // 모델도 지금 입은 것으로 맞춘다 (나중에 이 항목을 고르면 입고 있던 그대로 돌아가게).
+      backup.entry.variant = backup.variant;
       backup.entry.appliedUrl = backup.url;
       await this.saveLibrary();
     } else if (backup) {
