@@ -19,6 +19,12 @@ const PREVIOUS_NAME = '이전 스킨';
 const MAX_CACHED_TEXTURES = 50;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const VARIANTS = ['classic', 'slim'];
+const OFFICIAL_FILE = 'launcher_custom_skins.json';
+const MAX_OFFICIAL_FILE_BYTES = 32 * 1024 * 1024;
+const MAX_OFFICIAL_ENTRIES = 200;
+const MAX_OFFICIAL_IMAGE_CHARS = 1.5 * 1024 * 1024;
+const MAX_OFFICIAL_KEY_LENGTH = 200;
+const DATA_URL_PREFIX = 'data:image/png;base64,';
 
 function invalid(message) {
   return new LauncherError('SKIN_FILE_INVALID', message);
@@ -139,12 +145,16 @@ function multipart(variant, file) {
  */
 class SkinService {
   /**
-   * @param {{account: {publicView: () => {loggedIn: boolean}, session: () => Promise<{accessToken: string}>}, dir: string, now?: () => number}} options
+   * @param {{account: {publicView: () => {loggedIn: boolean}, session: () => Promise<{accessToken: string}>}, dir: string, now?: () => number, officialDir?: string | (() => string)}} options
+   *   officialDir: 공식 Minecraft 런처 폴더(문자열 또는 문자열을 돌려주는 함수). 있으면 getSkins 때 그 안의 launcher_custom_skins.json 에서 스킨을 가져온다 (읽기만 한다). 없으면 가져오지 않는다.
    */
-  constructor({ account, dir, now = Date.now }) {
+  constructor({ account, dir, now = Date.now, officialDir = null }) {
     this.account = account;
     this.dir = dir;
     this.now = now;
+    this.officialDir = officialDir;
+    /** 공식 런처에서 이미 처리한(가져왔거나 같은 그림이라 건너뛴) 스킨의 식별자. 지운 스킨을 다시 가져오지 않게 library.json 에 남긴다. */
+    this.officialHandled = new Set();
     this.library = null;
     this.libraryPromise = null;
     /** 라이브러리와 프로필을 바꾸는 작업을 한 줄로 세운다 (더블 클릭, 겹친 요청 대비). */
@@ -173,6 +183,9 @@ class SkinService {
   async readLibrary() {
     const stored = await readJson(path.join(this.dir, 'library.json'), null);
     const entries = stored && Array.isArray(stored.entries) ? stored.entries : [];
+    this.officialHandled = new Set(
+      stored && Array.isArray(stored.officialHandled) ? stored.officialHandled.filter((key) => typeof key === 'string' && key.length <= MAX_OFFICIAL_KEY_LENGTH) : [],
+    );
     this.library = entries.filter(isValidEntry).map((entry) => ({
       id: entry.id,
       name: cleanName(entry.name),
@@ -184,7 +197,7 @@ class SkinService {
   }
 
   async saveLibrary() {
-    await guarded(writeFileAtomic(path.join(this.dir, 'library.json'), JSON.stringify({ entries: this.library }, null, 2)));
+    await guarded(writeFileAtomic(path.join(this.dir, 'library.json'), JSON.stringify({ entries: this.library, officialHandled: [...this.officialHandled] }, null, 2)));
   }
 
   /** 보류한 파일을 버린다. 파일 고르기 창을 열기 전에 불러서, 취소해도 앞서 고른 파일이 남지 않게 한다. */
@@ -248,9 +261,9 @@ class SkinService {
     return this.cachedState();
   }
 
-  async insertEntry(name, variant, buffer, appliedUrl) {
+  async insertEntry(name, variant, buffer, appliedUrl, addedAt = this.now()) {
     const library = await this.loadLibrary();
-    const entry = { id: crypto.randomUUID(), name, variant, addedAt: this.now(), appliedUrl };
+    const entry = { id: crypto.randomUUID(), name, variant, addedAt, appliedUrl };
     await guarded(writeFileAtomic(path.join(this.dir, `${entry.id}.png`), buffer));
     library.push(entry);
 
@@ -295,6 +308,8 @@ class SkinService {
   }
 
   async getSkinsNow() {
+    const imported = await this.importOfficial();
+
     if (this.account.publicView().loggedIn) {
       try {
         this.profile = await this.fetchProfile();
@@ -308,7 +323,97 @@ class SkinService {
       this.profileError = null;
     }
 
-    return this.cachedState();
+    return { ...(await this.cachedState()), imported };
+  }
+
+  /**
+   * 공식 런처의 launcher_custom_skins.json 에서 아직 처리하지 않은 스킨을 라이브러리로 가져온다. 공식 폴더는 읽기만 한다.
+   * 어떤 문제도 던지지 않고 (경로·파일 내용도 남기지 않고) 그 항목이나 가져오기 전체를 건너뛴다.
+   * @returns {Promise<number>} 이번에 더한 스킨 수
+   */
+  async importOfficial() {
+    let added = 0;
+
+    try {
+      const directory = typeof this.officialDir === 'function' ? this.officialDir() : this.officialDir;
+
+      if (typeof directory !== 'string' || !directory) {
+        return 0;
+      }
+
+      const file = path.join(directory, OFFICIAL_FILE);
+      const { size } = await fsp.stat(file);
+
+      if (size > MAX_OFFICIAL_FILE_BYTES) {
+        return 0;
+      }
+
+      const parsed = parseJson(await fsp.readFile(file));
+      const skins = parsed && typeof parsed === 'object' ? parsed.customSkins : null;
+
+      if (!skins || typeof skins !== 'object' || Array.isArray(skins)) {
+        return 0;
+      }
+
+      const library = await this.loadLibrary();
+      // 처리한 것은 빼고 최대 200개만 살핀다. 오래된 것부터 가져온다 (created 를 읽을 수 없으면 맨 뒤).
+      const candidates = Object.entries(skins)
+        .filter(([key, skin]) => key.length <= MAX_OFFICIAL_KEY_LENGTH && !this.officialHandled.has(key) && skin && typeof skin === 'object')
+        .slice(0, MAX_OFFICIAL_ENTRIES)
+        .map(([key, skin]) => ({ key, skin, created: Date.parse(skin.created) }))
+        .sort((a, b) => (Number.isFinite(a.created) ? a.created : Infinity) - (Number.isFinite(b.created) ? b.created : Infinity) || 0);
+      let dirty = false;
+
+      for (const { key, skin, created } of candidates) {
+        if (library.length >= MAX_LIBRARY) {
+          break;
+        }
+
+        const image = skin.skinImage;
+        let buffer;
+
+        if (typeof image !== 'string' || image.length > MAX_OFFICIAL_IMAGE_CHARS || !image.startsWith(DATA_URL_PREFIX)) {
+          continue;
+        }
+
+        try {
+          buffer = Buffer.from(image.slice(DATA_URL_PREFIX.length), 'base64');
+          checkSkinFile(buffer);
+        } catch {
+          continue;
+        }
+
+        this.officialHandled.add(key);
+
+        if (await this.findSameImage(library, buffer)) {
+          dirty = true;
+          continue;
+        }
+
+        try {
+          // 라이브러리 저장에 처리한 식별자도 함께 들어간다.
+          await this.insertEntry(cleanName(skin.name), skin.slim === true ? 'slim' : 'classic', buffer, '', Number.isFinite(created) ? created : this.now());
+          added += 1;
+          dirty = false;
+        } catch {
+          this.officialHandled.delete(key);
+          dirty = false;
+          break;
+        }
+      }
+
+      if (dirty) {
+        try {
+          await this.saveLibrary();
+        } catch {
+          // 저장하지 못하면 다음에 다시 처리한다.
+        }
+      }
+    } catch {
+      // 파일이 없거나 읽을 수 없으면 가져오지 않는다.
+    }
+
+    return added;
   }
 
   /**

@@ -667,3 +667,214 @@ test('등록하는 동안 새로 고른 파일은 지워지지 않는다', async
   await adding;
   assert.equal((await service.addSkin('둘째', 'classic')).library.length, 2);
 });
+
+/** 공식 런처 폴더에 launcher_custom_skins.json 을 만들고 그 폴더를 쓰는 서비스를 돌려준다. */
+function makeOfficial(t, customSkins, { raw, now } = {}) {
+  const official = tempDir(t);
+  const file = path.join(official, 'launcher_custom_skins.json');
+
+  if (raw !== undefined) {
+    fs.writeFileSync(file, raw);
+  } else if (customSkins !== undefined) {
+    fs.writeFileSync(file, JSON.stringify({ customSkins, version: 1 }));
+  }
+
+  const dir = tempDir(t);
+  const options = { account: fakeAccount({ loggedIn: false }), dir, officialDir: official, ...(now ? { now } : {}) };
+  return { service: new SkinService(options), official, dir, file, options };
+}
+
+const officialSkin = (buffer, extra = {}) => ({ id: 'x', name: '공식', skinImage: dataUrl(buffer), slim: false, created: '2024-01-02T00:00:00.000Z', updated: '2024-01-02T00:00:00.000Z', modelImage: 'data:image/png;base64,AAAA', textureId: 't', ...extra });
+
+test('공식 런처 스킨 가져오기: 이름·모델·시간을 옮기고 로그인하지 않아도 되며 imported 를 돌려준다', async (t) => {
+  const slimPng = png(64, 64, 10);
+  const { service, dir } = makeOfficial(t, {
+    a: officialSkin(SKIN_A, { name: '첫째', created: '2024-01-02T00:00:00.000Z' }),
+    b: officialSkin(slimPng, { name: '', slim: true, created: '2023-05-01T00:00:00.000Z', capeId: 'c' }),
+  });
+  const state = await service.getSkins();
+  assert.equal(state.imported, 2);
+  assert.equal(state.loggedIn, false);
+  assert.deepEqual(state.library.map((entry) => [entry.name, entry.variant, entry.addedAt]), [
+    ['첫째', 'classic', Date.parse('2024-01-02T00:00:00.000Z')],
+    ['스킨', 'slim', Date.parse('2023-05-01T00:00:00.000Z')],
+  ]);
+  assert.equal(state.library[1].texture, dataUrl(slimPng));
+
+  // 두 번째 호출은 더 가져오지 않고, 다시 읽어도 남는다.
+  assert.equal((await service.getSkins()).imported, 0);
+  const reloaded = await new SkinService({ account: fakeAccount(), dir }).cachedState();
+  assert.equal(reloaded.library.length, 2);
+});
+
+test('공식 런처 스킨 가져오기: 오래된 것부터 가져온다 (같은 시각 now 순서와 created 없는 항목은 맨 뒤)', async (t) => {
+  const ticks = (() => { let n = Date.parse('2030-01-01T00:00:00Z'); return () => (n += 1); })();
+  const { service } = makeOfficial(
+    t,
+    {
+      none: officialSkin(png(64, 64, 3), { name: '없음', created: undefined }),
+      late: officialSkin(png(64, 64, 2), { name: '나중', created: '2024-06-01T00:00:00.000Z' }),
+      early: officialSkin(png(64, 64, 1), { name: '먼저', created: '2020-06-01T00:00:00.000Z' }),
+    },
+    { now: ticks },
+  );
+  const state = await service.getSkins();
+  assert.deepEqual(state.library.map((entry) => entry.name), ['없음', '나중', '먼저'], 'created 없는 항목은 now() 라서 가장 최신으로 보인다');
+});
+
+test('공식 런처 스킨 가져오기: 라이브러리에 같은 그림이 있으면 건너뛰고, 건너뛴 것도 다시 처리하지 않는다', async (t) => {
+  const { service, dir, options } = makeOfficial(t, { a: officialSkin(SKIN_A, { name: '같은 그림' }) });
+  await addLibrarySkin(service, '내 것', 'classic', SKIN_A);
+  assert.equal((await service.getSkins()).imported, 0);
+  assert.equal((await service.cachedState()).library.length, 1);
+
+  // 내 것을 지워도 건너뛴 공식 스킨은 다시 들어오지 않는다.
+  const { library } = await service.cachedState();
+  await service.removeSkin(library[0].id);
+  assert.equal((await new SkinService(options).getSkins()).library.length, 0);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'library.json'), 'utf8')).officialHandled.includes('a'));
+});
+
+test('공식 런처 스킨 가져오기: Cafeteria 에서 지운 스킨은 다시 가져오지 않는다 (다시 시작해도)', async (t) => {
+  const { service, options } = makeOfficial(t, { a: officialSkin(SKIN_A), b: officialSkin(png(64, 64, 4), { created: '2025-01-01T00:00:00.000Z' }) });
+  let state = await service.getSkins();
+  assert.equal(state.library.length, 2);
+  state = await service.removeSkin(state.library[0].id);
+  assert.equal(state.library.length, 1);
+  assert.equal((await service.getSkins()).imported, 0);
+  state = await new SkinService(options).getSkins();
+  assert.equal(state.imported, 0);
+  assert.equal(state.library.length, 1);
+});
+
+test('공식 런처 스킨 가져오기: library.json 에 officialHandled 가 없는 예전 파일도 읽는다', async (t) => {
+  const { service, dir } = makeOfficial(t, { a: officialSkin(SKIN_A) });
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ entries: [] }));
+  assert.equal((await service.getSkins()).imported, 1);
+});
+
+test('공식 런처 스킨 가져오기: 라이브러리가 가득 차면 멈추고 못 가져온 것은 자리가 나면 들어온다', async (t) => {
+  const skins = {};
+
+  for (let i = 0; i < 3; i += 1) {
+    skins[`k${i}`] = officialSkin(png(64, 64, 100 + i), { name: `공식${i}`, created: `2024-01-0${i + 1}T00:00:00.000Z` });
+  }
+
+  const { service } = makeOfficial(t, skins);
+
+  for (let i = 0; i < 58; i += 1) {
+    await addLibrarySkin(service, `s${i}`, 'classic', png(64, 64, 10 + i));
+  }
+
+  let state = await service.getSkins();
+  assert.equal(state.imported, 2, '60개에서 멈춘다 (SKIN_LIBRARY_FULL 을 던지지 않는다)');
+  assert.equal(state.library.length, 60);
+  assert.equal(state.library.some((entry) => entry.name === '공식2'), false, '가장 최근 것이 남는다');
+  assert.equal((await service.getSkins()).imported, 0);
+
+  await service.removeSkin(state.library.find((entry) => entry.name === 's0').id);
+  state = await service.getSkins();
+  assert.equal(state.imported, 1);
+  assert.equal(state.library.length, 60);
+  assert.ok(state.library.some((entry) => entry.name === '공식2'));
+});
+
+test('공식 런처 스킨 가져오기: 잘못된 항목은 조용히 건너뛰고 기록하지 않는다', async (t) => {
+  const { service, dir } = makeOfficial(t, {
+    notPng: officialSkin(Buffer.from('not a png at all, definitely not')),
+    wrongSize: officialSkin(png(128, 128)),
+    big: { ...officialSkin(SKIN_A), skinImage: `data:image/png;base64,${'A'.repeat(1.5 * 1024 * 1024)}` },
+    noImage: { name: 'x' },
+    notData: { ...officialSkin(SKIN_A), skinImage: 'http://example.com/a.png' },
+    nullEntry: null,
+    ok: officialSkin(SKIN_A, { name: '정상' }),
+  });
+  const state = await service.getSkins();
+  assert.equal(state.imported, 1);
+  assert.deepEqual(state.library.map((entry) => entry.name), ['정상']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'library.json'), 'utf8')).officialHandled, ['ok']);
+});
+
+test('공식 런처 스킨 가져오기: 파일이 없거나 깨졌거나 너무 크면 imported 0 으로 정상 상태를 돌려준다', async (t) => {
+  const cases = [
+    [{}, undefined],
+    [{ raw: '{ 깨진' }],
+    [{ raw: 'null' }],
+    [{ raw: JSON.stringify({ customSkins: [1, 2] }) }],
+    [{ raw: JSON.stringify({ customSkins: 5 }) }],
+    [{ raw: JSON.stringify({ customSkins: { a: officialSkin(SKIN_A) }, pad: 'x'.repeat(32 * 1024 * 1024) }) }],
+  ];
+
+  for (const [options] of cases) {
+    const { service } = makeOfficial(t, undefined, options);
+    const state = await service.getSkins();
+    assert.equal(state.imported, 0);
+    assert.deepEqual(state.library, []);
+    assert.equal(state.loggedIn, false);
+  }
+
+  // 공식 폴더 자리에 폴더가 있어도 (읽기 실패) 던지지 않는다.
+  const { service, official } = makeOfficial(t, undefined, {});
+  fs.mkdirSync(path.join(official, 'launcher_custom_skins.json'));
+  assert.equal((await service.getSkins()).imported, 0);
+});
+
+test('공식 런처 스킨 가져오기: 로그인한 상태에서도 프로필을 받고, 프로필 오류와 상관없이 가져온다', async (t) => {
+  const { service } = make(t, { [PROFILE_URL]: { status: 401, json: { error: 'x' } } });
+  const official = tempDir(t);
+  fs.writeFileSync(path.join(official, 'launcher_custom_skins.json'), JSON.stringify({ customSkins: { a: officialSkin(SKIN_A) } }));
+  service.officialDir = () => official;
+  const state = await service.getSkins();
+  assert.equal(state.profileError.code, 'SKIN_AUTH');
+  assert.equal(state.imported, 1);
+  assert.equal(state.library.length, 1);
+});
+
+test('공식 런처 스킨 가져오기: officialDir 이 없으면 가져오지 않는다', async (t) => {
+  const { service } = make(t, {}, { loggedIn: false });
+  const state = await service.getSkins();
+  assert.equal(state.imported, 0);
+  assert.deepEqual(state.library, []);
+
+  const { options, official } = makeOfficial(t, { a: officialSkin(SKIN_A) });
+  const none = new SkinService({ ...options, officialDir: undefined });
+  assert.equal((await none.getSkins()).imported, 0);
+  assert.equal((await new SkinService({ ...options, officialDir: () => undefined }).getSkins()).imported, 0);
+  assert.ok(fs.existsSync(official));
+});
+
+test('공식 런처 스킨 가져오기: 한 번에 살피는 항목은 200개까지고, 공식 폴더에는 아무것도 쓰지 않는다', async (t) => {
+  const skins = {};
+
+  for (let i = 0; i < 210; i += 1) {
+    skins[`k${i}`] = { name: `n${i}`, skinImage: 'bad', created: '2024-01-01T00:00:00.000Z' };
+  }
+
+  // 201번째 항목은 정상이지만 이번 호출에서는 살피지 않는다.
+  skins.k200 = officialSkin(SKIN_A);
+  const { service, official, file } = makeOfficial(t, skins);
+  const before = fs.readFileSync(file);
+  const beforeStat = fs.statSync(file);
+  const state = await service.getSkins();
+  assert.equal(state.imported, 0);
+  assert.deepEqual(fs.readdirSync(official), ['launcher_custom_skins.json']);
+  assert.ok(fs.readFileSync(file).equals(before));
+  assert.equal(fs.statSync(file).mtimeMs, beforeStat.mtimeMs);
+
+  // 정상 항목만 있는 파일에서 가져온 뒤에도 공식 폴더는 그대로다.
+  const good = makeOfficial(t, { a: officialSkin(SKIN_A) });
+  const goodBefore = fs.readFileSync(good.file);
+  assert.equal((await good.service.getSkins()).imported, 1);
+  assert.deepEqual(fs.readdirSync(good.official), ['launcher_custom_skins.json']);
+  assert.ok(fs.readFileSync(good.file).equals(goodBefore));
+});
+
+test('공식 런처 스킨 가져오기: 저장에 실패하면 가져오지 않고 오류 없이 돌려주며 경로를 남기지 않는다', async (t) => {
+  const { service, dir } = makeOfficial(t, { a: officialSkin(SKIN_A) });
+  fs.mkdirSync(path.join(dir, 'library.json'), { recursive: true });
+  const state = await service.getSkins();
+  assert.equal(state.imported, 0);
+  assert.equal(state.library.length, 0);
+  assert.equal(JSON.stringify(state).includes(dir), false);
+  assert.equal(service.officialHandled.has('a'), false, '저장하지 못했으니 처리한 것으로 치지 않는다');
+});

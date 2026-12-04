@@ -1368,6 +1368,15 @@ input[type="range"] {
   min-width: 0;
 }
 
+/* 머리 줄의 창 버튼: 최소화, 최대화, 닫기. */
+.page-window-controls {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.page-minimize,
+.page-maximize,
 .page-close {
   flex: none;
   width: 34px;
@@ -1380,11 +1389,15 @@ input[type="range"] {
   cursor: pointer;
 }
 
+.page-minimize:hover,
+.page-maximize:hover,
 .page-close:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
 
+.page-minimize:focus-visible,
+.page-maximize:focus-visible,
 .page-close:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -1397,9 +1410,32 @@ input[type="range"] {
   overflow-y: auto;
 }
 
-/* 페이지가 열려 있는 동안 알림이 아래 저장 줄을 가리지 않게 올린다. */
+/* 설정 창에서는 알림이 아래 저장 줄을 가리지 않게 올린다. */
 body:has(#page-settings:not([hidden])) .toasts {
   bottom: 76px;
+}
+
+/* 페이지 창(스크린샷·패치노트·설정): 그 페이지 하나만 창 가득 보인다. 테두리가 없는 창이라 머리 줄을 끌어 창을 옮긴다. */
+body.page-window .titlebar,
+body.page-window .sidebar,
+body.page-window .content {
+  display: none;
+}
+
+body.page-window .page {
+  left: 0;
+  animation: none;
+}
+
+body.page-window .page-header {
+  -webkit-app-region: drag;
+}
+
+body.page-window .page-header button,
+body.page-window .page-header select,
+body.page-window .page-header input,
+body.page-window .page-header a {
+  -webkit-app-region: no-drag;
 }
 
 /* ── 패치노트 ────────────────────────────────── */

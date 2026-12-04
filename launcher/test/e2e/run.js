@@ -163,28 +163,32 @@ async function main() {
   });
   const page = await app.firstWindow();
   const consoleErrors = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error') {
-      consoleErrors.push(message.text());
-    }
-  });
-  page.on('pageerror', (error) => consoleErrors.push(String(error)));
   // 화면의 물음(window.confirm)에는 기본으로 "확인"한다. dismissNextDialog 를 켜 두면 다음 한 번만 "취소"한다.
   // 닫기를 멈추는 beforeunload 도 Playwright 에 물음으로 온다. 실제 런처(Electron 은 묻지 않고 멈춘다)처럼 머무르기로 답하고,
   // Electron 이 이미 답해서 Playwright 가 답할 물음이 없다는 오류가 나면 넘긴다. dismissNextDialog 는 쓰지 않는다.
   let dismissNextDialog = false;
-  page.on('dialog', (dialog) => {
-    if (dialog.type() === 'beforeunload') {
-      return dialog.dismiss().catch(() => {});
-    }
+  /** 런처 창과 페이지 창(스크린샷·패치노트·설정)의 화면 오류를 모으고 물음에 답한다. */
+  const watchWindow = (target) => {
+    target.on('console', (message) => {
+      if (message.type() === 'error') {
+        consoleErrors.push(message.text());
+      }
+    });
+    target.on('pageerror', (error) => consoleErrors.push(String(error)));
+    target.on('dialog', (dialog) => {
+      if (dialog.type() === 'beforeunload') {
+        return dialog.dismiss().catch(() => {});
+      }
 
-    if (dismissNextDialog) {
-      dismissNextDialog = false;
-      return dialog.dismiss();
-    }
+      if (dismissNextDialog) {
+        dismissNextDialog = false;
+        return dialog.dismiss();
+      }
 
-    return dialog.accept();
-  });
+      return dialog.accept();
+    });
+  };
+  watchWindow(page);
 
   // 운영체제 대화상자는 Playwright 가 누를 수 없다. 메인 프로세스의 dialog 함수를 바꿔치기해서, 정해 둔 답을 돌려주고 불린 것을 적어 두게 한다.
   await app.evaluate(({ dialog }) => {
@@ -221,38 +225,102 @@ async function main() {
     }, answers);
   /** 지금까지 뜬 대화상자의 기록을 꺼내고 비운다. */
   const takeDialogCalls = () => app.evaluate(() => globalThis.e2eDialogs.calls.splice(0));
-  /** 런처 창의 크기를 바꾸고 화면이 그 크기가 될 때까지 기다린다. 테두리가 없는 창이라 창의 크기가 곧 화면의 크기다. */
-  const resizeWindow = async (width, height) => {
-    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height]);
-    await page.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, [width, height]);
+  /**
+   * 창(기본은 런처 창)의 크기를 바꾸고 화면이 그 크기가 될 때까지 기다린다. 테두리가 없는 창이라 창의 크기가 곧 화면의 크기다.
+   * 창은 주소의 page 값으로 찾는다 (런처 창은 page 가 없다).
+   */
+  const resizeWindow = async (width, height, target = page) => {
+    const name = await target.evaluate(() => new URLSearchParams(location.search).get('page'));
+    await app.evaluate(
+      ({ BrowserWindow }, [size, pageName]) =>
+        BrowserWindow.getAllWindows()
+          .find((win) => new URL(win.webContents.getURL()).searchParams.get('page') === pageName)
+          .setContentSize(...size),
+      [[width, height], name],
+    );
+    await target.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, [width, height]);
   };
 
   let step = 0;
+  /**
+   * 아래 도우미(shot, text, waitForText, toastGone, setSlider, sectionInView)가 다루는 창. 처음은 런처 창이고,
+   * 페이지 창을 검사하는 동안은 그 창이다 (openPage 가 바꾸고 closePageWindow 가 런처 창으로 되돌린다).
+   */
+  let ui = page;
   const shot = async (name) => {
     step += 1;
-    await page.screenshot({ path: path.join(outputDir, `${String(step).padStart(2, '0')}-${name}.png`) });
+    await ui.screenshot({ path: path.join(outputDir, `${String(step).padStart(2, '0')}-${name}.png`) });
   };
-  const text = (selector) => page.locator(selector).innerText();
-  const waitForText = (selector, expected) => page.locator(selector, { hasText: expected }).first().waitFor({ timeout: 60_000 });
+  const text = (selector) => ui.locator(selector).innerText();
+  const waitForText = (selector, expected) => ui.locator(selector, { hasText: expected }).first().waitFor({ timeout: 60_000 });
   const nav = (view) => page.locator(`.nav-item[data-view="${view}"]`).click();
-  const toastGone = () => page.locator('.toast').first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
-  /** 스크린샷·패치노트·설정 페이지는 사이드바 맨 아래 알약 버튼으로 연다. 미끄러져 들어오는 전환이 끝날 때까지 기다린다. */
-  const openPage = async (name) => {
-    await page.locator(`#footer-pill [data-page="${name}"]`).click();
-    await page.locator(`#page-${name}`).waitFor();
-    await page.waitForFunction((id) => document.getElementById(id).getAnimations().length === 0, `page-${name}`);
+  const toastGone = () => ui.locator('.toast').first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
+  /** 열린 페이지 창: 페이지 이름 → 그 창의 화면 */
+  const pageWindows = new Map();
+  const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  /**
+   * 스크린샷·패치노트·설정 창을 연다. 기본은 런처 창 맨 아래 알약 칸을 누르는 것이고, open 으로 다른 버튼을 누를 수 있다.
+   * 따로 뜬 창의 화면을 돌려주고 도우미가 그 창을 다루게 한다 (ui). 이미 열린 창이면 누른 뒤 그 창을 돌려준다.
+   */
+  const openPage = async (name, open = () => page.locator(`#footer-pill [data-page="${name}"]`).click()) => {
+    const known = pageWindows.get(name);
+    let target = known;
+
+    if (known && !known.isClosed()) {
+      await open();
+    } else {
+      [target] = await Promise.all([app.waitForEvent('window', { timeout: 15_000 }), open()]);
+      watchWindow(target);
+      pageWindows.set(name, target);
+    }
+
+    await target.locator(`#page-${name}`).waitFor();
+    assert.equal(new URL(target.url()).searchParams.get('page'), name);
+
+    // 창은 먼저 뜨고 내용은 메인에서 받아 온다. 설정 창은 초안이 생겨 컨트롤이 풀릴 때까지, 패치노트 창은 목록이 나올 때까지 기다린다.
+    if (name === 'settings') {
+      await target.waitForFunction(() => state.settingsPage.draft !== null && !document.querySelector('#page-settings .settings-body').inert);
+    } else if (name === 'patchnotes') {
+      await target.waitForFunction(() => document.querySelectorAll('#patchnotes-list .patchnote').length > 0);
+    }
+
+    ui = target;
+    return target;
   };
-  const settingsPage = page.locator('#page-settings');
+  /**
+   * 페이지 창을 닫는 동작(close)을 하고 창이 정말 닫힐 때까지 기다린 뒤, 도우미를 런처 창으로 되돌린다. 창이 닫히는 것이 클릭을
+   * 마무리하는 것보다 빠르면 클릭이 "닫혔다"는 오류로 끝나므로 그 오류 하나만 넘긴다 (맨 끝의 런처 창 닫기와 같다).
+   */
+  const closePageWindow = async (target, close) => {
+    await Promise.all([
+      target.waitForEvent('close', { timeout: 15_000 }),
+      close().catch((error) => {
+        if (!/Target page, context or browser has been closed/.test(error.message)) {
+          throw error;
+        }
+      }),
+    ]);
+    ui = page;
+  };
+  /** 머리 줄의 X 를 거치지 않고(Alt+F4, 작업 표시줄) 페이지 창을 닫으려 한다. */
+  const closeFromOutside = (name) =>
+    app.evaluate(
+      ({ BrowserWindow }, pageName) =>
+        BrowserWindow.getAllWindows()
+          .find((win) => new URL(win.webContents.getURL()).searchParams.get('page') === pageName)
+          .close(),
+      name,
+    );
   /** 범위 입력(메모리)을 사람이 끈 것처럼 바꾼다. */
   const setSlider = (selector, value) =>
-    page.locator(selector).evaluate((slider, next) => {
+    ui.locator(selector).evaluate((slider, next) => {
       slider.value = next;
       slider.dispatchEvent(new Event('input', { bubbles: true }));
       slider.dispatchEvent(new Event('change', { bubbles: true }));
     }, value);
-  /** 설정 페이지의 섹션이 스크롤 칸 위쪽에 보일 때까지 기다린다. */
+  /** 설정 창의 섹션이 스크롤 칸 위쪽에 보일 때까지 기다린다. */
   const sectionInView = (id) =>
-    page.waitForFunction((sectionId) => {
+    ui.waitForFunction((sectionId) => {
       const scroller = document.querySelector('#settings-scroll').getBoundingClientRect();
       const top = document.getElementById(sectionId).getBoundingClientRect().top;
       return top >= scroller.top - 1 && top <= scroller.top + scroller.height / 3;
@@ -279,19 +347,37 @@ async function main() {
     assert.ok((await page.locator('#home-patchnote li strong').count()) > 0, '중요한 줄이 굵게 보여야 한다');
     await shot('home-before-install');
 
-    // "모든 패치노트" → 패치노트 페이지 (최신 버전이 맨 위, 제목에 버전). X 로 닫는다.
-    const patchnotesPage = page.locator('#page-patchnotes');
-    await page.locator('#home-patchnote-all').click();
-    await patchnotesPage.waitFor();
-    assert.equal(await page.locator('#patchnotes-list .patchnote').count(), patchNotes.length);
-    assert.equal(await page.locator('#patchnotes-list .patchnote-title').first().innerText(), `Cafeteria ${launcherVersion}`);
-    assert.equal(await page.locator('#footer-pill [data-page="patchnotes"]').getAttribute('aria-pressed'), 'true', '열린 페이지의 칸은 눌린 모습이다');
-    await page.waitForFunction(() => document.querySelector('#page-patchnotes').getAnimations().length === 0);
-    await shot('patchnotes-page');
-    await patchnotesPage.locator('.page-close').click();
-    await patchnotesPage.waitFor({ state: 'hidden' });
-    assert.equal(await page.locator('#footer-pill [data-page="patchnotes"]').getAttribute('aria-pressed'), 'false');
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'home-patchnote-all', '닫으면 페이지를 연 버튼으로 초점이 돌아온다');
+    // "모든 패치노트" → 따로 뜨는 패치노트 창 (최신 버전이 맨 위, 제목에 버전). 창이 열려 있는 동안 알약 칸은 눌린 모습이다. X 로 닫는다.
+    const patchnotesWindow = await openPage('patchnotes', () => page.locator('#home-patchnote-all').click());
+    assert.equal(await windowCount(), 2, '런처 창과 따로 뜬다');
+    assert.equal(await patchnotesWindow.locator('#patchnotes-list .patchnote').count(), patchNotes.length);
+    assert.equal(await patchnotesWindow.locator('#patchnotes-list .patchnote-title').first().innerText(), `Cafeteria ${launcherVersion}`);
+    await page.locator('#footer-pill [data-page="patchnotes"][aria-pressed="true"]').waitFor({ timeout: 5000 });
+    // 페이지 창에는 그 페이지만 창 가득 보인다 (제목 줄·사이드바·본문 없음). 머리 줄에 최소화·최대화·닫기가 있고, 작업 표시줄에는 페이지 이름이 보인다.
+    const pageLayout = await patchnotesWindow.evaluate(() => ({
+      hidden: ['.titlebar', '.sidebar', '.content'].map((selector) => getComputedStyle(document.querySelector(selector)).display),
+      box: document.querySelector('#page-patchnotes').getBoundingClientRect().toJSON(),
+      size: [window.innerWidth, window.innerHeight],
+      buttons: [...document.querySelectorAll('#page-patchnotes .page-window-controls button')].map((button) => button.className),
+      shown: [...document.querySelectorAll('.page')].filter((node) => !node.hidden).map((node) => node.id),
+    }));
+    assert.deepEqual(pageLayout.hidden, ['none', 'none', 'none']);
+    assert.deepEqual([pageLayout.box.left, pageLayout.box.top, pageLayout.box.width, pageLayout.box.height], [0, 0, ...pageLayout.size], '페이지가 창 가득');
+    assert.deepEqual(pageLayout.buttons, ['page-minimize', 'page-maximize', 'page-close']);
+    assert.deepEqual(pageLayout.shown, ['page-patchnotes']);
+    assert.equal(
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().includes('page=patchnotes')).getTitle()),
+      '패치노트 - Cafeteria',
+    );
+    // 페이지 창은 자기 기능만 부를 수 있다: 패치노트 창에서 플레이·로그인·상태·설정 저장·창 열기·스크린샷 목록을 부르면 메인 프로세스가 거절한다.
+    for (const call of ['play', 'login', 'getState', 'updateSettings', 'openPage', 'listScreenshots']) {
+      const refused = await patchnotesWindow.evaluate((name) => window.cafeteria[name]('settings'), call);
+      assert.equal(refused.ok, false, call);
+      assert.equal(refused.error.code, 'FORBIDDEN', call);
+    }
+    await shot('patchnotes-window');
+    await closePageWindow(patchnotesWindow, () => patchnotesWindow.locator('.page-close').click());
+    await page.locator('#footer-pill [data-page="patchnotes"][aria-pressed="false"]').waitFor({ timeout: 5000 });
 
     // 알약: 세 칸이 한 덩어리(같은 부모, 둥근 테두리, 칸 사이 1px 세로선)이고 버전 아래에 있다.
     const pill = await page.locator('#footer-pill').evaluate((node) => {
@@ -334,13 +420,20 @@ async function main() {
 
     await page.mouse.move(600, 300);
 
-    // 다른 칸을 누르면 그 페이지로 바뀌고(열린 페이지는 하나), 열린 페이지의 칸을 다시 누르면 닫힌다.
-    await openPage('patchnotes');
-    await page.locator('#footer-pill [data-page="screenshots"]').click();
-    await page.locator('#page-screenshots').waitFor();
-    assert.equal(await patchnotesPage.isHidden(), true, '열린 페이지는 하나뿐이다');
-    await page.locator('#footer-pill [data-page="screenshots"]').click();
-    await page.locator('#page-screenshots').waitFor({ state: 'hidden' });
+    // 칸마다 따로 창이 뜨고 함께 열어 둘 수 있다. 이미 열린 창의 칸을 다시 누르면 새 창을 만들지 않고 그 창을 앞으로 가져온다. Esc 로도 닫힌다.
+    const notesAgain = await openPage('patchnotes');
+    const shotsAgain = await openPage('screenshots');
+    assert.equal(await windowCount(), 3, '런처 창과 페이지 창 두 개');
+    await page.locator('#footer-pill [data-page="patchnotes"]').click();
+    await page.waitForTimeout(300);
+    assert.equal(await windowCount(), 3, '페이지마다 창은 하나뿐이다');
+    assert.deepEqual(
+      await page.locator('#footer-pill [data-page]').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-pressed'))),
+      ['true', 'true', 'false'],
+    );
+    await closePageWindow(notesAgain, () => notesAgain.keyboard.press('Escape'));
+    await closePageWindow(shotsAgain, () => shotsAgain.locator('.page-close').click());
+    assert.equal(await windowCount(), 1);
 
     // 계정 줄은 사이드바 아래쪽, 버전 바로 위에 있다. 바로 실행 방식이거나 로그인했을 때만 보이므로 이 검사에서는 잠깐 꺼내서 위치를 잰다.
     const account = await page.evaluate(() => {
@@ -391,9 +484,9 @@ async function main() {
     await shot('mods-builtin');
 
     // ── 스크린샷 (알약으로 여는 페이지): 없을 때 안내문 → 생기면 최신순 썸네일, 누르면 크게 보기 ──
-    await openPage('screenshots');
+    const shotsWindow = await openPage('screenshots');
     await waitForText('#screenshots-grid .empty', '아직 스크린샷이 없습니다.');
-    assert.equal(await page.locator('#screenshots-pages').isHidden(), true, '한 쪽뿐이면 쪽 번호를 숨긴다');
+    assert.equal(await shotsWindow.locator('#screenshots-pages').isHidden(), true, '한 쪽뿐이면 쪽 번호를 숨긴다');
     await shot('screenshots-empty');
 
     const screenshotsDir = path.join(gameDir, 'screenshots');
@@ -406,46 +499,46 @@ async function main() {
     }
 
     fs.writeFileSync(path.join(screenshotsDir, 'notes.txt'), '그림이 아님');
-    await page.locator('#screenshots-refresh').click();
-    await page.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 2);
-    assert.deepEqual(await page.locator('#screenshots-grid .shot-name').allInnerTexts(), ['2026-01-02_10.00.00.png', '2026-01-01_10.00.00.png']);
-    await page.waitForFunction(() => [...document.querySelectorAll('#screenshots-grid img.shot-thumb')].every((image) => image.naturalWidth > 0));
-    assert.equal(await page.locator('#screenshots-grid img.shot-thumb').count(), 2, '썸네일이 보여야 한다');
+    await shotsWindow.locator('#screenshots-refresh').click();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 2);
+    assert.deepEqual(await shotsWindow.locator('#screenshots-grid .shot-name').allInnerTexts(), ['2026-01-02_10.00.00.png', '2026-01-01_10.00.00.png']);
+    await shotsWindow.waitForFunction(() => [...document.querySelectorAll('#screenshots-grid img.shot-thumb')].every((image) => image.naturalWidth > 0));
+    assert.equal(await shotsWindow.locator('#screenshots-grid img.shot-thumb').count(), 2, '썸네일이 보여야 한다');
     await shot('screenshots-grid');
 
-    await page.locator('#screenshots-grid .shot').first().click();
-    const screenshotDialog = page.locator('#screenshot-dialog');
+    await shotsWindow.locator('#screenshots-grid .shot').first().click();
+    const screenshotDialog = shotsWindow.locator('#screenshot-dialog');
     await screenshotDialog.waitFor();
     assert.equal(await text('#screenshot-name'), '2026-01-02_10.00.00.png');
-    await page.waitForFunction(() => document.querySelector('#screenshot-image').naturalWidth > 0);
+    await shotsWindow.waitForFunction(() => document.querySelector('#screenshot-image').naturalWidth > 0);
     await shot('screenshots-preview');
     // 크게 보기: → 로 다음 스크린샷, ← 로 돌아오고, + 로 확대하면 창 밖 끌기 대신 옮겨 보기가 된다.
     assert.equal(await text('#screenshot-position'), '1 / 2');
-    await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.querySelector('#screenshot-name').textContent === '2026-01-01_10.00.00.png');
+    await shotsWindow.keyboard.press('ArrowRight');
+    await shotsWindow.waitForFunction(() => document.querySelector('#screenshot-name').textContent === '2026-01-01_10.00.00.png');
     assert.equal(await text('#screenshot-position'), '2 / 2');
-    assert.equal(await page.locator('#screenshot-next').isDisabled(), true, '마지막 스크린샷에서는 다음 버튼을 쓸 수 없다');
-    await page.locator('#screenshot-prev').click();
-    await page.waitForFunction(() => document.querySelector('#screenshot-name').textContent === '2026-01-02_10.00.00.png');
-    await page.locator('#screenshot-zoom-in').click();
+    assert.equal(await shotsWindow.locator('#screenshot-next').isDisabled(), true, '마지막 스크린샷에서는 다음 버튼을 쓸 수 없다');
+    await shotsWindow.locator('#screenshot-prev').click();
+    await shotsWindow.waitForFunction(() => document.querySelector('#screenshot-name').textContent === '2026-01-02_10.00.00.png');
+    await shotsWindow.locator('#screenshot-zoom-in').click();
     assert.equal(await text('#screenshot-zoom-level'), '125%');
-    assert.equal(await page.evaluate(() => document.querySelector('#screenshot-image').draggable), false, '확대한 동안은 창 밖 끌기를 하지 않는다');
+    assert.equal(await shotsWindow.evaluate(() => document.querySelector('#screenshot-image').draggable), false, '확대한 동안은 창 밖 끌기를 하지 않는다');
     await shot('screenshots-zoomed');
-    await page.locator('#screenshot-zoom-reset').click();
+    await shotsWindow.locator('#screenshot-zoom-reset').click();
     assert.equal(await text('#screenshot-zoom-level'), '100%');
     // 지우기: 물음에서 취소하면 파일이 그대로다 (휴지통으로 옮기기는 CI 의 리눅스에 휴지통이 없을 수 있어 여기서 하지 않는다).
     dismissNextDialog = true;
-    await page.locator('#screenshot-delete').click();
+    await shotsWindow.locator('#screenshot-delete').click();
     assert.equal(fs.existsSync(path.join(screenshotsDir, '2026-01-02_10.00.00.png')), true, '취소했는데 스크린샷이 지워졌다');
-    assert.equal(await page.locator('#screenshots-grid .shot-delete').count(), 2, '카드마다 지우기 버튼이 있다');
-    await page.locator('#screenshot-close').click();
+    assert.equal(await shotsWindow.locator('#screenshots-grid .shot-delete').count(), 2, '카드마다 지우기 버튼이 있다');
+    await shotsWindow.locator('#screenshot-close').click();
     await screenshotDialog.waitFor({ state: 'hidden' });
 
     // 오래된순으로 바꾸면 순서가 뒤집힌다.
-    await page.locator('#screenshots-order').selectOption('oldest');
-    await page.waitForFunction(() => document.querySelector('#screenshots-grid .shot-name')?.textContent === '2026-01-01_10.00.00.png');
-    await page.locator('#screenshots-order').selectOption('newest');
-    await page.waitForFunction(() => document.querySelector('#screenshots-grid .shot-name')?.textContent === '2026-01-02_10.00.00.png');
+    await shotsWindow.locator('#screenshots-order').selectOption('oldest');
+    await shotsWindow.waitForFunction(() => document.querySelector('#screenshots-grid .shot-name')?.textContent === '2026-01-01_10.00.00.png');
+    await shotsWindow.locator('#screenshots-order').selectOption('newest');
+    await shotsWindow.waitForFunction(() => document.querySelector('#screenshots-grid .shot-name')?.textContent === '2026-01-02_10.00.00.png');
 
     // 한 쪽(24장)을 넘으면 쪽 번호가 나오고, 2쪽을 누르면 나머지가 보인다.
     for (let i = 0; i < 25; i++) {
@@ -454,28 +547,28 @@ async function main() {
       fs.utimesSync(path.join(screenshotsDir, name), 100 + i, 100 + i);
     }
 
-    await page.locator('#screenshots-refresh').click();
-    await page.locator('#screenshots-pages').waitFor();
-    await page.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
-    await page.locator('#screenshots-pages .page-button', { hasText: '2' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 3);
+    await shotsWindow.locator('#screenshots-refresh').click();
+    await shotsWindow.locator('#screenshots-pages').waitFor();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await shotsWindow.locator('#screenshots-pages .page-button', { hasText: '2' }).click();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 3);
     await shot('screenshots-page-2');
-    await page.locator('#screenshots-pages .page-button', { hasText: '«' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await shotsWindow.locator('#screenshots-pages .page-button', { hasText: '«' }).click();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
 
     // 화면은 파일 이름으로만 가리킬 수 있다. 폴더 밖이나 그림이 아닌 파일은 거절한다.
     for (const name of ['../options.txt', '..\\x.png', path.join(screenshotsDir, '2026-01-01_10.00.00.png'), 'notes.txt']) {
-      const refused = await page.evaluate((value) => window.cafeteria.viewScreenshot(value), name);
+      const refused = await shotsWindow.evaluate((value) => window.cafeteria.viewScreenshot(value), name);
       assert.equal(refused.ok, false, name);
       assert.equal(refused.error.code, 'BAD_REQUEST', name);
     }
 
     fs.rmSync(screenshotsDir, { recursive: true });
 
+    await closePageWindow(shotsWindow, () => shotsWindow.locator('.page-close').click());
+
     // ── 모드 찾기: Modrinth 인기순 → 검색 → 설치 ──
-    // 사이드바 항목을 누르면 열려 있던 페이지가 닫힌다.
     await nav('browse');
-    await page.locator('#page-screenshots').waitFor({ state: 'hidden' });
     await page.locator('#browse-results .row').first().waitFor({ timeout: 60_000 });
     assert.equal(await page.locator('#browse-results .row').count(), 20);
     await shot('browse-popular');
@@ -670,7 +763,11 @@ async function main() {
 
     // ── 내 모드: 가장 작은 창(920×600)에서도 위쪽 버튼 다섯 개가 창 안에 있다 ──
     await toastGone();
-    const fullSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
+    const fullSize = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((win) => !new URL(win.webContents.getURL()).searchParams.has('page'))
+        .getContentSize(),
+    );
     await resizeWindow(920, 600);
     assert.deepEqual(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMinimumSize()), [920, 600], '이보다 작게는 줄일 수 없다');
     const header = await page.locator('#view-mods .view-header').evaluate((node) => {
@@ -981,12 +1078,12 @@ async function main() {
     assert.equal(fs.existsSync(path.join(modsDir, 'fastpack-1.0.0.jar.disabled')), false);
     await toastGone();
 
-    // ── 설정 가져오기 (설정 페이지 안의 섹션. 왼쪽 목차를 누르면 그 섹션으로 스크롤한다) ──
-    await openPage('settings');
-    assert.deepEqual(await page.locator('.settings-toc .toc-item').allInnerTexts(), ['게임', '런처', '설정 가져오기', '공유', 'CurseForge', '업데이트', '관리']);
-    await page.locator('.settings-toc [data-section="settings-import"]').click();
+    // ── 설정 가져오기 (설정 창 안의 섹션. 왼쪽 목차를 누르면 그 섹션으로 스크롤한다) ──
+    let settingsWindow = await openPage('settings');
+    assert.deepEqual(await settingsWindow.locator('.settings-toc .toc-item').allInnerTexts(), ['게임', '런처', '설정 가져오기', '공유', 'CurseForge', '업데이트', '관리']);
+    await settingsWindow.locator('.settings-toc [data-section="settings-import"]').click();
     await sectionInView('settings-import');
-    const source = page.locator('#import-sources .source').filter({ hasText: '기본 마인크래프트 폴더' });
+    const source = settingsWindow.locator('#import-sources .source').filter({ hasText: '기본 마인크래프트 폴더' });
     await source.waitFor({ timeout: 30_000 });
     assert.equal(await source.locator('.source-path').innerText(), minecraftDir);
     assert.deepEqual(await source.locator('.import-item strong').allInnerTexts(), [
@@ -1024,53 +1121,52 @@ async function main() {
     await toastGone();
     // 가져오기는 누르는 즉시 끝난다. 바꾼 설정이 없으므로 닫아도 settings.json 은 그대로다.
     const settingsBeforeClose = fs.readFileSync(settingsFile, 'utf8');
-    await settingsPage.locator('.page-close').click();
-    await settingsPage.waitFor({ state: 'hidden' });
+    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page-close').click());
     assert.equal(fs.readFileSync(settingsFile, 'utf8'), settingsBeforeClose);
 
-    // ── CurseForge: 키가 없으면 안내 후 설정 페이지의 CurseForge 칸으로 ──
+    // ── CurseForge: 키가 없으면 안내 후 설정 창의 CurseForge 칸으로 ──
     await nav('browse');
     await page.locator('.segment[data-source="curseforge"]').click();
     await waitForText('#browse-results', 'API 키가 필요합니다');
     await shot('browse-curseforge-no-key');
-    await page.locator('#browse-go-settings').click();
-    await settingsPage.waitFor();
+    settingsWindow = await openPage('settings', () => page.locator('#browse-go-settings').click());
     await sectionInView('settings-curseforge');
 
-    // ── 설정: 바꾼 값은 초안에만 있다가, 저장을 누르면 한꺼번에 저장되고 페이지가 닫힌다 ──
+    // ── 설정: 바꾼 값은 초안에만 있다가, 저장을 누르면 한꺼번에 저장되고 창이 닫힌다 ──
     const settingsBeforeDraft = fs.readFileSync(settingsFile, 'utf8');
-    assert.equal(await page.locator('#settings-dirty').isHidden(), true, '바꾸기 전에는 저장하지 않은 변경 사항이 없다');
+    assert.equal(await settingsWindow.locator('#settings-dirty').isHidden(), true, '바꾸기 전에는 저장하지 않은 변경 사항이 없다');
     await setSlider('#setting-memory', '8');
     await waitForText('#setting-memory-value', '8 GB');
-    assert.equal(await page.locator('#setting-resolution-width').isDisabled(), true);
-    await page.locator('#setting-resolution-enabled').check();
-    await page.waitForFunction(() => !document.querySelector('#setting-resolution-width').disabled);
-    await page.locator('#setting-resolution-width').fill('1920');
-    await page.locator('#setting-resolution-width').blur();
+    assert.equal(await settingsWindow.locator('#setting-resolution-width').isDisabled(), true);
+    await settingsWindow.locator('#setting-resolution-enabled').check();
+    await settingsWindow.waitForFunction(() => !document.querySelector('#setting-resolution-width').disabled);
+    await settingsWindow.locator('#setting-resolution-width').fill('1920');
+    await settingsWindow.locator('#setting-resolution-width').blur();
     // 지우는 동안 보이는 범위 밖 값(192)은 초안에 넣지 않는다. 범위 안으로 맞추는 것은 칸을 떠날 때다.
-    await page.locator('#setting-resolution-width').press('End');
-    await page.locator('#setting-resolution-width').press('Backspace');
-    assert.equal(await page.locator('#setting-resolution-width').inputValue(), '192');
-    assert.equal(await page.evaluate(() => state.settingsPage.draft.resolutionWidth), 1920, '쓰는 동안 640 으로 맞춰지지 않는다');
-    await page.locator('#setting-resolution-width').fill('1920');
-    await page.locator('#setting-resolution-width').blur();
-    await page.locator('#setting-resolution-height').fill('99999');
-    await page.locator('#setting-resolution-height').blur();
-    await page.waitForFunction(() => document.querySelector('#setting-resolution-height').value === '4320');
-    await page.locator('#setting-resolution-height').fill('1080');
-    await page.locator('#setting-resolution-height').blur();
-    await page.locator('#setting-jvm-args').fill('-Dcafeteria.test=1');
-    await page.locator('#setting-jvm-args').blur();
-    await page.waitForFunction(() => document.querySelector('#setting-resolution-height').value === '1080');
-    await page.locator('#curseforge-key').fill('e2e-dummy-key');
-    await page.locator('#settings-dirty').waitFor();
+    await settingsWindow.locator('#setting-resolution-width').press('End');
+    await settingsWindow.locator('#setting-resolution-width').press('Backspace');
+    assert.equal(await settingsWindow.locator('#setting-resolution-width').inputValue(), '192');
+    assert.equal(await settingsWindow.evaluate(() => state.settingsPage.draft.resolutionWidth), 1920, '쓰는 동안 640 으로 맞춰지지 않는다');
+    await settingsWindow.locator('#setting-resolution-width').fill('1920');
+    await settingsWindow.locator('#setting-resolution-width').blur();
+    await settingsWindow.locator('#setting-resolution-height').fill('99999');
+    await settingsWindow.locator('#setting-resolution-height').blur();
+    await settingsWindow.waitForFunction(() => document.querySelector('#setting-resolution-height').value === '4320');
+    await settingsWindow.locator('#setting-resolution-height').fill('1080');
+    await settingsWindow.locator('#setting-resolution-height').blur();
+    await settingsWindow.locator('#setting-jvm-args').fill('-Dcafeteria.test=1');
+    await settingsWindow.locator('#setting-jvm-args').blur();
+    await settingsWindow.waitForFunction(() => document.querySelector('#setting-resolution-height').value === '1080');
+    await settingsWindow.locator('#curseforge-key').fill('e2e-dummy-key');
+    await settingsWindow.locator('#settings-dirty').waitFor();
     assert.equal(await text('#settings-dirty'), '저장하지 않은 변경 사항');
-    await page.waitForTimeout(300);
+    await settingsWindow.waitForTimeout(300);
     assert.equal(fs.readFileSync(settingsFile, 'utf8'), settingsBeforeDraft, '저장하기 전에는 settings.json 이 그대로다');
     await shot('settings-draft');
-    await page.locator('#settings-save').click();
-    await settingsPage.waitFor({ state: 'hidden' });
+    await closePageWindow(settingsWindow, () => settingsWindow.locator('#settings-save').click());
 
+    // 런처 창도 저장된 설정을 알림으로 받는다 (플레이 방식, 모드 목록 등).
+    await page.waitForFunction(() => state.info.settings.memoryGb === 8);
     let saved = readJson(settingsFile);
     assert.equal(saved.memoryGb, 8);
     assert.equal(saved.resolutionEnabled, true);
@@ -1080,62 +1176,62 @@ async function main() {
     assert.ok(saved.curseforgeKey, '입력칸에 쓴 CurseForge 키도 저장된다');
 
     // ── 설정: 다시 열어 바꾼 뒤 되돌리기 → 화면이 저장값으로. 고른 Java·게임 폴더도 저장 전에는 settings.json 에 없다 ──
-    await openPage('settings');
+    settingsWindow = await openPage('settings');
     assert.equal(await text('#curseforge-key-state'), '저장됨');
-    assert.equal(await page.locator('#curseforge-key').inputValue(), '', '저장한 키는 입력칸에 남기지 않는다');
-    assert.equal(await page.locator('#settings-dirty').isHidden(), true);
-    assert.equal(await page.locator('#settings-revert').isDisabled(), true, '바꾼 것이 없으면 되돌릴 것도 없다');
+    assert.equal(await settingsWindow.locator('#curseforge-key').inputValue(), '', '저장한 키는 입력칸에 남기지 않는다');
+    assert.equal(await settingsWindow.locator('#settings-dirty').isHidden(), true);
+    assert.equal(await settingsWindow.locator('#settings-revert').isDisabled(), true, '바꾼 것이 없으면 되돌릴 것도 없다');
     await setSlider('#setting-memory', '12');
     await waitForText('#setting-memory-value', '12 GB');
-    await page.locator('#settings-dirty').waitFor();
+    await settingsWindow.locator('#settings-dirty').waitFor();
     const fakeJava = path.join(root, 'e2e-java', 'bin', 'java');
     const otherGameDir = path.join(root, 'e2e-other-game-dir');
     await answerDialogs({ open: fakeJava });
-    await page.locator('#setting-choose-java').click();
+    await settingsWindow.locator('#setting-choose-java').click();
     await waitForText('#setting-java-path', fakeJava);
     await answerDialogs({ open: otherGameDir });
-    await page.locator('#setting-choose-game-dir').click();
+    await settingsWindow.locator('#setting-choose-game-dir').click();
     await waitForText('#setting-game-dir', otherGameDir);
-    assert.equal(await page.locator('#setting-open-game-dir').isDisabled(), true, '고른 게임 폴더를 저장하기 전에는 열기를 누를 수 없다 (저장된 폴더가 열리므로)');
+    assert.equal(await settingsWindow.locator('#setting-open-game-dir').isDisabled(), true, '고른 게임 폴더를 저장하기 전에는 열기를 누를 수 없다 (저장된 폴더가 열리므로)');
     // 저장된 게임 폴더로 바로 일하는 버튼도 모두 막힌다 (새 폴더를 골라 두고 가져오면 예전 폴더에 복사되므로). 저장된 값과 상관없는 버튼은 그대로다.
     const savedGameDirButtons = ['#import-rescan', '#import-choose', '#import-sources .source .button.primary', '#client-settings-export', '#client-settings-import', '#setting-repair', '#setting-open-logs'];
-    await page.locator('#import-sources .source .button.primary').first().waitFor();
+    await settingsWindow.locator('#import-sources .source .button.primary').first().waitFor();
 
     for (const selector of savedGameDirButtons) {
-      assert.equal(await page.locator(selector).first().isDisabled(), true, `${selector}: 고른 게임 폴더를 저장하기 전에는 누를 수 없다`);
+      assert.equal(await settingsWindow.locator(selector).first().isDisabled(), true, `${selector}: 고른 게임 폴더를 저장하기 전에는 누를 수 없다`);
     }
 
-    assert.equal(await page.locator('#setting-repair').getAttribute('title'), '바꾼 게임 폴더는 저장한 뒤에 쓸 수 있습니다');
-    assert.equal(await page.locator('#setting-remove-profile').isDisabled(), false, '프로필 제거는 게임 폴더와 상관없다');
-    assert.equal(await page.locator('#setting-check-update').isDisabled(), false);
+    assert.equal(await settingsWindow.locator('#setting-repair').getAttribute('title'), '바꾼 게임 폴더는 저장한 뒤에 쓸 수 있습니다');
+    assert.equal(await settingsWindow.locator('#setting-remove-profile').isDisabled(), false, '프로필 제거는 게임 폴더와 상관없다');
+    assert.equal(await settingsWindow.locator('#setting-check-update').isDisabled(), false);
     assert.deepEqual(
       (await takeDialogCalls()).map((call) => call.title),
       ['Java 실행 파일 선택 (javaw.exe 또는 java)', '게임 폴더 선택 (모드와 설정이 저장될 곳)'],
     );
-    await page.waitForTimeout(300);
+    await settingsWindow.waitForTimeout(300);
     saved = readJson(settingsFile);
     assert.equal(saved.memoryGb, 8, '저장하기 전에는 메모리가 그대로다');
     assert.notEqual(saved.javaPath, fakeJava, '고른 Java 는 저장하기 전에는 settings.json 에 없다');
     assert.notEqual(saved.gameDir, otherGameDir, '고른 게임 폴더는 저장하기 전에는 settings.json 에 없다');
     await shot('settings-chosen-paths');
     // 기본값은 새로 고른 게임 폴더와 입력칸에 쓴 CurseForge 키를 그대로 둔다.
-    await page.locator('#curseforge-key').fill('e2e-typed-key');
-    await page.locator('#settings-defaults').click();
+    await settingsWindow.locator('#curseforge-key').fill('e2e-typed-key');
+    await settingsWindow.locator('#settings-defaults').click();
     await waitForText('#setting-memory-value', '4 GB');
     assert.equal(await text('#setting-game-dir'), otherGameDir, '기본값을 눌러도 새로 고른 게임 폴더는 그대로다');
-    assert.equal(await page.locator('#curseforge-key').inputValue(), 'e2e-typed-key', '기본값을 눌러도 입력칸에 쓴 키는 그대로다');
-    await page.locator('#settings-revert').click();
+    assert.equal(await settingsWindow.locator('#curseforge-key').inputValue(), 'e2e-typed-key', '기본값을 눌러도 입력칸에 쓴 키는 그대로다');
+    await settingsWindow.locator('#settings-revert').click();
     await waitForText('#setting-memory-value', '8 GB');
     assert.notEqual(await text('#setting-java-path'), fakeJava);
     assert.notEqual(await text('#setting-game-dir'), otherGameDir);
-    assert.equal(await page.locator('#curseforge-key').inputValue(), '');
-    assert.equal(await page.locator('#setting-open-game-dir').isDisabled(), false);
+    assert.equal(await settingsWindow.locator('#curseforge-key').inputValue(), '');
+    assert.equal(await settingsWindow.locator('#setting-open-game-dir').isDisabled(), false);
 
     for (const selector of savedGameDirButtons) {
-      assert.equal(await page.locator(selector).first().isDisabled(), false, `${selector}: 되돌리면 다시 누를 수 있다`);
+      assert.equal(await settingsWindow.locator(selector).first().isDisabled(), false, `${selector}: 되돌리면 다시 누를 수 있다`);
     }
 
-    assert.equal(await page.locator('#settings-dirty').isHidden(), true);
+    assert.equal(await settingsWindow.locator('#settings-dirty').isHidden(), true);
     await answerDialogs({ open: null });
 
     // 자동 업데이트 설명: 받아 둔 새 버전을 스스로 다시 시작해서 설치한다고 알려 준다
@@ -1147,91 +1243,81 @@ async function main() {
     // 자동 업데이트: 이 실행 방식(개발 실행, Linux)은 지원 대상이 아니므로 안내문이 나오고, 확인을 눌러도 오류가 없어야 한다
     assert.match(await text('#update-status'), /설치 파일로 설치한 Windows 런처에서만 자동 업데이트를 지원합니다/);
     assert.equal(await page.locator('#update-box').isHidden(), true);
-    assert.equal(await page.locator('#setting-auto-update').isChecked(), true);
-    assert.equal(await page.locator('#setting-mod-update-check').isChecked(), true, '모드 업데이트 확인은 기본으로 켜져 있다');
-    await page.locator('#setting-check-update').click();
+    assert.equal(await settingsWindow.locator('#setting-auto-update').isChecked(), true);
+    assert.equal(await settingsWindow.locator('#setting-mod-update-check').isChecked(), true, '모드 업데이트 확인은 기본으로 켜져 있다');
+    await settingsWindow.locator('#setting-check-update').click();
 
     // X 로 닫으면 저장된다
-    await page.locator('#setting-auto-update').uncheck();
-    await page.locator('#setting-mod-update-check').uncheck();
-    await page.waitForTimeout(300);
+    await settingsWindow.locator('#setting-auto-update').uncheck();
+    await settingsWindow.locator('#setting-mod-update-check').uncheck();
+    await settingsWindow.waitForTimeout(300);
     assert.equal(readJson(settingsFile).autoUpdate, true, '닫기 전에는 저장하지 않는다');
-    await settingsPage.locator('.page-close').click();
-    await settingsPage.waitFor({ state: 'hidden' });
+    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page-close').click());
     saved = readJson(settingsFile);
     assert.equal(saved.autoUpdate, false);
     assert.equal(saved.modUpdateCheck, false);
 
     // Esc 로 닫아도 저장된다
-    await openPage('settings');
-    assert.equal(await page.locator('#setting-auto-update').isChecked(), false);
-    await page.locator('#setting-auto-update').check();
-    await page.locator('#setting-mod-update-check').check();
-    await page.keyboard.press('Escape');
-    await settingsPage.waitFor({ state: 'hidden' });
+    settingsWindow = await openPage('settings');
+    assert.equal(await settingsWindow.locator('#setting-auto-update').isChecked(), false);
+    await settingsWindow.locator('#setting-auto-update').check();
+    await settingsWindow.locator('#setting-mod-update-check').check();
+    await closePageWindow(settingsWindow, () => settingsWindow.keyboard.press('Escape'));
     saved = readJson(settingsFile);
     assert.equal(saved.autoUpdate, true);
     assert.equal(saved.modUpdateCheck, true);
-    assert.equal(await page.evaluate(() => document.activeElement.dataset.page), 'settings', '닫으면 페이지를 연 알약 칸으로 초점이 돌아온다');
 
-    // 저장하지 못하면 페이지를 닫지 않고 알린다. settings.json 자리에 폴더를 두어 메인 프로세스가 파일을 쓰지 못하게 한다.
+    // 저장하지 못하면 창을 닫지 않고 알린다. settings.json 자리에 폴더를 두어 메인 프로세스가 파일을 쓰지 못하게 한다.
     /** 메인 프로세스가 지금 들고 있는 설정 */
     const mainSettings = async () => (await page.evaluate(() => window.cafeteria.getState())).data.settings;
-    await openPage('settings');
+    settingsWindow = await openPage('settings');
     await setSlider('#setting-memory', '6');
     const settingsBackup = fs.readFileSync(settingsFile);
     fs.rmSync(settingsFile);
     fs.mkdirSync(settingsFile);
-    await settingsPage.locator('.page-close').click();
+    await settingsWindow.locator('.page-close').click();
     await waitForText('.toast.error', '설정을 저장하지 못했습니다');
-    assert.equal(await settingsPage.isVisible(), true, '저장하지 못하면 페이지가 그대로 있다');
+    assert.equal(settingsWindow.isClosed(), false, '저장하지 못하면 창이 그대로 있다');
     assert.equal((await mainSettings()).memoryGb, 8, '파일에 쓰지 못하면 메인 프로세스도 저장 전 값을 그대로 들고 있다');
-    assert.equal(await page.locator('#settings-dirty').isVisible(), true, '저장하지 못한 변경 사항이 있다고 보여 준다');
-    await nav('mods');
-    await page.waitForTimeout(500);
-    assert.equal(await settingsPage.isVisible(), true, '사이드바 항목을 눌러도 저장하지 못하면 페이지가 그대로 있다');
-    assert.equal(await page.locator('#view-mods.active').count(), 0, '저장하지 못하면 다른 화면으로 넘어가지 않는다');
+    assert.equal(await settingsWindow.locator('#settings-dirty').isVisible(), true, '저장하지 못한 변경 사항이 있다고 보여 준다');
     await shot('settings-save-failed');
-    // 되돌리면 저장할 것이 없으므로, 파일에 여전히 쓸 수 없어도 페이지가 닫힌다. 화면과 메인 프로세스의 값이 같다.
-    await page.locator('#settings-revert').click();
+    // 되돌리면 저장할 것이 없으므로, 파일에 여전히 쓸 수 없어도 창이 닫힌다. 화면과 메인 프로세스의 값이 같다.
+    await settingsWindow.locator('#settings-revert').click();
     await waitForText('#setting-memory-value', '8 GB');
-    assert.equal(await page.locator('#settings-dirty').isHidden(), true);
-    await settingsPage.locator('.page-close').click();
-    await settingsPage.waitFor({ state: 'hidden' });
+    assert.equal(await settingsWindow.locator('#settings-dirty').isHidden(), true);
+    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page-close').click());
     assert.equal((await mainSettings()).memoryGb, 8);
-    assert.equal(await page.locator('#view-browse.active').count(), 1, '저장하지 못해 막혔던 이동은 나중에 저절로 일어나지 않는다');
     await toastGone();
     await toastGone();
     // 다시 바꾸고 저장하지 못한 뒤, 파일을 되살리고 저장하면 초안의 값이 메인 프로세스와 파일에 들어간다.
-    await openPage('settings');
+    settingsWindow = await openPage('settings');
     await setSlider('#setting-memory', '6');
-    await settingsPage.locator('.page-close').click();
+    await settingsWindow.locator('.page-close').click();
     // 파일을 되살리기 전에 이 저장이 끝났는지(실패했는지) 확인한다. 저장은 누르는 순간 시작된다.
-    await page.waitForFunction(() => state.settingsPage.saving === null);
+    await settingsWindow.waitForFunction(() => state.settingsPage.saving === null);
     await waitForText('.toast.error', '설정을 저장하지 못했습니다');
-    assert.equal(await settingsPage.isVisible(), true);
+    assert.equal(settingsWindow.isClosed(), false);
     assert.equal((await mainSettings()).memoryGb, 8);
-    // 제목 줄의 X 를 거치지 않고 창을 닫아도(Alt+F4, 작업 표시줄) 저장하지 않은 설정을 그냥 버리지 않는다: 닫기를 멈추고 X 처럼 먼저 저장해 본다.
-    // 저장하지 못하면 저장하지 않고 닫을지 묻고, "취소"하면 런처와 페이지가 그대로 있다.
+    // 머리 줄의 X 를 거치지 않고 창을 닫아도(Alt+F4, 작업 표시줄, 런처 창을 닫음) 저장하지 않은 설정을 그냥 버리지 않는다: 닫기를 멈추고
+    // X 처럼 먼저 저장해 본다. 저장하지 못하면 저장하지 않고 닫을지 묻고, "취소"하면 설정 창이 그대로 있다.
     dismissNextDialog = true;
-    const discardAsked = page.waitForEvent('dialog', (dialog) => dialog.type() === 'confirm');
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
-    assert.match((await discardAsked).message(), /저장하지 않고 런처를 닫을까요/);
-    await page.waitForFunction(() => state.closing === null);
-    assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1, '"취소"하면 런처가 닫히지 않는다');
-    assert.equal(await settingsPage.isVisible(), true);
+    const discardAsked = settingsWindow.waitForEvent('dialog', (dialog) => dialog.type() === 'confirm');
+    await closeFromOutside('settings');
+    assert.match((await discardAsked).message(), /저장하지 않고 설정 창을 닫을까요/);
+    await settingsWindow.waitForFunction(() => state.closing === null);
+    assert.equal(await windowCount(), 2, '"취소"하면 설정 창이 닫히지 않는다');
+    assert.equal(settingsWindow.isClosed(), false);
     assert.equal((await mainSettings()).memoryGb, 8);
     fs.rmSync(settingsFile, { recursive: true });
     fs.writeFileSync(settingsFile, settingsBackup);
-    await page.locator('#settings-save').click();
-    await settingsPage.waitFor({ state: 'hidden' });
+    await closePageWindow(settingsWindow, () => settingsWindow.locator('#settings-save').click());
     assert.equal((await mainSettings()).memoryGb, 6, '다시 저장하면 메인 프로세스가 새 값을 들고 있다');
     assert.equal(readJson(settingsFile).memoryGb, 6, '다시 저장하면 파일에도 새 값이 들어간다');
     await toastGone();
 
     // ── 설정: Cafeteria 설정 공유 ──
-    await openPage('settings');
-    await page.locator('.settings-toc [data-section="settings-share"]').click();
+    settingsWindow = await openPage('settings');
+    await settingsWindow.locator('.settings-toc [data-section="settings-share"]').click();
     await sectionInView('settings-share');
     await shot('settings-share-section');
     // 게임을 한 번도 켜지 않아 내보낼 설정이 없으면, 저장할 곳을 묻기 전에 알려 준다
@@ -1239,7 +1325,7 @@ async function main() {
     assert.equal(fs.existsSync(clientSettingsFile), false);
     assert.equal(fs.existsSync(`${clientSettingsFile}.bak`), false);
     await answerDialogs({ save: sharedSettingsFile, open: sharedSettingsFile, message: 0 });
-    await page.locator('#client-settings-export').click();
+    await settingsWindow.locator('#client-settings-export').click();
     await waitForText('.toast.error', '저장된 Cafeteria 설정이 없습니다. 게임을 한 번 실행한 뒤 다시 시도해 주세요.');
     assert.deepEqual(await takeDialogCalls(), [], '내보낼 설정이 없으면 저장 대화상자를 띄우지 않는다');
     assert.equal(fs.existsSync(sharedSettingsFile), false);
@@ -1247,7 +1333,7 @@ async function main() {
 
     // 내보내기: 게임이 저장해 둔 설정이 그대로 파일에 담긴다
     fs.writeFileSync(clientSettingsFile, JSON.stringify(clientSettings));
-    await page.locator('#client-settings-export').click();
+    await settingsWindow.locator('#client-settings-export').click();
     await waitForText('.toast.success', 'Cafeteria 설정을 내보냈습니다. (모듈 3개)');
     assert.deepEqual(await takeDialogCalls(), [{ kind: 'save', title: 'Cafeteria 설정 내보내기', defaultPath: 'Cafeteria-설정.cafeteria-settings' }]);
     assert.equal(readJson(sharedSettingsFile).type, 'cafeteria-settings');
@@ -1257,7 +1343,7 @@ async function main() {
 
     // 가져오기: 그 사이에 바뀐 설정이 내보냈던 내용으로 돌아오고, 바뀌어 있던 내용은 bak 으로 남는다
     fs.writeFileSync(clientSettingsFile, JSON.stringify(otherClientSettings));
-    await page.locator('#client-settings-import').click();
+    await settingsWindow.locator('#client-settings-import').click();
     await waitForText('.toast.success', 'Cafeteria 설정을 가져왔습니다. 다음에 게임을 켜면 적용됩니다.');
     assert.deepEqual(await takeDialogCalls(), [
       { kind: 'open', title: '가져올 Cafeteria 설정 파일 선택', filters: ['Cafeteria 설정', '모든 파일 (*.*)'] },
@@ -1272,7 +1358,7 @@ async function main() {
     const runningMarker = path.join(gameDir, 'config', 'cafeteria.running');
     fs.writeFileSync(clientSettingsFile, JSON.stringify(otherClientSettings));
     fs.writeFileSync(runningMarker, '');
-    await page.locator('#client-settings-import').click();
+    await settingsWindow.locator('#client-settings-import').click();
     await waitForText('.toast.error', '게임이 실행 중입니다. 게임을 끈 뒤 다시 시도해 주세요.');
     assert.deepEqual(await takeDialogCalls(), [], '게임이 켜져 있으면 파일을 고르게 하기 전에 거절한다');
     assert.deepEqual(readJson(clientSettingsFile), otherClientSettings, '설정 파일은 그대로여야 한다');
@@ -1282,14 +1368,14 @@ async function main() {
     await answerDialogs({ message: null });
     await toastGone();
 
-    // 사이드바 항목을 눌러 나가도 저장되고 페이지가 닫힌다.
-    await page.locator('#setting-mod-update-check').uncheck();
-    await page.waitForTimeout(300);
-    assert.equal(readJson(settingsFile).modUpdateCheck, true, '나가기 전에는 저장하지 않는다');
-    await nav('browse');
-    await settingsPage.waitFor({ state: 'hidden' });
-    await page.locator('#view-browse.active').waitFor();
+    // 머리 줄의 X 를 거치지 않고 닫아도(Alt+F4, 작업 표시줄) 먼저 저장하고 닫힌다.
+    await settingsWindow.locator('#setting-mod-update-check').uncheck();
+    await settingsWindow.waitForTimeout(300);
+    assert.equal(readJson(settingsFile).modUpdateCheck, true, '닫기 전에는 저장하지 않는다');
+    await closePageWindow(settingsWindow, () => closeFromOutside('settings'));
     assert.equal(readJson(settingsFile).modUpdateCheck, false);
+    await nav('browse');
+    await page.locator('#view-browse.active').waitFor();
 
     // 키가 생기면 CurseForge 에 실제로 요청한다. (가짜 키라서 서버가 거부하거나, 접속이 막힌 환경이면 연결 오류가 나온다.)
     await page.locator('.segment[data-source="curseforge"]').click();
@@ -1416,6 +1502,49 @@ async function main() {
     assert.deepEqual(await page.locator('#skins-library .skin-card-name').allInnerTexts(), ['옛날 스킨']);
     assert.equal(readJson(skinLibraryFile).entries.length, 1);
 
+    // 공식 Minecraft 런처에 등록한 스킨은 스킨 탭을 열 때마다 가져온다 (공식 런처 폴더의 launcher_custom_skins.json 을 읽기만 한다).
+    // 이름과 모델(슬림/클래식)을 그대로 가져오고 공식 런처에 등록한 때로 줄을 세운다. 그림이 이미 있는 스킨은 건너뛴다.
+    const officialSkinsFile = path.join(minecraftDir, 'launcher_custom_skins.json');
+    const officialSkin = (name, png, slim, created) => ({
+      created,
+      id: name,
+      modelImage: '',
+      name,
+      skinImage: `data:image/png;base64,${Buffer.from(png).toString('base64')}`,
+      slim,
+      textureId: '',
+      updated: created,
+    });
+    fs.writeFileSync(
+      officialSkinsFile,
+      JSON.stringify({
+        customSkins: {
+          skin_e2e_new: officialSkin('공식 런처 스킨', encodePng(64, 64, (x, y) => [20 + x * 3, 200 - y * 2, 60, 255]), true, '2020-01-01T00:00:00.000Z'),
+          skin_e2e_same: officialSkin('같은 그림', fs.readFileSync(legacyPng), false, '2020-01-02T00:00:00.000Z'),
+        },
+        version: 1,
+      }),
+    );
+    const officialBefore = fs.readFileSync(officialSkinsFile);
+    await nav('home');
+    await nav('skins');
+    await waitForText('.toast.success', '공식 Minecraft 런처에 등록한 스킨 1개를 가져왔습니다.');
+    await skinCard('공식 런처 스킨').waitFor();
+    assert.deepEqual(await page.locator('#skins-library .skin-card-name').allInnerTexts(), ['옛날 스킨', '공식 런처 스킨']);
+    assert.deepEqual(readJson(skinLibraryFile).officialHandled.sort(), ['skin_e2e_new', 'skin_e2e_same']);
+    assert.ok(fs.readFileSync(officialSkinsFile).equals(officialBefore), '공식 런처의 파일은 바꾸지 않는다');
+    await skinCard('공식 런처 스킨').locator('.skin-card-main').click();
+    await page.locator('#skins-preview .skin-viewer[data-ready="true"][data-format="64x64"][data-variant="slim"]').waitFor();
+    await shot('skins-imported-official');
+    // Cafeteria 에서 지운 스킨은 다시 가져오지 않는다.
+    await skinCard('공식 런처 스킨').locator('.skin-delete').click();
+    await skinCard('공식 런처 스킨').waitFor({ state: 'detached' });
+    await toastGone();
+    assert.equal(await page.evaluate(async () => (await window.cafeteria.getSkins()).data.imported), 0);
+    await page.evaluate(() => loadSkins());
+    assert.deepEqual(await page.locator('#skins-library .skin-card-name').allInnerTexts(), ['옛날 스킨'], '지운 스킨은 다시 가져오지 않는다');
+    assert.equal(readJson(skinLibraryFile).entries.length, 1);
+
     // 가장 작은 창(920×600)에서도 가로로 넘치지 않고, 오른쪽 칸은 적용 버튼까지 창 안에 있다.
     await resizeWindow(920, 600);
     /** 스킨 화면의 배치: 가로 넘침, 오른쪽 칸과 적용 버튼의 위치, 망토 목록의 크기 */
@@ -1476,43 +1605,42 @@ async function main() {
     await resizeWindow(...fullSize);
 
     // ── 관리: 설치 복구, 프로필 제거, 기본값 ──
-    await openPage('settings');
+    settingsWindow = await openPage('settings');
     // 목차의 마지막 항목(관리)도 그 섹션을 스크롤 칸 맨 위로 올린다.
-    await page.locator('.settings-toc [data-section="settings-manage"]').click();
-    await page.waitForFunction(() => {
+    await settingsWindow.locator('.settings-toc [data-section="settings-manage"]').click();
+    await settingsWindow.waitForFunction(() => {
       const scroller = document.querySelector('#settings-scroll').getBoundingClientRect();
       return Math.abs(document.getElementById('settings-manage').getBoundingClientRect().top - scroller.top) <= 1;
     });
     const versionJson = path.join(minecraftDir, 'versions', 'fabric-loader-0.20.1-1.21.4', 'fabric-loader-0.20.1-1.21.4.json');
     fs.writeFileSync(versionJson, '손상된 파일');
-    await page.locator('#setting-repair').click();
+    await settingsWindow.locator('#setting-repair').click();
     await waitForText('.toast.success', '설치를 복구했습니다.');
     assert.equal(readJson(versionJson).id, 'fabric-loader-0.20.1-1.21.4');
     await toastGone();
 
-    await page.locator('#setting-remove-profile').click();
+    await settingsWindow.locator('#setting-remove-profile').click();
     await waitForText('.toast.success', 'Cafeteria 프로필을 제거했습니다.');
     assert.equal(cafeteriaProfile(), undefined);
     assert.ok(fs.existsSync(path.join(modsDir, bundledMod)), '게임 폴더는 남아 있어야 한다');
     await toastGone();
 
-    // 가장 작은 창에서도 아래 저장 줄이 창 안에 보인다.
-    await resizeWindow(920, 600);
-    const saveBox = await page.locator('#settings-save').boundingBox();
-    assert.ok(saveBox.x + saveBox.width <= 920 && saveBox.y + saveBox.height <= 600, '가장 작은 창에서도 저장 버튼이 창 안에 있어야 한다');
+    // 가장 작은 설정 창에서도 아래 저장 줄이 창 안에 보인다.
+    await resizeWindow(720, 500, settingsWindow);
+    const saveBox = await settingsWindow.locator('#settings-save').boundingBox();
+    assert.ok(saveBox.x + saveBox.width <= 720 && saveBox.y + saveBox.height <= 500, '가장 작은 설정 창에서도 저장 버튼이 창 안에 있어야 한다');
     await shot('settings-minimum-window');
-    await resizeWindow(...fullSize);
+    await resizeWindow(860, 680, settingsWindow);
 
     // 기본값: 화면만 기본값으로 바뀌고(게임 폴더와 CurseForge 키는 그대로), X 로 닫으면 저장된다.
-    await page.locator('#settings-defaults').click();
+    await settingsWindow.locator('#settings-defaults').click();
     await waitForText('#setting-memory-value', '4 GB');
-    assert.equal(await page.locator('#setting-jvm-args').inputValue(), '');
-    assert.equal(await page.locator('#setting-resolution-enabled').isChecked(), false);
-    assert.equal(await page.locator('#setting-mod-update-check').isChecked(), true);
-    await page.waitForTimeout(300);
+    assert.equal(await settingsWindow.locator('#setting-jvm-args').inputValue(), '');
+    assert.equal(await settingsWindow.locator('#setting-resolution-enabled').isChecked(), false);
+    assert.equal(await settingsWindow.locator('#setting-mod-update-check').isChecked(), true);
+    await settingsWindow.waitForTimeout(300);
     assert.equal(readJson(settingsFile).memoryGb, 6, '기본값을 눌러도 저장하기 전에는 그대로다');
-    await settingsPage.locator('.page-close').click();
-    await settingsPage.waitFor({ state: 'hidden' });
+    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page-close').click());
     saved = readJson(settingsFile);
     assert.equal(saved.memoryGb, 4);
     assert.equal(saved.jvmArgs, '');
@@ -1526,6 +1654,19 @@ async function main() {
     assert.deepEqual(consoleErrors.filter((message) => !/Failed to load resource/.test(message)), [], '화면 스크립트 오류가 없어야 한다');
 
     // ── 창 닫기 버튼 ──
+    // 런처 창을 닫으면 열린 페이지 창도 닫힌다. 설정 창에 저장하지 않은 변경 사항이 있으면 먼저 저장하고 닫힌 뒤 런처가 꺼진다.
+    settingsWindow = await openPage('settings');
+    await setSlider('#setting-memory', '5');
+    await settingsWindow.locator('#settings-dirty').waitFor();
+    ui = page;
+    // 설정 창에 저장하지 않은 변경 사항이 있는 동안은 플레이하지 않는다 (저장하기 전의 설정으로 게임이 켜지므로). 설정 창을 앞으로 가져온다.
+    await page.locator('#play-button').click();
+    await waitForText('#play-message', '플레이를 준비하지 못했습니다.');
+    assert.match(await text('#home-notice'), /설정 창에 저장하지 않은 변경 사항이 있습니다/);
+    assert.equal(cafeteriaProfile(), undefined, '플레이하지 않았으니 프로필도 만들지 않는다');
+    assert.equal(await windowCount(), 2);
+    assert.equal(await settingsWindow.locator('#settings-dirty').isVisible(), true);
+    await shot('play-refused-unsaved-settings');
     // 버튼을 누르면 창이 닫히면서 런처가 꺼진다. 그것이 Playwright 가 클릭을 마무리하는 것보다 빠르면 클릭이 "닫혔다"는 오류로 끝난다.
     // 그 오류 하나만 넘기고, 런처가 정말 꺼졌는지는 close 이벤트로 따로 확인한다. 버튼이 없거나 누를 수 없으면 클릭이 다른 오류
     // (시간 초과)로 끝나고, 눌렸는데 런처가 꺼지지 않으면 close 를 기다리다 실패한다. 클릭이 먼저 실패해야 무엇이 문제인지 보이므로
@@ -1541,6 +1682,7 @@ async function main() {
           }
         }),
     ]);
+    assert.equal(readJson(settingsFile).memoryGb, 5, '런처 창을 닫으면 설정 창의 변경 사항도 저장된다');
     console.log(`E2E 통과: 스크린샷 ${step}장 → ${outputDir}`);
   } catch (error) {
     await page.screenshot({ path: path.join(outputDir, 'failure.png') }).catch(() => {});

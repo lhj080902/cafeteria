@@ -1,6 +1,7 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, net, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, net, safeStorage, screen, shell } = require('electron');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -24,6 +25,7 @@ const { playDirect, repairDirect } = require('./play-direct');
 const { PROFILE_EXTENSION } = require('./profile');
 const profileFlow = require('./profile-flow');
 const { loadPatchNotes } = require('./patch-notes');
+const { createPageWindows, pageName, sectionName } = require('./page-windows');
 const screenshots = require('./screenshots');
 const { SkinService } = require('./skins');
 const { SettingsStore } = require('./settings');
@@ -42,6 +44,14 @@ const DRAG_ICON_WIDTH = 96;
 const MAX_PREVIEW_BYTES = 64 * 1024 * 1024;
 /** 화면에 보낼 그림의 형식 (확장자 → MIME). */
 const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
+/** 페이지 창의 처음 크기와 가장 작은 크기. */
+const PAGE_WINDOW_SIZES = {
+  screenshots: { width: 960, height: 680, minWidth: 640, minHeight: 440 },
+  patchnotes: { width: 640, height: 720, minWidth: 480, minHeight: 420 },
+  settings: { width: 860, height: 680, minWidth: 720, minHeight: 500 },
+};
+/** 페이지 창의 제목 (작업 표시줄에 보인다). */
+const PAGE_TITLES = { screenshots: '스크린샷', patchnotes: '패치노트', settings: '설정' };
 
 // 테스트나 휴대용 설치에서 런처 데이터 위치를 바꿀 수 있게 한다.
 if (process.env.CAFETERIA_USER_DATA) {
@@ -56,6 +66,17 @@ const directSupported = process.platform === 'win32' && process.arch === 'x64';
 
 /** @type {BrowserWindow | null} */
 let window = null;
+/** 스크린샷·패치노트·설정 창 (페이지마다 하나). 열린 창이 바뀌면 런처 창의 알약 칸에 알린다. */
+const pageWindows = createPageWindows({
+  create: createPageWindow,
+  onChange: (pages) => {
+    if (window && !window.isDestroyed()) {
+      window.webContents.send('page-windows', pages);
+    }
+  },
+});
+/** 지금 처리 중인 요청을 보낸 창. 대화상자를 그 창에 띄우고, 창 버튼(최소화·닫기)이 그 창을 다룬다. */
+const requestWindow = new AsyncLocalStorage();
 /** @type {SettingsStore} */
 let settings;
 /** @type {AccountManager} */
@@ -140,9 +161,17 @@ async function screenshotThumbnail(file) {
   return `data:image/jpeg;base64,${image.toJPEG(80).toString('base64')}`;
 }
 
+/** 처리 중인 요청을 보낸 창. 요청 밖이면 런처 창. */
+function senderWindow() {
+  return requestWindow.getStore() || window;
+}
+
+/** 런처 창과, 그 알림을 쓰는 페이지 창(page-windows.js 의 PAGE_EVENTS)에 알린다. */
 function send(channel, payload) {
-  if (window && !window.isDestroyed()) {
-    window.webContents.send(channel, payload);
+  for (const target of [window, ...pageWindows.recipients(channel)]) {
+    if (target && !target.isDestroyed()) {
+      target.webContents.send(channel, payload);
+    }
   }
 }
 
@@ -329,12 +358,67 @@ function createWindow() {
       refreshModUpdates().catch((error) => console.error('[mods:checkUpdates]', error.message));
     }
   });
+  // 런처 창을 닫으면 페이지 창도 닫는다. 설정 창은 저장하지 않은 변경 사항을 먼저 저장하고 닫힌다. 마지막 창이 닫히면 앱이 끝난다.
+  window.on('close', () => pageWindows.closeAll());
   window.on('closed', () => {
     window = null;
   });
-  // 화면을 다시 읽거나 화면 프로세스가 죽으면 설정 페이지의 초안도 없어진다. 업데이트를 계속 막지 않게 지운다.
-  unsavedSettings.watch(window.webContents);
   window.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+}
+
+/**
+ * 페이지 창을 만든다. 런처 창과 같은 화면을 그 페이지만 보이게 띄우고(index.html?page=), 런처 창 가운데에 놓는다.
+ * 페이지 창이 보낼 수 있는 요청은 page-windows.js 의 목록으로 정한다 (handle).
+ */
+function createPageWindow(page, section) {
+  const size = PAGE_WINDOW_SIZES[page];
+  const pageWindow = new BrowserWindow({
+    ...size,
+    ...centeredOnLauncher(size),
+    frame: false,
+    show: false,
+    backgroundColor: '#17120f',
+    title: `${PAGE_TITLES[page]} - Cafeteria`,
+    icon: path.join(resourcesDir, 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  pageWindow.removeMenu();
+  pageWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  pageWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+  // 작업 표시줄에는 화면의 <title>(Cafeteria) 대신 페이지 이름을 보여 준다.
+  pageWindow.on('page-title-updated', (event) => event.preventDefault());
+  pageWindow.once('ready-to-show', () => pageWindow.show());
+
+  if (page === 'settings') {
+    // 설정 창을 다시 읽거나 화면 프로세스가 죽거나 창이 닫히면 초안도 없어진다. 업데이트를 계속 막지 않게 지운다.
+    unsavedSettings.watch(pageWindow.webContents);
+    pageWindow.on('closed', () => unsavedSettings.set(false));
+  }
+
+  pageWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), { query: section ? { page, section } : { page } });
+  return pageWindow;
+}
+
+/** 런처 창 가운데에 오는 위치. 런처 창이 있는 화면 안으로 맞춘다. 런처 창이 없으면 빈 객체(운영체제가 정한다). */
+function centeredOnLauncher({ width, height }) {
+  if (!window || window.isDestroyed()) {
+    return {};
+  }
+
+  const bounds = window.getBounds();
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const x = Math.round(bounds.x + (bounds.width - width) / 2);
+  const y = Math.round(bounds.y + (bounds.height - height) / 2);
+  return {
+    x: Math.max(area.x, Math.min(x, area.x + area.width - width)),
+    y: Math.max(area.y, Math.min(y, area.y + area.height - height)),
+  };
 }
 
 /** 로그에 남겨도 되는 오류 정보 키. 토큰이나 실행 인수가 들어갈 수 있는 값은 넣지 않는다. */
@@ -359,12 +443,17 @@ function loggableDetails(details) {
  */
 function handle(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
-    if (!window || event.sender !== window.webContents) {
+    // 런처 창은 모든 요청을, 페이지 창은 page-windows.js 의 목록에 있는 요청만 보낼 수 있다.
+    const fromLauncher = Boolean(window) && event.sender === window.webContents;
+
+    if (!fromLauncher && !pageWindows.allows(event.sender, channel)) {
       return { ok: false, error: { code: 'FORBIDDEN', message: '허용되지 않은 요청입니다.' } };
     }
 
+    const from = BrowserWindow.fromWebContents(event.sender);
+
     try {
-      return { ok: true, data: await inFlight.run(() => handler(...args)) };
+      return { ok: true, data: await requestWindow.run(from, () => inFlight.run(() => handler(...args))) };
     } catch (error) {
       if (error instanceof LauncherError) {
         // 로그인 창을 닫은 것은 사용자가 고른 일이라 남기지 않는다.
@@ -476,6 +565,12 @@ async function disableSupersededMods() {
 
 function play() {
   return exclusive(async () => {
+    // 설정 창에 저장하지 않은 변경 사항이 있으면 실행하지 않는다. 그대로 켜면 저장하기 전의 설정으로 게임이 켜진다.
+    if (unsavedSettings.active()) {
+      pageWindows.open('settings');
+      throw new LauncherError('SETTINGS_UNSAVED', '설정 창에 저장하지 않은 변경 사항이 있습니다. 저장하거나 되돌린 뒤에 다시 눌러 주세요.');
+    }
+
     const superseded = await disableSupersededMods();
 
     if (launchMode() === 'direct') {
@@ -578,7 +673,7 @@ function registerHandlers() {
   });
 
   handle('mods:addDialog', async () => {
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(senderWindow(), {
       title: '추가할 모드 파일 선택',
       filters: [{ name: 'Minecraft 모드 (*.jar)', extensions: ['jar'] }],
       properties: ['openFile', 'multiSelections'],
@@ -709,7 +804,7 @@ function registerHandlers() {
   handle('import:find', () => importer.findSources({ gameDir: gameDir() }));
 
   handle('import:chooseFolder', async () => {
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(senderWindow(), {
       title: '설정을 가져올 게임 폴더 선택 (options.txt 나 config 폴더가 들어 있는 곳)',
       properties: ['openDirectory'],
     });
@@ -727,7 +822,7 @@ function registerHandlers() {
       gameDir: gameDir(),
       appVersion: app.getVersion(),
       chooseFile: async () => {
-        const result = await dialog.showSaveDialog(window, {
+        const result = await dialog.showSaveDialog(senderWindow(), {
           title: 'Cafeteria 설정 내보내기',
           defaultPath: `Cafeteria-설정.${SETTINGS_EXTENSION}`,
           filters: [{ name: 'Cafeteria 설정', extensions: [SETTINGS_EXTENSION] }],
@@ -743,7 +838,7 @@ function registerHandlers() {
       gameDir: gameDir(),
       isGameRunning,
       chooseFile: async () => {
-        const result = await dialog.showOpenDialog(window, {
+        const result = await dialog.showOpenDialog(senderWindow(), {
           title: '가져올 Cafeteria 설정 파일 선택',
           filters: [
             { name: 'Cafeteria 설정', extensions: [SETTINGS_EXTENSION] },
@@ -755,7 +850,7 @@ function registerHandlers() {
         return result.canceled ? null : result.filePaths[0];
       },
       confirm: async () => {
-        const answer = await dialog.showMessageBox(window, {
+        const answer = await dialog.showMessageBox(senderWindow(), {
           type: 'question',
           buttons: ['가져오기', '취소'],
           defaultId: 0,
@@ -780,7 +875,7 @@ function registerHandlers() {
       appVersion: app.getVersion(),
       identifyFiles: modrinth.identifyFiles,
       chooseFile: async (suggestedName) => {
-        const result = await dialog.showSaveDialog(window, {
+        const result = await dialog.showSaveDialog(senderWindow(), {
           title: '모드 프로필 내보내기',
           defaultPath: suggestedName,
           filters: [{ name: 'Cafeteria 프로필', extensions: [PROFILE_EXTENSION] }],
@@ -795,7 +890,7 @@ function registerHandlers() {
   // 어떤 파일을 골라도 inspectProfile 이 내용을 검사한다.
   handle('profile:choose', () =>
     profileImport.choose(async () => {
-      const result = await dialog.showOpenDialog(window, {
+      const result = await dialog.showOpenDialog(senderWindow(), {
         title: '가져올 프로필 파일 선택',
         filters: [
           { name: 'Cafeteria 프로필', extensions: [PROFILE_EXTENSION] },
@@ -849,7 +944,15 @@ function registerHandlers() {
   handle('account:logout', () => account.logout());
 
   handle('update:check', () => updates.check(true));
-  handle('update:install', () => updates.install());
+  // 설정 창에 저장하지 않은 변경 사항이 있으면 설치하지 않는다. 설치 프로그램이 런처를 닫으면 그 변경 사항을 잃는다.
+  handle('update:install', () => {
+    if (unsavedSettings.active()) {
+      pageWindows.open('settings');
+      throw new LauncherError('SETTINGS_UNSAVED', '설정 창에 저장하지 않은 변경 사항이 있습니다. 저장한 뒤에 다시 눌러 주세요.');
+    }
+
+    return updates.install();
+  });
 
   handle('app:patchNotes', () => loadPatchNotes());
 
@@ -862,19 +965,21 @@ function registerHandlers() {
       setModUpdates({ updates: [], checked: 0, unknown: [], notes: [], checkedAt: null });
     }
 
+    // 설정 창에서 저장하면 런처 창(플레이 방식, 모드 목록)과 스크린샷 창(게임 폴더)이 따라 바뀐다.
+    send('settings-saved', { settings: view, curseforge: false });
     return view;
   });
   handle('settings:defaults', () => settings.defaultsView());
   // 설정 페이지에 저장하지 않은 변경 사항이 생기거나 없어질 때 화면이 알려 준다. 답할 것이 없어서 handle 이 아니라 on 으로 받는다.
   ipcMain.on('settings:dirty', (event, dirty) => {
-    if (window && event.sender === window.webContents) {
+    if (pageWindows.pageOf(event.sender) === 'settings') {
       unsavedSettings.set(dirty);
     }
   });
 
   // 고르기만 하고 저장하지 않는다. 저장은 화면의 저장 버튼(settings:update)이 한다.
   handle('settings:chooseJava', async () => {
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(senderWindow(), {
       title: 'Java 실행 파일 선택 (javaw.exe 또는 java)',
       filters: process.platform === 'win32' ? [{ name: 'Java 실행 파일 (javaw.exe, java.exe)', extensions: ['exe'] }] : [],
       properties: ['openFile'],
@@ -882,10 +987,14 @@ function registerHandlers() {
 
     return result.canceled ? null : result.filePaths[0];
   });
-  handle('settings:setCurseforgeKey', (key) => settings.setCurseforgeKey(key));
+  handle('settings:setCurseforgeKey', async (key) => {
+    const view = await settings.setCurseforgeKey(key);
+    send('settings-saved', { settings: view, curseforge: true });
+    return view;
+  });
 
   handle('settings:chooseLauncher', async () => {
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(senderWindow(), {
       title: '공식 Minecraft 런처 실행 파일 선택',
       filters: process.platform === 'win32' ? [{ name: '실행 파일 (*.exe)', extensions: ['exe'] }] : [],
       properties: ['openFile'],
@@ -895,7 +1004,7 @@ function registerHandlers() {
   });
 
   handle('settings:chooseGameDir', async () => {
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(senderWindow(), {
       title: '게임 폴더 선택 (모드와 설정이 저장될 곳)',
       properties: ['openDirectory', 'createDirectory'],
     });
@@ -907,7 +1016,7 @@ function registerHandlers() {
   // 고른 파일의 경로와 내용은 메인만 기억한다. 화면에는 이름과 미리보기만 보낸다.
   handle('skins:choose', async () => {
     skins.clearPending();
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(senderWindow(), {
       title: '스킨 파일 선택 (64x64 또는 64x32 PNG)',
       filters: [{ name: 'PNG 이미지 (*.png)', extensions: ['png'] }],
       properties: ['openFile'],
@@ -935,12 +1044,27 @@ function registerHandlers() {
     await shell.openExternal(parsed.toString());
   });
 
-  handle('window:minimize', () => window.minimize());
-  handle('window:close', () => window.close());
+  // 창 버튼은 요청을 보낸 창을 다룬다 (런처 창 또는 페이지 창).
+  handle('window:minimize', () => senderWindow().minimize());
+  handle('window:maximize', () => {
+    const target = senderWindow();
+    return target.isMaximized() ? target.unmaximize() : target.maximize();
+  });
+  handle('window:close', () => senderWindow().close());
+  // 스크린샷·패치노트·설정 창을 연다 (이미 열려 있으면 앞으로). 런처 창만 보낼 수 있다.
+  handle('page:open', (name, section) => {
+    const page = pageName(name);
+
+    if (!page) {
+      throw new LauncherError('BAD_REQUEST', '열 수 없는 창입니다.');
+    }
+
+    pageWindows.open(page, sectionName(page, section));
+  });
 
   // 스크린샷을 창 밖(탐색기, 메신저 등)으로 끌어 놓기. startDrag 는 끌기가 시작된 그때 불러야 해서 handle 이 아니라 on 으로 받는다 (답이 없다).
   ipcMain.on('screenshots:drag', (event, name) => {
-    if (!window || event.sender !== window.webContents) {
+    if (!pageWindows.allows(event.sender, 'screenshots:drag')) {
       return;
     }
 
@@ -959,12 +1083,15 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (window) {
-      if (window.isMinimized()) {
-        window.restore();
+    // 런처 창을 닫았는데 설정 창이 남아 있으면(저장하지 못해 닫지 않기로 했을 때) 그 창을 보여 준다.
+    const target = window || pageWindows.get('settings');
+
+    if (target) {
+      if (target.isMinimized()) {
+        target.restore();
       }
 
-      window.focus();
+      target.focus();
     }
   });
 
@@ -979,7 +1106,8 @@ if (!app.requestSingleInstanceLock()) {
     };
     settings = await new SettingsStore(path.join(app.getPath('userData'), 'settings.json'), vault).load();
     account = await new AccountManager({ file: path.join(app.getPath('userData'), 'account.json'), vault }).load();
-    skins = new SkinService({ account, dir: path.join(app.getPath('userData'), 'skins') });
+    // 스킨 탭을 열 때마다 공식 런처에 등록한 스킨을 가져온다 (공식 런처 폴더는 읽기만 한다).
+    skins = new SkinService({ account, dir: path.join(app.getPath('userData'), 'skins'), officialDir: () => paths.minecraftDir() });
     updates = createUpdateManager();
     registerHandlers();
     createWindow();

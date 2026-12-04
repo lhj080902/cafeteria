@@ -99,7 +99,11 @@ contextBridge.exposeInMainWorld('cafeteria', {
   applySkin: (options) => invoke('skins:apply', options),
 
   openExternal: (url) => invoke('app:openExternal', url),
+  /** 스크린샷·패치노트·설정 창을 연다 (이미 열려 있으면 앞으로 가져온다). section 은 설정 창에서 보여 줄 섹션 id (예: 'settings-curseforge'). */
+  openPage: (name, section) => invoke('page:open', name, section),
+  /** 아래 셋은 이 화면이 떠 있는 창을 다룬다 (런처 창 또는 페이지 창). */
   minimize: () => invoke('window:minimize'),
+  toggleMaximize: () => invoke('window:maximize'),
   close: () => invoke('window:close'),
 
   /** 설치·다운로드 진행 상황을 받는다. 돌려주는 함수를 부르면 구독을 끊는다. */
@@ -112,4 +116,10 @@ contextBridge.exposeInMainWorld('cafeteria', {
   onModUpdates: (callback) => subscribe('mod-updates', callback),
   /** 바로 실행한 게임이 시작하거나 끝날 때 받는다 ({ running, exitCode }). */
   onGameState: (callback) => subscribe('game', callback),
+  /** 설정 창에서 설정을 저장할 때마다 받는다 ({ settings, curseforge }: 저장된 설정, CurseForge 키를 바꿨는지). */
+  onSettingsSaved: (callback) => subscribe('settings-saved', callback),
+  /** 열린 페이지 창 목록(['screenshots', 'patchnotes', 'settings'] 가운데)이 바뀔 때마다 받는다. 런처 창만 받는다. */
+  onPageWindows: (callback) => subscribe('page-windows', callback),
+  /** 이미 열린 설정 창이 보여 줄 섹션 id 를 받는다. */
+  onPageSection: (callback) => subscribe('page-section', callback),
 });

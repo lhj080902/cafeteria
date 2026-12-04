@@ -2,6 +2,11 @@
 
 const api = window.cafeteria;
 const $ = (selector) => document.querySelector(selector);
+/**
+ * 이 화면이 페이지 창(스크린샷·패치노트·설정)이면 그 페이지 이름, 런처 창이면 null.
+ * 페이지 창은 런처 창과 같은 index.html 을 ?page=<이름> 으로 띄워서 그 페이지 하나만 보여 준다 (메인의 page-windows.js).
+ */
+const PAGE_WINDOW = ['screenshots', 'patchnotes', 'settings'].find((name) => name === new URLSearchParams(location.search).get('page')) || null;
 const compactNumber = new Intl.NumberFormat('ko-KR', { notation: 'compact', maximumFractionDigits: 1 });
 
 const SOURCE_LABELS = { modrinth: 'Modrinth', curseforge: 'CurseForge', local: '직접 추가', builtin: '기본 설치' };
@@ -24,19 +29,17 @@ const state = {
   repairing: false,
   /** 스크린샷 화면: 지금까지 받은 수, 마지막 요청 번호(늦게 온 옛 응답을 버린다) */
   screenshots: { page: 0, order: 'newest', requestId: 0, items: [], total: 0, pageCount: 1, viewing: -1 },
-  /** 열려 있는 페이지('screenshots' | 'patchnotes' | 'settings'). 없으면 null */
+  /** 페이지 창이면 그 페이지('screenshots' | 'patchnotes' | 'settings'), 런처 창이면 null */
   page: null,
-  /** 페이지를 닫는 중이면 그 작업 (설정 페이지는 저장이 끝나야 닫힌다) */
+  /** 페이지 창을 닫는 중이면 그 작업 (설정 창은 저장이 끝나야 닫힌다) */
   pageClosing: null,
-  /** 페이지를 열 때 초점이 있던 컨트롤. 페이지를 닫으면 초점을 여기로 돌려준다. */
-  pageOpener: null,
   /**
    * 설정 페이지: saved 는 마지막으로 저장된 값(메인 프로세스가 들고 있는 값), draft 는 화면에서 고치는 초안.
    * curseforgeClear 는 "키 지우기"를 눌러 둔 것, saving 은 저장하는 중이면 그 작업.
    * reportedDirty 는 저장하지 않은 변경 사항이 있는지 메인에 마지막으로 알린 값이다 (바뀔 때만 알린다).
    */
   settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null, reportedDirty: false },
-  /** 런처를 닫는 중이면 그 작업 (설정을 저장한 뒤에 닫는다). closeApproved 는 닫기로 정해져서 beforeunload 가 다시 막지 않는다는 뜻이다. */
+  /** 창을 닫는 중이면 그 작업 (설정 창은 저장한 뒤에 닫는다). closeApproved 는 닫기로 정해져서 beforeunload 가 다시 막지 않는다는 뜻이다. */
   closing: null,
   closeApproved: false,
   /** 버전별 패치노트 (최신이 맨 앞). 받지 못했으면 null */
@@ -268,11 +271,7 @@ async function runUpdateAction() {
 
   try {
     if (update.status === 'ready') {
-      // 런처가 꺼졌다가 다시 켜진다. 열린 페이지를 먼저 닫는다 (설정은 저장한 뒤에). 저장하지 못하면 페이지를 두고 설치하지 않는다.
-      if (!(await closePage())) {
-        return;
-      }
-
+      // 런처가 꺼졌다가 다시 켜진다. 설정 창에 저장하지 않은 변경 사항이 있으면 메인 프로세스가 설치하지 않고 알린다.
       await unwrap(api.installUpdate());
     } else if (update.status === 'available') {
       await unwrap(api.openExternal(releasesUrl));
@@ -1434,53 +1433,28 @@ function bindScreenshotEvents() {
  * 페이지를 연다. 다른 페이지가 열려 있으면 먼저 닫는다 (설정은 저장한 뒤에 닫고, 저장하지 못하면 열지 않는다).
  * section 을 주면 설정 페이지의 그 섹션이 보이게 스크롤한다. 열었으면 true.
  */
-async function openPage(name, { section } = {}) {
-  // 설정 페이지는 메인이 알려 준 설정으로 초안을 만든다. 아직 받지 못했으면 열지 않는다.
-  if (name === 'settings' && !state.info) {
-    return false;
-  }
+/* ── 페이지 창 (스크린샷·패치노트·설정) ───────── */
 
-  if (state.page !== name && !(await closePage())) {
-    return false;
-  }
-
-  const opening = state.page !== name;
-
-  if (opening) {
-    state.page = name;
-    state.pageOpener = document.activeElement;
-
-    for (const node of document.querySelectorAll('.page')) {
-      node.hidden = node.id !== `page-${name}`;
-    }
-
-    for (const button of document.querySelectorAll('#footer-pill [data-page]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.page === name));
-    }
-
-    // 페이지에 가려진 본문은 키보드로도 닿지 않게 한다.
-    $('.content').inert = true;
-    $(`#page-${name}`).focus({ preventScroll: true });
-
-    if (name === 'settings') {
-      startSettingsDraft();
-      loadImportSources();
-    } else if (name === 'screenshots') {
-      loadScreenshots(0);
-    }
-  }
-
-  if (name === 'settings' && (opening || section)) {
-    scrollSettingsTo(section || null, false);
-  }
-
-  return true;
+/** 런처 창에서: 페이지 창을 연다 (이미 열려 있으면 앞으로 가져온다). 설정 창은 section 의 섹션을 보여 준다. */
+function openPage(name, { section } = {}) {
+  return unwrap(api.openPage(name, section)).catch(showError);
 }
 
-/** 열린 페이지를 닫는다. 닫았거나 열린 페이지가 없으면 true. 설정 페이지는 저장한 뒤에 닫고, 저장하지 못하면 닫지 않는다(false). */
+/**
+ * 페이지 창에서: 이 창을 닫는다 (X, Esc, 설정의 저장 버튼). 설정 창은 저장한 뒤에 닫고, 저장하지 못하면 닫지 않는다 (false).
+ * 닫는 중에 다시 부르면 같은 작업을 돌려준다.
+ */
 function closePage() {
   if (!state.pageClosing) {
-    state.pageClosing = closePageNow().finally(() => {
+    state.pageClosing = (async () => {
+      if (PAGE_WINDOW === 'settings' && !(await saveSettingsPage())) {
+        return false;
+      }
+
+      state.closeApproved = true;
+      api.close();
+      return true;
+    })().finally(() => {
       state.pageClosing = null;
     });
   }
@@ -1489,13 +1463,14 @@ function closePage() {
 }
 
 /**
- * 런처를 닫는다 (제목 줄의 X, 그리고 X 를 거치지 않은 닫기). 열린 페이지를 먼저 닫고(설정은 저장한 뒤에), 저장하지 못했으면
- * 저장하지 않고 닫을지 묻는다. 닫기로 정하면 closeApproved 를 켜서 beforeunload 가 다시 막지 않게 한다.
+ * 이 창을 닫는다 (제목 줄의 X, 그리고 X 를 거치지 않은 닫기). 런처 창은 그냥 닫는다 (열린 페이지 창은 메인 프로세스가 함께 닫는다).
+ * 설정 창은 먼저 저장해 보고, 저장하지 못했으면 저장하지 않고 닫을지 묻는다. 닫기로 정하면 closeApproved 를 켜서
+ * beforeunload 가 다시 막지 않게 한다.
  */
 function closeLauncher() {
   if (!state.closing) {
     state.closing = (async () => {
-      if ((await closePage()) || window.confirm('설정을 저장하지 못했습니다.\n저장하지 않고 런처를 닫을까요?')) {
+      if (PAGE_WINDOW !== 'settings' || (await saveSettingsPage()) || window.confirm('설정을 저장하지 못했습니다.\n저장하지 않고 설정 창을 닫을까요?')) {
         state.closeApproved = true;
         api.close();
       }
@@ -1507,38 +1482,23 @@ function closeLauncher() {
   return state.closing;
 }
 
-async function closePageNow() {
-  const name = state.page;
-
-  if (!name) {
-    return true;
+/** 런처 창에서: 설정 창이 설정을 저장했다. 플레이 방식·계정 줄을 다시 그리고, 게임 폴더나 CurseForge 키가 바뀌었으면 그 화면을 새로 받는다. */
+function settingsSaved({ settings, curseforge }) {
+  if (!state.info) {
+    return;
   }
 
-  if (name === 'settings' && !(await saveSettingsPage())) {
-    return false;
+  const gameDirChanged = settings.gameDir !== state.info.settings.gameDir;
+  state.info.settings = settings;
+  refreshState().catch(showError);
+
+  if (gameDirChanged && $('#view-mods').classList.contains('active')) {
+    refreshMods();
   }
 
-  const node = $(`#page-${name}`);
-  const opener = state.pageOpener;
-  // 사이드바 항목이나 다른 알약 칸을 눌러 닫았으면 초점은 그 버튼에 그대로 둔다.
-  const returnFocus = node.contains(document.activeElement) || document.activeElement === document.body;
-  state.page = null;
-  state.pageOpener = null;
-  node.hidden = true;
-
-  for (const button of document.querySelectorAll('#footer-pill [data-page]')) {
-    button.setAttribute('aria-pressed', 'false');
+  if (curseforge) {
+    curseforgeKeyChanged();
   }
-
-  $('.content').inert = false;
-
-  // 연 컨트롤로 초점을 돌려준다. 그 컨트롤이 없어졌으면(다시 그려진 목록의 버튼 등) 그 페이지의 알약 칸으로.
-  if (returnFocus) {
-    const target = opener && opener !== document.body && opener.isConnected && !opener.closest('.page') ? opener : $(`#footer-pill [data-page="${name}"]`);
-    target.focus({ preventScroll: true });
-  }
-
-  return true;
 }
 
 /* ── 설정 페이지 ───────────────────────────────── */
@@ -1643,7 +1603,8 @@ function setButtonBusy(button, busy) {
   renderSavedValueLock(button);
 }
 
-const settingsChanged = () => SETTING_KEYS.some((name) => state.settingsPage.draft[name] !== state.settingsPage.saved[name]);
+// 설정 창이 초안을 만들기 전(메인에서 설정을 받는 중)에는 바뀐 것이 없다.
+const settingsChanged = () => state.settingsPage.draft !== null && SETTING_KEYS.some((name) => state.settingsPage.draft[name] !== state.settingsPage.saved[name]);
 const curseforgePending = () => $('#curseforge-key').value.trim() !== '' || state.settingsPage.curseforgeClear;
 /** 설정 페이지에 저장하지 않은 변경 사항이 있거나 저장하는 중인지. 그동안은 런처를 닫거나 다시 시작할 때 먼저 저장해야 한다. */
 const settingsPageUnsaved = () => state.page === 'settings' && (settingsChanged() || curseforgePending() || Boolean(state.settingsPage.saving));
@@ -1754,7 +1715,6 @@ async function persistSettingsDraft() {
   const changed = SETTING_KEYS.filter((name) => page.draft[name] !== page.saved[name]);
   const key = $('#curseforge-key').value.trim();
   const clearKey = page.curseforgeClear && !key;
-  const gameDirChanged = page.draft.gameDir !== page.saved.gameDir;
 
   try {
     if (changed.length > 0) {
@@ -1769,7 +1729,6 @@ async function persistSettingsDraft() {
       $('#curseforge-key').value = '';
       page.curseforgeClear = false;
       toast(key ? 'CurseForge API 키를 저장했습니다.' : 'CurseForge API 키를 삭제했습니다.', 'success');
-      curseforgeKeyChanged();
     }
   } catch (error) {
     toast(`설정을 저장하지 못했습니다.\n${clampErrorMessage(String(error.message))}`, 'error');
@@ -1777,14 +1736,9 @@ async function persistSettingsDraft() {
     return false;
   }
 
+  // 런처 창은 메인 프로세스의 알림(settings-saved)을 받아 플레이 방식, 모드 목록, CurseForge 검색을 따라 바꾼다 (settingsSaved).
   renderSettingsDraft();
   refreshState().catch(showError);
-
-  // 게임 폴더가 바뀌면 모드 목록도 달라진다.
-  if (gameDirChanged && $('#view-mods').classList.contains('active')) {
-    refreshMods();
-  }
-
   return true;
 }
 
@@ -1873,6 +1827,11 @@ async function loadSkins() {
     if (await updateSkins(() => api.getSkins())) {
       resetSkinPreview();
       renderSkins();
+
+      // 공식 Minecraft 런처에 등록해 둔 스킨을 이번에 가져왔으면 알린다 (메인이 스킨 탭을 열 때마다 확인한다).
+      if (state.skins.data.imported > 0) {
+        toast(`공식 Minecraft 런처에 등록한 스킨 ${state.skins.data.imported}개를 가져왔습니다.`, 'success');
+      }
     }
   } catch (error) {
     showError(error);
@@ -2346,46 +2305,24 @@ function bindSkinAddEvents() {
 function bindEvents() {
   $('#window-minimize').addEventListener('click', () => api.minimize());
   $('#window-close').addEventListener('click', () => closeLauncher());
-  // 제목 줄의 X 를 거치지 않고 창을 닫을 때(Alt+F4, 작업 표시줄의 창 닫기)도 저장하지 않은 설정을 잃지 않게 한다.
-  // 닫기를 멈추고(Electron 은 묻지 않고 그대로 멈춘다) X 와 같은 길로 다시 닫는다. 닫기로 정한 뒤에는 막지 않는다.
-  window.addEventListener('beforeunload', (event) => {
-    if (!state.closeApproved && settingsPageUnsaved()) {
-      event.preventDefault();
-      event.returnValue = false;
-      setTimeout(() => closeLauncher());
+
+  for (const button of document.querySelectorAll('.nav-item')) {
+    button.addEventListener('click', () => showView(button.dataset.view));
+  }
+
+  // 알약: 스크린샷·패치노트·설정 창을 연다. 이미 열려 있으면 그 창을 앞으로 가져온다. 열린 창의 칸은 눌린 모습이다.
+  for (const button of document.querySelectorAll('#footer-pill [data-page]')) {
+    button.addEventListener('click', () => openPage(button.dataset.page));
+  }
+
+  api.onPageWindows((pages) => {
+    for (const button of document.querySelectorAll('#footer-pill [data-page]')) {
+      button.setAttribute('aria-pressed', String(pages.includes(button.dataset.page)));
     }
   });
-
-  // 사이드바 항목: 열린 페이지를 먼저 닫는다 (설정은 저장한 뒤에). 저장하지 못하면 넘어가지 않는다.
-  for (const button of document.querySelectorAll('.nav-item')) {
-    button.addEventListener('click', async () => {
-      if (await closePage()) {
-        showView(button.dataset.view);
-      }
-    });
-  }
-
-  // 알약: 다른 칸을 누르면 그 페이지로 바뀌고, 열린 페이지의 칸을 다시 누르면 닫힌다.
-  for (const button of document.querySelectorAll('#footer-pill [data-page]')) {
-    button.addEventListener('click', () => (state.page === button.dataset.page ? closePage() : openPage(button.dataset.page)));
-  }
-
-  for (const button of document.querySelectorAll('.page-close')) {
-    button.addEventListener('click', () => closePage());
-  }
-
-  // Esc: 열린 창(<dialog>)이 있으면 그 창만 닫히게 두고, 없으면 페이지를 닫는다.
-  // 창의 처리기가 창을 먼저 닫아 버리기 전에 보려고 캡처 단계에서 받는다.
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.key === 'Escape' && state.page && !document.querySelector('dialog[open]')) {
-        event.preventDefault();
-        closePage();
-      }
-    },
-    true,
-  );
+  api.onSettingsSaved(settingsSaved);
+  // 설정 창에서 설치 복구, 프로필 제거 등을 하고 돌아오면 설치 상태를 다시 받는다.
+  window.addEventListener('focus', () => refreshState().catch(() => {}));
 
   $('#home-patchnote-all').addEventListener('click', () => openPage('patchnotes'));
   $('#play-button').addEventListener('click', play);
@@ -2409,23 +2346,7 @@ function bindEvents() {
     }
   });
 
-  api.onProgress((progress) => {
-    if (progress.scope === 'play') {
-      $('#play-message').textContent = progress.message;
-      setPlayProgress(progress.fraction);
-    } else if (progress.scope === 'repair') {
-      if (state.repairing) {
-        $('#setting-repair').textContent = `복구 중... ${Math.round(progress.fraction * 100)}%`;
-      }
-    } else if (progress.scope === 'profile') {
-      // 안내 문구에는 프로필에 적힌 모드 이름이 들어 있다. textContent 로만 넣는다.
-      $('#profile-import-progress-text').textContent = progress.message;
-      $('#profile-import-progress-fill').style.width = `${Math.round(Math.min(1, Math.max(0, progress.fraction)) * 100)}%`;
-    } else if (state.installButtons.has(progress.scope)) {
-      state.installButtons.get(progress.scope).textContent = `${Math.round(progress.fraction * 100)}%`;
-    }
-  });
-
+  api.onProgress(showProgress);
   api.onUpdateState(renderUpdate);
   api.onModsUpdated(() => {
     if ($('#view-mods').classList.contains('active')) {
@@ -2433,11 +2354,6 @@ function bindEvents() {
     }
   });
   $('#update-action').addEventListener('click', runUpdateAction);
-  $('#setting-check-update').addEventListener('click', () => unwrap(api.checkForUpdates()).then(renderUpdate).catch(showError));
-
-  // 설정 가져오기
-  $('#import-rescan').addEventListener('click', loadImportSources);
-  $('#import-choose').addEventListener('click', chooseImportFolder);
 
   // 내 모드
   api.onModUpdates((updates) => {
@@ -2453,7 +2369,6 @@ function bindEvents() {
   $('#mods-add').addEventListener('click', () => unwrap(api.addModFiles()).then(reportAdded).catch(showError));
   $('#mods-open-folder').addEventListener('click', () => unwrap(api.openModsFolder()).catch(showError));
   const dropProfile = bindProfileEvents();
-  bindScreenshotEvents();
 
   const modsView = $('#view-mods');
   const overlay = $('#drop-overlay');
@@ -2488,9 +2403,6 @@ function bindEvents() {
       dropProfile(profiles[0]);
     }
   });
-  // 파일을 창에 떨어뜨렸을 때 브라우저가 그 파일을 열어 버리지 않게 한다.
-  document.addEventListener('dragover', (event) => event.preventDefault());
-  document.addEventListener('drop', (event) => event.preventDefault());
 
   // 모드 찾기
   for (const segment of document.querySelectorAll('.segment[data-source]')) {
@@ -2515,7 +2427,63 @@ function bindEvents() {
     searchMods(false);
   });
 
-  // 설정: 컨트롤은 초안만 바꾼다. 저장은 저장 버튼, X, Esc, 다른 곳으로 이동할 때 한 번에 한다.
+  // 스킨
+  $('#skins-apply').addEventListener('click', applyPreviewedSkin);
+
+  for (const button of document.querySelectorAll('#skins-variant [data-variant]')) {
+    button.addEventListener('click', () => {
+      state.skins.variant = button.dataset.variant;
+      renderSkinPanel();
+    });
+  }
+
+  bindSkinAddEvents();
+  bindCommonEvents();
+}
+
+/** 설치·다운로드 진행 상황을 그 일을 시작한 버튼과 문구에 쓴다. 런처 창과 설정 창(설치 복구)이 받는다. */
+function showProgress(progress) {
+  if (progress.scope === 'play') {
+    $('#play-message').textContent = progress.message;
+    setPlayProgress(progress.fraction);
+  } else if (progress.scope === 'repair') {
+    if (state.repairing) {
+      $('#setting-repair').textContent = `복구 중... ${Math.round(progress.fraction * 100)}%`;
+    }
+  } else if (progress.scope === 'profile') {
+    // 안내 문구에는 프로필에 적힌 모드 이름이 들어 있다. textContent 로만 넣는다.
+    $('#profile-import-progress-text').textContent = progress.message;
+    $('#profile-import-progress-fill').style.width = `${Math.round(Math.min(1, Math.max(0, progress.fraction)) * 100)}%`;
+  } else if (state.installButtons.has(progress.scope)) {
+    state.installButtons.get(progress.scope).textContent = `${Math.round(progress.fraction * 100)}%`;
+  }
+}
+
+/** 런처 창과 페이지 창 모두: 파일 끌어 놓기 막기, 바깥 링크. */
+function bindCommonEvents() {
+  // 파일을 창에 떨어뜨렸을 때 브라우저가 그 파일을 열어 버리지 않게 한다.
+  document.addEventListener('dragover', (event) => event.preventDefault());
+  document.addEventListener('drop', (event) => event.preventDefault());
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('[data-external]');
+
+    if (link) {
+      event.preventDefault();
+      unwrap(api.openExternal(link.dataset.external)).catch(showError);
+    }
+  });
+}
+
+/** 설정 창의 컨트롤. */
+function bindSettingsEvents() {
+  $('#setting-check-update').addEventListener('click', () => unwrap(api.checkForUpdates()).then(renderUpdate).catch(showError));
+
+  // 설정 가져오기
+  $('#import-rescan').addEventListener('click', loadImportSources);
+  $('#import-choose').addEventListener('click', chooseImportFolder);
+
+  // 설정: 컨트롤은 초안만 바꾼다. 저장은 저장 버튼, X, Esc, 창을 닫을 때 한 번에 한다.
   /** 초안의 한 항목을 바꾸고 "저장하지 않은 변경 사항" 표시를 고친다. */
   const setDraft = (name, value) => {
     state.settingsPage.draft[name] = value;
@@ -2693,36 +2661,107 @@ function bindEvents() {
     renderCurseforgeState();
     renderSettingsDirty();
   });
-
-  // 스킨
-  $('#skins-apply').addEventListener('click', applyPreviewedSkin);
-
-  for (const button of document.querySelectorAll('#skins-variant [data-variant]')) {
-    button.addEventListener('click', () => {
-      state.skins.variant = button.dataset.variant;
-      renderSkinPanel();
-    });
-  }
-
-  bindSkinAddEvents();
-
-  document.addEventListener('click', (event) => {
-    const link = event.target.closest('[data-external]');
-
-    if (link) {
-      event.preventDefault();
-      unwrap(api.openExternal(link.dataset.external)).catch(showError);
-    }
-  });
 }
 
-bindEvents();
-refreshState().catch(showError);
-loadPatchNotes();
-// 런처를 켤 때 미리 확인해 둔 모드 업데이트가 있으면 표시한다.
-unwrap(api.getModUpdates())
-  .then((updates) => {
-    state.modUpdates = updates;
-    renderModUpdates();
-  })
-  .catch(showError);
+/** 페이지 창: 머리 줄의 창 버튼, Esc, 그 페이지의 컨트롤. */
+function bindPageWindowEvents() {
+  for (const button of document.querySelectorAll('.page-minimize')) {
+    button.addEventListener('click', () => api.minimize());
+  }
+
+  for (const button of document.querySelectorAll('.page-maximize')) {
+    button.addEventListener('click', () => api.toggleMaximize());
+  }
+
+  for (const button of document.querySelectorAll('.page-close')) {
+    button.addEventListener('click', () => closePage());
+  }
+
+  // Esc: 열린 창(<dialog>)이 있으면 그 창만 닫히게 두고, 없으면 이 창을 닫는다.
+  // 창의 처리기가 창을 먼저 닫아 버리기 전에 보려고 캡처 단계에서 받는다.
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        closePage();
+      }
+    },
+    true,
+  );
+
+  if (PAGE_WINDOW === 'settings') {
+    // X 를 거치지 않고 창을 닫을 때(Alt+F4, 작업 표시줄, 런처 창을 닫음)도 저장하지 않은 설정을 잃지 않게 한다.
+    // 닫기를 멈추고(Electron 은 묻지 않고 그대로 멈춘다) 먼저 저장해 본다. 닫기로 정한 뒤에는 막지 않는다.
+    window.addEventListener('beforeunload', (event) => {
+      if (!state.closeApproved && settingsPageUnsaved()) {
+        event.preventDefault();
+        event.returnValue = false;
+        setTimeout(() => closeLauncher());
+      }
+    });
+    api.onProgress(showProgress);
+    api.onUpdateState(renderUpdate);
+    // 설정 창이 열려 있는데 다른 섹션으로 가라는 요청이 오면(모드 찾기의 "설정에서 키 넣기") 그 섹션을 보여 준다.
+    api.onPageSection((section) => scrollSettingsTo(section, true));
+    bindSettingsEvents();
+  } else if (PAGE_WINDOW === 'screenshots') {
+    bindScreenshotEvents();
+    // 설정 창에서 게임 폴더를 바꾸면 그 폴더의 스크린샷을 보여 준다.
+    api.onSettingsSaved(() => loadScreenshots(0));
+  }
+
+  bindCommonEvents();
+}
+
+/** 페이지 창을 시작한다: 그 페이지 하나만 창 전체에 보이고, 내용을 받는다. */
+async function startPageWindow() {
+  state.page = PAGE_WINDOW;
+  document.body.classList.add('page-window');
+  const page = $(`#page-${PAGE_WINDOW}`);
+  page.hidden = false;
+  bindPageWindowEvents();
+  page.focus({ preventScroll: true });
+
+  if (PAGE_WINDOW === 'screenshots') {
+    loadScreenshots(0);
+  } else if (PAGE_WINDOW === 'patchnotes') {
+    loadPatchNotes();
+  } else {
+    // 설정 창은 메인이 들고 있는 설정으로 초안을 만든다. 초안이 생기기 전에는 컨트롤을 잠가 둔다 (X 와 Esc 로 닫을 수는 있다).
+    lockSettingsPage(true);
+
+    try {
+      await refreshState();
+    } catch (error) {
+      showError(error);
+      return;
+    }
+
+    startSettingsDraft();
+    lockSettingsPage(false);
+    loadImportSources();
+    const section = new URLSearchParams(location.search).get('section');
+    scrollSettingsTo(section && document.getElementById(section) ? section : null, false);
+  }
+}
+
+if (PAGE_WINDOW) {
+  startPageWindow();
+} else {
+  startLauncher();
+}
+
+/** 런처 창을 시작한다. */
+function startLauncher() {
+  bindEvents();
+  refreshState().catch(showError);
+  loadPatchNotes();
+  // 런처를 켤 때 미리 확인해 둔 모드 업데이트가 있으면 표시한다.
+  unwrap(api.getModUpdates())
+    .then((updates) => {
+      state.modUpdates = updates;
+      renderModUpdates();
+    })
+    .catch(showError);
+}

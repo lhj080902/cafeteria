@@ -43,7 +43,7 @@
           <div id="version-label">Minecraft</div>
           <div id="app-version-label" class="muted"></div>
         </div>
-        <!-- 스크린샷·패치노트·설정 페이지를 여는 세 칸 알약. 마우스를 올리면 이름이 바로 보인다. -->
+        <!-- 스크린샷·패치노트·설정 창을 여는 세 칸 알약. 마우스를 올리면 이름이 바로 보인다. 창이 열려 있는 칸은 눌린 모습이다. -->
         <div id="footer-pill" class="footer-pill" role="group" aria-label="페이지">
           <button type="button" class="pill-button" data-page="screenshots" aria-label="스크린샷" aria-pressed="false">
             <svg class="pill-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -193,7 +193,8 @@
       </section>
     </main>
 
-    <!-- 페이지: 본문 자리를 덮는다. X, Esc, 사이드바 항목, 다른 알약 칸으로 닫는다 (설정은 닫을 때 저장). -->
+    <!-- 페이지: 알약 칸을 누르면 따로 뜨는 창(메인의 page-windows.js)에 그 페이지 하나만 창 가득 보인다. 런처 창에서는 보이지 않는다.
+         머리 줄을 끌어 창을 옮기고, X 나 Esc 로 닫는다 (설정은 닫을 때 저장). -->
 
     <!-- 스크린샷: 목록은 app.js 가 채운다. 썸네일을 창 밖으로 끌면 파일이 옮겨진다(복사). -->
     <section id="page-screenshots" class="page" aria-labelledby="page-screenshots-title" tabindex="-1" hidden>
@@ -210,7 +211,11 @@
           <button id="screenshots-refresh" type="button" class="button">새로 고침</button>
           <button id="screenshots-open-folder" type="button" class="button primary">스크린샷 폴더 열기</button>
         </div>
-        <button type="button" class="page-close" aria-label="닫기" title="닫기 (Esc)">&#x2715;</button>
+        <div class="page-window-controls">
+          <button type="button" class="page-minimize" aria-label="최소화" title="최소화">&#x2013;</button>
+          <button type="button" class="page-maximize" aria-label="최대화" title="최대화 / 원래 크기">&#x25A1;</button>
+          <button type="button" class="page-close" aria-label="닫기" title="닫기 (Esc)">&#x2715;</button>
+        </div>
       </header>
       <div class="page-body">
         <div id="screenshots-grid" class="shot-grid"></div>
@@ -225,19 +230,27 @@
           <h1 id="page-patchnotes-title">패치노트</h1>
           <p class="muted">버전마다 바뀐 점입니다. 가장 최근 버전이 맨 위에 있습니다.</p>
         </div>
-        <button type="button" class="page-close" aria-label="닫기" title="닫기 (Esc)">&#x2715;</button>
+        <div class="page-window-controls">
+          <button type="button" class="page-minimize" aria-label="최소화" title="최소화">&#x2013;</button>
+          <button type="button" class="page-maximize" aria-label="최대화" title="최대화 / 원래 크기">&#x25A1;</button>
+          <button type="button" class="page-close" aria-label="닫기" title="닫기 (Esc)">&#x2715;</button>
+        </div>
       </header>
       <div id="patchnotes-list" class="page-body patchnotes-list"></div>
     </section>
 
-    <!-- 설정: 바꾼 값은 초안에만 들어가고, 저장·X·Esc·다른 곳으로 이동할 때 한 번에 저장된다. -->
+    <!-- 설정: 바꾼 값은 초안에만 들어가고, 저장·X·Esc·창 닫기 때 한 번에 저장된다. -->
     <section id="page-settings" class="page" aria-labelledby="page-settings-title" tabindex="-1" hidden>
       <header class="page-header">
         <div class="page-title">
           <h1 id="page-settings-title">설정</h1>
-          <p class="muted">바꾼 내용은 저장을 누르거나 이 화면을 닫을 때 저장되고, 다음에 플레이를 누를 때 게임에 적용됩니다.</p>
+          <p class="muted">바꾼 내용은 저장을 누르거나 이 창을 닫을 때 저장되고, 다음에 플레이를 누를 때 게임에 적용됩니다.</p>
         </div>
-        <button type="button" class="page-close" aria-label="닫기" title="저장하고 닫기 (Esc)">&#x2715;</button>
+        <div class="page-window-controls">
+          <button type="button" class="page-minimize" aria-label="최소화" title="최소화">&#x2013;</button>
+          <button type="button" class="page-maximize" aria-label="최대화" title="최대화 / 원래 크기">&#x25A1;</button>
+          <button type="button" class="page-close" aria-label="닫기" title="저장하고 닫기 (Esc)">&#x2715;</button>
+        </div>
       </header>
 
       <div class="settings-body">
