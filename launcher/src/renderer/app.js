@@ -12,8 +12,6 @@ const state = {
   browse: { source: 'modrinth', query: '', page: 0, started: false, requestId: 0 },
   /** 설치 진행률을 표시할 버튼: 진행 범위 이름 → 버튼 */
   installButtons: new Map(),
-  /** "설정 가져오기" 화면을 한 번이라도 불러왔는지 */
-  importLoaded: false,
   /** 마지막으로 확인한 모드 업데이트 (메인 프로세스가 알려 준 것) */
   modUpdates: { updates: [], checked: 0, unknown: [], notes: [], checkedAt: null },
   /** play() 가 도는 동안 true. 이때는 play() 가 플레이 버튼과 안내 문구를 직접 쓴다. */
@@ -26,6 +24,22 @@ const state = {
   repairing: false,
   /** 스크린샷 화면: 지금까지 받은 수, 마지막 요청 번호(늦게 온 옛 응답을 버린다) */
   screenshots: { page: 0, order: 'newest', requestId: 0, items: [], total: 0, pageCount: 1, viewing: -1 },
+  /** 열려 있는 페이지('screenshots' | 'patchnotes' | 'settings'). 없으면 null */
+  page: null,
+  /** 페이지를 닫는 중이면 그 작업 (설정 페이지는 저장이 끝나야 닫힌다) */
+  pageClosing: null,
+  /**
+   * 설정 페이지: saved 는 마지막으로 저장된 값, draft 는 화면에서 고치는 초안. curseforgeClear 는 "키 지우기"를 눌러 둔 것.
+   * unsynced 는 저장에 실패해서 메인 프로세스가 화면과 다른 값을 들고 있을 수 있다는 뜻이다 (다음 저장 때 초안 전체를 다시 보낸다).
+   */
+  settingsPage: { saved: null, draft: null, curseforgeClear: false, unsynced: false, saving: null },
+  /** 버전별 패치노트 (최신이 맨 앞). 받지 못했으면 null */
+  patchNotes: null,
+  /**
+   * 스킨 탭: data 는 메인이 준 상태, preview 는 큰 미리보기에 띄운 스킨('current' 또는 등록한 스킨의 id), variant·cape 는 고른 모델과 망토.
+   * viewer 는 큰 미리보기, cardViewers 는 카드의 작은 미리보기, addViewer·addVariant 는 새 스킨 추가 창의 것.
+   */
+  skins: { data: null, preview: null, variant: 'classic', cape: null, requestId: 0, applying: false, viewer: null, cardViewers: [], addViewer: null, addVariant: 'classic' },
 };
 
 /** 끌어다 놓은 프로필을 읽기 전에 보는 최대 크기. 메인 프로세스의 한도(profile-file.js 의 LIMITS.fileBytes)와 같게 둔다. */
@@ -134,14 +148,12 @@ function showView(name) {
     refreshMods();
   } else if (name === 'browse' && !state.browse.started) {
     searchMods(true);
-  } else if (name === 'import' && !state.importLoaded) {
-    loadImportSources();
-  } else if (name === 'screenshots') {
-    loadScreenshots(0);
+  } else if (name === 'skins') {
+    loadSkins();
   }
 }
 
-/* ── 상태 표시 (홈, 설정) ──────────────────────── */
+/* ── 상태 표시 (홈, 사이드바) ──────────────────── */
 
 async function refreshState() {
   state.info = await unwrap(api.getState());
@@ -182,31 +194,7 @@ function renderState() {
   $('#account-login').hidden = account.loggedIn;
   $('#account-logout').hidden = !account.loggedIn;
   renderPlayButton();
-
-  for (const button of document.querySelectorAll('#setting-launch-mode [data-launch-mode]')) {
-    button.classList.toggle('active', button.dataset.launchMode === info.launch.mode);
-    button.disabled = !info.launch.directSupported;
-  }
-
-  $('#setting-launch-mode-note').hidden = info.launch.directSupported;
-
-  const { settings } = info;
-  $('#setting-memory').value = String(settings.memoryGb);
-  $('#setting-memory-value').textContent = `${settings.memoryGb} GB`;
-  $('#setting-resolution-enabled').checked = settings.resolutionEnabled;
-  $('#setting-resolution-width').value = String(settings.resolutionWidth);
-  $('#setting-resolution-height').value = String(settings.resolutionHeight);
-  $('#setting-resolution-width').disabled = !settings.resolutionEnabled;
-  $('#setting-resolution-height').disabled = !settings.resolutionEnabled;
-  $('#setting-java-path').textContent = settings.javaPath || (direct ? '자동 (런처가 내려받은 Java 21 사용)' : '자동 (공식 런처에 들어 있는 Java 사용)');
-  $('#setting-jvm-args').value = settings.jvmArgs;
-  $('#setting-close').checked = settings.closeOnLaunch;
-  $('#setting-auto-update').checked = settings.autoUpdate;
-  $('#setting-mod-update-check').checked = settings.modUpdateCheck;
   renderUpdate(info.update);
-  $('#setting-game-dir').textContent = info.gameDir;
-  $('#setting-launcher-path').textContent = settings.launcherPath || '자동으로 찾기';
-  setChip($('#curseforge-key-state'), settings.hasCurseforgeKey ? '저장됨' : '미설정', settings.hasCurseforgeKey ? 'ok' : null);
 }
 
 /* ── 런처 업데이트 ─────────────────────────────── */
@@ -274,7 +262,6 @@ async function runUpdateAction() {
 async function loadImportSources() {
   const list = $('#import-sources');
   const notice = $('#import-notice');
-  state.importLoaded = true;
   notice.hidden = true;
   list.replaceChildren(el('div', { className: 'empty', text: 'PC에서 가져올 수 있는 설정을 찾는 중...' }));
 
@@ -424,16 +411,21 @@ function renderPlayButton() {
 
 /** Microsoft 로그인 창을 띄운다. 로그인했으면 true. 사용자가 창을 닫은 것은 오류로 보이지 않는다. */
 async function login() {
-  // 창을 닫은 뒤 토큰을 바꾸는 동안에도 기다리는 중임을 보여 준다. renderState() 는 이 버튼의 문구와 disabled 를 건드리지 않는다.
-  const button = $('#account-login');
+  // 창을 닫은 뒤 토큰을 바꾸는 동안에도 기다리는 중임을 보여 준다. renderState() 는 이 버튼들의 문구와 disabled 를 건드리지 않는다.
+  // 로그인 버튼은 사이드바의 계정 줄과 스킨 탭에 있다 (data-login, 원래 문구는 data-label).
+  const buttons = document.querySelectorAll('[data-login]');
   state.loginPending += 1;
-  button.disabled = true;
-  button.textContent = '로그인 중...';
+
+  for (const button of buttons) {
+    button.disabled = true;
+    button.textContent = '로그인 중...';
+  }
 
   try {
     state.info.account = await unwrap(api.login());
     renderState();
     toast(`${state.info.account.name} 계정으로 로그인했습니다.`);
+    skinsAccountChanged();
     return true;
   } catch (error) {
     if (error.code !== 'LOGIN_CANCELLED') {
@@ -446,8 +438,10 @@ async function login() {
     state.loginPending -= 1;
 
     if (state.loginPending === 0) {
-      button.disabled = false;
-      button.textContent = 'Microsoft 계정으로 로그인';
+      for (const button of buttons) {
+        button.disabled = false;
+        button.textContent = button.dataset.label;
+      }
     }
   }
 }
@@ -456,6 +450,7 @@ async function logout() {
   try {
     state.info.account = await unwrap(api.logout());
     renderState();
+    skinsAccountChanged();
   } catch (error) {
     showError(error);
   }
@@ -776,7 +771,7 @@ async function searchMods(reset) {
           className: 'button primary',
           text: '설정으로 이동',
           attrs: { type: 'button', id: 'browse-go-settings' },
-          on: { click: () => showView('settings') },
+          on: { click: () => openPage('settings', { section: 'settings-curseforge' }) },
         }),
       ]),
     );
@@ -1406,18 +1401,848 @@ function bindScreenshotEvents() {
   });
 }
 
+/* ── 페이지 (스크린샷·패치노트·설정) ───────────── */
+
+/**
+ * 페이지를 연다. 다른 페이지가 열려 있으면 먼저 닫는다 (설정은 저장한 뒤에 닫고, 저장하지 못하면 열지 않는다).
+ * section 을 주면 설정 페이지의 그 섹션이 보이게 스크롤한다. 열었으면 true.
+ */
+async function openPage(name, { section } = {}) {
+  // 설정 페이지는 메인이 알려 준 설정으로 초안을 만든다. 아직 받지 못했으면 열지 않는다.
+  if (name === 'settings' && !state.info) {
+    return false;
+  }
+
+  if (state.page !== name && !(await closePage())) {
+    return false;
+  }
+
+  const opening = state.page !== name;
+
+  if (opening) {
+    state.page = name;
+
+    for (const node of document.querySelectorAll('.page')) {
+      node.hidden = node.id !== `page-${name}`;
+    }
+
+    for (const button of document.querySelectorAll('#footer-pill [data-page]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.page === name));
+    }
+
+    // 페이지에 가려진 본문은 키보드로도 닿지 않게 한다.
+    $('.content').inert = true;
+    $(`#page-${name}`).focus({ preventScroll: true });
+
+    if (name === 'settings') {
+      startSettingsDraft();
+      loadImportSources();
+    } else if (name === 'screenshots') {
+      loadScreenshots(0);
+    }
+  }
+
+  if (name === 'settings' && (opening || section)) {
+    scrollSettingsTo(section || null, false);
+  }
+
+  return true;
+}
+
+/** 열린 페이지를 닫는다. 닫았거나 열린 페이지가 없으면 true. 설정 페이지는 저장한 뒤에 닫고, 저장하지 못하면 닫지 않는다(false). */
+function closePage() {
+  if (!state.pageClosing) {
+    state.pageClosing = closePageNow().finally(() => {
+      state.pageClosing = null;
+    });
+  }
+
+  return state.pageClosing;
+}
+
+async function closePageNow() {
+  const name = state.page;
+
+  if (!name) {
+    return true;
+  }
+
+  if (name === 'settings' && !(await saveSettingsPage())) {
+    return false;
+  }
+
+  state.page = null;
+  $(`#page-${name}`).hidden = true;
+
+  for (const button of document.querySelectorAll('#footer-pill [data-page]')) {
+    button.setAttribute('aria-pressed', 'false');
+  }
+
+  $('.content').inert = false;
+  return true;
+}
+
+/* ── 설정 페이지 ───────────────────────────────── */
+
+/** 설정 페이지에서 고치는 항목 (settings.json 의 이름). CurseForge 키는 따로 다룬다. */
+const SETTING_KEYS = [
+  'launchMode',
+  'memoryGb',
+  'resolutionEnabled',
+  'resolutionWidth',
+  'resolutionHeight',
+  'javaPath',
+  'jvmArgs',
+  'closeOnLaunch',
+  'gameDir',
+  'launcherPath',
+  'autoUpdate',
+  'modUpdateCheck',
+];
+
+const pickSettings = (view) => Object.fromEntries(SETTING_KEYS.map((name) => [name, view[name]]));
+
+/** 설정 페이지를 열 때: 초안은 마지막으로 저장된 값의 복사본에서 시작한다. */
+function startSettingsDraft() {
+  const page = state.settingsPage;
+  page.saved = pickSettings(state.info.settings);
+  page.draft = { ...page.saved };
+  page.curseforgeClear = false;
+  $('#curseforge-key').value = '';
+  renderSettingsDraft();
+}
+
+/** 초안을 설정 페이지의 컨트롤에 그린다. */
+function renderSettingsDraft() {
+  const { info } = state;
+  const { draft } = state.settingsPage;
+  // 바로 실행을 지원하지 않는 환경에서는 저장된 값과 상관없이 공식 런처로 실행한다.
+  const mode = info.launch.directSupported ? draft.launchMode : 'official';
+
+  for (const button of document.querySelectorAll('#setting-launch-mode [data-launch-mode]')) {
+    button.classList.toggle('active', button.dataset.launchMode === mode);
+    button.disabled = !info.launch.directSupported;
+  }
+
+  $('#setting-launch-mode-note').hidden = info.launch.directSupported;
+  $('#setting-memory').value = String(draft.memoryGb);
+  $('#setting-memory-value').textContent = `${draft.memoryGb} GB`;
+  $('#setting-resolution-enabled').checked = draft.resolutionEnabled;
+  $('#setting-resolution-width').value = String(draft.resolutionWidth);
+  $('#setting-resolution-height').value = String(draft.resolutionHeight);
+  $('#setting-resolution-width').disabled = !draft.resolutionEnabled;
+  $('#setting-resolution-height').disabled = !draft.resolutionEnabled;
+  $('#setting-java-path').textContent = draft.javaPath || (mode === 'direct' ? '자동 (런처가 내려받은 Java 21 사용)' : '자동 (공식 런처에 들어 있는 Java 사용)');
+  $('#setting-jvm-args').value = draft.jvmArgs;
+  $('#setting-close').checked = draft.closeOnLaunch;
+  $('#setting-auto-update').checked = draft.autoUpdate;
+  $('#setting-mod-update-check').checked = draft.modUpdateCheck;
+  // 게임 폴더가 비어 있으면 기본 위치다. 그때는 메인이 알려 준 지금 폴더를 보여 준다.
+  $('#setting-game-dir').textContent = draft.gameDir || info.gameDir;
+  $('#setting-launcher-path').textContent = draft.launcherPath || '자동으로 찾기';
+  renderCurseforgeState();
+  renderSettingsDirty();
+}
+
+const settingsChanged = () => SETTING_KEYS.some((name) => state.settingsPage.draft[name] !== state.settingsPage.saved[name]);
+const curseforgePending = () => $('#curseforge-key').value.trim() !== '' || state.settingsPage.curseforgeClear;
+
+/** 아래 줄의 "저장하지 않은 변경 사항"과 되돌리기 버튼 */
+function renderSettingsDirty() {
+  const dirty = settingsChanged() || curseforgePending();
+  $('#settings-dirty').hidden = !dirty;
+  $('#settings-revert').disabled = !dirty;
+}
+
+/** CurseForge 키 상태: 저장된 키가 있는지, 입력칸에 새 키를 썼는지, 지우기로 표시해 뒀는지 */
+function renderCurseforgeState() {
+  const hasKey = state.info.settings.hasCurseforgeKey;
+  const typed = $('#curseforge-key').value.trim() !== '';
+  const { curseforgeClear } = state.settingsPage;
+  const chip = $('#curseforge-key-state');
+
+  if (typed) {
+    setChip(chip, '저장 전', 'warn');
+  } else if (curseforgeClear) {
+    setChip(chip, '저장하면 지워짐', 'warn');
+  } else {
+    setChip(chip, hasKey ? '저장됨' : '미설정', hasKey ? 'ok' : null);
+  }
+
+  const clear = $('#curseforge-clear');
+  clear.textContent = curseforgeClear ? '지우기 취소' : '키 지우기';
+  clear.disabled = !hasKey && !typed && !curseforgeClear;
+}
+
+/** 경로를 고르게 하고 초안에만 넣는다. 저장은 저장 버튼이나 페이지를 닫을 때 한다. */
+async function chooseSettingPath(choose, name) {
+  try {
+    const chosen = await unwrap(choose());
+
+    if (chosen && state.page === 'settings') {
+      state.settingsPage.draft[name] = chosen;
+      renderSettingsDraft();
+    }
+  } catch (error) {
+    showError(error);
+  }
+}
+
+/** 설정 페이지의 섹션(없으면 맨 위)이 스크롤 칸 맨 위에 오게 한다. */
+function scrollSettingsTo(sectionId, smooth) {
+  const scroller = $('#settings-scroll');
+  const section = sectionId ? document.getElementById(sectionId) : null;
+  const top = section ? section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop : 0;
+  scroller.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+}
+
+/** 초안을 저장한다. 저장했거나 바꾼 것이 없으면 true, 저장하지 못하면 알리고 false. 저장하는 동안 다시 부르면 같은 작업을 돌려준다. */
+function saveSettingsPage() {
+  const page = state.settingsPage;
+
+  if (!page.saving) {
+    page.saving = persistSettingsDraft().finally(() => {
+      page.saving = null;
+    });
+  }
+
+  return page.saving;
+}
+
+async function persistSettingsDraft() {
+  const page = state.settingsPage;
+  const changed = settingsChanged();
+  const key = $('#curseforge-key').value.trim();
+  const clearKey = page.curseforgeClear && !key;
+  const gameDirChanged = page.draft.gameDir !== page.saved.gameDir;
+  let step = 'settings';
+
+  if (!changed && !page.unsynced && !key && !clearKey) {
+    return true;
+  }
+
+  try {
+    if (changed || page.unsynced) {
+      // 바뀐 것만이 아니라 초안 전체를 보낸다. 앞서 저장에 실패했으면 메인이 그때의 값을 들고 있을 수 있어서다.
+      state.info.settings = await unwrap(api.updateSettings({ ...page.draft }));
+      page.unsynced = false;
+      page.saved = pickSettings(state.info.settings);
+      page.draft = { ...page.saved };
+    }
+
+    if (key || clearKey) {
+      step = 'key';
+      state.info.settings = await unwrap(api.setCurseforgeKey(key));
+      $('#curseforge-key').value = '';
+      page.curseforgeClear = false;
+      toast(key ? 'CurseForge API 키를 저장했습니다.' : 'CurseForge API 키를 삭제했습니다.', 'success');
+      curseforgeKeyChanged();
+    }
+  } catch (error) {
+    if (step === 'settings') {
+      page.unsynced = true;
+    }
+
+    toast(`설정을 저장하지 못했습니다.\n${clampErrorMessage(String(error.message))}`, 'error');
+    renderSettingsDraft();
+    return false;
+  }
+
+  renderSettingsDraft();
+  refreshState().catch(showError);
+
+  // 게임 폴더가 바뀌면 모드 목록도 달라진다.
+  if (gameDirChanged && $('#view-mods').classList.contains('active')) {
+    refreshMods();
+  }
+
+  return true;
+}
+
+/** CurseForge 키가 바뀌었으면 CurseForge 검색을 다시 한다. 모드 찾기 화면이 떠 있으면 바로, 아니면 다음에 열 때. */
+function curseforgeKeyChanged() {
+  if (state.browse.source !== 'curseforge') {
+    return;
+  }
+
+  if ($('#view-browse').classList.contains('active')) {
+    searchMods(true);
+  } else {
+    state.browse.started = false;
+  }
+}
+
+/* ── 패치노트 ──────────────────────────────────── */
+
+async function loadPatchNotes() {
+  try {
+    state.patchNotes = await unwrap(api.getPatchNotes());
+  } catch {
+    state.patchNotes = null;
+  }
+
+  renderPatchNotes();
+}
+
+/** 홈 카드에는 가장 최근 버전 하나를, 패치노트 페이지에는 모든 버전을 최신순으로 보여 준다. */
+function renderPatchNotes() {
+  const notes = state.patchNotes;
+
+  if (!notes || notes.length === 0) {
+    const message = notes ? '아직 패치노트가 없습니다.' : '패치노트를 불러오지 못했습니다.';
+    $('#home-patchnote-body').replaceChildren(el('div', { className: 'muted', text: message }));
+    $('#patchnotes-list').replaceChildren(el('div', { className: 'empty', text: message }));
+    return;
+  }
+
+  $('#home-patchnote-body').replaceChildren(patchNoteNode(notes[0]));
+  $('#patchnotes-list').replaceChildren(...notes.map(patchNoteNode));
+}
+
+/** 패치노트 한 버전. 중요한 줄은 굵게 쓴다. 글자는 모두 textContent 로 넣는다 (el). */
+function patchNoteNode(note) {
+  return el('article', { className: 'patchnote' }, [
+    el('div', { className: 'patchnote-head' }, [
+      el('h3', { className: 'patchnote-title', text: `Cafeteria ${note.version}` }),
+      el('span', { className: 'patchnote-date muted', text: formatPatchDate(note.date) }),
+    ]),
+    ...note.sections.map((section) =>
+      el('section', { className: 'patchnote-section' }, [
+        el('h4', { text: section.title }),
+        el(
+          'ul',
+          {},
+          section.items.map((item) => el('li', {}, [el(item.important ? 'strong' : 'span', { text: item.text })])),
+        ),
+      ]),
+    ),
+  ]);
+}
+
+/** '2026-12-04' → '2026년 12월 4일' */
+function formatPatchDate(date) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date));
+  return match ? `${match[1]}년 ${Number(match[2])}월 ${Number(match[3])}일` : String(date);
+}
+
+/* ── 스킨 ──────────────────────────────────────── */
+
+/** 미리보기에서 스킨 1픽셀의 화면 크기(px). 큰 미리보기는 팔(4·3)과 몸(8)의 폭이 정수 px 이 되게 둔다. */
+const SKIN_PREVIEW_SCALE = 7;
+const SKIN_CARD_SCALE = 3.4;
+const SKIN_ADD_SCALE = 4.8;
+/** 메인 프로세스가 주는 텍스처 형식 (망토 견본을 그릴 때 확인한다) */
+const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/;
+
+/** 스킨 탭을 열 때: 계정의 지금 스킨과 등록한 스킨을 받는다. 로그인했으면 메인이 프로필을 새로 받는다. */
+async function loadSkins() {
+  if (!state.skins.data) {
+    renderSkins();
+  }
+
+  try {
+    if (await updateSkins(() => api.getSkins())) {
+      resetSkinPreview();
+      renderSkins();
+    }
+  } catch (error) {
+    showError(error);
+  }
+}
+
+/** 로그인·로그아웃하면 스킨 탭을 새로 받는다 (떠 있을 때만. 아니면 다음에 열 때 받는다). */
+function skinsAccountChanged() {
+  if ($('#view-skins').classList.contains('active')) {
+    loadSkins();
+  }
+}
+
+/** 스킨 상태를 돌려주는 요청을 보내고 그 결과로 바꾼다. 그 사이에 더 나중 요청을 보냈으면 이 결과는 버린다(false). */
+async function updateSkins(call) {
+  const requestId = ++state.skins.requestId;
+  const data = await unwrap(call());
+
+  if (requestId !== state.skins.requestId) {
+    return false;
+  }
+
+  state.skins.data = data;
+  return true;
+}
+
+const activeCapeId = () => {
+  const cape = state.skins.data ? state.skins.data.capes.find((item) => item.active) : null;
+  return cape ? cape.id : null;
+};
+
+/** 큰 미리보기를 계정의 지금 모습(스킨·모델·망토)으로 되돌린다. 지금 스킨이 등록한 스킨이면 그 카드를 고른 것으로 본다. */
+function resetSkinPreview() {
+  const current = state.skins.data ? state.skins.data.current : null;
+  state.skins.preview = current ? current.libraryId || 'current' : null;
+  state.skins.variant = current ? current.variant : 'classic';
+  state.skins.cape = activeCapeId();
+}
+
+/** 등록·삭제 뒤: 미리 보던 스킨과 고른 망토가 아직 있으면 그대로 두고, 없어졌으면 계정의 지금 모습으로 돌아간다. */
+function keepSkinPreview() {
+  const { data, preview, cape } = state.skins;
+  const previewExists = preview === 'current' ? Boolean(data.current) : data.library.some((entry) => entry.id === preview && entry.texture);
+
+  if (!previewExists) {
+    resetSkinPreview();
+  } else if (cape && !data.capes.some((item) => item.id === cape)) {
+    state.skins.cape = activeCapeId();
+  }
+}
+
+function renderSkins() {
+  const { data } = state.skins;
+  const error = $('#skins-error');
+  $('#skins-login-notice').hidden = !data || data.loggedIn;
+  error.hidden = !(data && data.profileError);
+  error.textContent = data && data.profileError ? `계정의 지금 스킨을 받아 오지 못했습니다.\n${data.profileError.message}` : '';
+  renderSkinLibrary();
+  renderSkinPanel();
+}
+
+/** 왼쪽 목록: 첫 칸은 "새 스킨 추가", 로그인했고 지금 스킨이 등록한 스킨에 없으면 "현재 스킨" 카드, 그다음 등록한 스킨(최신순). */
+function renderSkinLibrary() {
+  const { data } = state.skins;
+
+  for (const viewer of state.skins.cardViewers) {
+    viewer.destroy();
+  }
+
+  state.skins.cardViewers = [];
+  const cards = [
+    el('button', { className: 'skin-add-card', attrs: { type: 'button' }, on: { click: chooseSkinToAdd } }, [
+      el('span', { className: 'skin-add-plus', text: '+', attrs: { 'aria-hidden': 'true' } }),
+      el('span', { text: '새 스킨 추가' }),
+      el('span', { className: 'muted skin-add-hint', text: 'PNG (64×64, 64×32)' }),
+    ]),
+  ];
+
+  if (!data) {
+    $('#skins-library').replaceChildren(...cards, el('div', { className: 'empty', text: '스킨을 불러오는 중...' }));
+    return;
+  }
+
+  if (data.loggedIn && data.current && !data.current.libraryId) {
+    cards.push(skinCard({ id: 'current', name: '현재 스킨', variant: data.current.variant, texture: data.current.texture, current: true }, false));
+  }
+
+  for (const entry of data.library) {
+    cards.push(skinCard(entry, true));
+  }
+
+  $('#skins-library').replaceChildren(...cards);
+}
+
+/** 스킨 카드: 작은 미리보기(돌릴 수 없음)와 이름, 사용·지우기. 그림을 읽지 못한 스킨은 미리 보거나 쓸 수 없고 지우기만 된다. */
+function skinCard(entry, removable) {
+  const { data, preview } = state.skins;
+  const box = el('span', { className: 'skin-card-preview' });
+
+  if (entry.texture) {
+    const viewer = new SkinViewer(box, { scale: SKIN_CARD_SCALE });
+    viewer.setSkin(entry.texture, entry.variant);
+    state.skins.cardViewers.push(viewer);
+  } else {
+    box.textContent = '그림을 읽지 못했습니다';
+  }
+
+  const main = el(
+    'button',
+    {
+      className: 'skin-card-main',
+      attrs: { type: 'button', title: entry.texture ? '눌러서 미리 보기' : '그림을 읽지 못해 미리 볼 수 없습니다' },
+      on: { click: () => previewSkinEntry(entry) },
+    },
+    [
+      box,
+      el('span', { className: 'skin-card-name-row' }, [
+        el('span', { className: 'skin-card-name', text: entry.name }),
+        entry.current ? el('span', { className: 'chip ok', text: '사용 중' }) : null,
+      ]),
+    ],
+  );
+  main.disabled = !entry.texture;
+
+  const use = el('button', {
+    className: 'button skin-use',
+    text: '사용',
+    attrs: { type: 'button' },
+    on: { click: () => applySkinChoice({ skin: entry.id, variant: entry.variant, cape: activeCapeId() }) },
+  });
+  use.disabled = !data.loggedIn || entry.current || !entry.texture || state.skins.applying;
+
+  if (!data.loggedIn) {
+    use.title = '로그인하면 쓸 수 있습니다';
+  } else if (entry.current) {
+    use.title = '지금 쓰고 있는 스킨입니다';
+  }
+
+  const actions = [use];
+
+  if (removable) {
+    actions.push(
+      el('button', {
+        className: 'button danger skin-delete',
+        text: '지우기',
+        attrs: { type: 'button', title: '등록한 스킨에서 지웁니다 (계정에 적용된 스킨은 그대로)' },
+        on: { click: () => removeSkinEntry(entry) },
+      }),
+    );
+  }
+
+  return el('div', { className: preview === entry.id ? 'skin-card selected' : 'skin-card', attrs: { 'data-id': entry.id } }, [
+    main,
+    el('div', { className: 'skin-card-actions' }, actions),
+  ]);
+}
+
+/** 카드를 누르면 큰 미리보기에 그 스킨과 모델을 띄운다 (망토는 고른 그대로). */
+function previewSkinEntry(entry) {
+  if (!entry.texture) {
+    return;
+  }
+
+  state.skins.preview = entry.id;
+  state.skins.variant = entry.variant;
+
+  for (const card of document.querySelectorAll('#skins-library .skin-card')) {
+    card.classList.toggle('selected', card.dataset.id === entry.id);
+  }
+
+  renderSkinPanel();
+}
+
+/** 큰 미리보기에 띄운 스킨의 이름과 텍스처. 띄운 것이 없으면 null. */
+function previewedSkin() {
+  const { data, preview } = state.skins;
+
+  if (!data || !preview) {
+    return null;
+  }
+
+  if (preview === 'current') {
+    return data.current ? { name: '지금 쓰는 스킨', texture: data.current.texture } : null;
+  }
+
+  const entry = data.library.find((item) => item.id === preview);
+  return entry ? { name: entry.name, texture: entry.texture } : null;
+}
+
+/** 적용할 것이 있는지: 로그인했고, 미리 보는 스킨·모델·망토 가운데 계정의 지금 모습과 다른 것이 있으면 true. */
+function skinChanged() {
+  const { data, preview, variant, cape } = state.skins;
+
+  if (!data || !data.loggedIn || !preview) {
+    return false;
+  }
+
+  const { current } = data;
+  return preview !== (current ? current.libraryId || 'current' : null) || variant !== (current ? current.variant : null) || cape !== activeCapeId();
+}
+
+/** 오른쪽 칸: 큰 미리보기(끌어서 돌리기), 모델, 망토(로그인했을 때), 적용 */
+function renderSkinPanel() {
+  const { data, variant, cape, applying } = state.skins;
+  const shown = previewedSkin();
+
+  if (!state.skins.viewer) {
+    state.skins.viewer = new SkinViewer($('#skins-preview'), { scale: SKIN_PREVIEW_SCALE, interactive: true });
+  }
+
+  const capeEntry = data && data.loggedIn && cape ? data.capes.find((item) => item.id === cape) : null;
+  state.skins.viewer.setSkin(shown ? shown.texture : null, variant);
+  state.skins.viewer.setCape(capeEntry ? capeEntry.texture : null);
+  $('#skins-preview-name').textContent = shown ? shown.name : '';
+
+  const empty = $('#skins-preview-empty');
+  empty.hidden = Boolean(shown && shown.texture);
+
+  if (!data) {
+    empty.textContent = '불러오는 중...';
+  } else if (shown) {
+    empty.textContent = '그림을 받지 못해 미리 볼 수 없습니다.';
+  } else {
+    empty.textContent = data.loggedIn
+      ? '왼쪽에서 스킨을 누르면 여기에서 돌려 볼 수 있습니다.'
+      : '왼쪽에서 스킨을 누르면 여기에서 돌려 볼 수 있습니다.\n로그인하면 지금 쓰는 스킨이 먼저 보입니다.';
+  }
+
+  for (const button of document.querySelectorAll('#skins-variant [data-variant]')) {
+    const active = button.dataset.variant === variant;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+    button.disabled = !shown;
+  }
+
+  const loggedIn = Boolean(data && data.loggedIn);
+  $('#skins-capes-field').hidden = !loggedIn;
+
+  if (loggedIn) {
+    renderCapeOptions();
+  }
+
+  const apply = $('#skins-apply');
+  apply.disabled = applying || !skinChanged();
+  apply.textContent = applying ? '적용하는 중...' : '적용';
+  apply.title = loggedIn ? '' : '로그인하면 적용할 수 있습니다';
+}
+
+/** 망토 고르기: "없음"과 계정의 망토. 그림을 받지 못한 망토도 이름으로 고를 수 있다. */
+function renderCapeOptions() {
+  const { data, cape } = state.skins;
+  const option = (id, name, texture) => {
+    const swatch = el('span', { className: id ? 'skin-cape-swatch' : 'skin-cape-swatch none' });
+
+    if (texture && PNG_DATA_URL.test(texture)) {
+      swatch.style.backgroundImage = `url("${texture}")`;
+    }
+
+    const button = el(
+      'button',
+      {
+        className: cape === id ? 'skin-cape active' : 'skin-cape',
+        attrs: { type: 'button', title: name, 'aria-pressed': String(cape === id) },
+        on: {
+          click: () => {
+            state.skins.cape = id;
+            renderSkinPanel();
+          },
+        },
+      },
+      [swatch, el('span', { className: 'skin-cape-name', text: name })],
+    );
+    return button;
+  };
+
+  $('#skins-capes').replaceChildren(option(null, '없음', null), ...data.capes.map((item) => option(item.id, item.alias || '망토', item.texture)));
+}
+
+/** 적용 버튼: 미리 보는 스킨(계정의 지금 스킨이면 'current')을 고른 모델·망토로 계정에 적용한다. */
+function applyPreviewedSkin() {
+  const { data, preview, variant, cape } = state.skins;
+  const currentId = data.current ? data.current.libraryId || 'current' : null;
+  applySkinChoice({ skin: preview === currentId ? 'current' : preview, variant, cape });
+}
+
+async function applySkinChoice(options) {
+  if (state.skins.applying) {
+    return;
+  }
+
+  state.skins.applying = true;
+  renderSkinPanel();
+
+  for (const button of document.querySelectorAll('#skins-library .skin-use')) {
+    button.disabled = true;
+  }
+
+  try {
+    // 그 사이에 스킨 탭을 다시 열어 새 상태를 받았으면 그 상태를 그대로 둔다. 적용은 됐으므로 알린다.
+    if (await updateSkins(() => api.applySkin(options))) {
+      resetSkinPreview();
+    }
+
+    toast('스킨을 적용했습니다. 게임 안과 다른 사람에게는 조금 늦게 바뀔 수 있습니다.', 'success');
+  } catch (error) {
+    showError(error);
+  } finally {
+    state.skins.applying = false;
+    renderSkins();
+  }
+}
+
+async function removeSkinEntry(entry) {
+  if (!window.confirm(`"${entry.name}" 스킨을 지울까요?\n계정에 적용된 스킨은 바뀌지 않습니다.`)) {
+    return;
+  }
+
+  try {
+    if (await updateSkins(() => api.removeSkin(entry.id))) {
+      keepSkinPreview();
+      renderSkins();
+    }
+  } catch (error) {
+    showError(error);
+  }
+}
+
+/** 64×64 스킨에서 팔 바깥쪽 두 줄(오른팔 (54,20)~(55,31), 왼팔 (46,52)~(47,63))이 모두 투명하면 슬림으로 짐작한다. */
+async function guessSkinVariant(texture) {
+  try {
+    const image = new Image();
+    image.src = texture;
+    await image.decode();
+
+    if (image.naturalWidth !== 64 || image.naturalHeight !== 64) {
+      return 'classic';
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, 64, 64);
+    const transparent = (left, top, right, bottom) => {
+      for (let y = top; y <= bottom; y++) {
+        for (let x = left; x <= right; x++) {
+          if (data[(y * 64 + x) * 4 + 3] !== 0) {
+            return false;
+          }
+        }
+      }
+
+      return true;
+    };
+
+    return transparent(54, 20, 55, 31) && transparent(46, 52, 47, 63) ? 'slim' : 'classic';
+  } catch {
+    return 'classic';
+  }
+}
+
+function setSkinAddVariant(variant) {
+  state.skins.addVariant = variant;
+
+  for (const button of document.querySelectorAll('#skin-add-variant [data-variant]')) {
+    button.classList.toggle('active', button.dataset.variant === variant);
+    button.setAttribute('aria-pressed', String(button.dataset.variant === variant));
+  }
+
+  if (state.skins.addViewer) {
+    state.skins.addViewer.setVariant(variant);
+  }
+}
+
+/** 새 스킨 추가: 파일을 고르게 하고, 미리보기·이름·모델을 확인하는 창을 띄운다. 고른 파일은 메인이 보류해 둔다. */
+async function chooseSkinToAdd() {
+  let picked;
+
+  try {
+    picked = await unwrap(api.chooseSkinFile());
+  } catch (error) {
+    showError(error);
+    return;
+  }
+
+  if (!picked) {
+    return;
+  }
+
+  $('#skin-add-name').value = picked.name;
+  setSkinAddVariant(await guessSkinVariant(picked.texture));
+
+  // 창이 이미 떠 있는데 다시 골랐으면(빠른 두 번 누르기) 앞의 미리보기를 지우고 새 파일로 바꾼다.
+  if (state.skins.addViewer) {
+    state.skins.addViewer.destroy();
+  }
+
+  state.skins.addViewer = new SkinViewer($('#skin-add-preview'), { scale: SKIN_ADD_SCALE, interactive: true });
+  state.skins.addViewer.setSkin(picked.texture, state.skins.addVariant);
+
+  if (!$('#skin-add-dialog').open) {
+    $('#skin-add-dialog').showModal();
+  }
+}
+
+function bindSkinAddEvents() {
+  const dialog = $('#skin-add-dialog');
+
+  for (const button of document.querySelectorAll('#skin-add-variant [data-variant]')) {
+    button.addEventListener('click', () => setSkinAddVariant(button.dataset.variant));
+  }
+
+  $('#skin-add-cancel').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('cancel', (event) => {
+    if (dialog.classList.contains('busy')) {
+      event.preventDefault();
+    }
+  });
+  dialog.addEventListener('close', () => {
+    if (state.skins.addViewer) {
+      state.skins.addViewer.destroy();
+      state.skins.addViewer = null;
+    }
+  });
+  $('#skin-add-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const confirm = $('#skin-add-confirm');
+    const name = $('#skin-add-name').value;
+    setDialogBusy(dialog, true);
+    confirm.textContent = '추가하는 중...';
+
+    try {
+      if (await updateSkins(() => api.addSkin(name, state.skins.addVariant))) {
+        keepSkinPreview();
+        renderSkins();
+      }
+
+      dialog.close();
+    } catch (error) {
+      // 알림은 창 뒤에 깔리므로 창을 닫고 보여 준다.
+      dialog.close();
+      showError(error);
+    } finally {
+      setDialogBusy(dialog, false);
+      confirm.textContent = '추가';
+    }
+  });
+}
+
 /* ── 이벤트 연결 ───────────────────────────────── */
 
 function bindEvents() {
   $('#window-minimize').addEventListener('click', () => api.minimize());
-  $('#window-close').addEventListener('click', () => api.close());
+  // 열린 페이지를 먼저 닫는다 (설정은 저장한 뒤에). 저장하지 못했으면 저장하지 않고 닫을지 묻는다.
+  $('#window-close').addEventListener('click', async () => {
+    if ((await closePage()) || window.confirm('설정을 저장하지 못했습니다.\n저장하지 않고 런처를 닫을까요?')) {
+      api.close();
+    }
+  });
 
+  // 사이드바 항목: 열린 페이지를 먼저 닫는다 (설정은 저장한 뒤에). 저장하지 못하면 넘어가지 않는다.
   for (const button of document.querySelectorAll('.nav-item')) {
-    button.addEventListener('click', () => showView(button.dataset.view));
+    button.addEventListener('click', async () => {
+      if (await closePage()) {
+        showView(button.dataset.view);
+      }
+    });
   }
 
+  // 알약: 다른 칸을 누르면 그 페이지로 바뀌고, 열린 페이지의 칸을 다시 누르면 닫힌다.
+  for (const button of document.querySelectorAll('#footer-pill [data-page]')) {
+    button.addEventListener('click', () => (state.page === button.dataset.page ? closePage() : openPage(button.dataset.page)));
+  }
+
+  for (const button of document.querySelectorAll('.page-close')) {
+    button.addEventListener('click', () => closePage());
+  }
+
+  // Esc: 열린 창(<dialog>)이 있으면 그 창만 닫히게 두고, 없으면 페이지를 닫는다.
+  // 창의 처리기가 창을 먼저 닫아 버리기 전에 보려고 캡처 단계에서 받는다.
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape' && state.page && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        closePage();
+      }
+    },
+    true,
+  );
+
+  $('#home-patchnote-all').addEventListener('click', () => openPage('patchnotes'));
   $('#play-button').addEventListener('click', play);
-  $('#account-login').addEventListener('click', login);
+
+  for (const button of document.querySelectorAll('[data-login]')) {
+    button.addEventListener('click', login);
+  }
+
   $('#account-logout').addEventListener('click', logout);
 
   api.onGameState((game) => {
@@ -1539,42 +2364,83 @@ function bindEvents() {
     searchMods(false);
   });
 
-  // 설정
-  const saveSettings = (partial) =>
-    unwrap(api.updateSettings(partial))
-      .then(refreshState)
-      .catch(showError);
+  // 설정: 컨트롤은 초안만 바꾼다. 저장은 저장 버튼, X, Esc, 다른 곳으로 이동할 때 한 번에 한다.
+  /** 초안의 한 항목을 바꾸고 "저장하지 않은 변경 사항" 표시를 고친다. */
+  const setDraft = (name, value) => {
+    state.settingsPage.draft[name] = value;
+    renderSettingsDirty();
+  };
+  /** 초안의 경로 항목을 비워 자동으로 되돌린다. */
+  const resetDraftPath = (name) => {
+    state.settingsPage.draft[name] = '';
+    renderSettingsDraft();
+  };
 
   for (const button of document.querySelectorAll('#setting-launch-mode [data-launch-mode]')) {
-    button.addEventListener('click', () => saveSettings({ launchMode: button.dataset.launchMode }));
+    button.addEventListener('click', () => {
+      state.settingsPage.draft.launchMode = button.dataset.launchMode;
+      renderSettingsDraft();
+    });
   }
 
   $('#setting-memory').addEventListener('input', (event) => {
     $('#setting-memory-value').textContent = `${event.target.value} GB`;
+    setDraft('memoryGb', Number(event.target.value));
   });
-  $('#setting-memory').addEventListener('change', (event) => saveSettings({ memoryGb: Number(event.target.value) }));
-  $('#setting-resolution-enabled').addEventListener('change', (event) => saveSettings({ resolutionEnabled: event.target.checked }));
+  $('#setting-resolution-enabled').addEventListener('change', (event) => {
+    setDraft('resolutionEnabled', event.target.checked);
+    $('#setting-resolution-width').disabled = !event.target.checked;
+    $('#setting-resolution-height').disabled = !event.target.checked;
+  });
 
   for (const [selector, name] of [['#setting-resolution-width', 'resolutionWidth'], ['#setting-resolution-height', 'resolutionHeight']]) {
-    $(selector).addEventListener('change', (event) => {
-      const value = Number(event.target.value);
+    const input = $(selector);
+    // 쓰는 동안 초안에는 범위 안으로 맞춘 값을 넣고, 칸을 떠나면 칸에도 그 값을 보여 준다. 숫자가 아니면 초안을 그대로 둔다.
+    input.addEventListener('input', () => {
+      const value = Number(input.value);
 
-      // 숫자가 아닌 입력은 저장하지 않고 원래 값으로 되돌린다. 범위를 벗어난 값은 저장할 때 보정된다.
-      if (event.target.value.trim() === '' || !Number.isFinite(value)) {
-        renderState();
-      } else {
-        saveSettings({ [name]: value });
+      if (input.value.trim() !== '' && Number.isFinite(value)) {
+        setDraft(name, Math.min(Number(input.max), Math.max(Number(input.min), Math.round(value))));
       }
+    });
+    input.addEventListener('change', () => {
+      input.value = String(state.settingsPage.draft[name]);
     });
   }
 
-  $('#setting-jvm-args').addEventListener('change', (event) => saveSettings({ jvmArgs: event.target.value }));
-  $('#setting-choose-java').addEventListener('click', () => unwrap(api.chooseJava()).then(refreshState).catch(showError));
-  $('#setting-reset-java').addEventListener('click', () => saveSettings({ javaPath: '' }));
-  $('#setting-close').addEventListener('change', (event) => saveSettings({ closeOnLaunch: event.target.checked }));
-  $('#setting-auto-update').addEventListener('change', (event) => saveSettings({ autoUpdate: event.target.checked }));
-  $('#setting-mod-update-check').addEventListener('change', (event) => saveSettings({ modUpdateCheck: event.target.checked }));
+  $('#setting-jvm-args').addEventListener('input', (event) => setDraft('jvmArgs', event.target.value));
+  $('#setting-choose-java').addEventListener('click', () => chooseSettingPath(api.chooseJava, 'javaPath'));
+  $('#setting-reset-java').addEventListener('click', () => resetDraftPath('javaPath'));
+  $('#setting-close').addEventListener('change', (event) => setDraft('closeOnLaunch', event.target.checked));
+  $('#setting-auto-update').addEventListener('change', (event) => setDraft('autoUpdate', event.target.checked));
+  $('#setting-mod-update-check').addEventListener('change', (event) => setDraft('modUpdateCheck', event.target.checked));
   $('#setting-open-logs').addEventListener('click', () => unwrap(api.openLogsFolder()).catch(showError));
+
+  for (const button of document.querySelectorAll('.settings-toc [data-section]')) {
+    button.addEventListener('click', () => scrollSettingsTo(button.dataset.section, true));
+  }
+
+  $('#settings-save').addEventListener('click', () => closePage());
+  $('#settings-revert').addEventListener('click', () => {
+    const page = state.settingsPage;
+    page.draft = { ...page.saved };
+    page.curseforgeClear = false;
+    $('#curseforge-key').value = '';
+    renderSettingsDraft();
+  });
+  // 기본값은 초안에만 채운다. 게임 폴더와 CurseForge 키는 메인이 지금 값으로 준다.
+  $('#settings-defaults').addEventListener('click', async () => {
+    try {
+      const defaults = await unwrap(api.getSettingsDefaults());
+
+      if (state.page === 'settings') {
+        state.settingsPage.draft = pickSettings(defaults);
+        renderSettingsDraft();
+      }
+    } catch (error) {
+      showError(error);
+    }
+  });
 
   // Cafeteria 설정 공유. 하나가 끝날 때까지 두 버튼을 모두 잠근다 (가져오기가 두 번 겹치면 두 번째가 bak 을 덮어쓴다).
   const clientSettingsButtons = [$('#client-settings-export'), $('#client-settings-import')];
@@ -1640,52 +2506,46 @@ function bindEvents() {
     refreshState().catch(showError);
   });
 
-  $('#setting-reset').addEventListener('click', async () => {
-    if (!window.confirm('설정을 기본값으로 되돌릴까요?\n게임 폴더 위치와 CurseForge 키는 유지됩니다.')) {
-      return;
-    }
-
-    try {
-      await unwrap(api.resetSettings());
-      await refreshState();
-      toast('설정을 기본값으로 되돌렸습니다.', 'success');
-    } catch (error) {
-      showError(error);
-    }
-  });
+  // 게임 폴더 "열기"는 저장된(지금 쓰는) 폴더를 연다.
   $('#setting-open-game-dir').addEventListener('click', () => unwrap(api.openGameFolder()).catch(showError));
-  $('#setting-choose-game-dir').addEventListener('click', () => unwrap(api.chooseGameDir()).then(refreshState).catch(showError));
-  $('#setting-choose-launcher').addEventListener('click', () => unwrap(api.chooseLauncher()).then(refreshState).catch(showError));
-  $('#setting-reset-launcher').addEventListener('click', () => saveSettings({ launcherPath: '' }));
+  $('#setting-choose-game-dir').addEventListener('click', () => chooseSettingPath(api.chooseGameDir, 'gameDir'));
+  $('#setting-choose-launcher').addEventListener('click', () => chooseSettingPath(api.chooseLauncher, 'launcherPath'));
+  $('#setting-reset-launcher').addEventListener('click', () => resetDraftPath('launcherPath'));
 
-  const saveKey = async (key) => {
-    try {
-      await unwrap(api.setCurseforgeKey(key));
-      $('#curseforge-key').value = '';
-      await refreshState();
-      toast(key ? 'CurseForge API 키를 저장했습니다.' : 'CurseForge API 키를 삭제했습니다.', 'success');
-
-      // 키 상태가 바뀌었으니 CurseForge 검색 화면을 다시 불러오게 한다.
-      if (state.browse.source === 'curseforge') {
-        state.browse.started = false;
-      }
-    } catch (error) {
-      showError(error);
-    }
-  };
-
-  $('#curseforge-form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    const key = $('#curseforge-key').value.trim();
-
-    if (!key) {
-      toast('API 키를 입력해 주세요.', 'error');
-      return;
+  // CurseForge 키: 입력칸에 쓴 키는 저장할 때 보낸다. "키 지우기"는 저장할 때 지우도록 표시만 하고, 다시 누르면 취소한다.
+  $('#curseforge-key').addEventListener('input', () => {
+    if ($('#curseforge-key').value.trim()) {
+      state.settingsPage.curseforgeClear = false;
     }
 
-    saveKey(key);
+    renderCurseforgeState();
+    renderSettingsDirty();
   });
-  $('#curseforge-clear').addEventListener('click', () => saveKey(''));
+  $('#curseforge-clear').addEventListener('click', () => {
+    const page = state.settingsPage;
+
+    if (page.curseforgeClear) {
+      page.curseforgeClear = false;
+    } else {
+      $('#curseforge-key').value = '';
+      page.curseforgeClear = state.info.settings.hasCurseforgeKey;
+    }
+
+    renderCurseforgeState();
+    renderSettingsDirty();
+  });
+
+  // 스킨
+  $('#skins-apply').addEventListener('click', applyPreviewedSkin);
+
+  for (const button of document.querySelectorAll('#skins-variant [data-variant]')) {
+    button.addEventListener('click', () => {
+      state.skins.variant = button.dataset.variant;
+      renderSkinPanel();
+    });
+  }
+
+  bindSkinAddEvents();
 
   document.addEventListener('click', (event) => {
     const link = event.target.closest('[data-external]');
@@ -1699,6 +2559,7 @@ function bindEvents() {
 
 bindEvents();
 refreshState().catch(showError);
+loadPatchNotes();
 // 런처를 켤 때 미리 확인해 둔 모드 업데이트가 있으면 표시한다.
 unwrap(api.getModUpdates())
   .then((updates) => {

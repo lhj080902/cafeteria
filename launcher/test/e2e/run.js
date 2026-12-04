@@ -16,6 +16,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { _electron: electron } = require('playwright');
 
 const launcherDir = path.join(__dirname, '..', '..');
@@ -44,6 +45,60 @@ const realModJar = process.env.CAFETERIA_E2E_REAL_MOD;
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const cafeteriaProfile = () => readJson(profilesFile).profiles['cafeteria-client'];
 const sha1 = (data) => crypto.createHash('sha1').update(data).digest('hex');
+
+/** PNG 의 CRC32 표 */
+const CRC_TABLE = Array.from({ length: 256 }, (_, index) => {
+  let value = index;
+
+  for (let bit = 0; bit < 8; bit++) {
+    value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  }
+
+  return value >>> 0;
+});
+
+function crc32(buffer) {
+  let crc = 0xffffffff;
+
+  for (const byte of buffer) {
+    crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  }
+
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, crc]);
+}
+
+/** 스킨 검사에 쓸 PNG(8비트 RGBA)를 만든다. pixel(x, y) 는 [r, g, b, a] (0~255). */
+function encodePng(width, height, pixel) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  // 줄마다 맨 앞 1바이트는 필터 종류(0: 없음)다.
+  const rows = Buffer.alloc(height * (1 + width * 4));
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      Buffer.from(pixel(x, y)).copy(rows, y * (1 + width * 4) + 1 + x * 4);
+    }
+  }
+
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', zlib.deflateSync(rows)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 /**
  * 게임 폴더에서 프로필과 설정 공유가 바꿀 수 있는 것들의 지금 모습: mods 폴더의 파일 이름 → 내용의 sha1, Cafeteria 설정과 그 bak 의 내용.
@@ -175,13 +230,126 @@ async function main() {
   const waitForText = (selector, expected) => page.locator(selector, { hasText: expected }).first().waitFor({ timeout: 60_000 });
   const nav = (view) => page.locator(`.nav-item[data-view="${view}"]`).click();
   const toastGone = () => page.locator('.toast').first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
+  /** 스크린샷·패치노트·설정 페이지는 사이드바 맨 아래 알약 버튼으로 연다. 미끄러져 들어오는 전환이 끝날 때까지 기다린다. */
+  const openPage = async (name) => {
+    await page.locator(`#footer-pill [data-page="${name}"]`).click();
+    await page.locator(`#page-${name}`).waitFor();
+    await page.waitForFunction((id) => document.getElementById(id).getAnimations().length === 0, `page-${name}`);
+  };
+  const settingsPage = page.locator('#page-settings');
+  /** 범위 입력(메모리)을 사람이 끈 것처럼 바꾼다. */
+  const setSlider = (selector, value) =>
+    page.locator(selector).evaluate((slider, next) => {
+      slider.value = next;
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+  /** 설정 페이지의 섹션이 스크롤 칸 위쪽에 보일 때까지 기다린다. */
+  const sectionInView = (id) =>
+    page.waitForFunction((sectionId) => {
+      const scroller = document.querySelector('#settings-scroll').getBoundingClientRect();
+      const top = document.getElementById(sectionId).getBoundingClientRect().top;
+      return top >= scroller.top - 1 && top <= scroller.top + scroller.height / 3;
+    }, id);
 
   try {
     // ── 홈: 설치 전 상태 ──
     await waitForText('#install-status', '설치 전');
     assert.equal(await text('#version-label'), 'Minecraft 1.21.4');
     assert.match(await text('#hero-subtitle'), /Fabric Loader 0\.20\.1/);
+
+    // 사이드바는 홈 / 내 모드 / 모드 찾기 / 스킨. 스크린샷·패치노트·설정은 맨 아래 알약 버튼으로 연다.
+    assert.deepEqual(await page.locator('.sidebar .nav-item').evaluateAll((items) => items.map((item) => item.dataset.view)), ['home', 'mods', 'browse', 'skins']);
+
+    // 홈: 포함된 기능 목록 대신 가장 최근 패치노트 하나를 다 보여 준다. 중요한 줄은 굵게.
+    const patchNotes = readJson(path.join(launcherDir, 'src', 'main', 'patch-notes.json'));
+    const launcherVersion = readJson(path.join(launcherDir, 'package.json')).version;
+    const latestItems = patchNotes[0].sections.flatMap((section) => section.items);
+    assert.equal(await page.locator('#view-home h2', { hasText: '포함된 PvP 기능' }).count(), 0, '포함된 PvP 기능 목록은 없다');
+    assert.equal(await page.locator('#view-home .feature').count(), 0);
+    await waitForText('#home-patchnote .patchnote-title', `Cafeteria ${launcherVersion}`);
+    assert.equal(await page.locator('#home-patchnote li').count(), latestItems.length);
+    assert.equal(await page.locator('#home-patchnote li strong').count(), latestItems.filter((item) => item.important).length);
+    assert.ok((await page.locator('#home-patchnote li strong').count()) > 0, '중요한 줄이 굵게 보여야 한다');
     await shot('home-before-install');
+
+    // "모든 패치노트" → 패치노트 페이지 (최신 버전이 맨 위, 제목에 버전). X 로 닫는다.
+    const patchnotesPage = page.locator('#page-patchnotes');
+    await page.locator('#home-patchnote-all').click();
+    await patchnotesPage.waitFor();
+    assert.equal(await page.locator('#patchnotes-list .patchnote').count(), patchNotes.length);
+    assert.equal(await page.locator('#patchnotes-list .patchnote-title').first().innerText(), `Cafeteria ${launcherVersion}`);
+    assert.equal(await page.locator('#footer-pill [data-page="patchnotes"]').getAttribute('aria-pressed'), 'true', '열린 페이지의 칸은 눌린 모습이다');
+    await page.waitForFunction(() => document.querySelector('#page-patchnotes').getAnimations().length === 0);
+    await shot('patchnotes-page');
+    await patchnotesPage.locator('.page-close').click();
+    await patchnotesPage.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#footer-pill [data-page="patchnotes"]').getAttribute('aria-pressed'), 'false');
+
+    // 알약: 세 칸이 한 덩어리(같은 부모, 둥근 테두리, 칸 사이 1px 세로선)이고 버전 아래에 있다.
+    const pill = await page.locator('#footer-pill').evaluate((node) => {
+      const buttons = [...node.querySelectorAll('button[data-page]')];
+      const boxes = buttons.map((button) => button.getBoundingClientRect());
+      const style = getComputedStyle(node);
+
+      return {
+        pages: buttons.map((button) => button.dataset.page),
+        sameParent: buttons.every((button) => button.parentElement === node),
+        radius: parseFloat(style.borderTopLeftRadius),
+        border: parseFloat(style.borderTopWidth),
+        height: node.getBoundingClientRect().height,
+        gaps: boxes.slice(1).map((box, index) => box.left - boxes[index].right),
+        sameRow: boxes.every((box) => Math.abs(box.top - boxes[0].top) < 1),
+        separators: buttons.slice(1).map((button) => parseFloat(getComputedStyle(button).borderLeftWidth)),
+        belowVersions: node.getBoundingClientRect().top >= document.querySelector('#app-version-label').getBoundingClientRect().bottom - 0.5,
+      };
+    });
+    assert.deepEqual(pill.pages, ['screenshots', 'patchnotes', 'settings']);
+    assert.ok(pill.sameParent && pill.sameRow, '세 칸이 한 줄의 한 덩어리여야 한다');
+    assert.ok(pill.radius >= 10 && pill.border >= 1, '둥근 테두리가 있어야 한다');
+    assert.ok(pill.height >= 30 && pill.height <= 38, `알약 높이는 약 34px (${pill.height})`);
+    assert.ok(pill.gaps.every((gap) => Math.abs(gap) < 0.5), `칸 사이가 떨어져 있으면 안 된다 (${pill.gaps})`);
+    assert.deepEqual(pill.separators, [1, 1], '칸 사이에 1px 세로선');
+    assert.ok(pill.belowVersions, '알약은 버전 아래에 있다');
+
+    // 마우스를 올리면 이름이 바로 보인다.
+    for (const [name, label] of [['screenshots', '스크린샷'], ['patchnotes', '패치노트'], ['settings', '설정']]) {
+      const tooltip = page.locator(`#footer-pill [data-page="${name}"] .pill-tooltip`);
+      assert.equal(await tooltip.isHidden(), true, `${label}: 마우스를 올리기 전에는 이름이 안 보인다`);
+      await page.locator(`#footer-pill [data-page="${name}"]`).hover();
+      await tooltip.waitFor({ state: 'visible', timeout: 2000 });
+      assert.equal(await tooltip.innerText(), label);
+
+      if (name === 'settings') {
+        await shot('footer-pill-tooltip');
+      }
+    }
+
+    await page.mouse.move(600, 300);
+
+    // 다른 칸을 누르면 그 페이지로 바뀌고(열린 페이지는 하나), 열린 페이지의 칸을 다시 누르면 닫힌다.
+    await openPage('patchnotes');
+    await page.locator('#footer-pill [data-page="screenshots"]').click();
+    await page.locator('#page-screenshots').waitFor();
+    assert.equal(await patchnotesPage.isHidden(), true, '열린 페이지는 하나뿐이다');
+    await page.locator('#footer-pill [data-page="screenshots"]').click();
+    await page.locator('#page-screenshots').waitFor({ state: 'hidden' });
+
+    // 계정 줄은 사이드바 아래쪽, 버전 바로 위에 있다. 바로 실행 방식에서만 보이므로 이 검사에서는 잠깐 꺼내서 위치를 잰다.
+    const account = await page.evaluate(() => {
+      const row = document.querySelector('#account-row');
+      const wasHidden = row.hidden;
+      row.hidden = false;
+      const rowBox = row.getBoundingClientRect();
+      const versionBox = document.querySelector('#version-label').getBoundingClientRect();
+      row.hidden = wasHidden;
+      return { inSidebar: Boolean(row.closest('.sidebar-footer')), above: rowBox.height > 0 && rowBox.bottom <= versionBox.top + 0.5, wasHidden };
+    });
+    assert.ok(account.inSidebar && account.above, '계정 줄은 사이드바의 버전 위에 있다');
+
+    if (process.platform !== 'win32') {
+      assert.equal(account.wasHidden, true, '공식 런처로 실행할 때는 계정 줄이 없다');
+    }
 
     // ── 플레이: 설치 + 공식 런처 실행 ──
     await page.locator('#play-button').click();
@@ -215,8 +383,8 @@ async function main() {
     assert.equal(await page.locator('#mods-list .button.danger').count(), 0, '기본 모드에는 삭제 버튼이 없다');
     await shot('mods-builtin');
 
-    // ── 스크린샷: 없을 때 안내문 → 생기면 최신순 썸네일, 누르면 크게 보기 ──
-    await nav('screenshots');
+    // ── 스크린샷 (알약으로 여는 페이지): 없을 때 안내문 → 생기면 최신순 썸네일, 누르면 크게 보기 ──
+    await openPage('screenshots');
     await waitForText('#screenshots-grid .empty', '아직 스크린샷이 없습니다.');
     assert.equal(await page.locator('#screenshots-pages').isHidden(), true, '한 쪽뿐이면 쪽 번호를 숨긴다');
     await shot('screenshots-empty');
@@ -298,7 +466,9 @@ async function main() {
     fs.rmSync(screenshotsDir, { recursive: true });
 
     // ── 모드 찾기: Modrinth 인기순 → 검색 → 설치 ──
+    // 사이드바 항목을 누르면 열려 있던 페이지가 닫힌다.
     await nav('browse');
+    await page.locator('#page-screenshots').waitFor({ state: 'hidden' });
     await page.locator('#browse-results .row').first().waitFor({ timeout: 60_000 });
     assert.equal(await page.locator('#browse-results .row').count(), 20);
     await shot('browse-popular');
@@ -804,8 +974,11 @@ async function main() {
     assert.equal(fs.existsSync(path.join(modsDir, 'fastpack-1.0.0.jar.disabled')), false);
     await toastGone();
 
-    // ── 설정 가져오기 ──
-    await nav('import');
+    // ── 설정 가져오기 (설정 페이지 안의 섹션. 왼쪽 목차를 누르면 그 섹션으로 스크롤한다) ──
+    await openPage('settings');
+    assert.deepEqual(await page.locator('.settings-toc .toc-item').allInnerTexts(), ['게임', '런처', '설정 가져오기', '공유', 'CurseForge', '업데이트', '관리']);
+    await page.locator('.settings-toc [data-section="settings-import"]').click();
+    await sectionInView('settings-import');
     const source = page.locator('#import-sources .source').filter({ hasText: '기본 마인크래프트 폴더' });
     await source.waitFor({ timeout: 30_000 });
     assert.equal(await source.locator('.source-path').innerText(), minecraftDir);
@@ -842,21 +1015,25 @@ async function main() {
     await waitForText('.toast.success', '파일 5개를 가져왔습니다.');
     assert.equal(fs.readFileSync(path.join(gameDir, 'options.txt'), 'utf8').startsWith('mouseSensitivity:0.31'), true);
     await toastGone();
+    // 가져오기는 누르는 즉시 끝난다. 바꾼 설정이 없으므로 닫아도 settings.json 은 그대로다.
+    const settingsBeforeClose = fs.readFileSync(settingsFile, 'utf8');
+    await settingsPage.locator('.page-close').click();
+    await settingsPage.waitFor({ state: 'hidden' });
+    assert.equal(fs.readFileSync(settingsFile, 'utf8'), settingsBeforeClose);
 
-    // ── CurseForge: 키가 없으면 안내 후 설정으로 ──
+    // ── CurseForge: 키가 없으면 안내 후 설정 페이지의 CurseForge 칸으로 ──
     await nav('browse');
     await page.locator('.segment[data-source="curseforge"]').click();
     await waitForText('#browse-results', 'API 키가 필요합니다');
     await shot('browse-curseforge-no-key');
     await page.locator('#browse-go-settings').click();
-    await page.locator('#view-settings.active').waitFor();
+    await settingsPage.waitFor();
+    await sectionInView('settings-curseforge');
 
-    // ── 설정 ──
-    await page.locator('#setting-memory').evaluate((slider) => {
-      slider.value = '8';
-      slider.dispatchEvent(new Event('input', { bubbles: true }));
-      slider.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    // ── 설정: 바꾼 값은 초안에만 있다가, 저장을 누르면 한꺼번에 저장되고 페이지가 닫힌다 ──
+    const settingsBeforeDraft = fs.readFileSync(settingsFile, 'utf8');
+    assert.equal(await page.locator('#settings-dirty').isHidden(), true, '바꾸기 전에는 저장하지 않은 변경 사항이 없다');
+    await setSlider('#setting-memory', '8');
     await waitForText('#setting-memory-value', '8 GB');
     assert.equal(await page.locator('#setting-resolution-width').isDisabled(), true);
     await page.locator('#setting-resolution-enabled').check();
@@ -871,7 +1048,14 @@ async function main() {
     await page.locator('#setting-jvm-args').fill('-Dcafeteria.test=1');
     await page.locator('#setting-jvm-args').blur();
     await page.waitForFunction(() => document.querySelector('#setting-resolution-height').value === '1080');
+    await page.locator('#curseforge-key').fill('e2e-dummy-key');
+    await page.locator('#settings-dirty').waitFor();
+    assert.equal(await text('#settings-dirty'), '저장하지 않은 변경 사항');
     await page.waitForTimeout(300);
+    assert.equal(fs.readFileSync(settingsFile, 'utf8'), settingsBeforeDraft, '저장하기 전에는 settings.json 이 그대로다');
+    await shot('settings-draft');
+    await page.locator('#settings-save').click();
+    await settingsPage.waitFor({ state: 'hidden' });
 
     let saved = readJson(settingsFile);
     assert.equal(saved.memoryGb, 8);
@@ -879,10 +1063,45 @@ async function main() {
     assert.equal(saved.resolutionWidth, 1920);
     assert.equal(saved.resolutionHeight, 1080);
     assert.equal(saved.jvmArgs, '-Dcafeteria.test=1');
+    assert.ok(saved.curseforgeKey, '입력칸에 쓴 CurseForge 키도 저장된다');
+
+    // ── 설정: 다시 열어 바꾼 뒤 되돌리기 → 화면이 저장값으로. 고른 Java·게임 폴더도 저장 전에는 settings.json 에 없다 ──
+    await openPage('settings');
+    assert.equal(await text('#curseforge-key-state'), '저장됨');
+    assert.equal(await page.locator('#curseforge-key').inputValue(), '', '저장한 키는 입력칸에 남기지 않는다');
+    assert.equal(await page.locator('#settings-dirty').isHidden(), true);
+    assert.equal(await page.locator('#settings-revert').isDisabled(), true, '바꾼 것이 없으면 되돌릴 것도 없다');
+    await setSlider('#setting-memory', '12');
+    await waitForText('#setting-memory-value', '12 GB');
+    await page.locator('#settings-dirty').waitFor();
+    const fakeJava = path.join(root, 'e2e-java', 'bin', 'java');
+    const otherGameDir = path.join(root, 'e2e-other-game-dir');
+    await answerDialogs({ open: fakeJava });
+    await page.locator('#setting-choose-java').click();
+    await waitForText('#setting-java-path', fakeJava);
+    await answerDialogs({ open: otherGameDir });
+    await page.locator('#setting-choose-game-dir').click();
+    await waitForText('#setting-game-dir', otherGameDir);
+    assert.deepEqual(
+      (await takeDialogCalls()).map((call) => call.title),
+      ['Java 실행 파일 선택 (javaw.exe 또는 java)', '게임 폴더 선택 (모드와 설정이 저장될 곳)'],
+    );
+    await page.waitForTimeout(300);
+    saved = readJson(settingsFile);
+    assert.equal(saved.memoryGb, 8, '저장하기 전에는 메모리가 그대로다');
+    assert.notEqual(saved.javaPath, fakeJava, '고른 Java 는 저장하기 전에는 settings.json 에 없다');
+    assert.notEqual(saved.gameDir, otherGameDir, '고른 게임 폴더는 저장하기 전에는 settings.json 에 없다');
+    await shot('settings-chosen-paths');
+    await page.locator('#settings-revert').click();
+    await waitForText('#setting-memory-value', '8 GB');
+    assert.notEqual(await text('#setting-java-path'), fakeJava);
+    assert.notEqual(await text('#setting-game-dir'), otherGameDir);
+    assert.equal(await page.locator('#settings-dirty').isHidden(), true);
+    await answerDialogs({ open: null });
 
     // 자동 업데이트 설명: 받아 둔 새 버전을 스스로 다시 시작해서 설치한다고 알려 준다
     assert.equal(
-      await text('#view-settings .setting-text:has(#update-status) > .muted:not(#update-status)'),
+      await text('#page-settings .setting-text:has(#update-status) > .muted:not(#update-status)'),
       '런처를 켤 때 새 버전을 확인해서 내려받고, 하던 일이 없으면 스스로 다시 시작해 설치합니다.',
     );
 
@@ -890,34 +1109,62 @@ async function main() {
     assert.match(await text('#update-status'), /설치 파일로 설치한 Windows 런처에서만 자동 업데이트를 지원합니다/);
     assert.equal(await page.locator('#update-box').isHidden(), true);
     assert.equal(await page.locator('#setting-auto-update').isChecked(), true);
+    assert.equal(await page.locator('#setting-mod-update-check').isChecked(), true, '모드 업데이트 확인은 기본으로 켜져 있다');
     await page.locator('#setting-check-update').click();
-    await page.locator('#setting-auto-update').uncheck();
-    await page.waitForFunction(() => !document.querySelector('#setting-auto-update').checked);
-    await page.waitForTimeout(300);
-    assert.equal(readJson(settingsFile).autoUpdate, false);
-    await page.locator('#setting-auto-update').check();
-    await page.waitForTimeout(300);
-    assert.equal(readJson(settingsFile).autoUpdate, true);
 
-    // 모드 업데이트 확인: 기본으로 켜져 있고, 끄면 저장된다
-    assert.equal(await page.locator('#setting-mod-update-check').isChecked(), true);
+    // X 로 닫으면 저장된다
+    await page.locator('#setting-auto-update').uncheck();
     await page.locator('#setting-mod-update-check').uncheck();
     await page.waitForTimeout(300);
-    assert.equal(readJson(settingsFile).modUpdateCheck, false);
-    await page.locator('#setting-mod-update-check').check();
-    await page.waitForTimeout(300);
-    assert.equal(readJson(settingsFile).modUpdateCheck, true);
+    assert.equal(readJson(settingsFile).autoUpdate, true, '닫기 전에는 저장하지 않는다');
+    await settingsPage.locator('.page-close').click();
+    await settingsPage.waitFor({ state: 'hidden' });
+    saved = readJson(settingsFile);
+    assert.equal(saved.autoUpdate, false);
+    assert.equal(saved.modUpdateCheck, false);
 
-    await page.locator('#curseforge-key').fill('e2e-dummy-key');
-    await page.locator('#curseforge-form button[type="submit"]').click();
-    await waitForText('#curseforge-key-state', '저장됨');
-    assert.equal(await page.locator('#curseforge-key').inputValue(), '', '저장한 키는 입력칸에 남기지 않는다');
+    // Esc 로 닫아도 저장된다
+    await openPage('settings');
+    assert.equal(await page.locator('#setting-auto-update').isChecked(), false);
+    await page.locator('#setting-auto-update').check();
+    await page.locator('#setting-mod-update-check').check();
+    await page.keyboard.press('Escape');
+    await settingsPage.waitFor({ state: 'hidden' });
+    saved = readJson(settingsFile);
+    assert.equal(saved.autoUpdate, true);
+    assert.equal(saved.modUpdateCheck, true);
+
+    // 저장하지 못하면 페이지를 닫지 않고 알린다. settings.json 자리에 폴더를 두어 메인 프로세스가 파일을 쓰지 못하게 한다.
+    await openPage('settings');
+    await setSlider('#setting-memory', '6');
+    const settingsBackup = fs.readFileSync(settingsFile);
+    fs.rmSync(settingsFile);
+    fs.mkdirSync(settingsFile);
+    await settingsPage.locator('.page-close').click();
+    await waitForText('.toast.error', '설정을 저장하지 못했습니다');
+    assert.equal(await settingsPage.isVisible(), true, '저장하지 못하면 페이지가 그대로 있다');
+    await nav('mods');
+    await page.waitForTimeout(500);
+    assert.equal(await settingsPage.isVisible(), true, '사이드바 항목을 눌러도 저장하지 못하면 페이지가 그대로 있다');
+    assert.equal(await page.locator('#view-mods.active').count(), 0, '저장하지 못하면 다른 화면으로 넘어가지 않는다');
+    await shot('settings-save-failed');
+    fs.rmSync(settingsFile, { recursive: true });
+    fs.writeFileSync(settingsFile, settingsBackup);
     await toastGone();
-    await shot('settings');
-    await page.locator('#view-settings').evaluate((view) => view.parentElement.scrollTo(0, view.scrollHeight));
-    await shot('settings-bottom');
+    await toastGone();
+    // 메인 프로세스는 저장하지 못한 값을 들고 있을 수 있다. 되돌린 뒤 저장하면 화면의 값(저장값) 전체를 다시 보내 맞춘다.
+    await page.locator('#settings-revert').click();
+    await waitForText('#setting-memory-value', '8 GB');
+    await page.locator('#settings-save').click();
+    await settingsPage.waitFor({ state: 'hidden' });
+    assert.equal(readJson(settingsFile).memoryGb, 8);
+    assert.equal(await page.locator('#view-browse.active').count(), 1, '저장하지 못해 막혔던 이동은 나중에 저절로 일어나지 않는다');
 
     // ── 설정: Cafeteria 설정 공유 ──
+    await openPage('settings');
+    await page.locator('.settings-toc [data-section="settings-share"]').click();
+    await sectionInView('settings-share');
+    await shot('settings-share-section');
     // 게임을 한 번도 켜지 않아 내보낼 설정이 없으면, 저장할 곳을 묻기 전에 알려 준다
     const sharedSettingsFile = path.join(shareDir, 'e2e.cafeteria-settings');
     assert.equal(fs.existsSync(clientSettingsFile), false);
@@ -966,8 +1213,16 @@ async function main() {
     await answerDialogs({ message: null });
     await toastGone();
 
-    // 키가 생기면 CurseForge 에 실제로 요청한다. (가짜 키라서 서버가 거부하거나, 접속이 막힌 환경이면 연결 오류가 나온다.)
+    // 사이드바 항목을 눌러 나가도 저장되고 페이지가 닫힌다.
+    await page.locator('#setting-mod-update-check').uncheck();
+    await page.waitForTimeout(300);
+    assert.equal(readJson(settingsFile).modUpdateCheck, true, '나가기 전에는 저장하지 않는다');
     await nav('browse');
+    await settingsPage.waitFor({ state: 'hidden' });
+    await page.locator('#view-browse.active').waitFor();
+    assert.equal(readJson(settingsFile).modUpdateCheck, false);
+
+    // 키가 생기면 CurseForge 에 실제로 요청한다. (가짜 키라서 서버가 거부하거나, 접속이 막힌 환경이면 연결 오류가 나온다.)
     await page.locator('.segment[data-source="curseforge"]').click();
     await page.locator('#browse-results .empty', { hasText: /API 키가 올바르지 않거나|서버에 연결하지 못했습니다|서버가 요청을 거부/ }).waitFor({ timeout: 60_000 });
     console.log(`  CurseForge(가짜 키) 응답: ${(await text('#browse-results .empty')).replace(/\s+/g, ' ')}`);
@@ -983,8 +1238,133 @@ async function main() {
     assert.deepEqual(updated.resolution, { width: 1920, height: 1080 });
     assert.equal(updated.created, profile.created);
 
-    // ── 관리: 설치 복구, 프로필 제거, 설정 초기화 ──
-    await nav('settings');
+    // ── 스킨: 로그인 전. 등록·미리보기·지우기는 되고, 사용·적용은 막혀 있다 ──
+    await nav('skins');
+    await page.locator('#view-skins.active').waitFor();
+    await page.locator('#skins-login-notice').waitFor();
+    assert.equal(await page.locator('#skins-login').isVisible(), true, '로그인 버튼이 있다');
+    assert.equal(await page.locator('#skins-capes-field').isHidden(), true, '로그인하기 전에는 망토 목록이 없다');
+    assert.equal(await page.locator('#skins-apply').isDisabled(), true);
+    assert.equal(await page.locator('#skins-library .skin-card').count(), 0);
+    await page.locator('#skins-library .skin-add-card').waitFor();
+    await shot('skins-empty');
+
+    // 테스트가 만든 64×64 PNG: 팔 바깥쪽 두 줄(오른팔 x 54~55, 왼팔 x 46~47)이 투명하면 슬림으로 짐작한다.
+    const slimPng = path.join(root, 'e2e-slim.png');
+    fs.writeFileSync(
+      slimPng,
+      encodePng(64, 64, (x, y) => {
+        const armGap = (x >= 54 && x <= 55 && y >= 20 && y <= 31) || (x >= 46 && x <= 47 && y >= 52 && y <= 63);
+        return armGap ? [0, 0, 0, 0] : [40 + x * 3, 60 + y * 2, 150, 255];
+      }),
+    );
+    // 64×32 옛 형식 스킨은 짐작하지 않고 클래식으로 둔다.
+    const legacyPng = path.join(root, 'e2e-legacy.png');
+    fs.writeFileSync(legacyPng, encodePng(64, 32, (x, y) => [200, 100 + y * 3, x * 4, 255]));
+    const skinAddDialog = page.locator('#skin-add-dialog');
+    const skinCards = page.locator('#skins-library .skin-card');
+    const skinCard = (name) => skinCards.filter({ has: page.locator('.skin-card-name', { hasText: name }) });
+
+    await answerDialogs({ open: slimPng });
+    await page.locator('#skins-library .skin-add-card').click();
+    await skinAddDialog.waitFor();
+    assert.deepEqual(await takeDialogCalls(), [{ kind: 'open', title: '스킨 파일 선택 (64x64 또는 64x32 PNG)', filters: ['PNG 이미지 (*.png)'] }]);
+    assert.equal(await page.locator('#skin-add-name').inputValue(), 'e2e-slim');
+    assert.equal(await page.locator('#skin-add-variant .segment.active').getAttribute('data-variant'), 'slim', '팔 바깥이 투명하면 슬림으로 짐작한다');
+    await page.locator('#skin-add-preview .skin-viewer[data-ready="true"]').waitFor();
+    await shot('skins-add-dialog');
+    await page.locator('#skin-add-confirm').click();
+    await skinAddDialog.waitFor({ state: 'hidden' });
+    await skinCard('e2e-slim').waitFor();
+
+    await answerDialogs({ open: legacyPng });
+    await page.locator('#skins-library .skin-add-card').click();
+    await skinAddDialog.waitFor();
+    await takeDialogCalls();
+    assert.equal(await page.locator('#skin-add-name').inputValue(), 'e2e-legacy');
+    assert.equal(await page.locator('#skin-add-variant .segment.active').getAttribute('data-variant'), 'classic');
+    await page.locator('#skin-add-name').fill('옛날 스킨');
+    await page.locator('#skin-add-confirm').click();
+    await skinAddDialog.waitFor({ state: 'hidden' });
+    await answerDialogs({ open: null });
+    await page.waitForFunction(() => document.querySelectorAll('#skins-library .skin-card').length === 2);
+    assert.deepEqual(await page.locator('#skins-library .skin-card-name').allInnerTexts(), ['옛날 스킨', 'e2e-slim'], '최근에 등록한 스킨이 앞에 온다');
+    const skinLibraryFile = path.join(userDataDir, 'skins', 'library.json');
+    assert.equal(readJson(skinLibraryFile).entries.length, 2);
+    assert.equal(await page.locator('#skins-library .skin-use').count(), 2);
+    assert.equal(await page.locator('#skins-library .skin-use:not([disabled])').count(), 0, '로그인하기 전에는 사용을 누를 수 없다');
+    await page.waitForFunction(() => document.querySelectorAll('#skins-library .skin-card .skin-viewer[data-ready="true"]').length === 2);
+
+    // 카드를 누르면 오른쪽 큰 미리보기에 나온다. 팔 폭은 클래식이면 몸 폭의 1/2(4px), 슬림이면 3/8(3px).
+    const skinPreview = page.locator('#skins-preview .skin-viewer');
+    const armRatio = () =>
+      skinPreview.evaluate((viewer) => {
+        const front = (part) => viewer.querySelector(`[data-part="${part}"] > .skin-face[data-layer="inner"][data-face="front"]`);
+        return front('right-arm').offsetWidth / front('body').offsetWidth;
+      });
+    await skinCard('e2e-slim').locator('.skin-card-main').click();
+    await waitForText('#skins-preview-name', 'e2e-slim');
+    await page.locator('#skins-preview .skin-viewer[data-ready="true"][data-format="64x64"][data-variant="slim"]').waitFor();
+    assert.equal(await armRatio(), 3 / 8);
+    await skinCard('옛날 스킨').locator('.skin-card-main').click();
+    await waitForText('#skins-preview-name', '옛날 스킨');
+    await page.locator('#skins-preview .skin-viewer[data-ready="true"][data-format="64x32"][data-variant="classic"]').waitFor();
+    assert.equal(await armRatio(), 1 / 2);
+    await page.locator('#skins-variant [data-variant="slim"]').click();
+    await page.locator('#skins-preview .skin-viewer[data-variant="slim"]').waitFor();
+    assert.equal(await armRatio(), 3 / 8, '슬림으로 바꾸면 팔 폭이 3px 이 된다');
+    assert.equal(await page.locator('#skins-apply').isDisabled(), true, '로그인하기 전에는 적용할 수 없다');
+    await shot('skins-preview');
+
+    // 끌면 돈다: 미리보기 밖으로 나가도 이어지고, 어디서 놓든 멈춘다. 위아래는 90° 에서 멈추고, 두 번 누르면 처음 각도로 돌아온다.
+    const modelTransform = () => page.locator('#skins-preview .skin-viewer-model').evaluate((model) => model.style.transform);
+    const startTransform = await modelTransform();
+    const previewBox = await skinPreview.boundingBox();
+    const middleX = previewBox.x + previewBox.width / 2;
+    await page.mouse.move(middleX, previewBox.y + previewBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(previewBox.x - 40, previewBox.y + previewBox.height / 2 - 30, { steps: 6 });
+    const draggedTransform = await modelTransform();
+    assert.notEqual(draggedTransform, startTransform, '끌면 모델이 돈다');
+    await page.mouse.up();
+    await page.mouse.move(middleX, previewBox.y + 20, { steps: 3 });
+    assert.equal(await modelTransform(), draggedTransform, '놓은 뒤에는 돌지 않는다');
+    await page.mouse.move(middleX, previewBox.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(middleX, (await page.evaluate(() => window.innerHeight)) - 5, { steps: 8 });
+    assert.match(await modelTransform(), /^rotateX\(-90deg\) /, '위아래는 90° 에서 멈춘다');
+    await page.mouse.up();
+    await skinPreview.dblclick();
+    assert.equal(await modelTransform(), startTransform, '두 번 누르면 처음 각도로 돌아온다');
+
+    // 지우기: 묻고, 취소하면 그대로, 확인하면 카드가 사라진다.
+    dismissNextDialog = true;
+    await skinCard('e2e-slim').locator('.skin-delete').click();
+    await page.waitForTimeout(300);
+    assert.equal(await skinCards.count(), 2, '취소하면 지우지 않는다');
+    await skinCard('e2e-slim').locator('.skin-delete').click();
+    await skinCard('e2e-slim').waitFor({ state: 'detached' });
+    assert.deepEqual(await page.locator('#skins-library .skin-card-name').allInnerTexts(), ['옛날 스킨']);
+    assert.equal(readJson(skinLibraryFile).entries.length, 1);
+
+    // 가장 작은 창(920×600)에서도 가로로 넘치지 않고 미리보기 칸이 창 안에 있다.
+    await resizeWindow(920, 600);
+    const skinsLayout = await page.evaluate(() => {
+      const content = document.querySelector('.content');
+      return {
+        overflow: content.scrollWidth - content.clientWidth,
+        panelRight: document.querySelector('.skins-panel').getBoundingClientRect().right,
+        applyRight: document.querySelector('#skins-apply').getBoundingClientRect().right,
+        width: window.innerWidth,
+      };
+    });
+    assert.ok(skinsLayout.overflow <= 0, '스킨 화면이 가로로 넘치면 안 된다');
+    assert.ok(skinsLayout.panelRight <= skinsLayout.width && skinsLayout.applyRight <= skinsLayout.width, '미리보기 칸이 창 안에 있어야 한다');
+    await shot('skins-minimum-window');
+    await resizeWindow(...fullSize);
+
+    // ── 관리: 설치 복구, 프로필 제거, 기본값 ──
+    await openPage('settings');
     const versionJson = path.join(minecraftDir, 'versions', 'fabric-loader-0.20.1-1.21.4', 'fabric-loader-0.20.1-1.21.4.json');
     fs.writeFileSync(versionJson, '손상된 파일');
     await page.locator('#setting-repair').click();
@@ -998,12 +1378,28 @@ async function main() {
     assert.ok(fs.existsSync(path.join(modsDir, bundledMod)), '게임 폴더는 남아 있어야 한다');
     await toastGone();
 
-    await page.locator('#setting-reset').click();
-    await waitForText('.toast.success', '설정을 기본값으로 되돌렸습니다.');
+    // 가장 작은 창에서도 아래 저장 줄이 창 안에 보인다.
+    await resizeWindow(920, 600);
+    const saveBox = await page.locator('#settings-save').boundingBox();
+    assert.ok(saveBox.x + saveBox.width <= 920 && saveBox.y + saveBox.height <= 600, '가장 작은 창에서도 저장 버튼이 창 안에 있어야 한다');
+    await shot('settings-minimum-window');
+    await resizeWindow(...fullSize);
+
+    // 기본값: 화면만 기본값으로 바뀌고(게임 폴더와 CurseForge 키는 그대로), X 로 닫으면 저장된다.
+    await page.locator('#settings-defaults').click();
     await waitForText('#setting-memory-value', '4 GB');
+    assert.equal(await page.locator('#setting-jvm-args').inputValue(), '');
+    assert.equal(await page.locator('#setting-resolution-enabled').isChecked(), false);
+    assert.equal(await page.locator('#setting-mod-update-check').isChecked(), true);
+    await page.waitForTimeout(300);
+    assert.equal(readJson(settingsFile).memoryGb, 8, '기본값을 눌러도 저장하기 전에는 그대로다');
+    await settingsPage.locator('.page-close').click();
+    await settingsPage.waitFor({ state: 'hidden' });
     saved = readJson(settingsFile);
     assert.equal(saved.memoryGb, 4);
     assert.equal(saved.jvmArgs, '');
+    assert.equal(saved.resolutionEnabled, false);
+    assert.equal(saved.modUpdateCheck, true);
     assert.ok(saved.curseforgeKey, 'CurseForge 키는 유지된다');
 
     await nav('home');

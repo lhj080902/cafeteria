@@ -12,6 +12,7 @@
   --success: #7fca7a;
   --radius: 10px;
   --titlebar-height: 38px;
+  --sidebar-width: 190px;
 }
 
 * {
@@ -40,10 +41,6 @@ h1 {
   margin: 0;
   font-size: 22px;
   line-height: 1.3;
-}
-
-h2.first {
-  margin-top: 0;
 }
 
 h2 {
@@ -129,6 +126,7 @@ input {
 /* ── 전체 배치 ───────────────────────────────── */
 
 .layout {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -139,7 +137,7 @@ input {
   flex: none;
   flex-direction: column;
   gap: 4px;
-  width: 190px;
+  width: var(--sidebar-width);
   padding: 14px 10px;
   border-right: 1px solid var(--border);
   background: var(--bg-raised);
@@ -167,6 +165,9 @@ input {
 }
 
 .sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   margin-top: auto;
   padding: 0 6px;
   font-size: 12px;
@@ -352,38 +353,48 @@ input:focus-visible {
   margin-left: auto;
 }
 
-.feature-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+/* 홈은 본문 높이를 다 쓴다. 남는 자리는 패치노트 카드가 차지하고, 넘치는 내용은 카드 안에서 스크롤한다. */
+#view-home.active {
+  height: 100%;
 }
 
-.feature {
+.home-patchnote {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
+  min-height: 160px;
+  margin-top: 22px;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-raised);
 }
 
-.feature span {
-  flex: 1;
-  color: var(--text-muted);
-  font-size: 13px;
+.home-patchnote-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--border);
 }
 
-kbd {
-  align-self: flex-start;
-  margin-top: 4px;
-  padding: 1px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--accent);
-  font-family: inherit;
+.home-patchnote-head h2 {
+  margin: 0;
+}
+
+.home-patchnote-head .button {
+  padding: 5px 12px;
   font-size: 12px;
+}
+
+.home-patchnote-body {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+  user-select: text;
 }
 
 .play-bar {
@@ -392,24 +403,6 @@ kbd {
   gap: 20px;
   margin-top: auto;
   padding-top: 22px;
-}
-
-/* 계정 줄은 플레이 줄 바로 위에 붙어서 같은 묶음으로 보인다 (바로 실행일 때만 보임). */
-.account-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: auto;
-  padding-top: 22px;
-}
-
-.account-row .button {
-  margin-left: auto;
-}
-
-.account-row:not([hidden]) + .play-bar {
-  margin-top: 0;
-  padding-top: 12px;
 }
 
 .play-status {
@@ -743,8 +736,7 @@ input::placeholder {
   gap: 10px;
 }
 
-.setting.last,
-.setting:has(+ h2) {
+.settings-section .setting:last-child {
   border-bottom: 0;
 }
 
@@ -900,7 +892,6 @@ input[type="range"] {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-bottom: 12px;
   padding: 10px;
   border: 1px solid rgba(242, 166, 90, 0.45);
   border-radius: var(--radius);
@@ -1211,4 +1202,797 @@ input[type="range"] {
 
 .shot-delete:hover {
   background: #c0392b;
+}
+
+/* ── 사이드바 아래: 계정, 버전, 알약 ─────────── */
+
+/* 계정 줄 (바로 실행일 때만 보임) */
+.account-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.account-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.account-info strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-row .button {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+/* 스크린샷·패치노트·설정을 여는 세 칸짜리 알약. 테두리 하나 안에 칸을 1px 세로선으로 나눈다. */
+.footer-pill {
+  display: flex;
+  flex: none;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+}
+
+.pill-button {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.pill-button + .pill-button {
+  border-left: 1px solid var(--border);
+}
+
+.pill-button:first-child {
+  border-radius: 999px 0 0 999px;
+}
+
+.pill-button:last-child {
+  border-radius: 0 999px 999px 0;
+}
+
+.pill-button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.pill-button[aria-pressed="true"] {
+  background: rgba(242, 166, 90, 0.14);
+  color: var(--accent);
+}
+
+.pill-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pill-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 이름표: 마우스를 올리는 즉시 보인다 (지연·전환 없음). */
+.pill-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 20;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-hover);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.pill-button:hover .pill-tooltip,
+.pill-button:focus-visible .pill-tooltip {
+  visibility: visible;
+}
+
+/* ── 페이지 (스크린샷·패치노트·설정) ─────────── */
+
+/* 본문 자리(사이드바 오른쪽)를 덮는다. 열린 페이지는 하나뿐이다. */
+.page {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: var(--sidebar-width);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: page-in 0.16s ease-out;
+}
+
+.page:focus {
+  outline: none;
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page {
+    animation: none;
+  }
+}
+
+.page-header {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 22px 22px 16px 30px;
+  border-bottom: 1px solid var(--border);
+}
+
+.page-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.page-close {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--text-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.page-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.page-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.page-body {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 30px 26px;
+  overflow-y: auto;
+}
+
+/* 페이지가 열려 있는 동안 알림이 아래 저장 줄을 가리지 않게 올린다. */
+body:has(#page-settings:not([hidden])) .toasts {
+  bottom: 76px;
+}
+
+/* ── 패치노트 ────────────────────────────────── */
+
+.patchnotes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  user-select: text;
+}
+
+.patchnotes-list .patchnote {
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.patchnote-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.patchnote-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+.patchnotes-list .patchnote-title {
+  font-size: 21px;
+}
+
+.patchnote-date {
+  font-size: 12px;
+}
+
+.patchnote-section h4 {
+  margin: 14px 0 4px;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.patchnote-section ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.patchnote-section li {
+  margin: 3px 0;
+  color: var(--text-muted);
+  word-break: keep-all;
+}
+
+.patchnote-section li strong {
+  color: var(--text);
+}
+
+.patchnote-section li::marker {
+  color: var(--border);
+}
+
+/* ── 설정 페이지 ─────────────────────────────── */
+
+.settings-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.settings-toc {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 150px;
+  padding: 16px 10px 16px 18px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.toc-item {
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toc-item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.toc-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.settings-scroll {
+  flex: 1;
+  min-width: 0;
+  padding: 0 30px 24px;
+  overflow-y: auto;
+}
+
+.settings-section h2 {
+  margin: 22px 0 2px;
+}
+
+.settings-import-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.settings-section .notice {
+  margin: 0 0 12px;
+}
+
+.settings-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 22px 11px 30px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+.settings-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-dirty {
+  margin-right: 6px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ── 스킨 ────────────────────────────────────── */
+
+/* 스킨 화면은 창 높이에 맞춘다: 왼쪽 목록만 스크롤하고, 오른쪽 칸은 큰 미리보기를 줄여서 적용 버튼까지 창 안에 둔다. */
+#view-skins.active {
+  height: 100%;
+}
+
+.skins-layout {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-start;
+  gap: 20px;
+  min-height: 0;
+}
+
+/* 한국어 안내문이 낱말 가운데에서 줄을 바꾸지 않게 한다. */
+.skins-layout,
+.skin-add-body {
+  word-break: keep-all;
+}
+
+/* 안쪽 여백은 카드의 키보드 초점 테두리가 스크롤 칸에 잘리지 않게 둔 것이다. */
+.skins-library-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  align-self: stretch;
+  min-width: 0;
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.skins-login-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 0;
+}
+
+.skins-login-notice span {
+  flex: 1;
+  min-width: 0;
+}
+
+.skins-error {
+  margin-top: 0;
+}
+
+.skins-library {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 10px;
+}
+
+.skins-library > .empty {
+  grid-column: 1 / -1;
+  padding: 24px 16px;
+}
+
+.skin-card,
+.skin-add-card {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.skin-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.skin-card.selected {
+  border-color: var(--accent);
+}
+
+.skin-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 8px 4px;
+  border: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.skin-card-main:hover {
+  background: var(--bg-hover);
+}
+
+.skin-card-main:disabled {
+  cursor: default;
+}
+
+.skin-card-main:disabled:hover {
+  background: transparent;
+}
+
+.skin-card-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* 작은 미리보기는 화면에 보일 때만 그린다 (스킨이 60개까지 있을 수 있다). */
+.skin-card-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 150px;
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 150px;
+}
+
+.skin-card-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.skin-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skin-card-name-row .chip {
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.skin-card-actions {
+  display: flex;
+  gap: 6px;
+  padding: 4px 8px 8px;
+}
+
+.skin-card-actions .button {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  font-size: 12px;
+}
+
+.skin-add-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 228px;
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skin-add-card:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+.skin-add-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skin-add-plus {
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.skins-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  width: 300px;
+  max-height: 100%;
+  padding: 14px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.skins-preview-name {
+  min-height: 21px;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 큰 미리보기: 아래쪽에서 따뜻한 빛이 받쳐 주는 진열장. 창이 낮으면 줄어들고, 모델은 SkinViewer 가 상자에 맞춰 줄인다. */
+.skins-stage {
+  position: relative;
+  flex: 0 1 290px;
+  min-height: 150px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: radial-gradient(ellipse 70% 45% at 50% 88%, rgba(242, 166, 90, 0.16), transparent 70%), var(--bg);
+}
+
+.skins-preview {
+  position: absolute;
+  inset: 0;
+}
+
+.skins-preview-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+  white-space: pre-line;
+  pointer-events: none;
+}
+
+.skins-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.skins-field.column {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.skins-field-label {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.skins-field .segment {
+  padding: 5px 14px;
+}
+
+.skins-field .segment:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.skins-capes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.skin-cape {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.skin-cape:hover {
+  color: var(--text);
+}
+
+.skin-cape.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.skin-cape:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skin-cape-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 망토 그림의 바깥면(가로 10 × 세로 16, 그림의 (1,1)부터). 망토 그림은 64×32 다. */
+.skin-cape-swatch {
+  width: 30px;
+  height: 48px;
+  border-radius: 3px;
+  background-color: var(--bg-raised);
+  background-position: 1.852% 6.25%;
+  background-repeat: no-repeat;
+  background-size: 640% 200%;
+  image-rendering: pixelated;
+}
+
+.skin-cape-swatch.none {
+  border: 1px dashed var(--border);
+  background: transparent;
+}
+
+.skins-apply {
+  width: 100%;
+}
+
+/* 새 스킨 추가 창 */
+.skin-add-body {
+  display: flex;
+  gap: 16px;
+}
+
+.skin-add-preview {
+  flex: none;
+  width: 150px;
+  height: 200px;
+  border-radius: 8px;
+  background: radial-gradient(ellipse 70% 45% at 50% 88%, rgba(242, 166, 90, 0.16), transparent 70%), var(--bg);
+}
+
+.skin-add-fields {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.skin-add-fields .segmented {
+  align-self: flex-start;
+}
+
+.skin-add-hint {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* ── 스킨 3D 미리보기 (skin-viewer.js) ────────── */
+
+.skin-viewer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.skin-viewer.interactive {
+  cursor: grab;
+}
+
+.skin-viewer.interactive.dragging {
+  cursor: grabbing;
+}
+
+.skin-viewer-model,
+.skin-part {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+}
+
+.skin-viewer-model {
+  top: 50%;
+  left: 50%;
+}
+
+.skin-face,
+.skin-face-flip {
+  position: absolute;
+  background-image: var(--skin-texture);
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+.skin-face {
+  backface-visibility: hidden;
+}
+
+.skin-face.cape,
+.skin-face.cape > .skin-face-flip {
+  background-image: var(--cape-texture);
+}
+
+/* 뒤집는 면은 안쪽 칸이 그림을 그린다 */
+.skin-face.flipped {
+  background-image: none;
+}
+
+.skin-face-flip {
+  inset: 0;
+}
+
+/* 큰 미리보기에만 면마다 밝기를 조금 달리해서 입체감을 준다 (빛은 앞 위쪽). */
+.skin-viewer.interactive .skin-face[data-face="top"] {
+  filter: brightness(1.08);
+}
+
+.skin-viewer.interactive .skin-face[data-face="left"],
+.skin-viewer.interactive .skin-face[data-face="right"] {
+  filter: brightness(0.84);
+}
+
+.skin-viewer.interactive .skin-face[data-face="back"] {
+  filter: brightness(0.92);
+}
+
+.skin-viewer.interactive .skin-face[data-face="bottom"] {
+  filter: brightness(0.7);
 }
