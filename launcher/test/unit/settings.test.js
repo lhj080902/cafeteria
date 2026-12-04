@@ -159,3 +159,41 @@ test('실행 방식은 direct 가 기본이고 direct, official 만 받는다', 
   assert.equal((await store.update({ launchMode: 'offline' })).launchMode, 'official');
   assert.equal(store.defaultsView().launchMode, 'direct');
 });
+
+test('쓰기에 실패하면 메모리의 설정도 바뀌지 않는다', async (t) => {
+  const file = path.join(tempDir(t), 'settings.json');
+  const store = await new SettingsStore(file, fakeVault).load();
+  await store.update({ memoryGb: 8 });
+  const before = store.publicView();
+  // 설정 파일 자리에 폴더를 만들어 이름 바꾸기를 실패시킨다.
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+
+  await assert.rejects(store.update({ memoryGb: 12, closeOnLaunch: true }));
+  await assert.rejects(store.setCurseforgeKey('secret'));
+  assert.deepEqual(store.publicView(), before);
+  assert.equal(store.get('memoryGb'), 8);
+  assert.equal(store.curseforgeKey(), '');
+});
+
+test('겹쳐 부른 update 와 setCurseforgeKey 가 서로의 변경을 덮어쓰지 않는다', async (t) => {
+  const file = path.join(tempDir(t), 'settings.json');
+  const store = await new SettingsStore(file, fakeVault).load();
+  await Promise.all([store.update({ memoryGb: 6 }), store.setCurseforgeKey('k')]);
+  assert.equal(store.get('memoryGb'), 6);
+  assert.equal(store.curseforgeKey(), 'k');
+  const reloaded = await new SettingsStore(file, fakeVault).load();
+  assert.equal(reloaded.get('memoryGb'), 6);
+  assert.equal(reloaded.curseforgeKey(), 'k');
+});
+
+test('실패한 저장이 뒤의 저장을 막지 않는다', async (t) => {
+  const file = path.join(tempDir(t), 'settings.json');
+  const store = await new SettingsStore(file).load();
+  fs.mkdirSync(file);
+  const failing = store.update({ memoryGb: 9 });
+  await assert.rejects(failing);
+  fs.rmdirSync(file);
+  await store.update({ memoryGb: 5 });
+  assert.equal(store.get('memoryGb'), 5);
+});

@@ -47,6 +47,8 @@ class SettingsStore {
     this.file = file;
     this.vault = vault;
     this.values = { ...DEFAULTS };
+    /** 바꾸는 작업을 한 줄로 세운다. 겹쳐 불러도 서로의 변경을 덮어쓰지 않는다. */
+    this.queue = Promise.resolve();
   }
 
   async load() {
@@ -71,8 +73,9 @@ class SettingsStore {
   }
 
   async update(partial) {
-    Object.assign(this.values, sanitize(partial));
-    await this.save();
+    // 쓰기에 실패하면 메모리 값도 바뀌지 않도록, 다음 값을 파일에 쓴 뒤에 반영한다.
+    const changes = sanitize(partial);
+    await this.commit(() => ({ ...this.values, ...changes }));
     return this.publicView();
   }
 
@@ -96,15 +99,17 @@ class SettingsStore {
   async setCurseforgeKey(key) {
     const trimmed = typeof key === 'string' ? key.trim() : '';
 
+    let stored;
+
     if (!trimmed) {
-      this.values.curseforgeKey = null;
+      stored = null;
     } else if (this.vault && this.vault.isAvailable()) {
-      this.values.curseforgeKey = { encrypted: this.vault.encrypt(trimmed).toString('base64') };
+      stored = { encrypted: this.vault.encrypt(trimmed).toString('base64') };
     } else {
-      this.values.curseforgeKey = { plain: trimmed };
+      stored = { plain: trimmed };
     }
 
-    await this.save();
+    await this.commit(() => ({ ...this.values, curseforgeKey: stored }));
     return this.publicView();
   }
 
@@ -132,8 +137,17 @@ class SettingsStore {
     return '';
   }
 
-  async save() {
-    await writeFileAtomic(this.file, JSON.stringify(this.values, null, 2));
+  /** 다음 값을 파일에 쓰고, 성공한 뒤에만 this.values 로 삼는다. */
+  commit(build) {
+    const result = this.queue.then(async () => {
+      // 앞 작업이 끝난 뒤의 최신 값으로 다음 값을 만든다.
+      const next = build();
+      await writeFileAtomic(this.file, JSON.stringify(next, null, 2));
+      this.values = next;
+    });
+    // 실패한 작업이 뒤의 작업을 막지 않게 한다.
+    this.queue = result.catch(() => {});
+    return result;
   }
 }
 
