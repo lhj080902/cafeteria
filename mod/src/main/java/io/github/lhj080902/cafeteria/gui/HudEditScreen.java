@@ -35,9 +35,9 @@ import java.util.Set;
  *       그 위에서 끌면 빈 곳처럼 박스 선택이 된다.</li>
  *   <li>채팅 검색칸: 채팅 검색이 켜져 있으면 채팅을 열었을 때의 자리에 나와서 다른 요소처럼 옮긴다. 크기는 바꿀 수 없고(손잡이·휠 없음),
  *       Delete 로 끄지 않으며, 우클릭하면 채팅 검색 설정을 연다.</li>
- *   <li>[설정]·[완료] 버튼과 겹친 요소는 버튼 아래에 깔리고, 겹친 자리는 버튼이 먼저 눌린다 (요소는 버튼 밖으로 나온 곳을 잡는다).
- *       버튼 자리 안에 다 들어간 요소만 버튼 위에 그리고 먼저 잡는다 (버튼에 가려 다시 옮길 수 없게 되지 않도록).
- *       채팅 검색칸은 GUI 높이 300 안팎에서 기본 자리가 버튼 줄에 걸린다.</li>
+ *   <li>[설정]·[완료] 버튼과 겹친 요소: 버튼 밖으로 잡을 곳(가로·세로 GRAB_SIZE 이상)이 남으면 버튼 아래에 깔리고, 겹친 자리는 버튼이 먼저 눌린다
+ *       (채팅 검색칸은 GUI 높이 300 안팎에서 기본 자리가 버튼 줄에 걸린다). 잡을 곳이 남지 않으면 버튼 위에 그리고 먼저 잡는다
+ *       (버튼에 가려 다시 옮길 수 없게 되지 않도록, 1.6.1).</li>
  * </ul>
  */
 public class HudEditScreen extends Screen {
@@ -57,6 +57,8 @@ public class HudEditScreen extends Screen {
 	private static final int[][] TOP_RIGHT_CORNER = {{1, -1}};
 	/** 크기를 바꿀 수 없는 요소(채팅 검색칸)에는 손잡이가 없다. */
 	private static final int[][] NO_CORNERS = {};
+	/** 버튼과 겹친 요소를 버튼 밖에서 잡을 수 있다고 보는, 버튼 밖으로 나온 곳의 가로·세로 최소 크기. */
+	private static final int GRAB_SIZE = 6;
 
 	private final Screen parent;
 	private Button settingsButton;
@@ -185,9 +187,9 @@ public class HudEditScreen extends Screen {
 		selection.removeIf(element -> !element.isEnabled());
 		List<HudElement> elements = enabledElements();
 
-		// 버튼과 겹친 요소는 버튼 아래에, 버튼 자리 안에 다 들어간 요소는 버튼 위에 그린다. 누를 때의 차례와 같다 (elementAt).
+		// 버튼 밖에 잡을 곳이 남는 요소는 버튼 아래에, 남지 않는 요소는 버튼 위에 그린다. 누를 때의 차례와 같다 (elementAt).
 		for (HudElement element : elements) {
-			if (!insideButtons(element)) {
+			if (!aboveButtons(element)) {
 				renderElement(graphics, element, mouseX, mouseY, busy);
 			}
 		}
@@ -196,7 +198,7 @@ public class HudEditScreen extends Screen {
 		doneButton.render(graphics, mouseX, mouseY, partialTick);
 
 		for (HudElement element : elements) {
-			if (insideButtons(element)) {
+			if (aboveButtons(element)) {
 				renderElement(graphics, element, mouseX, mouseY, busy);
 			}
 		}
@@ -343,14 +345,14 @@ public class HudEditScreen extends Screen {
 	}
 
 	/**
-	 * 그 자리를 누르면 잡히는 요소. 그려진 차례대로 위에서부터 찾는다: 버튼 자리 안에 다 들어간 요소, 버튼, 나머지 요소.
+	 * 그 자리를 누르면 잡히는 요소. 그려진 차례대로 위에서부터 찾는다: 버튼 위의 요소(aboveButtons), 버튼, 나머지 요소.
 	 * 버튼이 먼저 눌리는 자리면 null.
 	 */
 	private HudElement elementAt(double mouseX, double mouseY) {
 		List<HudElement> elements = enabledElements();
 
 		for (int i = elements.size() - 1; i >= 0; i--) {
-			if (insideButtons(elements.get(i)) && contains(elements.get(i), mouseX, mouseY)) {
+			if (aboveButtons(elements.get(i)) && contains(elements.get(i), mouseX, mouseY)) {
 				return elements.get(i);
 			}
 		}
@@ -375,23 +377,36 @@ public class HudEditScreen extends Screen {
 
 	/** 그 자리에서 이 요소를 잡을 수 있는지: 요소 안이고, 요소를 덮은 버튼 위가 아니다. 마우스를 올렸을 때의 흰 테두리와 손잡이도 이것으로 정한다. */
 	private boolean reachable(HudElement element, double mouseX, double mouseY) {
-		return contains(element, mouseX, mouseY) && (insideButtons(element) || !onButton(mouseX, mouseY));
+		return contains(element, mouseX, mouseY) && (aboveButtons(element) || !onButton(mouseX, mouseY));
 	}
 
 	/**
-	 * 요소가 보이는 버튼의 자리([설정]·[완료]를 감싸는 네모) 안에 다 들어갔는지. 그런 요소는 버튼 밖에서 잡을 수 없어서 버튼 위에 그리고 먼저 잡는다.
-	 * 버튼과 조금이라도 어긋난 요소는 버튼 아래에 깔리고 버튼 밖으로 나온 곳으로 잡는다.
+	 * 버튼 위에 그리고 버튼보다 먼저 잡는 요소인지: 보이는 버튼의 자리([설정]·[완료]를 감싸는 네모)와 겹치는데, 그 밖으로 잡을 곳
+	 * (가로·세로 GRAB_SIZE 이상)이 남지 않는다. 그런 요소가 버튼 아래에 깔리면 다시 옮길 수 없다.
+	 * 버튼 밖으로 잡을 곳이 남는 요소는 버튼 아래에 깔리고, 겹친 자리는 버튼이 먼저 눌린다.
 	 */
-	private boolean insideButtons(HudElement element) {
+	private boolean aboveButtons(HudElement element) {
 		if (!settingsButton.visible || !doneButton.visible) {
 			return false;
 		}
 
-		int x = element.x(minecraft, width);
-		int y = element.y(minecraft, height);
-		return x >= Math.min(settingsButton.getX(), doneButton.getX()) && y >= Math.min(settingsButton.getY(), doneButton.getY())
-			&& x + element.width(minecraft) <= Math.max(settingsButton.getRight(), doneButton.getRight())
-			&& y + element.height(minecraft) <= Math.max(settingsButton.getBottom(), doneButton.getBottom());
+		int left = element.x(minecraft, width);
+		int top = element.y(minecraft, height);
+		int right = left + element.width(minecraft);
+		int bottom = top + element.height(minecraft);
+		int boxLeft = Math.min(settingsButton.getX(), doneButton.getX());
+		int boxTop = Math.min(settingsButton.getY(), doneButton.getY());
+		int boxRight = Math.max(settingsButton.getRight(), doneButton.getRight());
+		int boxBottom = Math.max(settingsButton.getBottom(), doneButton.getBottom());
+
+		if (right <= boxLeft || left >= boxRight || bottom <= boxTop || top >= boxBottom) {
+			return false;
+		}
+
+		// 버튼 자리 왼쪽·오른쪽으로 나온 곳은 요소의 높이만큼, 위·아래로 나온 곳은 요소의 폭만큼 이어진다.
+		boolean besides = (boxLeft - left >= GRAB_SIZE || right - boxRight >= GRAB_SIZE) && bottom - top >= GRAB_SIZE;
+		boolean aboveOrBelow = (boxTop - top >= GRAB_SIZE || bottom - boxBottom >= GRAB_SIZE) && right - left >= GRAB_SIZE;
+		return !besides && !aboveOrBelow;
 	}
 
 	private void selectOnly(HudElement element) {
@@ -450,7 +465,7 @@ public class HudEditScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		// 손잡이와 요소를 버튼보다 먼저 잡는다. 다만 버튼과 겹친 요소는 버튼 아래에 깔려서 그 자리는 버튼이 먼저다 (elementAt).
+		// 손잡이와 요소를 버튼보다 먼저 잡는다. 다만 버튼 밖에 잡을 곳이 남는 요소는 버튼 아래에 깔려서 겹친 자리는 버튼이 먼저다 (elementAt).
 		boolean onHud = (button == 0 && handleAt(mouseX, mouseY) != null) || elementAt(mouseX, mouseY) != null;
 
 		if (!onHud && super.mouseClicked(mouseX, mouseY, button)) {

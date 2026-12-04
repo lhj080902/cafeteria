@@ -1583,7 +1583,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/**
 	 * 오른쪽 Shift 배치 화면의 채팅 검색칸 (1.9.1): 채팅 검색이 켜져 있으면 채팅을 열었을 때의 자리에 예시가 보이고, 다른 HUD 처럼 옮긴다
 	 * (끌기, 방향키, 박스 선택, Ctrl+A, Shift 맞춤). 크기는 바꿀 수 없고(꼭짓점 손잡이·휠 없음), Delete 로 꺼지지 않고, 우클릭하면 채팅 검색 설정이 열리며,
-	 * R·전체 위치 초기화로 기본 자리에 간다. GUI 높이 300 에서는 기본 자리가 배치 화면의 버튼 줄에 걸리는데, 버튼이 먼저 눌리고 검색칸은 버튼 밖으로 나온 끝을 잡는다.
+	 * R·전체 위치 초기화로 기본 자리에 간다. GUI 높이 300 에서는 기본 자리가 배치 화면의 버튼 줄에 걸리는데, 검색칸은 버튼 밖으로 잡을 곳이 남으므로
+	 * 버튼이 먼저 눌리고 검색칸은 버튼 밖으로 나온 끝을 잡는다. 버튼 밖에 잡을 곳이 없는 작은 요소는 반대로 버튼보다 먼저 잡힌다.
 	 */
 	private static void testChatSearchInHudEditor(ClientGameTestContext context, TestInput input) {
 		check(Modules.CHAT_SEARCH.isEnabled(), "채팅 검색이 켜져 있어야 합니다");
@@ -1709,7 +1710,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(previewGrip >= 40 && plainGrip < 10, "채팅 검색칸 예시가 배치 화면에서만 보여야 합니다 (손잡이 점): 배치 화면 " + previewGrip + "픽셀, 평소 " + plainGrip + "픽셀");
 
 		// 12) GUI 높이 300 (1440x900 같은 화면)에서는 기본 자리가 배치 화면의 [설정]·[완료] 버튼 줄에 걸린다.
-		//     버튼이 검색칸 위에 그려지고 먼저 눌린다. 검색칸은 버튼보다 넓어서, 버튼 밖으로 나온 오른쪽 끝을 잡아 옮긴다.
+		//     검색칸은 버튼 줄보다 넓어 버튼 밖으로 잡을 곳이 남으므로, 버튼이 검색칸 위에 그려지고 먼저 눌린다. 검색칸은 버튼 밖으로 나온 오른쪽 끝을 잡아 옮긴다.
 		int[] window = context.computeOnClient(minecraft -> new int[] {minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(), (int) minecraft.getWindow().getGuiScale()});
 		input.resizeWindow(window[0], 300 * window[2]);
 		context.waitTicks(2);
@@ -1735,6 +1736,28 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(Arrays.equals(chatSearchPosition(context), new int[] {tall[0], tall[1] + 40}), "버튼 밖으로 나온 채팅 검색칸 끝을 잡아 끌었는데 옮겨지지 않았습니다: "
 			+ Arrays.toString(tall) + " → " + Arrays.toString(chatSearchPosition(context)));
 		context.runOnClient(minecraft -> Modules.CHAT_SEARCH.resetPosition());
+
+		//     반대로 [설정] 버튼 위에 다 올라간 작은 요소(FPS)는 버튼 밖에 잡을 곳이 없어서 버튼 위에 그리고 버튼보다 먼저 잡는다 (다시 옮길 수 있게).
+		//     기본 자리의 검색칸과도 겹치지만, 검색칸보다 위에 있는 FPS 가 잡힌다.
+		context.runOnClient(minecraft -> {
+			Modules.FPS.setEnabled(true);
+			Modules.FPS.setPosition(minecraft, settings[0] + 10, settings[1] + 3, minecraft.screen.width, minecraft.screen.height);
+		});
+		int[] onButton = position(context, Modules.FPS);
+		check(context.computeOnClient(minecraft -> onButton[0] >= settings[0] && onButton[0] + Modules.FPS.width(minecraft) <= settings[0] + settings[2]
+			&& onButton[1] >= settings[1] && onButton[1] + Modules.FPS.height(minecraft) <= settings[1] + settings[3]),
+			"FPS 를 [설정] 버튼 위에 다 올려놓지 못했습니다 (이 검사의 전제): FPS " + Arrays.toString(onButton) + ", [설정] " + Arrays.toString(settings));
+		context.takeScreenshot("hud-edit-element-over-button");
+		dragAt(context, onButton[0] + 3, onButton[1] + 3, 0, 60);
+		check(context.computeOnClient(minecraft -> minecraft.screen instanceof HudEditScreen), "버튼 위에 올려 둔 FPS 를 눌렀는데 [설정] 버튼이 눌렸습니다");
+		// FPS 숫자의 자릿수가 바뀌면 상자 폭이 바뀌어 가로 자리가 1~2픽셀 움직일 수 있다. 끈 쪽(세로)은 정확히 본다.
+		int[] dropped = position(context, Modules.FPS);
+		check(Math.abs(dropped[0] - onButton[0]) <= 3 && dropped[1] == onButton[1] + 60, "버튼 위에 올려 둔 FPS 를 끌었는데 옮겨지지 않았습니다: "
+			+ Arrays.toString(onButton) + " → " + Arrays.toString(dropped));
+		context.runOnClient(minecraft -> {
+			Modules.FPS.resetPosition();
+			Modules.FPS.setEnabled(false);
+		});
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
 		input.resizeWindow(window[0], window[1]);
@@ -3391,6 +3414,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 
 		// 3) Shift 없이 화면 가운데 근처로 끌면 붙지 않는다.
+		//    (191, 71) 의 FPS 는 배치 화면의 [설정] 버튼(y 63~83)에 걸쳐 버튼 밖으로 아래 2픽셀만 나와 있다. 버튼 밖에 잡을 곳이 없는 요소는
+		//    버튼보다 먼저 잡혀야 한다 (HudEditScreen.aboveButtons). 그래서 버튼 위를 눌러도 FPS 가 끌린다.
 		int centerX = (int) Math.round(screenWidth / 2.0 - fpsWidth / 2.0);
 		int centerY = (int) Math.round(screenHeight / 2.0 - fpsHeight / 2.0);
 		context.runOnClient(minecraft -> {
