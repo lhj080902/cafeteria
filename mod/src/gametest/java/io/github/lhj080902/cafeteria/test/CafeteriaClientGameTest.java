@@ -1580,10 +1580,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			&& TabPingModule.color(900) == 0xFFFF5555, "핑 색이 다릅니다");
 	}
 
-	/** 채팅 애니메이션: 새 줄이 들어오면 채팅창이 한 줄 아래에서 올라오고, 잠시 뒤 제자리다. */
 	/**
-	 * 오른쪽 Shift 배치 화면의 채팅 검색칸 (1.9.1): 채팅 검색이 켜져 있으면 채팅을 열었을 때의 자리에 예시가 보이고, 다른 HUD 처럼 끌어서 옮긴다.
-	 * 크기는 바꿀 수 없고(꼭짓점 손잡이·휠 없음), Delete 로 꺼지지 않고, 우클릭하면 채팅 검색 설정이 열리며, R·전체 위치 초기화로 기본 자리에 간다.
+	 * 오른쪽 Shift 배치 화면의 채팅 검색칸 (1.9.1): 채팅 검색이 켜져 있으면 채팅을 열었을 때의 자리에 예시가 보이고, 다른 HUD 처럼 옮긴다
+	 * (끌기, 방향키, 박스 선택, Ctrl+A, Shift 맞춤). 크기는 바꿀 수 없고(꼭짓점 손잡이·휠 없음), Delete 로 꺼지지 않고, 우클릭하면 채팅 검색 설정이 열리며,
+	 * R·전체 위치 초기화로 기본 자리에 간다. GUI 높이 300 에서는 기본 자리가 배치 화면의 버튼 줄에 걸리는데, 버튼이 먼저 눌리고 검색칸은 버튼 밖으로 나온 끝을 잡는다.
 	 */
 	private static void testChatSearchInHudEditor(ClientGameTestContext context, TestInput input) {
 		check(Modules.CHAT_SEARCH.isEnabled(), "채팅 검색이 켜져 있어야 합니다");
@@ -1602,53 +1602,66 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		BufferedImage editing = readImage(context.takeScreenshot("hud-edit-chat-search"));
 
 		// 1) 검색칸을 끌면 끈 만큼 옮겨진다 (채팅을 열지 않아도). 손잡이가 아닌 글자 칸 자리를 잡아도 된다.
-		double grabX = home[0] + 60;
-		double grabY = home[1] + ChatSearchBar.HEIGHT / 2.0;
-		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(grabX, grabY, 0);
-			minecraft.screen.mouseDragged(grabX + 15, grabY + 20, 0, 15, 20);
-			minecraft.screen.mouseDragged(grabX + 30, grabY + 40, 0, 15, 20);
-			minecraft.screen.mouseReleased(grabX + 30, grabY + 40, 0);
-		});
+		//    아래 단계들은 배치 화면의 버튼 줄(안내문 아래)에 닿지 않는 높이에서 움직인다. 버튼과 겹치는 경우는 맨 끝에서 따로 본다.
+		dragAt(context, home[0] + 60, home[1] + 6, 30, 20);
 		int[] moved = chatSearchPosition(context);
-		check(moved[0] == home[0] + 30 && moved[1] == home[1] + 40,
+		check(moved[0] == home[0] + 30 && moved[1] == home[1] + 20,
 			"배치 화면에서 채팅 검색칸을 끌었는데 끈 만큼 옮겨지지 않았습니다: " + Arrays.toString(home) + " → " + Arrays.toString(moved));
-		Set<HudElement> picked = selection(context);
-		check(picked.size() == 1 && picked.iterator().next().name().getString().equals(Modules.CHAT_SEARCH.name().getString()),
-			"끈 채팅 검색칸만 선택돼야 합니다: " + names(picked));
-		HudElement bar = picked.iterator().next();
+		check(selection(context).equals(Set.of(Modules.CHAT_SEARCH_BAR)), "끈 채팅 검색칸만 선택돼야 합니다: " + names(selection(context)));
+		check(Modules.CHAT_SEARCH_BAR.name().getString().equals(Modules.CHAT_SEARCH.name().getString()), "배치 화면의 채팅 검색칸 이름이 채팅 검색과 다릅니다");
 		context.takeScreenshot("hud-edit-chat-search-moved");
 
-		// 2) 크기는 바뀌지 않는다: 휠을 굴려도 그대로이고, 꼭짓점 자리를 끌면 크기 대신 자리가 옮겨진다 (꼭짓점 손잡이가 없다).
-		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(moved[0] + 60, moved[1] + 6, 0, 1));
-		check(Arrays.equals(chatSearchPosition(context), moved) && near(bar.scale.get(), 1.0), "휠을 굴렸더니 채팅 검색칸이 움직이거나 크기가 바뀌었습니다: "
+		// 2) 방향키로 1픽셀, Shift 와 함께 누르면 10픽셀 옮긴다.
+		input.pressKey(GLFW.GLFW_KEY_RIGHT);
+		input.holdShift();
+		input.pressKey(GLFW.GLFW_KEY_DOWN);
+		input.releaseShift();
+		int[] nudged = chatSearchPosition(context);
+		check(nudged[0] == moved[0] + 1 && nudged[1] == moved[1] + 10, "방향키로 채팅 검색칸이 옮겨지지 않았습니다: " + Arrays.toString(moved) + " → " + Arrays.toString(nudged));
+
+		// 3) 크기는 바뀌지 않는다: 휠을 굴려도 그대로이고, 꼭짓점 자리를 끌면 크기 대신 자리가 옮겨진다 (꼭짓점 손잡이가 없다).
+		HudElement bar = Modules.CHAT_SEARCH_BAR;
+		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(nudged[0] + 60, nudged[1] + 6, 0, 1));
+		check(Arrays.equals(chatSearchPosition(context), nudged) && near(bar.scale.get(), 1.0), "휠을 굴렸더니 채팅 검색칸이 움직이거나 크기가 바뀌었습니다: "
 			+ Arrays.toString(chatSearchPosition(context)) + ", " + bar.scale.get());
-		double cornerX = moved[0] + ChatSearchBar.WIDTH - 1;
-		double cornerY = moved[1] + ChatSearchBar.HEIGHT - 1;
-		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(cornerX, cornerY, 0);
-			minecraft.screen.mouseDragged(cornerX + 10, cornerY + 10, 0, 10, 10);
-			minecraft.screen.mouseReleased(cornerX + 10, cornerY + 10, 0);
-		});
+		dragAt(context, nudged[0] + ChatSearchBar.WIDTH - 1, nudged[1] + ChatSearchBar.HEIGHT - 1, 10, 10);
 		int[] cornerMoved = chatSearchPosition(context);
-		check(cornerMoved[0] == moved[0] + 10 && cornerMoved[1] == moved[1] + 10, "채팅 검색칸의 꼭짓점 자리를 끌었는데 자리가 옮겨지지 않았습니다: "
-			+ Arrays.toString(moved) + " → " + Arrays.toString(cornerMoved));
+		check(cornerMoved[0] == nudged[0] + 10 && cornerMoved[1] == nudged[1] + 10, "채팅 검색칸의 꼭짓점 자리를 끌었는데 자리가 옮겨지지 않았습니다: "
+			+ Arrays.toString(nudged) + " → " + Arrays.toString(cornerMoved));
 		check(near(bar.scale.get(), 1.0) && context.computeOnClient(minecraft -> bar.width(minecraft) == ChatSearchBar.WIDTH && bar.height(minecraft) == ChatSearchBar.HEIGHT),
 			"채팅 검색칸의 크기가 바뀌었습니다: " + bar.scale.get());
 
-		// 3) Delete 를 눌러도 꺼지지 않는다 (채팅창처럼). 끄는 것은 설정에서 한다.
+		// 4) Delete 를 눌러도 꺼지지 않는다 (채팅창처럼). 끄는 것은 설정에서 한다.
 		input.pressKey(GLFW.GLFW_KEY_DELETE);
 		check(Modules.CHAT_SEARCH.isEnabled() && Arrays.equals(chatSearchPosition(context), cornerMoved), "배치 화면에서 Delete 를 눌렀더니 채팅 검색이 꺼지거나 검색칸이 움직였습니다");
 
-		// 4) 고르고 R 을 누르면 기본 자리로 돌아간다.
+		// 5) Ctrl+A 와 박스 선택에 들어간다. 고르고 R 을 누르면 기본 자리로 돌아간다.
+		input.holdControl();
+		input.pressKey(GLFW.GLFW_KEY_A);
+		input.releaseControl();
+		check(selection(context).equals(Set.of(Modules.CHAT_SEARCH_BAR)), "Ctrl+A 로 채팅 검색칸이 선택되지 않았습니다: " + names(selection(context)));
+		double boxX = cornerMoved[0] - 20;
+		double boxY = cornerMoved[1] + 2;
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(cornerMoved[0] + 60, cornerMoved[1] + 6, 0);
-			minecraft.screen.mouseReleased(cornerMoved[0] + 60, cornerMoved[1] + 6, 0);
+			// 빈 곳을 눌렀다 떼면 선택이 풀리고, 빈 곳에서 검색칸까지 끌면 박스에 닿은 검색칸이 선택된다.
+			minecraft.screen.mouseClicked(boxX, boxY, 0);
+			minecraft.screen.mouseReleased(boxX, boxY, 0);
 		});
+		check(selection(context).isEmpty(), "빈 곳을 눌렀는데 선택이 풀리지 않았습니다: " + names(selection(context)));
+		dragAt(context, boxX, boxY, 30, 6);
+		check(selection(context).equals(Set.of(Modules.CHAT_SEARCH_BAR)), "박스 선택에 채팅 검색칸이 들어가지 않았습니다: " + names(selection(context)));
 		input.pressKey(GLFW.GLFW_KEY_R);
 		check(Arrays.equals(chatSearchPosition(context), home), "R 을 눌렀는데 채팅 검색칸이 기본 자리로 돌아가지 않았습니다: " + Arrays.toString(chatSearchPosition(context)) + " (기대 " + Arrays.toString(home) + ")");
 
-		// 5) 우클릭하면 채팅 검색 설정 화면이 열린다 (크기가 있는 HUD 설정이 아니라). 닫으면 배치 화면으로 돌아온다.
+		// 6) Shift 를 누른 채 끌면 화면 가장자리에 붙는다 (왼쪽 끝에서 3픽셀 떨어진 자리 → 왼쪽 끝).
+		input.holdShift();
+		dragAt(context, home[0] + 60, home[1] + 6, 3 - home[0], 20);
+		input.releaseShift();
+		int[] snapped = chatSearchPosition(context);
+		check(snapped[0] == 0 && snapped[1] == home[1] + 20, "Shift 를 누른 채 끌었는데 채팅 검색칸이 화면 왼쪽 끝에 붙지 않았습니다: " + Arrays.toString(snapped));
+		input.pressKey(GLFW.GLFW_KEY_R);
+
+		// 7) 우클릭하면 채팅 검색 설정 화면이 열린다 (크기가 있는 HUD 설정이 아니라). 닫으면 배치 화면으로 돌아온다.
 		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(home[0] + 60, home[1] + 6, 1));
 		context.waitForScreen(ModuleSettingsScreen.class);
 		String title = context.computeOnClient(minecraft -> minecraft.screen.getTitle().getString());
@@ -1656,24 +1669,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.clickScreenButton("gui.done");
 		context.waitForScreen(HudEditScreen.class);
 
-		// 6) 채팅 검색을 끄면 배치 화면에 나오지 않는다 (그 자리를 끌어도 잡히지 않는다).
-		context.runOnClient(minecraft -> {
-			Modules.CHAT_SEARCH.setEnabled(false);
-			minecraft.screen.mouseClicked(home[0] + 60, home[1] + 6, 0);
-			minecraft.screen.mouseDragged(home[0] + 90, home[1] + 46, 0, 30, 40);
-			minecraft.screen.mouseReleased(home[0] + 90, home[1] + 46, 0);
-			Modules.CHAT_SEARCH.setEnabled(true);
-		});
+		// 8) 채팅 검색을 끄면 배치 화면에 나오지 않는다 (그 자리를 끌어도 잡히지 않는다).
+		context.runOnClient(minecraft -> Modules.CHAT_SEARCH.setEnabled(false));
+		dragAt(context, home[0] + 60, home[1] + 6, 30, 20);
+		context.runOnClient(minecraft -> Modules.CHAT_SEARCH.setEnabled(true));
 		check(Arrays.equals(chatSearchPosition(context), home), "채팅 검색을 껐는데 배치 화면에서 검색칸이 잡혔습니다: " + Arrays.toString(chatSearchPosition(context)));
 
-		// 7) 옮긴 자리는 저장되고, 채팅을 열면 검색칸이 그 자리에 있다.
-		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(home[0] + 60, home[1] + 6, 0);
-			minecraft.screen.mouseDragged(home[0] + 90, home[1] + 46, 0, 30, 40);
-			minecraft.screen.mouseReleased(home[0] + 90, home[1] + 46, 0);
-		});
+		// 9) 옮긴 자리는 저장되고, 채팅을 열면 검색칸이 그 자리에 있다.
+		dragAt(context, home[0] + 60, home[1] + 6, 30, 20);
 		int[] placed = chatSearchPosition(context);
-		check(placed[0] == home[0] + 30 && placed[1] == home[1] + 40, "채팅 검색칸을 다시 끌었는데 옮겨지지 않았습니다: " + Arrays.toString(placed));
+		check(placed[0] == home[0] + 30 && placed[1] == home[1] + 20, "채팅 검색칸을 다시 끌었는데 옮겨지지 않았습니다: " + Arrays.toString(placed));
 		context.clickScreenButton("gui.done");
 		context.waitFor(minecraft -> minecraft.screen == null);
 		context.runOnClient(minecraft -> {
@@ -1686,7 +1691,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
 
-		// 8) 설정 화면의 "전체 위치 초기화"는 채팅 검색칸도 기본 자리로 돌린다.
+		// 10) 설정 화면의 "전체 위치 초기화"는 채팅 검색칸도 기본 자리로 돌린다.
 		context.setScreen(() -> new CafeteriaScreen(new HudEditScreen(null)));
 		context.clickScreenButton("cafeteria.screen.reset_all");
 		context.waitForScreen(ConfirmScreen.class);
@@ -1697,11 +1702,45 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitFor(minecraft -> minecraft.screen == null);
 		context.waitTicks(3);
 
-		// 예시는 배치 화면에서만 보인다: 손잡이 점(회색)이 배치 화면에는 있고 평소 게임 화면의 같은 자리에는 없다.
+		// 11) 예시는 배치 화면에서만 보인다: 손잡이 점(회색)이 배치 화면에는 있고 평소 게임 화면의 같은 자리에는 없다.
 		BufferedImage plain = readImage(context.takeScreenshot("chat-search-no-preview"));
 		int previewGrip = gripPixels(context, editing, box);
 		int plainGrip = gripPixels(context, plain, box);
 		check(previewGrip >= 40 && plainGrip < 10, "채팅 검색칸 예시가 배치 화면에서만 보여야 합니다 (손잡이 점): 배치 화면 " + previewGrip + "픽셀, 평소 " + plainGrip + "픽셀");
+
+		// 12) GUI 높이 300 (1440x900 같은 화면)에서는 기본 자리가 배치 화면의 [설정]·[완료] 버튼 줄에 걸린다.
+		//     버튼이 검색칸 위에 그려지고 먼저 눌린다. 검색칸은 버튼보다 넓어서, 버튼 밖으로 나온 오른쪽 끝을 잡아 옮긴다.
+		int[] window = context.computeOnClient(minecraft -> new int[] {minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(), (int) minecraft.getWindow().getGuiScale()});
+		input.resizeWindow(window[0], 300 * window[2]);
+		context.waitTicks(2);
+		int guiHeight = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScaledHeight());
+		check(guiHeight == 300, "GUI 높이를 300 으로 바꾸지 못했습니다: " + guiHeight);
+		context.setScreen(() -> new HudEditScreen(null));
+		context.waitTicks(3);
+		int[] tall = chatSearchPosition(context);
+		int[] settings = buttonBox(context, "cafeteria.hud_edit.settings");
+		int[] done = buttonBox(context, "gui.done");
+		check(barOverlaps(tall, settings) && barOverlaps(tall, done), "GUI 높이 300 에서 채팅 검색칸 기본 자리가 버튼과 겹치지 않습니다 (이 검사의 전제): 검색칸 "
+			+ Arrays.toString(tall) + ", [설정] " + Arrays.toString(settings) + ", [완료] " + Arrays.toString(done));
+		context.takeScreenshot("hud-edit-chat-search-buttons");
+		clickAt(context, settings[0] + settings[2] / 2.0, settings[1] + settings[3] / 2.0);
+		check(context.computeOnClient(minecraft -> minecraft.screen instanceof CafeteriaScreen), "채팅 검색칸이 걸친 [설정] 버튼을 눌렀는데 설정 화면이 열리지 않았습니다");
+		context.setScreen(() -> new HudEditScreen(null));
+		clickAt(context, done[0] + done[2] / 2.0, done[1] + done[3] / 2.0);
+		check(context.computeOnClient(minecraft -> minecraft.screen == null), "채팅 검색칸이 걸친 [완료] 버튼을 눌렀는데 배치 화면이 닫히지 않았습니다");
+		context.setScreen(() -> new HudEditScreen(null));
+		double endX = tall[0] + ChatSearchBar.WIDTH - 6;
+		check(endX >= Math.max(settings[0] + settings[2], done[0] + done[2]), "채팅 검색칸의 오른쪽 끝이 버튼 밖으로 나오지 않았습니다: " + endX);
+		dragAt(context, endX, tall[1] + 6, 0, 40);
+		check(Arrays.equals(chatSearchPosition(context), new int[] {tall[0], tall[1] + 40}), "버튼 밖으로 나온 채팅 검색칸 끝을 잡아 끌었는데 옮겨지지 않았습니다: "
+			+ Arrays.toString(tall) + " → " + Arrays.toString(chatSearchPosition(context)));
+		context.runOnClient(minecraft -> Modules.CHAT_SEARCH.resetPosition());
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+		input.resizeWindow(window[0], window[1]);
+		context.waitTicks(2);
+		check(context.computeOnClient(minecraft -> minecraft.getWindow().getWidth() == window[0] && minecraft.getWindow().getHeight() == window[1]),
+			"창 크기를 되돌리지 못했습니다");
 
 		context.runOnClient(minecraft -> {
 			for (HudElement element : Modules.HUD) {
@@ -1710,6 +1749,47 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 			ConfigManager.save();
 		});
+	}
+
+	/** 열린 화면의 (x, y) 에서 마우스 왼쪽을 누른 채 (dx, dy) 만큼 두 번에 나눠 끌고 뗀다. */
+	private static void dragAt(ClientGameTestContext context, double x, double y, double dx, double dy) {
+		context.runOnClient(minecraft -> {
+			minecraft.screen.mouseClicked(x, y, 0);
+			minecraft.screen.mouseDragged(x + dx / 2.0, y + dy / 2.0, 0, dx / 2.0, dy / 2.0);
+			minecraft.screen.mouseDragged(x + dx, y + dy, 0, dx / 2.0, dy / 2.0);
+			minecraft.screen.mouseReleased(x + dx, y + dy, 0);
+		});
+	}
+
+	/** 열린 화면의 (x, y) 를 마우스 왼쪽으로 눌렀다 뗀다. 무엇이 눌릴지는 화면이 정한다 (clickScreenButton 과 달리 버튼을 직접 누르지 않는다). */
+	private static void clickAt(ClientGameTestContext context, double x, double y) {
+		context.runOnClient(minecraft -> {
+			var screen = minecraft.screen;
+			screen.mouseClicked(x, y, 0);
+			screen.mouseReleased(x, y, 0);
+		});
+	}
+
+	/** 열린 화면에서 글자가 그 번역 키인 버튼의 [왼쪽, 위, 폭, 높이]. */
+	private static int[] buttonBox(ClientGameTestContext context, String translationKey) {
+		int[] found = context.computeOnClient(minecraft -> {
+			String text = Component.translatable(translationKey).getString();
+
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof AbstractButton button && button.getMessage().getString().equals(text)) {
+					return new int[] {button.getX(), button.getY(), button.getWidth(), button.getHeight()};
+				}
+			}
+
+			return null;
+		});
+		check(found != null, "버튼을 찾지 못했습니다: " + translationKey);
+		return found;
+	}
+
+	/** (왼쪽, 위) 에 놓인 채팅 검색칸이 상자 [왼쪽, 위, 폭, 높이] 와 겹치는지. */
+	private static boolean barOverlaps(int[] bar, int[] box) {
+		return bar[0] < box[0] + box[2] && bar[0] + ChatSearchBar.WIDTH > box[0] && bar[1] < box[1] + box[3] && bar[1] + ChatSearchBar.HEIGHT > box[1];
 	}
 
 	/** 저장된 채팅 검색칸 자리 (채팅을 열지 않아도 구한다). */
@@ -1766,6 +1846,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		String saved = optionsValue(context, "key_" + key.getName());
 		check(freeKey.getName().equals(saved), "바꾼 키가 options.txt 에 저장되지 않았습니다: " + saved + " (기대 " + freeKey.getName() + ")");
 
+		// 기다리는 중에 빈 곳을 왼쪽 클릭하면 기다리기를 그만두고 키는 그대로다.
+		clickKeyButton(context, label);
+		check(keyButtonText(context, label).equals(waiting), "키 버튼을 다시 눌렀는데 키를 기다리지 않습니다: " + keyButtonText(context, label));
+		context.runOnClient(minecraft -> {
+			minecraft.screen.mouseClicked(4, 4, 0);
+			minecraft.screen.mouseReleased(4, 4, 0);
+		});
+		check(KeyBindingHelper.getBoundKeyOf(key).equals(freeKey) && keyButtonText(context, label).equals(expectedKeyText(context, key, label)),
+			"키를 기다리는 중에 빈 곳을 눌렀는데 기다리기가 끝나지 않았거나 키가 바뀌었습니다: " + keyButtonText(context, label));
+
 		// 3) 바꾼 키로 게임 중에 채팅 검색이 열린다.
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
@@ -1793,6 +1883,20 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		String conflict = keyButtonText(context, label);
 		check(KeyBindingHelper.getBoundKeyOf(key).equals(inventory) && conflict.equals(label + "[ " + inventory.getDisplayName().getString() + " ]") && keyButtonHasTooltip(context, label),
 			"다른 키 설정과 겹치는데 빨간 [ ] 표시나 툴팁이 없습니다: " + conflict);
+		String tooltip = context.computeOnClient(minecraft -> {
+			StringBuilder text = new StringBuilder();
+
+			for (var line : keyButton(minecraft, label).getTooltip().toCharSequence(minecraft)) {
+				line.accept((index, style, codePoint) -> {
+					text.appendCodePoint(codePoint);
+					return true;
+				});
+			}
+
+			return text.toString().replaceAll("\\s", "");
+		});
+		String inventoryName = context.computeOnClient(minecraft -> Component.translatable(minecraft.options.keyInventory.getName()).getString().replaceAll("\\s", ""));
+		check(tooltip.contains(inventoryName), "겹침 툴팁에 겹친 키 설정 이름(" + inventoryName + ")이 없습니다: " + tooltip);
 		context.takeScreenshot("module-settings-key-conflict");
 
 		// 6) "기본값으로"는 키도 기본(Y)으로 되돌린다.
@@ -1921,6 +2025,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return null;
 	}
 
+	/** 채팅 애니메이션: 새 줄이 들어오면 채팅창이 한 줄 아래에서 올라오고, 잠시 뒤 제자리다. */
 	private static void testChatAnimation(ClientGameTestContext context) {
 		check(ChatAnimationModule.offsetAt(0, 9.0) == 9.0F && ChatAnimationModule.offsetAt(ChatAnimationModule.DURATION_MS, 9.0) == 0.0F
 			&& ChatAnimationModule.offsetAt(ChatAnimationModule.DURATION_MS / 2, 9.0) > 0.0F, "채팅 애니메이션 거리 계산이 다릅니다");
