@@ -10,7 +10,7 @@ Minecraft **1.21.4 (Fabric)** 용 PvP 클라이언트 모드와 Windows 런처. 
 | 폴더 | 내용 |
 | --- | --- |
 | `mod/` | Cafeteria Client – Fabric 모드 (Java 21, Mojang 공식 매핑, Mixin + MixinExtras) |
-| `launcher/` | Cafeteria 런처 – Electron. Microsoft 로그인, 스킨 탭(스킨 등록·적용), 패치노트, 게임 파일 받기와 게임 바로 실행(Windows x64, 공식 Minecraft 런처 불필요), 모드 관리. 설정에서 공식 런처에 프로필을 등록하고 여는 예전 방식도 고를 수 있음 |
+| `launcher/` | Cafeteria 런처 – Electron. Microsoft 로그인, 스킨 탭(스킨 등록·적용, 공식 런처에 등록한 스킨 가져오기), 게임 파일 받기와 게임 바로 실행(Windows x64, 공식 Minecraft 런처 불필요), 모드 관리. 스크린샷·패치노트·설정은 따로 뜨는 창. 설정에서 공식 런처에 프로필을 등록하고 여는 예전 방식도 고를 수 있음 |
 | `branding/`, `tools/` | 아이콘과 아이콘 생성 스크립트 |
 | `docs/` | 인수인계 문서, README 용 스크린샷 |
 
@@ -54,13 +54,17 @@ npm run build:win       # dist/ 에 Setup.exe, zip, latest.yml, .blockmap
 - **믹스인**: 핵심 기능(줌, 프리룩, 히트박스, 키 입력)은 필수, 부가 기능(채팅, 채팅 검색, 메뉴 배경, 스크린샷, 손 숨기기, 포션 아이콘, 안개 제거, 컨테이너 미리보기, FastPack 의 서버 리소스팩 유지·나눠 받기·완료 처리·서버 팩 순서)은 `require = 0` 으로 둬서 다른 모드와 겹쳐도 게임이 꺼지지 않게 한다. `@Redirect`·`@ModifyConstant` 대신 MixinExtras(`@WrapOperation`, `@ModifyExpressionValue` 등)를 쓴다. 체력바와 멘션 알림은 믹스인 없이 Fabric API 의 이벤트로 만들었다.
 - **FastPack 내장 기능**: 독립 FastPack 모드(Fabric 모드 id `fastpack`)가 함께 올라오면 내장 기능은 잠기고 아무것도 하지 않는다. 모듈 밖의 코드(믹스인 포함)는 모듈의 켜짐 값을 직접 보지 말고 `FastPack.active()`, `rejoin()`, `restart()`, `parallel()`, `serverOrder()` 를 묻는다. 바닐라 클래스에 더하는 필드와 메서드 이름은 `cafeteria$` 로 시작한다 (독립 모드가 같은 클래스에 같은 일을 하는 것들을 더한다). 마지막 서버 팩 기록(`config/fastpack-lastpack.properties`)은 독립 모드와 같은 파일·같은 형식이므로 형식을 바꾸지 않는다. FastPack 이 리소스를 다시 읽을 때는 바닐라의 호출 도중(팩 물음의 콜백, 월드 열기 등)에 시작하지 않는다. 그 자리에서는 상태만 정리하고 다시 읽기는 틱 끝의 `FastPack.reloadIfDeferred()` 에 맡긴다 (`docs/HANDOFF.md` 5번 "리소스를 다시 읽는 곳"). 로그에는 팩 주소의 호스트만 남긴다 (`FastPack.host`, `safeText`).
 - **게임 실행 표지 파일**: 모드가 `config/cafeteria.running` 을 5초마다 갱신하고(`RunningMarker.java`), 런처는 20초 안에 갱신된 것이면 게임이 켜져 있다고 본다(`game-running.js`). 두 숫자는 함께 바꾼다. 런처에서 게임이 꺼져 있어야 하는 일(Cafeteria 설정 가져오기, 프로필 적용 등)을 더할 때는 `game-running.js` 로 확인한다.
+- **모듈의 키**: 키가 있는 모듈은 `Module.keyMapping()` 을 재정의한다. 그 모듈의 세부 설정 화면 맨 위에 키 버튼이 생긴다 (바닐라 조작 설정과 같은 값을 바꾸고 바로 `options.txt` 에 저장). 게임 테스트 `testModuleKeyButton` 이 키가 있는 모듈 목록을 확인하므로 새 키를 더하면 거기에도 넣는다.
+- **HUD 배치 화면에 HUD 가 아닌 것을 올릴 때**는 `hud/ChatSearchHud` 처럼 자리 표시 요소를 `Modules.HUD` 밖에 두고 `HudEditScreen.enabledElements()` 에 더한다 (`Modules.HUD` 에 넣으면 설정의 HUD 탭 카드와 설정 파일 항목이 생긴다). 크기·Delete·우클릭은 `HudElement` 의 `resizable()`, `removable()`, `settingsModule()` 로 정한다. 배치 화면에서 HUD 만 두고 재는 게임 테스트는 채팅 검색을 끄고 잰다.
+- **배치 화면의 [설정]·[완료] 버튼과 걸친 요소**: 버튼 밖으로 잡을 곳(`GRAB_SIZE`, 6x6)이 남는 요소는 버튼 아래에 그리고 버튼이 먼저 눌린다. 남지 않는 요소는 버튼 위에 그리고 먼저 잡힌다 (`HudEditScreen.aboveButtons`). 이 규칙을 바꿀 때는 그리는 차례(`render`), 누르는 차례(`elementAt`), 마우스 올림 표시(`reachable`)를 함께 바꾼다.
 - **설정 id 를 바꾸면 저장된 값이 버려진다** (`config/cafeteria.json` 은 id 로 읽는다). 기본값을 모든 사용자에게 새로 적용하려는 경우가 아니면 id 를 바꾸지 않는다.
 - **번역 키**는 `ko_kr.json` 과 `en_us.json` 에 항상 같이 넣는다. 모듈은 `cafeteria.module.<id>`(+`.desc`), 설정은 `cafeteria.setting.<id>`, 선택지는 `cafeteria.mode.<값>`.
 - **런처 보안 규칙**: 화면(renderer)은 `preload.js` 에 노출한 함수만 쓴다. 다운로드는 `constants.js` 의 `DOWNLOAD_HOSTS` 에 있는 곳에서만, 해시 검증 후에 받는다. CurseForge API 키 값은 화면으로 넘기지 않는다. 사용자에게 비밀 값을 채팅에 붙여 넣으라고 하지 않는다.
 - **로그인·게임 실행 보안 규칙**: 토큰(`access_token`, `refresh_token`, Xbox 토큰)은 메인 프로세스 밖으로 나가지 않는다 (화면, 로그, 오류 `details` 모두). 실행 인수 전체는 기록하지 않는다 (`--accessToken` 이 들어 있다). 게임 파일은 `constants.js` 에 고정한 해시에서 이어지는 sha1 로 검증한 것만 쓴다.
 - **프로필·설정 공유 보안 규칙**: 받은 `.cafeteria-profile` 과 `.cafeteria-settings` 파일은 믿지 않는다. 내려받을 주소는 파일에서 읽지 않고, sha1 을 Modrinth API 에 물어 받은 주소를 `DOWNLOAD_HOSTS` 와 해시 검증을 거쳐서만 쓴다. 크기·개수 한도(`profile-file.js` 의 `LIMITS`)와 받지 않는 모드 id(기본 모드, `SUPERSEDED_MOD_IDS`, 로더가 쓰는 id) 검사를 건너뛰는 길을 만들지 않는다. 고른 파일의 경로와 지문은 메인 프로세스만 기억하고 화면에서 받지 않는다. 내보내는 파일에는 토큰, CurseForge 키, 계정 정보, 런처 설정을 넣지 않는다. 프로필 적용과 Cafeteria 설정 가져오기는 게임이 켜져 있으면 거절하고(`game-running.js`), 프로필 적용이 도중에 실패하면 바꾼 것을 되돌린다.
 - **스킨 보안 규칙**: 스킨·망토 텍스처는 `constants.js` 의 `TEXTURE_HOSTS` 에 있는 곳에서만, https 로, 크기 한도와 PNG 검사를 거쳐 받는다. 화면에는 data: 주소로만 넘기고 게임 폴더에는 쓰지 않는다. 액세스 토큰을 쓰는 Mojang 호출은 메인 프로세스에서만 한다. 오류 메시지와 `details` 에 토큰이나 PC 의 경로를 넣지 않는다. 고른 스킨 파일의 경로는 메인 프로세스만 기억하고, 화면은 경로를 보내지 않는다.
-- **설정 페이지는 초안이다**: 값은 저장할 때까지 메인에 가지 않는다. 메인의 저장된 값(게임 폴더, 실행 방식 등)으로 바로 일하는 버튼을 설정 페이지에 더하면 `data-needs-saved` 를 달아 초안이 저장값과 다를 때 막는다. 저장하지 않은 설정이 있는 동안 자동 업데이트는 기다린다 (`unsaved-settings.js`).
+- **페이지 창**: 스크린샷·패치노트·설정은 따로 뜨는 창이다 (`page-windows.js`, 같은 `index.html` 을 `?page=<이름>` 으로 띄운다). 메인은 페이지 창이 보낸 요청 가운데 `PAGE_CHANNELS` 에 있는 것만 받고(런처 창은 전부), 알림도 `PAGE_EVENTS` 에 있는 것만 보낸다. 페이지 창이 쓰는 요청이나 알림을 더하면 그 목록도 고친다 (`page-windows.test.js` 가 목록의 이름이 `main.js` 에 있는지 본다). 대화상자와 창 버튼은 요청을 보낸 창(`senderWindow()`)에 붙인다. E2E 는 `openPage` 가 새 창을 받아 그 창에서 검사한다.
+- **설정 창은 초안이다**: 값은 저장할 때까지 메인에 가지 않는다. 메인의 저장된 값(게임 폴더, 실행 방식 등)으로 바로 일하는 버튼을 설정 창에 더하면 `data-needs-saved` 를 달아 초안이 저장값과 다를 때 막는다. 설정 창에 저장하지 않은 변경 사항이 있는 동안 자동 업데이트는 기다리고, 플레이와 업데이트 설치는 거절하고 설정 창을 보여 준다 (`unsaved-settings.js`). 저장하면 `settings-saved` 알림으로 다른 창이 따라 바뀐다.
 - **Cafeteria 에 내장한 기능과 겹치는 모드**는 `constants.js` 의 `SUPERSEDED_MOD_IDS` 에 모드 id 를 넣는다 (지금은 `fastpack`). 런처가 플레이할 때 그 모드를 꺼 두고, 켜기·추가·프로필에 넣기를 거절한다.
 - **Minecraft·Fabric 로더·Java 버전을 올릴 때**는 `constants.js` 의 `MINECRAFT_VERSION_JSON`, `JAVA_RUNTIME`, `FABRIC`(Fabric 라이브러리 8개의 이름과 sha1 포함)을 같이 바꾸고 `constants.test.js` 로 확인한다.
 - **버전을 올릴 때 고칠 곳**: `mod/gradle.properties`(`mod_version`), `launcher/package.json` 과 `package-lock.json`(맨 위 두 군데), `launcher/src/main/constants.js`(`USER_AGENT`), `launcher/test/unit/http.test.js`, `launcher/src/main/patch-notes.json`(맨 위에 새 버전 항목을 더한다. 첫 항목의 버전이 `package.json` 과 다르면 `patch-notes.test.js` 가 실패한다), `README.md` 의 파일 이름.
