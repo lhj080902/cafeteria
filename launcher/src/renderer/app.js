@@ -28,18 +28,33 @@ const state = {
   page: null,
   /** 페이지를 닫는 중이면 그 작업 (설정 페이지는 저장이 끝나야 닫힌다) */
   pageClosing: null,
+  /** 페이지를 열 때 초점이 있던 컨트롤. 페이지를 닫으면 초점을 여기로 돌려준다. */
+  pageOpener: null,
   /**
-   * 설정 페이지: saved 는 마지막으로 저장된 값, draft 는 화면에서 고치는 초안. curseforgeClear 는 "키 지우기"를 눌러 둔 것.
-   * unsynced 는 저장에 실패해서 메인 프로세스가 화면과 다른 값을 들고 있을 수 있다는 뜻이다 (다음 저장 때 초안 전체를 다시 보낸다).
+   * 설정 페이지: saved 는 마지막으로 저장된 값(메인 프로세스가 들고 있는 값), draft 는 화면에서 고치는 초안.
+   * curseforgeClear 는 "키 지우기"를 눌러 둔 것, saving 은 저장하는 중이면 그 작업.
    */
-  settingsPage: { saved: null, draft: null, curseforgeClear: false, unsynced: false, saving: null },
+  settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null },
   /** 버전별 패치노트 (최신이 맨 앞). 받지 못했으면 null */
   patchNotes: null,
   /**
    * 스킨 탭: data 는 메인이 준 상태, preview 는 큰 미리보기에 띄운 스킨('current' 또는 등록한 스킨의 id), variant·cape 는 고른 모델과 망토.
    * viewer 는 큰 미리보기, cardViewers 는 카드의 작은 미리보기, addViewer·addVariant 는 새 스킨 추가 창의 것.
+   * loadFailed 는 처음 받기에 실패해서 보여 줄 상태가 없다는 뜻이다 (다시 시도 버튼을 보여 준다).
    */
-  skins: { data: null, preview: null, variant: 'classic', cape: null, requestId: 0, applying: false, viewer: null, cardViewers: [], addViewer: null, addVariant: 'classic' },
+  skins: {
+    data: null,
+    preview: null,
+    variant: 'classic',
+    cape: null,
+    requestId: 0,
+    applying: false,
+    loadFailed: false,
+    viewer: null,
+    cardViewers: [],
+    addViewer: null,
+    addVariant: 'classic',
+  },
 };
 
 /** 끌어다 놓은 프로필을 읽기 전에 보는 최대 크기. 메인 프로세스의 한도(profile-file.js 의 LIMITS.fileBytes)와 같게 둔다. */
@@ -189,7 +204,8 @@ function renderState() {
   $('#launcher-missing').hidden = direct || info.status.officialLauncherFound;
 
   const { account } = info;
-  $('#account-row').hidden = !direct;
+  // 바로 실행이 아니어도 로그인해 있으면 보인다 (스킨 탭에서 로그인할 수 있고, 로그아웃은 여기서만 한다).
+  $('#account-row').hidden = !direct && !account.loggedIn;
   $('#account-name').textContent = account.loggedIn ? account.name : '로그인하지 않음';
   $('#account-login').hidden = account.loggedIn;
   $('#account-logout').hidden = !account.loggedIn;
@@ -1421,6 +1437,7 @@ async function openPage(name, { section } = {}) {
 
   if (opening) {
     state.page = name;
+    state.pageOpener = document.activeElement;
 
     for (const node of document.querySelectorAll('.page')) {
       node.hidden = node.id !== `page-${name}`;
@@ -1471,14 +1488,26 @@ async function closePageNow() {
     return false;
   }
 
+  const node = $(`#page-${name}`);
+  const opener = state.pageOpener;
+  // 사이드바 항목이나 다른 알약 칸을 눌러 닫았으면 초점은 그 버튼에 그대로 둔다.
+  const returnFocus = node.contains(document.activeElement) || document.activeElement === document.body;
   state.page = null;
-  $(`#page-${name}`).hidden = true;
+  state.pageOpener = null;
+  node.hidden = true;
 
   for (const button of document.querySelectorAll('#footer-pill [data-page]')) {
     button.setAttribute('aria-pressed', 'false');
   }
 
   $('.content').inert = false;
+
+  // 연 컨트롤로 초점을 돌려준다. 그 컨트롤이 없어졌으면(다시 그려진 목록의 버튼 등) 그 페이지의 알약 칸으로.
+  if (returnFocus) {
+    const target = opener && opener !== document.body && opener.isConnected && !opener.closest('.page') ? opener : $(`#footer-pill [data-page="${name}"]`);
+    target.focus({ preventScroll: true });
+  }
+
   return true;
 }
 
@@ -1539,6 +1568,10 @@ function renderSettingsDraft() {
   $('#setting-mod-update-check').checked = draft.modUpdateCheck;
   // 게임 폴더가 비어 있으면 기본 위치다. 그때는 메인이 알려 준 지금 폴더를 보여 준다.
   $('#setting-game-dir').textContent = draft.gameDir || info.gameDir;
+  // "열기"는 저장된 폴더를 연다. 새로 고른 폴더가 보이는 동안에는 다른 폴더가 열리지 않게 막아 둔다.
+  const gameDirUnsaved = draft.gameDir !== state.settingsPage.saved.gameDir;
+  $('#setting-open-game-dir').disabled = gameDirUnsaved;
+  $('#setting-open-game-dir').title = gameDirUnsaved ? '바꾼 게임 폴더는 저장한 뒤에 열 수 있습니다' : '';
   $('#setting-launcher-path').textContent = draft.launcherPath || '자동으로 찾기';
   renderCurseforgeState();
   renderSettingsDirty();
@@ -1547,11 +1580,11 @@ function renderSettingsDraft() {
 const settingsChanged = () => SETTING_KEYS.some((name) => state.settingsPage.draft[name] !== state.settingsPage.saved[name]);
 const curseforgePending = () => $('#curseforge-key').value.trim() !== '' || state.settingsPage.curseforgeClear;
 
-/** 아래 줄의 "저장하지 않은 변경 사항"과 되돌리기 버튼 */
+/** 아래 줄의 "저장하지 않은 변경 사항"과 되돌리기 버튼. 저장하지 못한 변경 사항도 초안에 남아 있으므로 여기에 보인다. */
 function renderSettingsDirty() {
   const dirty = settingsChanged() || curseforgePending();
   $('#settings-dirty').hidden = !dirty;
-  $('#settings-revert').disabled = !dirty;
+  $('#settings-revert').disabled = !dirty || Boolean(state.settingsPage.saving);
 }
 
 /** CurseForge 키 상태: 저장된 키가 있는지, 입력칸에 새 키를 썼는지, 지우기로 표시해 뒀는지 */
@@ -1601,37 +1634,56 @@ function saveSettingsPage() {
   const page = state.settingsPage;
 
   if (!page.saving) {
+    const focused = document.activeElement;
+
+    // 쓰던 칸에서 먼저 나가서, 칸을 떠날 때 초안에 넣는 값(해상도)도 이번 저장에 들어가게 한다 (Esc 로 닫을 때).
+    if ($('#page-settings').contains(focused)) {
+      focused.blur();
+    }
+
     page.saving = persistSettingsDraft().finally(() => {
       page.saving = null;
+      lockSettingsPage(false);
+
+      // 저장하지 못해 페이지가 그대로 있으면 쓰던 컨트롤로 초점을 되돌린다.
+      if (state.page === 'settings' && document.activeElement === document.body) {
+        focused.focus({ preventScroll: true });
+      }
     });
+    lockSettingsPage(true);
   }
 
   return page.saving;
 }
 
+/** 저장하는 동안 설정 컨트롤과 아래 줄 버튼을 잠근다. 그 사이에 고친 것은 저장한 값으로 초안을 다시 맞출 때 사라지기 때문이다. */
+function lockSettingsPage(locked) {
+  $('#page-settings .settings-body').inert = locked;
+  $('#settings-defaults').disabled = locked;
+  $('#settings-save').disabled = locked;
+  renderSettingsDirty();
+}
+
 async function persistSettingsDraft() {
   const page = state.settingsPage;
-  const changed = settingsChanged();
+  const changed = SETTING_KEYS.filter((name) => page.draft[name] !== page.saved[name]);
   const key = $('#curseforge-key').value.trim();
   const clearKey = page.curseforgeClear && !key;
   const gameDirChanged = page.draft.gameDir !== page.saved.gameDir;
-  let step = 'settings';
 
-  if (!changed && !page.unsynced && !key && !clearKey) {
+  if (changed.length === 0 && !key && !clearKey) {
     return true;
   }
 
   try {
-    if (changed || page.unsynced) {
-      // 바뀐 것만이 아니라 초안 전체를 보낸다. 앞서 저장에 실패했으면 메인이 그때의 값을 들고 있을 수 있어서다.
-      state.info.settings = await unwrap(api.updateSettings({ ...page.draft }));
-      page.unsynced = false;
+    if (changed.length > 0) {
+      // 바뀐 항목만 보낸다. 메인은 파일에 쓴 뒤에야 값을 바꾸므로, 저장하지 못하면 메인은 saved 그대로이고 초안은 화면에 남는다.
+      state.info.settings = await unwrap(api.updateSettings(Object.fromEntries(changed.map((name) => [name, page.draft[name]]))));
       page.saved = pickSettings(state.info.settings);
       page.draft = { ...page.saved };
     }
 
     if (key || clearKey) {
-      step = 'key';
       state.info.settings = await unwrap(api.setCurseforgeKey(key));
       $('#curseforge-key').value = '';
       page.curseforgeClear = false;
@@ -1639,10 +1691,6 @@ async function persistSettingsDraft() {
       curseforgeKeyChanged();
     }
   } catch (error) {
-    if (step === 'settings') {
-      page.unsynced = true;
-    }
-
     toast(`설정을 저장하지 못했습니다.\n${clampErrorMessage(String(error.message))}`, 'error');
     renderSettingsDraft();
     return false;
@@ -1731,11 +1779,11 @@ function formatPatchDate(date) {
 const SKIN_PREVIEW_SCALE = 7;
 const SKIN_CARD_SCALE = 3.4;
 const SKIN_ADD_SCALE = 4.8;
-/** 메인 프로세스가 주는 텍스처 형식 (망토 견본을 그릴 때 확인한다) */
-const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/;
 
 /** 스킨 탭을 열 때: 계정의 지금 스킨과 등록한 스킨을 받는다. 로그인했으면 메인이 프로필을 새로 받는다. */
 async function loadSkins() {
+  state.skins.loadFailed = false;
+
   if (!state.skins.data) {
     renderSkins();
   }
@@ -1747,6 +1795,12 @@ async function loadSkins() {
     }
   } catch (error) {
     showError(error);
+
+    // 보여 줄 상태가 하나도 없으면 "불러오는 중"에 멈춰 있지 않게, 받지 못했다고 알리고 다시 시도할 수 있게 한다.
+    if (!state.skins.data) {
+      state.skins.loadFailed = true;
+      renderSkins();
+    }
   }
 }
 
@@ -1814,16 +1868,23 @@ function renderSkinLibrary() {
   }
 
   state.skins.cardViewers = [];
-  const cards = [
-    el('button', { className: 'skin-add-card', attrs: { type: 'button' }, on: { click: chooseSkinToAdd } }, [
-      el('span', { className: 'skin-add-plus', text: '+', attrs: { 'aria-hidden': 'true' } }),
-      el('span', { text: '새 스킨 추가' }),
-      el('span', { className: 'muted skin-add-hint', text: 'PNG (64×64, 64×32)' }),
-    ]),
-  ];
+  const add = el('button', { className: 'skin-add-card', attrs: { type: 'button' }, on: { click: chooseSkinToAdd } }, [
+    el('span', { className: 'skin-add-plus', text: '+', attrs: { 'aria-hidden': 'true' } }),
+    el('span', { text: '새 스킨 추가' }),
+    el('span', { className: 'muted skin-add-hint', text: 'PNG (64×64, 64×32)' }),
+  ]);
+  // 적용하는 동안에는 등록·삭제를 막는다 (그 결과가 적용 결과를 앞지르지 않게).
+  add.disabled = state.skins.applying;
+  const cards = [add];
 
   if (!data) {
-    $('#skins-library').replaceChildren(...cards, el('div', { className: 'empty', text: '스킨을 불러오는 중...' }));
+    const placeholder = state.skins.loadFailed
+      ? el('div', { className: 'empty skins-load-failed' }, [
+          el('span', { text: '스킨을 불러오지 못했습니다.' }),
+          el('button', { className: 'button', text: '다시 시도', attrs: { type: 'button' }, on: { click: () => loadSkins() } }),
+        ])
+      : el('div', { className: 'empty', text: '스킨을 불러오는 중...' });
+    $('#skins-library').replaceChildren(...cards, placeholder);
     return;
   }
 
@@ -1885,14 +1946,14 @@ function skinCard(entry, removable) {
   const actions = [use];
 
   if (removable) {
-    actions.push(
-      el('button', {
-        className: 'button danger skin-delete',
-        text: '지우기',
-        attrs: { type: 'button', title: '등록한 스킨에서 지웁니다 (계정에 적용된 스킨은 그대로)' },
-        on: { click: () => removeSkinEntry(entry) },
-      }),
-    );
+    const remove = el('button', {
+      className: 'button danger skin-delete',
+      text: '지우기',
+      attrs: { type: 'button', title: '등록한 스킨에서 지웁니다 (계정에 적용된 스킨은 그대로)' },
+      on: { click: () => removeSkinEntry(entry) },
+    });
+    remove.disabled = state.skins.applying;
+    actions.push(remove);
   }
 
   return el('div', { className: preview === entry.id ? 'skin-card selected' : 'skin-card', attrs: { 'data-id': entry.id } }, [
@@ -1963,7 +2024,7 @@ function renderSkinPanel() {
   empty.hidden = Boolean(shown && shown.texture);
 
   if (!data) {
-    empty.textContent = '불러오는 중...';
+    empty.textContent = state.skins.loadFailed ? '스킨을 불러오지 못했습니다.' : '불러오는 중...';
   } else if (shown) {
     empty.textContent = '그림을 받지 못해 미리 볼 수 없습니다.';
   } else {
@@ -1998,7 +2059,7 @@ function renderCapeOptions() {
   const option = (id, name, texture) => {
     const swatch = el('span', { className: id ? 'skin-cape-swatch' : 'skin-cape-swatch none' });
 
-    if (texture && PNG_DATA_URL.test(texture)) {
+    if (texture && SkinViewer.PNG_DATA_URL.test(texture)) {
       swatch.style.backgroundImage = `url("${texture}")`;
     }
 
@@ -2037,7 +2098,8 @@ async function applySkinChoice(options) {
   state.skins.applying = true;
   renderSkinPanel();
 
-  for (const button of document.querySelectorAll('#skins-library .skin-use')) {
+  // 적용이 끝날 때까지 사용·지우기·새 스킨 추가를 막는다. 끝나면 renderSkins 가 다시 그린다.
+  for (const button of document.querySelectorAll('#skins-library .skin-use, #skins-library .skin-delete, #skins-library .skin-add-card')) {
     button.disabled = true;
   }
 
@@ -2057,7 +2119,7 @@ async function applySkinChoice(options) {
 }
 
 async function removeSkinEntry(entry) {
-  if (!window.confirm(`"${entry.name}" 스킨을 지울까요?\n계정에 적용된 스킨은 바뀌지 않습니다.`)) {
+  if (state.skins.applying || !window.confirm(`"${entry.name}" 스킨을 지울까요?\n계정에 적용된 스킨은 바뀌지 않습니다.`)) {
     return;
   }
 
@@ -2121,6 +2183,10 @@ function setSkinAddVariant(variant) {
 
 /** 새 스킨 추가: 파일을 고르게 하고, 미리보기·이름·모델을 확인하는 창을 띄운다. 고른 파일은 메인이 보류해 둔다. */
 async function chooseSkinToAdd() {
+  if (state.skins.applying) {
+    return;
+  }
+
   let picked;
 
   try {
@@ -2395,15 +2461,22 @@ function bindEvents() {
 
   for (const [selector, name] of [['#setting-resolution-width', 'resolutionWidth'], ['#setting-resolution-height', 'resolutionHeight']]) {
     const input = $(selector);
-    // 쓰는 동안 초안에는 범위 안으로 맞춘 값을 넣고, 칸을 떠나면 칸에도 그 값을 보여 준다. 숫자가 아니면 초안을 그대로 둔다.
+    // 쓰는 동안에는 범위 안의 값만 초안에 넣는다 (1920 을 지우다 보이는 192 가 640 으로 맞춰져 들어가지 않게).
     input.addEventListener('input', () => {
+      const value = Number(input.value);
+
+      if (input.value.trim() !== '' && value >= Number(input.min) && value <= Number(input.max)) {
+        setDraft(name, Math.round(value));
+      }
+    });
+    // 칸을 떠나면 범위 밖 값은 범위 안으로 맞춰 넣고, 칸에는 초안의 값을 보여 준다. 숫자가 아니면 초안을 그대로 둔다.
+    input.addEventListener('change', () => {
       const value = Number(input.value);
 
       if (input.value.trim() !== '' && Number.isFinite(value)) {
         setDraft(name, Math.min(Number(input.max), Math.max(Number(input.min), Math.round(value))));
       }
-    });
-    input.addEventListener('change', () => {
+
       input.value = String(state.settingsPage.draft[name]);
     });
   }
@@ -2428,13 +2501,14 @@ function bindEvents() {
     $('#curseforge-key').value = '';
     renderSettingsDraft();
   });
-  // 기본값은 초안에만 채운다. 게임 폴더와 CurseForge 키는 메인이 지금 값으로 준다.
+  // 기본값은 초안에만 채운다. 게임 폴더와 CurseForge 키는 고치던 그대로 둔다 (새로 고른 폴더, 입력칸에 쓴 키도).
   $('#settings-defaults').addEventListener('click', async () => {
     try {
       const defaults = await unwrap(api.getSettingsDefaults());
+      const page = state.settingsPage;
 
-      if (state.page === 'settings') {
-        state.settingsPage.draft = pickSettings(defaults);
+      if (state.page === 'settings' && !page.saving) {
+        page.draft = { ...pickSettings(defaults), gameDir: page.draft.gameDir };
         renderSettingsDraft();
       }
     } catch (error) {

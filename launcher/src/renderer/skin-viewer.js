@@ -150,6 +150,9 @@ const SkinViewer = (() => {
   }
 
   class SkinViewer {
+    /** 텍스처 형식 검사. app.js 도 망토 견본을 그리기 전에 이것으로 확인한다. */
+    static PNG_DATA_URL = PNG_DATA_URL;
+
     /**
      * @param {HTMLElement} container 미리보기를 넣을 곳 (크기는 이 요소를 따른다)
      * @param {{scale?: number, interactive?: boolean}} options scale 은 스킨 1픽셀의 화면 크기(px), interactive 면 끌어서 돌리고 두 번 눌러 처음 각도로
@@ -349,7 +352,7 @@ const SkinViewer = (() => {
     build() {
       const { scale, skin } = this;
       this.model.replaceChildren();
-      this.root.classList.toggle('empty', !skin);
+      this.root.classList.toggle('is-empty', !skin);
       this.root.dataset.ready = String(Boolean(skin));
       this.root.dataset.variant = this.variant;
 
