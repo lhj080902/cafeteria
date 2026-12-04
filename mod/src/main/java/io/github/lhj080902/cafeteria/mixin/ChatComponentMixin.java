@@ -64,6 +64,9 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	/** 검색하는 동안 바닐라가 표시 줄을 다시 만들었는지. 그러면 남겨 둔 줄은 더 이상 맞지 않는다. */
 	@Unique
 	private boolean cafeteria$linesChangedDuringSearch;
+	/** 서버가 지운 메시지를 검색 기록에서 뺐는데 검색 결과는 아직 다시 만들지 않았는지 (deleteMessageOrDelay 가 끝날 때 한 번만 다시 만든다). */
+	@Unique
+	private boolean cafeteria$resultsOutdated;
 	/** 채팅창을 위로 올려 본 줄 수 (0 이면 맨 아래). */
 	@Shadow
 	private int chatScrollbarPos;
@@ -212,11 +215,20 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 
 	/**
 	 * 채팅 검색: 서버가 메시지를 지우면 검색 기록에서도 서명으로 찾아 뺀다. 채팅 기록에서 이미 밀려나거나 지워진 메시지도 뺀다
-	 * (바닐라는 채팅 기록에 있는 메시지만 지운다). 검색 중이면 결과를 바로 다시 만든다.
+	 * (바닐라는 채팅 기록에 있는 메시지만 지운다). 검색 중이면 결과는 메서드가 끝날 때(아래) 다시 만든다.
 	 */
 	@Inject(method = "deleteMessageOrDelay", at = @At("HEAD"), require = 0)
 	private void cafeteria$forgetDeletedMessage(MessageSignature signature, CallbackInfoReturnable<?> cir) {
-		if (Modules.CHAT_SEARCH.forget(signature) && Modules.CHAT_SEARCH.filtering()) {
+		cafeteria$resultsOutdated = Modules.CHAT_SEARCH.forget(signature) && Modules.CHAT_SEARCH.filtering();
+	}
+
+	/**
+	 * 채팅 검색: 지운 메시지를 뺀 검색 결과를 한 번만 만든다. 채팅 기록에 있던 메시지면 바닐라가 그 메시지를 지운 표시로 바꾸고 표시 줄을 다시 만드는데,
+	 * 그때 위의 refreshTrimmedMessages 감싸기가 이미 결과로 채웠으면 다시 하지 않는다 (만들 때마다 검색 기록 전체를 훑는다).
+	 */
+	@Inject(method = "deleteMessageOrDelay", at = @At("RETURN"), require = 0)
+	private void cafeteria$showResultsWithoutDeleted(MessageSignature signature, CallbackInfoReturnable<?> cir) {
+		if (cafeteria$resultsOutdated) {
 			cafeteria$showSearchResults();
 		}
 	}
@@ -234,6 +246,8 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	/** 표시 줄을 지금 검색 결과로 다시 만든다. 결과는 바닐라 줄바꿈을 그대로 거치므로 시간·들여쓰기·채팅 복사가 그대로 붙는다. */
 	@Override
 	public void cafeteria$showSearchResults() {
+		// 지금 검색 기록으로 만들므로 지운 메시지도 이미 빠진다.
+		cafeteria$resultsOutdated = false;
 		cafeteria$refreshing = true;
 
 		try {

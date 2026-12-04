@@ -45,7 +45,7 @@ public class ChatSearchModule extends Module {
 	public static final int SHOW_LIMIT = 1000;
 	/** 맞는 부분의 글자색. */
 	private static final int HIGHLIGHT = 0xFFFF55;
-	/** 기본 자리의 왼쪽 여백. */
+	/** 기본 자리의 가장 왼쪽 (채팅창이 검색칸보다 좁을 때의 왼쪽 여백). */
 	private static final int DEFAULT_X = 2;
 
 	/** 검색 기록의 한 줄: 채팅창에 들어간 메시지와, 찾을 때 쓰는 본문 글자. */
@@ -268,9 +268,13 @@ public class ChatSearchModule extends Module {
 		});
 	}
 
-	/** 채팅 화면을 (다시) 만들기 직전. 창 크기가 바뀌어 다시 만드는 것이면 검색칸에 초점이 있었는지 적어 둔다 (바닐라는 다시 만들 때 초점을 채팅 입력칸에 준다). */
+	/**
+	 * 채팅 화면을 (다시) 만들기 직전. 창 크기가 바뀌어 다시 만드는 것이면 검색칸에 초점이 있었는지 적어 둔다 (바닐라는 다시 만들 때 초점을 채팅 입력칸에 준다).
+	 * 지난 검색칸은 화면에서 빠지므로 놓는다. 모듈이 꺼져 있으면 새 검색칸을 붙이지 않는데, 그때 보이지 않는 자리가 클릭을 가로채지 않게 한다.
+	 */
 	public void beforeInit(Screen screen) {
 		keepFocus = attachedBar != null && screen.getFocused() == attachedBar;
+		attachedBar = null;
 	}
 
 	/** 화면 좌표 (mouseX, mouseY) 가 열린 채팅의 검색칸 위인지. 검색칸이 가린 채팅 줄은 클릭과 마우스 올림 툴팁을 받지 않는다 (ChatScreenMixin). */
@@ -282,13 +286,17 @@ public class ChatSearchModule extends Module {
 		return key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN || key == GLFW.GLFW_KEY_TAB;
 	}
 
-	/** 검색칸 왼쪽 위 (화면 좌표). 옮긴 적이 없으면 기본 자리: 채팅창 왼쪽, 채팅창이 가장 높을 때(초점 높이)의 위 끝 바로 위. 항상 화면 안이다. */
+	/**
+	 * 검색칸 왼쪽 위 (화면 좌표). 항상 화면 안이다.
+	 * 옮긴 적이 없으면 기본 자리: 오른쪽 끝을 채팅창 배경의 오른쪽 끝에 맞추고(화면 왼쪽 위의 HUD·미니맵을 비켜 간다),
+	 * 채팅창이 가장 높을 때(초점 높이)의 위 끝 바로 위에 둔다.
+	 */
 	public int[] position(Minecraft minecraft, int screenWidth, int screenHeight) {
 		int freeX = Math.max(0, screenWidth - ChatSearchBar.WIDTH);
 		int freeY = Math.max(0, screenHeight - ChatSearchBar.HEIGHT);
 
 		if (Double.isNaN(anchorX) || Double.isNaN(anchorY)) {
-			return new int[] {Math.min(DEFAULT_X, freeX), Mth.clamp(defaultY(minecraft, screenHeight), 0, freeY)};
+			return new int[] {defaultX(minecraft, screenWidth), Mth.clamp(defaultY(minecraft, screenHeight), 0, freeY)};
 		}
 
 		return new int[] {(int) Math.round(anchorX * freeX), (int) Math.round(anchorY * freeY)};
@@ -343,6 +351,19 @@ public class ChatSearchModule extends Module {
 
 		double value = json.getAsDouble();
 		return Double.isNaN(value) ? Double.NaN : Mth.clamp(value, 0.0, 1.0);
+	}
+
+	/**
+	 * 기본 자리의 왼쪽: 바닐라가 채팅을 그릴 때와 같은 계산으로 구한 채팅창 배경의 오른쪽 끝에, 자리를 잡을 때 쓰는 검색칸 전체 폭(가장 긴 개수 글자까지)의 오른쪽 끝을 맞춘다.
+	 * 채팅창이 그보다 좁으면 DEFAULT_X 에, 화면이 좁으면 화면 오른쪽 끝에 붙인다.
+	 */
+	private static int defaultX(Minecraft minecraft, int screenWidth) {
+		float scale = (float) minecraft.gui.getChat().getScale();
+		// 줄 너비: ChatComponentMixin 이 배경을 그릴 때 쓰는 값처럼, 채팅 배율을 곱하기 전의 폭 ÷ 글자 배율을 올림한다.
+		int lineWidth = Mth.ceil(ChatComponent.getWidth(minecraft.options.chatWidth().get()) / minecraft.options.chatScale().get().floatValue());
+		// 배율을 곱한 좌표에서 오른쪽으로 4 옮겨 그리고, 배경은 줄 너비보다 4 + 4 넓다.
+		int right = Mth.floor((4 + lineWidth + 4 + 4) * scale);
+		return Mth.clamp(right - ChatSearchBar.WIDTH, DEFAULT_X, Math.max(0, screenWidth - ChatSearchBar.WIDTH));
 	}
 
 	/** 기본 자리의 위쪽: 바닐라가 채팅을 그릴 때와 같은 계산으로 구한, 초점 높이일 때 채팅창 위 끝의 바로 위. */

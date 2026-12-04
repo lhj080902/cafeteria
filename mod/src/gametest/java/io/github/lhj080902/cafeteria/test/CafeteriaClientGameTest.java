@@ -1180,16 +1180,60 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> searchBar(minecraft).setValue("사과"));
 		check(chatLineTexts(context).size() == 3, "검색어를 다시 '사과'로 바꿨는데 결과가 다릅니다: " + chatLineTexts(context));
 
-		// 기본 자리: 채팅창 왼쪽, 채팅창이 가장 높을 때(초점 높이)의 위 끝 바로 위.
+		// 기본 자리: 오른쪽 끝을 채팅창 배경의 오른쪽 끝에 맞추고, 채팅창이 가장 높을 때(초점 높이)의 위 끝 바로 위.
+		// 둘 다 바닐라 render 의 계산이다. 배경은 배율을 곱한 좌표에서 오른쪽으로 4 옮겨, 줄 너비(채팅 배율을 곱하기 전의 폭 ÷ 글자 배율, 올림)보다 4 + 4 넓게 칠한다.
+		// 이 검사의 화면(427x240)에서는 채팅창(폭 320)이 검색칸보다 넓고 화면 안에 있어서, 왼쪽 여백이나 화면 끝에 맞춰 자르지 않는다.
 		int[] start = barPosition(context);
-		double chatTop = context.computeOnClient(minecraft -> {
+		double[] chatEdges = context.computeOnClient(minecraft -> {
 			ChatComponent chat = minecraft.gui.getChat();
 			int lineHeight = (int) (9.0 * (minecraft.options.chatLineSpacing().get() + 1.0));
 			int lineCount = ChatComponent.getHeight(minecraft.options.chatHeightFocused().get()) / lineHeight;
-			return (Math.floor((minecraft.getWindow().getGuiScaledHeight() - 40) / chat.getScale()) - lineCount * lineHeight) * chat.getScale();
+			int lineWidth = Mth.ceil(ChatComponent.getWidth(minecraft.options.chatWidth().get()) / minecraft.options.chatScale().get().floatValue());
+			return new double[] {
+				(Math.floor((minecraft.getWindow().getGuiScaledHeight() - 40) / chat.getScale()) - lineCount * lineHeight) * chat.getScale(),
+				(4 + lineWidth + 4 + 4) * (float) chat.getScale()
+			};
 		});
-		check(start[0] == 2 && start[1] + ChatSearchBar.HEIGHT <= chatTop && start[1] + ChatSearchBar.HEIGHT >= chatTop - 3,
-			"검색칸의 기본 자리가 채팅창 위 끝 바로 위가 아닙니다: " + Arrays.toString(start) + " (채팅창 위 끝 " + chatTop + ")");
+		double chatTop = chatEdges[0];
+		int chatRight = (int) Math.floor(chatEdges[1]);
+		check(start[0] + ChatSearchBar.WIDTH == chatRight && start[1] + ChatSearchBar.HEIGHT <= chatTop && start[1] + ChatSearchBar.HEIGHT >= chatTop - 3,
+			"검색칸의 기본 자리가 채팅창 배경의 오른쪽 끝에 맞춘, 채팅창 위 끝 바로 위가 아닙니다: " + Arrays.toString(start) + " (채팅창 위 끝 " + chatTop + ", 오른쪽 끝 " + chatRight + ")");
+
+		// 기본 배치에서 검색칸은 켜져 있는 HUD 요소와 겹치지 않는다 (FPS·CPS·핑은 기본으로 켜져 있고 왼쪽 위에 있다). 앞선 검사들이 HUD 를 기본 위치·크기·켜짐으로 되돌려 둔다.
+		// 편집 화면처럼 비어 있는 요소(갑옷, 포션 등)도 예시 내용의 크기로 잰다. Xaero's Minimap 이 함께 있으면 HUD 기본 위치가 미니맵 아래로 내려간 배치로 본다 (CI 의 xaero 작업).
+		check(Modules.FPS.isEnabled() && Modules.CPS.isEnabled() && Modules.PING.isEnabled(), "FPS·CPS·핑 HUD 는 기본으로 켜져 있어야 합니다");
+		List<String> covered = context.computeOnClient(minecraft -> {
+			int width = minecraft.getWindow().getGuiScaledWidth();
+			int height = minecraft.getWindow().getGuiScaledHeight();
+			boolean editing = HudElement.isEditing();
+			List<String> found = new ArrayList<>();
+			HudElement.setEditing(true);
+
+			try {
+				for (HudElement element : Modules.HUD) {
+					if (!element.isEnabled()) {
+						continue;
+					}
+
+					int x = element.x(minecraft, width);
+					int y = element.y(minecraft, height);
+					int overlapWidth = Math.min(start[0] + ChatSearchBar.WIDTH, x + element.width(minecraft)) - Math.max(start[0], x);
+					int overlapHeight = Math.min(start[1] + ChatSearchBar.HEIGHT, y + element.height(minecraft)) - Math.max(start[1], y);
+
+					if (overlapWidth > 0 && overlapHeight > 0) {
+						found.add(element.id() + " " + overlapWidth + "x" + overlapHeight);
+					}
+				}
+			} finally {
+				HudElement.setEditing(editing);
+			}
+
+			return found;
+		});
+		// 보스바만은 겹친다. 바닐라가 화면 위쪽 가운데(y 3~17)에 너비 182로 그리는 자리라서, 화면이 낮으면 초점 높이 채팅창의 위 끝 바로 위가 그 줄이다.
+		// 이 검사의 화면(427x240)에서는 177x10 이고, 다른 크기로 겹치면 실패한다.
+		covered.remove("bossbar 177x10");
+		check(covered.isEmpty(), "기본 자리의 검색칸이 켜져 있는 HUD 요소와 겹칩니다 (요소와 겹친 크기): " + covered + " / 검색칸 " + Arrays.toString(start));
 
 		// 손잡이를 끌면 검색칸이 끈 만큼 옮겨진다.
 		double grabX = start[0] + ChatSearchBar.HANDLE_WIDTH / 2.0;
@@ -1249,11 +1293,18 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		Path cleared = context.takeScreenshot("chat-search-cleared");
 		int[] clearedYellow = yellowPixels(readImage(cleared), context.computeOnClient(minecraft -> chatLinesArea(minecraft, 3)));
 		check(clearedYellow[0] == 0, "검색을 풀었는데 채팅에 노란 강조가 남았습니다: " + clearedYellow[0] + "픽셀");
-		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
 
 		// 모듈을 끄면 채팅에 검색칸이 없고, 채팅 검색 키를 눌러도 아무 일도 없다.
-		context.runOnClient(minecraft -> Modules.CHAT_SEARCH.setEnabled(false));
+		// 채팅이 열린 채로 끄고 창 크기가 바뀌어 채팅 화면을 다시 만들면 검색칸이 빠지고, 그 자리도 채팅 글자의 클릭과 툴팁을 더는 가로채지 않는다.
+		int[] lastBar = barPosition(context);
+		context.runOnClient(minecraft -> {
+			Modules.CHAT_SEARCH.setEnabled(false);
+			minecraft.screen.resize(minecraft, minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
+		});
+		check(context.computeOnClient(minecraft -> searchBar(minecraft) == null && !Modules.CHAT_SEARCH.covers(lastBar[0] + ChatSearchBar.HANDLE_WIDTH + 10, lastBar[1] + ChatSearchBar.HEIGHT / 2.0)),
+			"채팅이 열린 채로 채팅 검색을 끄고 채팅 화면을 다시 만들었는데 검색칸이나 그 자리가 남았습니다");
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
 		context.setScreen(() -> new ChatScreen(""));
 		check(context.computeOnClient(minecraft -> searchBar(minecraft) == null), "채팅 검색을 껐는데 채팅에 검색칸이 있습니다");
 		context.setScreen(() -> null);
@@ -1327,6 +1378,29 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		List<String> rebuilt = chatLineTexts(context);
 		check(rebuilt.size() == beforeSecondTexts.size() + 1 && rebuilt.get(0).contains("<Steve> 수박") && rebuilt.subList(1, rebuilt.size()).equals(beforeSecondTexts),
 			"검색 중에 표시 줄을 다시 만든 뒤 검색을 풀었는데 채팅창이 채팅 기록대로 돌아오지 않았습니다: " + rebuilt + " (검색 전 " + beforeSecondTexts + ")");
+
+		// 채팅 기록에 남아 있는 메시지를 서버가 지우면 바닐라는 그 자리를 "지워진 메시지" 표시로 바꾸고 표시 줄을 다시 만든다 (받은 지 60틱이 지난 메시지만 바로 지운다).
+		// 검색 중이면 그 다시 만들기를 검색 결과로 채워서 지운 메시지가 빠지고 표시도 보이지 않는다. 검색을 풀면 바닐라처럼 표시가 보인다.
+		byte[] laterBytes = new byte[256];
+		Arrays.fill(laterBytes, (byte) 9);
+		MessageSignature later = new MessageSignature(laterBytes);
+		int addedAt = context.computeOnClient(minecraft -> {
+			minecraft.gui.getChat().addMessage(Component.literal("<Steve> 딸기 지울 것"), later, GuiMessageTag.system());
+			return minecraft.gui.getGuiTicks();
+		});
+		context.waitFor(minecraft -> minecraft.gui.getGuiTicks() >= addedAt + 60);
+		context.setScreen(() -> new ChatScreen(""));
+		context.runOnClient(minecraft -> searchBar(minecraft).setValue("딸기"));
+		check(chatLineTexts(context).size() == 1 && searchCount(context).equals(countLabel(context, 1)), "채팅 기록에 있는 서명된 메시지를 찾지 못했습니다: " + chatLineTexts(context));
+		context.runOnClient(minecraft -> minecraft.gui.getChat().deleteMessage(later));
+		check(chatLineTexts(context).isEmpty() && searchCount(context).equals(none),
+			"서버가 지운, 채팅 기록에 있던 메시지가 검색 결과에 남았거나 지워진 메시지 표시가 보입니다: " + chatLineTexts(context) + " / " + searchCount(context));
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+		String marker = context.computeOnClient(minecraft -> Component.translatable("chat.deleted_marker").getString());
+		List<String> afterDelete = chatLineTexts(context);
+		check(!afterDelete.isEmpty() && afterDelete.get(0).equals(marker) && afterDelete.stream().noneMatch(line -> line.contains("딸기")),
+			"검색을 풀었는데 지운 메시지 자리에 바닐라의 지워진 메시지 표시가 없습니다: " + afterDelete);
 
 		context.runOnClient(minecraft -> {
 			conflicts.forEach(KeyMapping::setKey);
