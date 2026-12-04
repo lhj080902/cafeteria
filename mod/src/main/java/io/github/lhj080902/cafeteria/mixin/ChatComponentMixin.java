@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.sugar.Local;
 import io.github.lhj080902.cafeteria.module.ChatCopyModule;
+import io.github.lhj080902.cafeteria.module.InfiniteChatModule;
 import io.github.lhj080902.cafeteria.util.ChatLineLookup;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -43,6 +44,9 @@ public abstract class ChatComponentMixin implements ChatLineLookup {
 	private int cafeteria$plainWidth;
 	@Unique
 	private double cafeteria$plainScale;
+	/** 표시 줄을 처음부터 다시 만드는 중인지 (refreshTrimmedMessages 안). */
+	@Unique
+	private boolean cafeteria$refreshing;
 	/** 채팅창을 위로 올려 본 줄 수 (0 이면 맨 아래). */
 	@Shadow
 	private int chatScrollbarPos;
@@ -63,6 +67,11 @@ public abstract class ChatComponentMixin implements ChatLineLookup {
 
 	@Shadow
 	private int getMessageLineIndexAt(double chatX, double chatY) {
+		throw new AssertionError();
+	}
+
+	@Shadow
+	private void addMessageToDisplayQueue(GuiMessage message) {
 		throw new AssertionError();
 	}
 
@@ -118,10 +127,13 @@ public abstract class ChatComponentMixin implements ChatLineLookup {
 		return cafeteria$plainWidth > 0 && cafeteria$plainScale > 0.0 ? (float) cafeteria$plainWidth / (float) cafeteria$plainScale : value;
 	}
 
-	/** 무한 채팅: 화면에 보이는 줄(줄바꿈된 줄 단위)의 보관 한도 100줄을 늘린다. */
+	/**
+	 * 무한 채팅: 화면에 보이는 줄(줄바꿈된 줄 단위)의 보관 한도 100줄을 늘린다.
+	 * 채팅 검색 중에는 결과(최대 1000건)가 잘리지 않게 무한 채팅이 꺼져 있어도 무한 채팅과 같은 한도를 쓴다.
+	 */
 	@ModifyExpressionValue(method = "addMessageToDisplayQueue", at = @At(value = "CONSTANT", args = "intValue=100"), require = 0)
 	private int cafeteria$moreDisplayedLines(int limit) {
-		return Modules.INFINITE_CHAT.limit(limit);
+		return Modules.CHAT_SEARCH.filtering() ? InfiniteChatModule.LIMIT : Modules.INFINITE_CHAT.limit(limit);
 	}
 
 	/** 무한 채팅: 메시지 원본의 보관 한도 100개를 늘린다 (창 크기를 바꿀 때 이 목록으로 다시 줄바꿈한다). */
@@ -133,12 +145,65 @@ public abstract class ChatComponentMixin implements ChatLineLookup {
 	/**
 	 * 채팅 애니메이션: 화면에 새 줄이 들어간 시각을 적어 둔다.
 	 * 채팅을 위로 올려 보는 중이면 바닐라가 보던 줄을 그대로 두므로(한 줄 더 올림) 밀어 올리지 않는다. 밀면 다른 사람이 채팅할 때마다 위아래로 흔들린다.
+	 * 표시 줄을 처음부터 다시 만드는 중(채팅 검색 결과, 검색을 풀 때 등)에 넣는 줄은 새 채팅이 아니므로 밀어 올리지 않는다.
 	 */
 	@Inject(method = "addMessageToDisplayQueue", at = @At("HEAD"), require = 0)
 	private void cafeteria$animateNewLine(GuiMessage message, CallbackInfo ci) {
-		if (chatScrollbarPos == 0) {
+		if (chatScrollbarPos == 0 && !cafeteria$refreshing) {
 			Modules.CHAT_ANIMATION.onMessage();
 		}
+	}
+
+	/**
+	 * 채팅 검색: 채팅창에 들어온 메시지(시간을 붙인 뒤, 채팅 기록에 들어가는 것과 같은 객체)를 검색 기록에 넣는다.
+	 * 검색 중이면 검색어와 맞는 메시지만 맞는 부분을 강조해서 보이고, 맞지 않는 메시지는 표시 줄에 넣지 않는다 (채팅 기록에는 그대로 들어간다).
+	 */
+	@WrapOperation(
+		method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;addMessageToDisplayQueue(Lnet/minecraft/client/GuiMessage;)V"),
+		require = 0)
+	private void cafeteria$searchNewMessage(ChatComponent chat, GuiMessage message, Operation<Void> original) {
+		GuiMessage shown = Modules.CHAT_SEARCH.record(message);
+
+		if (shown != null) {
+			original.call(chat, shown);
+		}
+	}
+
+	/**
+	 * 채팅 검색: 표시 줄을 다시 만들 때(검색어가 바뀔 때, 배율 변경, 메시지 삭제 등) 검색 중이면 채팅 기록 대신 검색 결과로 채운다.
+	 * 결과는 바닐라 줄바꿈을 그대로 거치므로 시간·들여쓰기·채팅 복사가 그대로 붙는다.
+	 */
+	@WrapMethod(method = "refreshTrimmedMessages", require = 0)
+	private void cafeteria$showSearchResults(Operation<Void> original) {
+		cafeteria$refreshing = true;
+
+		try {
+			if (!Modules.CHAT_SEARCH.filtering()) {
+				original.call();
+				return;
+			}
+
+			trimmedMessages.clear();
+			// 줄을 넣을 때 위로 올려 보던 자리만큼 따라 올라가지 않게 맨 아래에서 시작한다.
+			((ChatComponent) (Object) this).resetChatScroll();
+
+			for (GuiMessage message : Modules.CHAT_SEARCH.results()) {
+				addMessageToDisplayQueue(message);
+			}
+		} finally {
+			cafeteria$refreshing = false;
+		}
+	}
+
+	/** 채팅 검색: 서버가 지운 메시지는 검색 기록에서도 뺀다 (검색 결과에 지운 내용이 다시 보이지 않게). */
+	@WrapOperation(
+		method = "deleteMessageOrDelay",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;createDeletedMarker(Lnet/minecraft/client/GuiMessage;)Lnet/minecraft/client/GuiMessage;"),
+		require = 0)
+	private GuiMessage cafeteria$forgetDeletedMessage(ChatComponent chat, GuiMessage message, Operation<GuiMessage> original) {
+		Modules.CHAT_SEARCH.forget(message);
+		return original.call(chat, message);
 	}
 
 	/** 채팅 애니메이션: 새 줄이 들어온 직후에는 채팅창 전체를 아래로 내려 그렸다가 끌어올린다. */

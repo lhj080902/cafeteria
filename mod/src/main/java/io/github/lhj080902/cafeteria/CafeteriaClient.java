@@ -52,6 +52,8 @@ public class CafeteriaClient implements ClientModInitializer {
 	public static KeyMapping fullbrightKey;
 	/** 히트박스 켜기/끄기 키. 기본은 정하지 않음 (조작 설정에서 정한다). */
 	public static KeyMapping hitboxKey;
+	/** 채팅 검색 키 (기본 Y). 게임 중에 누르면 채팅을 열고 검색칸에 바로 입력한다. */
+	public static KeyMapping chatSearchKey;
 
 	@Override
 	public void onInitializeClient() {
@@ -63,12 +65,14 @@ public class CafeteriaClient implements ClientModInitializer {
 		zoomKey = register("key.cafeteria.zoom", GLFW.GLFW_KEY_C);
 		fullbrightKey = register("key.cafeteria.fullbright", GLFW.GLFW_KEY_G);
 		hitboxKey = register("key.cafeteria.hitbox", GLFW.GLFW_KEY_UNKNOWN);
+		chatSearchKey = register("key.cafeteria.chat_search", GLFW.GLFW_KEY_Y);
 		// 한 번 눌러서 동작하는 키는 다른 키 설정과 겹쳐도 동작하도록 직접 센다.
 		KeyState.track(menuKey);
 		KeyState.track(macroKey);
 		KeyState.track(freelookKey);
 		KeyState.track(fullbrightKey);
 		KeyState.track(hitboxKey);
+		KeyState.track(chatSearchKey);
 		ConfigManager.load();
 		ClientTickEvents.END_CLIENT_TICK.register(CafeteriaClient::tick);
 		AttackEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
@@ -107,6 +111,11 @@ public class CafeteriaClient implements ClientModInitializer {
 		ScreenEvents.AFTER_INIT.register((minecraft, screen, width, height) -> {
 			if (screen instanceof net.minecraft.client.gui.screens.PauseScreen pause) {
 				Modules.SERVER_LIST.addPauseButton(minecraft, pause, Screens.getButtons(pause));
+			}
+
+			// 채팅 검색: 채팅 화면에 검색칸을 붙인다.
+			if (screen instanceof net.minecraft.client.gui.screens.ChatScreen chat) {
+				Modules.CHAT_SEARCH.attach(minecraft, chat);
 			}
 		});
 		ClientLifecycleEvents.CLIENT_STOPPING.register(minecraft -> {
@@ -149,6 +158,13 @@ public class CafeteriaClient implements ClientModInitializer {
 			ConfigManager.save();
 			minecraft.gui.setOverlayMessage(
 				Component.translatable(Modules.HITBOX.isEnabled() ? "cafeteria.message.hitbox_on" : "cafeteria.message.hitbox_off"), false);
+		}
+
+		// 채팅 검색 키: 채팅은 키를 누른 다음 틱에 열리므로, 키와 함께 오는 글자(y)는 화면이 없을 때 와서 검색칸에 들어가지 않는다.
+		while (KeyState.consumeClick(chatSearchKey)) {
+			if (minecraft.screen == null && minecraft.player != null && Modules.CHAT_SEARCH.isEnabled()) {
+				Modules.CHAT_SEARCH.openChat(minecraft);
+			}
 		}
 
 		for (Module module : Modules.ALL) {

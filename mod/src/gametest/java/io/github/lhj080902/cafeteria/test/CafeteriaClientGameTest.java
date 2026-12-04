@@ -11,6 +11,7 @@ import io.github.lhj080902.cafeteria.fastpack.FastPackState;
 import io.github.lhj080902.cafeteria.fastpack.PackKeeper;
 import io.github.lhj080902.cafeteria.fastpack.ServerPackOrder;
 import io.github.lhj080902.cafeteria.gui.CafeteriaScreen;
+import io.github.lhj080902.cafeteria.gui.ChatSearchBar;
 import io.github.lhj080902.cafeteria.module.KoreanChatModule;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
@@ -24,6 +25,7 @@ import io.github.lhj080902.cafeteria.module.FastPackModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import io.github.lhj080902.cafeteria.module.MentionModule;
 import io.github.lhj080902.cafeteria.module.Module;
+import io.github.lhj080902.cafeteria.module.ModuleAction;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.hud.ClockHud;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -52,6 +54,7 @@ import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.GuiMessage;
+import net.minecraft.client.GuiMessageTag;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -70,6 +73,7 @@ import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MessageSignature;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ParticleStatus;
@@ -224,6 +228,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testKoreanSingleChange(context, input);
 			testKoreanImeScreens(context);
 			testChatCopy(context, input);
+			testChatSearch(context, input);
 			testTabPing();
 			testChatAnimation(context);
 			testBackgroundSaver(context);
@@ -1033,6 +1038,331 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 			return null;
 		});
+	}
+
+	/**
+	 * 채팅 검색: 채팅 검색 키(기본 Y)로 채팅을 열면 초점이 검색칸에 있고, 채팅창은 검색어와 맞는 메시지만 보여 준다 (맞는 부분은 노란색 밑줄).
+	 * 검색 기록은 이번 실행 동안 채팅창에 들어온 메시지라서, 바닐라 채팅 기록에서 밀려나거나 채팅을 비워 사라진 메시지도 찾는다.
+	 * 검색칸에 초점이 있으면 Enter·↑·↓·Tab 은 막는다. 채팅을 닫으면 검색이 풀리고, 손잡이로 옮긴 검색칸 자리는 저장된다.
+	 */
+	private static void testChatSearch(ClientGameTestContext context, TestInput input) {
+		check(Modules.CHAT_SEARCH.isEnabled(), "채팅 검색은 기본으로 켜져 있어야 합니다");
+		check(CafeteriaClient.chatSearchKey.getDefaultKey().getValue() == GLFW.GLFW_KEY_Y
+			&& KeyBindingHelper.getBoundKeyOf(CafeteriaClient.chatSearchKey).getValue() == GLFW.GLFW_KEY_Y, "채팅 검색 키의 기본은 Y 여야 합니다");
+
+		// 같은 키를 쓰는 다른 키 설정이 있으면 그 화면도 같이 열릴 수 있다 (Xaero's Minimap 의 미니맵 설정 키도 기본이 Y). 이 검사 동안에는 비워 둔다.
+		Map<KeyMapping, InputConstants.Key> conflicts = context.computeOnClient(minecraft -> {
+			Map<KeyMapping, InputConstants.Key> found = new java.util.HashMap<>();
+
+			for (KeyMapping other : minecraft.options.keyMappings) {
+				if (other != CafeteriaClient.chatSearchKey && !other.isUnbound() && other.same(CafeteriaClient.chatSearchKey)) {
+					CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 키 겹침 {} ↔ {} (채팅 검색 검사 동안 비움)", CafeteriaClient.chatSearchKey.getName(), other.getName());
+					found.put(other, KeyBindingHelper.getBoundKeyOf(other));
+					other.setKey(InputConstants.UNKNOWN);
+				}
+			}
+
+			KeyMapping.resetMapping();
+			return found;
+		});
+
+		// 무한 채팅을 끄면 채팅 기록은 바닐라처럼 100개만 남아 맨 처음 메시지가 밀려나고, 나머지도 채팅창을 비우면 사라진다. 검색 기록에는 모두 남는다.
+		// 마지막에 넣는 서명된 메시지는 아래에서 서버가 지운 것처럼 지운다.
+		byte[] signatureBytes = new byte[256];
+		Arrays.fill(signatureBytes, (byte) 7);
+		MessageSignature signature = new MessageSignature(signatureBytes);
+		int[] prepared = context.computeOnClient(minecraft -> {
+			ChatComponent chat = minecraft.gui.getChat();
+			Modules.INFINITE_CHAT.setEnabled(false);
+			chat.clearMessages(false);
+			chat.addMessage(Component.literal("<Alex> 사과 먹자"));
+
+			for (int i = 1; i <= 150; i++) {
+				chat.addMessage(Component.literal("채팅 검색 채움 " + i));
+			}
+
+			chat.addMessage(Component.literal("<Steve> 바나나"));
+			chat.addMessage(Component.literal("<Alex> 사과 또 APPLE"));
+			boolean pushedOut = readChat(minecraft).stream().noneMatch(message -> message.endsWith("사과 먹자"));
+			chat.clearMessages(false);
+			chat.addMessage(Component.literal("<Alex> 체리 지울 것"), signature, GuiMessageTag.system());
+			// 보낸 채팅 기록: 채팅을 열 때 기록 수를 세어 두므로(↑ 로 넘기는 시작점) 열기 전에 넣는다.
+			chat.addRecentChat("채팅 검색 중의 보낸 기록");
+			return new int[] {pushedOut ? 1 : 0, minecraft.gui.getGuiTicks(), chat.getRecentChat().size()};
+		});
+		check(prepared[0] == 1, "무한 채팅을 껐는데 맨 처음 메시지가 채팅 기록(100개)에서 밀려나지 않았습니다");
+
+		// 게임 중에 채팅 검색 키를 누르면 채팅이 열리고 초점은 검색칸에 있다. 친 글자는 검색칸에만 들어가고, 채팅창은 검색어와 맞는 메시지만 보여 준다.
+		input.pressKey(CafeteriaClient.chatSearchKey);
+		context.waitForScreen(ChatScreen.class);
+		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof ChatSearchBar), "채팅 검색 키로 연 채팅에서 초점이 검색칸에 있지 않습니다");
+		input.typeChars("사과");
+		String typed = context.computeOnClient(minecraft -> searchBar(minecraft).getValue());
+		check(typed.equals("사과") && chatInput(context).isEmpty(), "검색칸에 친 글자가 다른 곳에 들어갔습니다: 검색칸 '" + typed + "', 채팅 입력칸 '" + chatInput(context) + "'");
+		List<String> lines = chatLineTexts(context);
+		check(lines.size() == 2 && lines.stream().allMatch(line -> line.contains("사과")), "'사과'로 걸러 보인 채팅이 다릅니다 (채팅창에서 사라진 메시지까지 2개): " + lines);
+		check(Modules.CHAT_SEARCH.matchCount() == 2 && searchCount(context).equals("2건"), "검색칸의 개수 글자가 다릅니다: " + searchCount(context));
+
+		// 검색칸에 초점이 있으면 Enter·↑·↓·Tab 은 막는다: 채팅이 보내지거나 닫히지 않고, 보낸 채팅 기록이 입력칸에 들어오지 않고, 초점도 그대로다.
+		int recent = prepared[2];
+		input.pressKey(GLFW.GLFW_KEY_ENTER);
+		input.pressKey(GLFW.GLFW_KEY_KP_ENTER);
+		check(context.computeOnClient(minecraft -> minecraft.screen instanceof ChatScreen), "검색칸에서 Enter 를 누르니 채팅이 닫혔습니다");
+		check(chatInput(context).isEmpty() && context.computeOnClient(minecraft -> minecraft.gui.getChat().getRecentChat().size()) == recent, "검색칸에서 Enter 를 누르니 채팅이 보내졌습니다");
+		input.pressKey(GLFW.GLFW_KEY_UP);
+		check(chatInput(context).isEmpty(), "검색칸에서 ↑ 를 누르니 보낸 채팅 기록이 입력칸에 들어왔습니다: " + chatInput(context));
+		input.pressKey(GLFW.GLFW_KEY_DOWN);
+		input.pressKey(GLFW.GLFW_KEY_TAB);
+		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof ChatSearchBar), "검색칸에서 ↓ 나 Tab 을 누르니 초점이 검색칸에서 옮겨졌습니다");
+
+		// 검색칸에 초점이 있을 때 채팅 입력칸을 누르면 입력칸으로, 검색칸을 누르면 다시 검색칸으로 초점이 옮겨진다 (실제 마우스 입력으로).
+		int screenHeight = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScaledHeight());
+		clickWithMouse(context, input, 40, screenHeight - 6);
+		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof net.minecraft.client.gui.components.EditBox box && !(box instanceof ChatSearchBar)),
+			"검색칸에 초점이 있을 때 채팅 입력칸을 눌렀는데 초점이 입력칸으로 옮겨지지 않았습니다");
+		int[] field = context.computeOnClient(minecraft -> new int[] {searchBar(minecraft).getX() + 10, searchBar(minecraft).getY() + 4});
+		clickWithMouse(context, input, field[0], field[1]);
+		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof ChatSearchBar), "검색칸을 눌렀는데 초점이 검색칸으로 오지 않았습니다");
+
+		// 대소문자는 가리지 않는다.
+		context.runOnClient(minecraft -> searchBar(minecraft).setValue("apple"));
+		lines = chatLineTexts(context);
+		check(lines.size() == 1 && lines.get(0).contains("APPLE"), "대소문자를 가리지 않고 찾지 않았습니다 (apple): " + lines);
+
+		// 검색어를 바꿔 걸러 표시를 다시 만들 때는 채팅 애니메이션이 돌지 않는다 (새 채팅이 아니다).
+		context.runOnClient(minecraft -> Modules.CHAT_ANIMATION.setEnabled(true));
+		context.waitTicks(10);
+		float slide = context.computeOnClient(minecraft -> {
+			searchBar(minecraft).setValue("사과");
+			return Modules.CHAT_ANIMATION.offset(9.0);
+		});
+		context.runOnClient(minecraft -> Modules.CHAT_ANIMATION.setEnabled(false));
+		check(slide == 0.0F, "검색어를 바꿨는데 채팅 애니메이션이 돌았습니다: " + slide);
+
+		// 검색 중에 온 채팅은 검색어와 맞을 때만 보인다.
+		context.runOnClient(minecraft -> minecraft.gui.getChat().addMessage(Component.literal("<Steve> 포도")));
+		lines = chatLineTexts(context);
+		check(lines.size() == 2, "검색 중에 온, 검색어와 맞지 않는 채팅이 보였습니다: " + lines);
+		context.runOnClient(minecraft -> minecraft.gui.getChat().addMessage(Component.literal("<Alex> 사과 하나 더")));
+		lines = chatLineTexts(context);
+		check(lines.size() == 3 && lines.get(0).contains("사과 하나 더") && searchCount(context).equals("3건"), "검색 중에 온, 검색어와 맞는 채팅이 보이지 않았습니다: " + lines + " / " + searchCount(context));
+
+		// 맞는 부분은 노란색 밑줄로 보인다: 채팅 자리에 노란 픽셀이 있고, 그중 한 가로줄은 "사과" 폭만큼 이어진다 (밑줄).
+		context.waitTicks(2);
+		Path shot = context.takeScreenshot("chat-search");
+		int[] yellow = yellowPixels(readImage(shot), context.computeOnClient(minecraft -> chatLinesArea(minecraft, 3)));
+		int underline = context.computeOnClient(minecraft -> (int) (minecraft.font.width("사과") * minecraft.gui.getChat().getScale() * minecraft.getWindow().getGuiScale() * 0.8));
+		check(yellow[0] > 0 && yellow[1] >= underline, "검색어와 맞는 부분이 노란색 밑줄로 보이지 않습니다: 노란 픽셀 " + yellow[0] + ", 가장 긴 가로줄 " + yellow[1] + " (밑줄이면 " + underline + " 이상)");
+
+		// 서버가 지운 메시지는 검색 결과에서도 빠진다 (바닐라는 받은 지 60틱이 지난 메시지를 바로 지운다).
+		context.runOnClient(minecraft -> searchBar(minecraft).setValue("체리"));
+		check(chatLineTexts(context).size() == 1 && searchCount(context).equals("1건"), "서명된 메시지를 찾지 못했습니다: " + chatLineTexts(context));
+		context.waitFor(minecraft -> minecraft.gui.getGuiTicks() >= prepared[1] + 60);
+		context.runOnClient(minecraft -> minecraft.gui.getChat().deleteMessage(signature));
+		String none = context.computeOnClient(minecraft -> Component.translatable("cafeteria.chat_search.none").getString());
+		check(chatLineTexts(context).isEmpty() && searchCount(context).equals(none), "서버가 지운 메시지가 검색 결과에 남았습니다: " + chatLineTexts(context) + " / " + searchCount(context));
+		context.runOnClient(minecraft -> searchBar(minecraft).setValue("사과"));
+		check(chatLineTexts(context).size() == 3, "검색어를 다시 '사과'로 바꿨는데 결과가 다릅니다: " + chatLineTexts(context));
+
+		// 기본 자리: 채팅창 왼쪽, 채팅창이 가장 높을 때(초점 높이)의 위 끝 바로 위.
+		int[] start = barPosition(context);
+		double chatTop = context.computeOnClient(minecraft -> {
+			ChatComponent chat = minecraft.gui.getChat();
+			int lineHeight = (int) (9.0 * (minecraft.options.chatLineSpacing().get() + 1.0));
+			int lineCount = ChatComponent.getHeight(minecraft.options.chatHeightFocused().get()) / lineHeight;
+			return (Math.floor((minecraft.getWindow().getGuiScaledHeight() - 40) / chat.getScale()) - lineCount * lineHeight) * chat.getScale();
+		});
+		check(start[0] == 2 && start[1] + ChatSearchBar.HEIGHT <= chatTop && start[1] + ChatSearchBar.HEIGHT >= chatTop - 3,
+			"검색칸의 기본 자리가 채팅창 위 끝 바로 위가 아닙니다: " + Arrays.toString(start) + " (채팅창 위 끝 " + chatTop + ")");
+
+		// 손잡이를 끌면 검색칸이 끈 만큼 옮겨진다.
+		double grabX = start[0] + ChatSearchBar.HANDLE_WIDTH / 2.0;
+		double grabY = start[1] + ChatSearchBar.HEIGHT / 2.0;
+		context.runOnClient(minecraft -> {
+			minecraft.screen.mouseClicked(grabX, grabY, 0);
+			minecraft.screen.mouseDragged(grabX + 20, grabY + 15, 0, 20, 15);
+			minecraft.screen.mouseDragged(grabX + 40, grabY + 30, 0, 20, 15);
+			minecraft.screen.mouseReleased(grabX + 40, grabY + 30, 0);
+		});
+		int[] moved = barPosition(context);
+		check(moved[0] == start[0] + 40 && moved[1] == start[1] + 30, "손잡이를 끈 만큼 검색칸이 옮겨지지 않았습니다: " + Arrays.toString(start) + " → " + Arrays.toString(moved));
+
+		// 옮긴 자리는 설정에 저장돼 다시 읽어도 같다. 창 크기가 바뀌어 검색칸을 다시 만들어도 검색어와 걸러 표시는 그대로다.
+		context.runOnClient(minecraft -> {
+			ConfigManager.save();
+			Modules.CHAT_SEARCH.resetPosition();
+			ConfigManager.load();
+			minecraft.screen.resize(minecraft, minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
+		});
+		check(Arrays.equals(barPosition(context), moved), "저장한 검색칸 자리를 다시 읽지 못했습니다: " + Arrays.toString(barPosition(context)) + " (기대 " + Arrays.toString(moved) + ")");
+		String kept = context.computeOnClient(minecraft -> searchBar(minecraft).getValue());
+		check(kept.equals("사과") && Modules.CHAT_SEARCH.query().equals("사과") && chatLineTexts(context).size() == 3,
+			"창 크기가 바뀐 뒤 검색어나 걸러 표시가 그대로가 아닙니다: '" + kept + "', " + chatLineTexts(context));
+
+		// 모듈 설정의 "위치 초기화" 동작을 하면 기본 자리로 돌아간다.
+		String resetLabel = context.computeOnClient(minecraft -> {
+			ModuleAction reset = Modules.CHAT_SEARCH.actions().stream().filter(action -> action.id().equals("chat_search_reset_position")).findFirst().orElse(null);
+
+			if (reset == null) {
+				return null;
+			}
+
+			reset.run().run();
+			minecraft.screen.resize(minecraft, minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
+			return reset.label().getString();
+		});
+		check(resetLabel != null && !resetLabel.equals("cafeteria.action.chat_search_reset_position"), "채팅 검색 설정에 번역된 \"위치 초기화\" 동작이 없습니다: " + resetLabel);
+		check(Arrays.equals(barPosition(context), start), "위치 초기화 뒤 검색칸이 기본 자리로 돌아가지 않았습니다: " + Arrays.toString(barPosition(context)) + " (기대 " + Arrays.toString(start) + ")");
+
+		// 채팅을 닫으면 검색이 풀리고, 채팅창은 원래대로(검색 중에 온 채팅까지) 돌아온다.
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+		check(!Modules.CHAT_SEARCH.filtering() && Modules.CHAT_SEARCH.query().isEmpty(), "채팅을 닫았는데 검색이 풀리지 않았습니다: '" + Modules.CHAT_SEARCH.query() + "'");
+		List<String> restored = chatLineTexts(context);
+		check(restored.size() == 3 && restored.stream().anyMatch(line -> line.contains("<Steve> 포도")) && restored.stream().anyMatch(line -> line.contains("사과 하나 더")),
+			"채팅을 닫은 뒤 채팅창이 원래대로 돌아오지 않았습니다: " + restored);
+
+		// 검색을 푼 채팅에는 노란 강조가 남지 않는다. 다시 연 채팅의 검색칸은 비어 있다.
+		context.setScreen(() -> new ChatScreen(""));
+		context.waitTicks(2);
+		check(context.computeOnClient(minecraft -> searchBar(minecraft) != null && searchBar(minecraft).getValue().isEmpty()), "다시 연 채팅의 검색칸이 없거나 비어 있지 않습니다");
+		Path cleared = context.takeScreenshot("chat-search-cleared");
+		int[] clearedYellow = yellowPixels(readImage(cleared), context.computeOnClient(minecraft -> chatLinesArea(minecraft, 3)));
+		check(clearedYellow[0] == 0, "검색을 풀었는데 채팅에 노란 강조가 남았습니다: " + clearedYellow[0] + "픽셀");
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+
+		// 모듈을 끄면 채팅에 검색칸이 없고, 채팅 검색 키를 눌러도 아무 일도 없다.
+		context.runOnClient(minecraft -> Modules.CHAT_SEARCH.setEnabled(false));
+		context.setScreen(() -> new ChatScreen(""));
+		check(context.computeOnClient(minecraft -> searchBar(minecraft) == null), "채팅 검색을 껐는데 채팅에 검색칸이 있습니다");
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+		input.pressKey(CafeteriaClient.chatSearchKey);
+		context.waitTicks(2);
+		check(context.computeOnClient(minecraft -> minecraft.screen == null), "채팅 검색을 껐는데 채팅 검색 키로 화면이 열렸습니다");
+		context.runOnClient(minecraft -> Modules.CHAT_SEARCH.setEnabled(true));
+
+		// 바닐라 채팅 키(T)로 열면 초점은 채팅 입력칸이다. 모듈을 껐다 켜도 검색 기록은 남아 있다.
+		input.pressKey(options -> options.keyChat);
+		context.waitForScreen(ChatScreen.class);
+		check(context.computeOnClient(minecraft -> searchBar(minecraft) != null
+			&& minecraft.screen.getFocused() instanceof net.minecraft.client.gui.components.EditBox box && !(box instanceof ChatSearchBar)), "바닐라 채팅 키로 연 채팅에서 초점이 채팅 입력칸에 있지 않습니다");
+		context.runOnClient(minecraft -> searchBar(minecraft).setValue("사과 먹자"));
+		check(chatLineTexts(context).size() == 1, "모듈을 껐다 켰더니 검색 기록이 지워졌습니다: " + chatLineTexts(context));
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+
+		context.runOnClient(minecraft -> {
+			conflicts.forEach(KeyMapping::setKey);
+			KeyMapping.resetMapping();
+			Modules.INFINITE_CHAT.setEnabled(true);
+			ConfigManager.save();
+			minecraft.gui.getChat().clearMessages(false);
+		});
+	}
+
+	/** 열린 화면의 채팅 검색칸. 없으면 null. */
+	private static ChatSearchBar searchBar(Minecraft minecraft) {
+		if (minecraft.screen != null) {
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof ChatSearchBar bar) {
+					return bar;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/** 열린 채팅의 검색칸 왼쪽 위 (화면 좌표). */
+	private static int[] barPosition(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> new int[] {searchBar(minecraft).left(), searchBar(minecraft).top()});
+	}
+
+	/** 검색칸 오른쪽의 개수 글자. 검색 중이 아니면 빈 글자. */
+	private static String searchCount(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> {
+			Component count = Modules.CHAT_SEARCH.countText();
+			return count == null ? "" : count.getString();
+		});
+	}
+
+	/** 채팅창에 보이는 줄(줄바꿈된 줄 단위)의 글자. 맨 아래 줄부터. (필드 이름이 환경마다 달라서 형식으로 찾는다.) */
+	private static List<String> chatLineTexts(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> {
+			List<String> result = new ArrayList<>();
+
+			try {
+				for (Field field : ChatComponent.class.getDeclaredFields()) {
+					if (!List.class.isAssignableFrom(field.getType())) {
+						continue;
+					}
+
+					field.setAccessible(true);
+
+					for (Object entry : (List<?>) field.get(minecraft.gui.getChat())) {
+						if (entry instanceof GuiMessage.Line line) {
+							StringBuilder text = new StringBuilder();
+							line.content().accept((index, style, codePoint) -> {
+								text.appendCodePoint(codePoint);
+								return true;
+							});
+							result.add(text.toString());
+						}
+					}
+				}
+			} catch (IllegalAccessException e) {
+				throw new AssertionError("채팅 줄을 읽을 수 없습니다", e);
+			}
+
+			return result;
+		});
+	}
+
+	/** 실제 마우스 입력처럼(바닐라 마우스 처리와 Fabric 화면 이벤트를 거쳐) 화면 좌표 (x, y) 를 왼쪽 버튼으로 누른다. */
+	private static void clickWithMouse(ClientGameTestContext context, TestInput input, double x, double y) {
+		double[] window = context.computeOnClient(minecraft -> new double[] {
+			x * minecraft.getWindow().getScreenWidth() / minecraft.getWindow().getGuiScaledWidth(),
+			y * minecraft.getWindow().getScreenHeight() / minecraft.getWindow().getGuiScaledHeight()
+		});
+		input.setCursorPos(window[0], window[1]);
+		input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+	}
+
+	/** 채팅창 맨 아래 lines 줄이 차지하는 스크린샷 픽셀 범위 {왼쪽, 위, 오른쪽, 아래}. */
+	private static int[] chatLinesArea(Minecraft minecraft, int lines) {
+		ChatComponent chat = minecraft.gui.getChat();
+		double scale = chat.getScale();
+		double guiScale = minecraft.getWindow().getGuiScale();
+		int lineHeight = (int) (9.0 * (minecraft.options.chatLineSpacing().get() + 1.0));
+		double bottom = Math.floor((minecraft.getWindow().getGuiScaledHeight() - 40) / scale) * scale;
+		double top = bottom - lines * lineHeight * scale;
+		return new int[] {0, (int) Math.ceil(top * guiScale), (int) ((chat.getWidth() + 12) * guiScale), (int) Math.floor(bottom * guiScale)};
+	}
+
+	/** 범위 안의 강조색(노란색) 픽셀 수와, 가로로 가장 길게 이어진 노란 픽셀 수 (밑줄이면 강조한 글자 폭만큼 이어진다). */
+	private static int[] yellowPixels(BufferedImage image, int[] area) {
+		int count = 0;
+		int longest = 0;
+
+		for (int y = Math.max(0, area[1]); y < Math.min(image.getHeight(), area[3]); y++) {
+			int run = 0;
+
+			for (int x = Math.max(0, area[0]); x < Math.min(image.getWidth(), area[2]); x++) {
+				int rgb = image.getRGB(x, y);
+
+				if ((rgb >> 16 & 0xFF) > 200 && (rgb >> 8 & 0xFF) > 200 && (rgb & 0xFF) < 140) {
+					count++;
+					run++;
+					longest = Math.max(longest, run);
+				} else {
+					run = 0;
+				}
+			}
+		}
+
+		return new int[] {count, longest};
 	}
 
 	/** 탭 핑 숫자: 글자와 색. */

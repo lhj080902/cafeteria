@@ -41,6 +41,17 @@ public class ChatTimeModule extends Module {
 		return null;
 	}
 
+	/**
+	 * 시간과 본문을 시간을 붙인 메시지로 묶는다. split 이 다시 나눌 수 있게 적어 둔다.
+	 * 채팅 검색이 본문의 글자 모양만 바꾼 복사본을 만들 때도 쓴다 (그래야 들여쓰기와 채팅 복사가 그대로 동작한다).
+	 */
+	public static Component join(Component time, Component body) {
+		// 빈 컴포넌트를 뿌리로 써서, 시간 글자의 색이 원래 메시지로 번지지 않게 한다.
+		Component joined = Component.empty().append(time).append(body);
+		DECORATED.add(joined);
+		return joined;
+	}
+
 	public ChatTimeModule() {
 		super("chat_time", true);
 	}
@@ -61,12 +72,7 @@ public class ChatTimeModule extends Module {
 			text = "[" + text + "]";
 		}
 
-		// 빈 컴포넌트를 뿌리로 써서, 시간 글자의 색이 원래 메시지로 번지지 않게 한다.
-		Component decorated = Component.empty()
-			.append(Component.literal(text + " ").withStyle(style -> style.withColor(TextColor.fromRgb(color.get() & 0xFFFFFF))))
-			.append(content);
-		DECORATED.add(decorated);
-		return decorated;
+		return join(Component.literal(text + " ").withStyle(style -> style.withColor(TextColor.fromRgb(color.get() & 0xFFFFFF))), content);
 	}
 
 	public String formatTime(LocalTime time) {
