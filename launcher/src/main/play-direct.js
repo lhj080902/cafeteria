@@ -4,11 +4,11 @@ const installer = require('./installer');
 const gameFiles = require('./game-files');
 const gameLaunch = require('./game-launch');
 const versionMeta = require('./version-meta');
-const { DEFAULT_MINECRAFT } = require('./constants');
 const { pinsFor, versionId } = require('./versions');
 
 const DEFAULT_DEPS = {
   ensureMods: installer.ensureMods,
+  prepareLoaderSwitch: installer.prepareLoaderSwitch,
   ensureGameFiles: gameFiles.ensureGameFiles,
   launchLibraries: versionMeta.launchLibraries,
   buildArgs: gameLaunch.buildArgs,
@@ -25,35 +25,40 @@ function stage(onProgress, start, end) {
 
 /**
  * 공식 런처 없이 게임을 바로 실행한다 (Windows x64).
- *  1. 로그인 세션 확인 (필요하면 갱신)  2. Cafeteria 모드와 Fabric API  3. 게임 파일  4. 실행
+ *  1. 로그인 세션 확인 (필요하면 갱신)  2. (Fabric) 모드  3. 게임 파일  4. 조작키 보관/되살리기  5. 실행
  * 로그인이 안 돼 있으면 아무것도 받지 않고 LOGIN_REQUIRED 로 멈춘다.
  *
  * @param {object} params
  * @param {{session: () => Promise<object>}} params.account AccountManager
- * @param {string} params.gameDir 카페테리아 게임 폴더
+ * @param {{dir: string, minecraft: string, loader: 'fabric' | 'vanilla', javaPath?: string}} params.profile 실행할 프로필
  * @param {string} params.dataDir 게임 파일(라이브러리, 에셋, Java) 폴더
  * @param {string | null} params.seedDir 파일을 먼저 복사해 올 공식 런처의 .minecraft 폴더
  * @param {string} params.resourcesDir 런처 리소스 폴더
  * @param {import('./mods').ModManager} params.modManager
  * @param {string} params.launcherVersion
  * @param {{memoryGb: number, jvmArgs: string, javaPath: string, resolution: {width: number, height: number} | null}} params.options
- *   settings.profileOptions() 의 결과
+ *   settings.profileOptions() 의 결과 (javaPath 는 쓰지 않고 프로필의 것을 쓴다)
  * @param {(progress: {message: string, fraction: number}) => void} [params.onProgress]
  * @param {object} [params.deps] 테스트에서 바꿔 끼우는 모듈 함수
  * @returns {Promise<import('node:child_process').ChildProcess>}
  */
-async function playDirect({ account, gameDir, dataDir, seedDir, resourcesDir, modManager, launcherVersion, options, onProgress = () => {}, deps = {} }) {
-  const { ensureMods, ensureGameFiles, launchLibraries, buildArgs, launchGame } = { ...DEFAULT_DEPS, ...deps };
+async function playDirect({ account, profile, dataDir, seedDir, resourcesDir, modManager, launcherVersion, options, onProgress = () => {}, deps = {} }) {
+  const { ensureMods, prepareLoaderSwitch, ensureGameFiles, launchLibraries, buildArgs, launchGame } = { ...DEFAULT_DEPS, ...deps };
+  const gameDir = profile.dir;
+  const pins = pinsFor(profile.minecraft, profile.loader);
 
   onProgress({ message: '로그인을 확인하는 중...', fraction: 0 });
   const session = await account.session();
   onProgress({ message: '로그인을 확인하는 중...', fraction: 0.03 });
 
-  await ensureMods({ gameDir, resourcesDir, modManager, onProgress: stage(onProgress, 0.03, 0.1) });
-  const { versionJson, layout } = await ensureGameFiles({ dataDir, seedDir, repair: false, onProgress: stage(onProgress, 0.1, 0.97) });
+  if (profile.loader === 'fabric') {
+    await ensureMods({ gameDir, resourcesDir, modManager, minecraft: profile.minecraft, onProgress: stage(onProgress, 0.03, 0.1) });
+  }
+
+  const { versionJson, layout } = await ensureGameFiles({ dataDir, seedDir, pins, repair: false, onProgress: stage(onProgress, 0.1, 0.97) });
 
   onProgress({ message: '게임을 시작하는 중...', fraction: 0.97 });
-  const { fabric } = pinsFor(DEFAULT_MINECRAFT, 'fabric');
+  const { fabric } = pins;
   const args = buildArgs({
     versionJson,
     layout,
@@ -65,9 +70,12 @@ async function playDirect({ account, gameDir, dataDir, seedDir, resourcesDir, mo
     jvmArgs: options.jvmArgs,
     resolution: options.resolution,
     fabric,
-    versionName: versionId(DEFAULT_MINECRAFT, 'fabric'),
+    versionName: versionId(profile.minecraft, profile.loader),
   });
-  const child = await launchGame({ javaPath: options.javaPath || layout.javaPath, args, gameDir });
+  // 파일이 모두 준비된 뒤에 조작키를 맞춘다 (내려받기가 실패하면 options.txt 는 그대로다).
+  await prepareLoaderSwitch({ gameDir, loader: profile.loader });
+  const javaPath = typeof profile.javaPath === 'string' ? profile.javaPath.trim() : '';
+  const child = await launchGame({ javaPath: javaPath || layout.javaPath, args, gameDir });
   onProgress({ message: '게임을 시작하는 중...', fraction: 1 });
   return child;
 }
@@ -78,11 +86,14 @@ async function playDirect({ account, gameDir, dataDir, seedDir, resourcesDir, mo
  * @param {object} params playDirect 와 같은 이름의 값 (account, launcherVersion, options 는 쓰지 않는다)
  * @returns {Promise<void>}
  */
-async function repairDirect({ gameDir, dataDir, seedDir, resourcesDir, modManager, onProgress = () => {}, deps = {} }) {
+async function repairDirect({ profile, dataDir, seedDir, resourcesDir, modManager, onProgress = () => {}, deps = {} }) {
   const { ensureMods, ensureGameFiles } = { ...DEFAULT_DEPS, ...deps };
 
-  await ensureMods({ gameDir, resourcesDir, modManager, onProgress: stage(onProgress, 0, 0.1) });
-  await ensureGameFiles({ dataDir, seedDir, repair: true, onProgress: stage(onProgress, 0.1, 1) });
+  if (profile.loader === 'fabric') {
+    await ensureMods({ gameDir: profile.dir, resourcesDir, modManager, minecraft: profile.minecraft, onProgress: stage(onProgress, 0, 0.1) });
+  }
+
+  await ensureGameFiles({ dataDir, seedDir, pins: pinsFor(profile.minecraft, profile.loader), repair: true, onProgress: stage(onProgress, 0.1, 1) });
 }
 
 module.exports = { playDirect, repairDirect };

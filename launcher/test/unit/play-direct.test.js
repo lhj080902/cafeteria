@@ -29,6 +29,9 @@ function setup(overrides = {}) {
       calls.push(['args', options]);
       return ['ARGS'];
     },
+    prepareLoaderSwitch: async (options) => {
+      calls.push(['switch', options]);
+    },
     launchGame: async (options) => {
       calls.push(['launch', options]);
       return child;
@@ -45,7 +48,7 @@ function setup(overrides = {}) {
   const fractions = [];
   const base = {
     account,
-    gameDir: 'C:\\game',
+    profile: { dir: 'C:\\game', minecraft: '1.21.4', loader: 'fabric', javaPath: '' },
     dataDir: 'C:\\data',
     seedDir: 'C:\\minecraft',
     resourcesDir: 'C:\\resources',
@@ -61,10 +64,11 @@ function setup(overrides = {}) {
 test('세션 확인, 모드, 게임 파일, 실행 순서로 진행하고 실행한 프로세스를 돌려준다', async () => {
   const { calls, child, layout, session, fractions, base } = setup();
   assert.equal(await playDirect(base), child);
-  assert.deepEqual(calls.map(([name]) => name), ['session', 'mods', 'files', 'libraries', 'args', 'launch']);
+  assert.deepEqual(calls.map(([name]) => name), ['session', 'mods', 'files', 'libraries', 'args', 'switch', 'launch']);
 
   const call = (name) => calls.find(([key]) => key === name)[1];
   assert.equal(call('mods').gameDir, 'C:\\game');
+  assert.equal(call('mods').minecraft, '1.21.4');
   assert.equal(call('mods').resourcesDir, 'C:\\resources');
   assert.equal(call('files').dataDir, 'C:\\data');
   assert.equal(call('files').seedDir, 'C:\\minecraft');
@@ -91,10 +95,54 @@ test('로그인이 안 돼 있으면 아무것도 받지 않고 멈춘다', asyn
   assert.deepEqual(calls, []);
 });
 
-test('설정에서 Java 를 직접 지정했으면 그것으로 실행한다', async () => {
+test('프로필 Java 경로가 있으면 그것으로 띄운다', async () => {
   const { calls, base } = setup();
-  await playDirect({ ...base, options: { ...base.options, javaPath: 'D:\\jdk-21\\bin\\javaw.exe' } });
+  await playDirect({ ...base, profile: { ...base.profile, javaPath: 'D:\\jdk-21\\bin\\javaw.exe' }, options: { ...base.options, javaPath: 'E:\\other\\javaw.exe' } });
   assert.equal(calls.find(([name]) => name === 'launch')[1].javaPath, 'D:\\jdk-21\\bin\\javaw.exe');
+});
+
+test('프로필 Java 경로가 문자열이 아니거나 비면 내려받은 Java 를 쓴다', async () => {
+  for (const javaPath of [42, '   ', null, undefined]) {
+    const { calls, layout, base } = setup();
+    await playDirect({ ...base, profile: { ...base.profile, javaPath } });
+    assert.equal(calls.find(([name]) => name === 'launch')[1].javaPath, layout.javaPath);
+  }
+});
+
+test('바닐라 프로필은 ensureMods 를 부르지 않고 pins.fabric 이 null 이다', async () => {
+  const { calls, base } = setup();
+  await playDirect({ ...base, profile: { ...base.profile, minecraft: '1.20.1', loader: 'vanilla' } });
+  assert.deepEqual(calls.map(([name]) => name), ['session', 'files', 'libraries', 'args', 'switch', 'launch']);
+  assert.equal(calls.find(([name]) => name === 'files')[1].pins.fabric, null);
+  assert.equal(calls.find(([name]) => name === 'files')[1].pins.minecraftVersion, '1.20.1');
+  assert.equal(calls.find(([name]) => name === 'args')[1].fabric, null);
+});
+
+test('gameDir 과 versionName 이 프로필을 따른다', async () => {
+  const { calls, base } = setup();
+  await playDirect({ ...base, profile: { ...base.profile, dir: 'C:\\p\\26.3-fabric', minecraft: '26.3' } });
+  const args = calls.find(([name]) => name === 'args')[1];
+  assert.equal(args.gameDir, 'C:\\p\\26.3-fabric');
+  assert.equal(args.versionName, 'fabric-loader-0.20.1-26.3');
+  assert.equal(calls.find(([name]) => name === 'launch')[1].gameDir, 'C:\\p\\26.3-fabric');
+  assert.equal(calls.find(([name]) => name === 'files')[1].pins.minecraftVersion, '26.3');
+});
+
+test('바닐라 실행 전 보관본, Fabric 실행 전 되살리기가 불린다', async () => {
+  for (const [loader, minecraft] of [['vanilla', '1.20.1'], ['fabric', '1.21.4']]) {
+    const { calls, base } = setup();
+    await playDirect({ ...base, profile: { ...base.profile, loader, minecraft } });
+    assert.deepEqual(calls.find(([name]) => name === 'switch')[1], { gameDir: 'C:\\game', loader });
+    assert.ok(calls.findIndex(([n]) => n === 'switch') < calls.findIndex(([n]) => n === 'launch'));
+  }
+});
+
+test('경로에 한글 폴더 와 띄어쓰기가 들어가도 인수가 그대로 전달된다', async () => {
+  const dir = 'C:\\Users\\홍 길동\\한글 폴더\\profiles\\1.21.4-fabric';
+  const { calls, base } = setup();
+  await playDirect({ ...base, profile: { ...base.profile, dir, javaPath: 'C:\\Program Files\\한글 폴더\\javaw.exe' } });
+  assert.equal(calls.find(([name]) => name === 'args')[1].gameDir, dir);
+  assert.deepEqual(calls.find(([name]) => name === 'launch')[1], { javaPath: 'C:\\Program Files\\한글 폴더\\javaw.exe', args: ['ARGS'], gameDir: dir });
 });
 
 test('설치 복구는 로그인과 실행 없이 모드와 게임 파일만 다시 확인한다', async () => {
@@ -103,5 +151,11 @@ test('설치 복구는 로그인과 실행 없이 모드와 게임 파일만 다
   await repairDirect(repairOptions);
   assert.deepEqual(calls.map(([name]) => name), ['mods', 'files']);
   assert.equal(calls[1][1].repair, true);
+  assert.equal(calls[1][1].pins.fabric !== null, true);
+
+  const vanilla = setup();
+  const { account: a2, launcherVersion: l2, options: o2, ...vanillaOptions } = vanilla.base;
+  await repairDirect({ ...vanillaOptions, profile: { ...vanillaOptions.profile, minecraft: '1.20.1', loader: 'vanilla' } });
+  assert.deepEqual(vanilla.calls.map(([name]) => name), ['files']);
   assert.equal(fractions[fractions.length - 1], 1);
 });

@@ -328,3 +328,25 @@ test('disableSuperseded 는 이름을 바꾸지 못한 파일만 건너뛴다', 
   assert.deepEqual(await manager.disableSuperseded(), ['fastpack-other.jar']);
   assert.deepEqual(fs.readdirSync(modsDir).sort(), ['fastpack-locked.jar', 'fastpack-other.jar.disabled']);
 });
+
+test('cafeteria: false 면 fastpack 을 추가·켜기 할 수 있고 disableSuperseded 가 아무것도 끄지 않는다', async (t) => {
+  const dir = tempDir(t);
+  const manager = new ModManager(path.join(dir, 'g'), { cafeteria: false });
+  const source = makeJar(path.join(dir, 'fastpack-a.jar'), { id: 'fastpack', name: 'FastPack' });
+  const added = await manager.addLocalFiles([source]);
+  assert.deepEqual(added.rejected || [], []);
+  assert.equal((await manager.list()).find((mod) => mod.modId === 'fastpack').superseded, false);
+  await manager.setEnabled('fastpack-a.jar', false);
+  assert.equal(await manager.setEnabled('fastpack-a.jar.disabled', true), 'fastpack-a.jar');
+  assert.deepEqual(await manager.disableSuperseded(), []);
+  assert.ok(fs.existsSync(path.join(dir, 'g', 'mods', 'fastpack-a.jar')));
+});
+
+test('cafeteria: true 면 지금처럼 거절한다', async (t) => {
+  const dir = tempDir(t);
+  for (const manager of [new ModManager(path.join(dir, 'g')), new ModManager(path.join(dir, 'g'), { cafeteria: true })]) {
+    const source = makeJar(path.join(dir, 'fastpack-b.jar'), { id: 'fastpack', name: 'FastPack' });
+    const added = await manager.addLocalFiles([source]);
+    assert.deepEqual(added.rejected, ['fastpack-b.jar']);
+  }
+});

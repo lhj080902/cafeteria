@@ -45,17 +45,48 @@ async function markerSaysRunning(gameDir, now = Date.now()) {
   return stats.isFile() && Math.abs(now - stats.mtimeMs) < RUNNING_FRESH_MS;
 }
 
+/** 두 폴더가 같은 곳인지. 윈도에서는 대소문자를 구분하지 않는다. */
+function sameDir(a, b) {
+  const left = path.resolve(a);
+  const right = path.resolve(b);
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
 /**
- * 지금 게임이 켜져 있는지 알려 주는 함수를 만든다. 런처가 직접 띄운 게임이 있으면 파일을 보지 않고 켜져 있다고 답하고,
- * 없으면 표지 파일을 본다. 게임 폴더는 설정에서 바뀔 수 있어서 물을 때마다 다시 받는다.
+ * 이 프로필 폴더의 게임이 켜져 있는지. 런처가 띄운 게임이 이 폴더를 쓰고 있거나, 이 폴더의 표지가 새것이면 true.
  *
  * @param {object} options
- * @param {() => string} options.gameDir 지금 쓰는 게임 폴더
+ * @param {string} options.dir 프로필 폴더
+ * @param {string | null} options.childDir 런처가 직접 띄운 게임의 폴더. 없으면 null
+ * @returns {Promise<boolean>}
+ */
+async function profileRunning({ dir, childDir }) {
+  return (childDir !== null && sameDir(dir, childDir)) || markerSaysRunning(dir);
+}
+
+/**
+ * 지금 게임이 켜져 있는지 알려 주는 함수를 만든다. 런처가 직접 띄운 게임이 있으면 파일을 보지 않고 켜져 있다고 답하고,
+ * 없으면 모든 프로필 폴더의 표지 파일을 본다 (하나라도 새것이면 켜져 있다). 프로필 목록은 바뀔 수 있어서 물을 때마다 다시 받는다.
+ *
+ * @param {object} options
+ * @param {() => string[]} options.gameDirs 모든 프로필의 게임 폴더
  * @param {() => object | null} options.child 런처가 직접 띄운 게임 프로세스. 없으면 null
  * @returns {() => Promise<boolean>}
  */
-function createGameRunningCheck({ gameDir, child }) {
-  return async () => child() !== null || markerSaysRunning(gameDir());
+function createGameRunningCheck({ gameDirs, child }) {
+  return async () => {
+    if (child() !== null) {
+      return true;
+    }
+
+    for (const dir of gameDirs()) {
+      if (await markerSaysRunning(dir)) {
+        return true;
+      }
+    }
+
+    return false;
+  };
 }
 
-module.exports = { RUNNING_MARKER, RUNNING_FRESH_MS, assertGameNotRunning, markerSaysRunning, createGameRunningCheck };
+module.exports = { RUNNING_MARKER, RUNNING_FRESH_MS, assertGameNotRunning, markerSaysRunning, profileRunning, createGameRunningCheck };

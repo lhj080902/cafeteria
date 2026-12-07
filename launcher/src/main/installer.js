@@ -4,7 +4,6 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const {
   CAFETERIA_MOD_FILE_PREFIX,
-  DEFAULT_MINECRAFT,
   DOWNLOAD_HOSTS,
   PROFILE_KEY,
   PROFILE_NAME,
@@ -13,13 +12,8 @@ const {
 const { LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
-const { fabricProfileUrl, versionId } = require('./versions');
-
-/** 이 파일은 아직 1.21.4 Fabric 만 설치한다 (프로필 연결은 이후 작업). */
-const MINECRAFT_VERSION = DEFAULT_MINECRAFT;
-const VERSION_ID = versionId(DEFAULT_MINECRAFT, 'fabric');
-const FABRIC_PROFILE_URL = fabricProfileUrl(DEFAULT_MINECRAFT);
-const FABRIC_API = VERSIONS[DEFAULT_MINECRAFT].fabricApi;
+const { keepBeforeVanilla, restoreBeforeFabric } = require('./options-file');
+const { fabricProfileUrl, hasCafeteria, versionId } = require('./versions');
 
 /** 공식 런처 종류별 프로필 파일. Fabric 공식 설치기와 같은 두 파일을 다룬다. */
 const PROFILE_FILES = ['launcher_profiles.json', 'launcher_profiles_microsoft_store.json'];
@@ -44,26 +38,27 @@ async function findProfileFiles(minecraftDir) {
   return found;
 }
 
-function versionJsonPath(minecraftDir) {
-  return path.join(minecraftDir, 'versions', VERSION_ID, `${VERSION_ID}.json`);
+function versionJsonPath(minecraftDir, id) {
+  return path.join(minecraftDir, 'versions', id, `${id}.json`);
 }
 
-/** 런처에 들어 있는 Cafeteria 모드 jar 를 찾는다. */
-async function findBundledMod(resourcesDir) {
+/** 런처에 들어 있는 그 Minecraft 버전용 Cafeteria 모드 jar 를 찾는다. 이름순으로 마지막 것. */
+async function findBundledMod(resourcesDir, minecraft) {
   const directory = path.join(resourcesDir, 'mods');
   const names = (await fsp.readdir(directory).catch(() => []))
-    .filter((name) => name.startsWith(CAFETERIA_MOD_FILE_PREFIX) && name.endsWith('.jar'))
+    .filter((name) => name.startsWith(CAFETERIA_MOD_FILE_PREFIX) && name.endsWith(`+${minecraft}.jar`))
     .sort();
 
   if (names.length === 0) {
-    throw new LauncherError('NO_BUNDLED_MOD', '런처에 Cafeteria 모드 파일이 들어 있지 않습니다. 런처를 다시 설치해 주세요.', { directory });
+    throw new LauncherError('NO_BUNDLED_MOD', '런처에 Cafeteria 모드 파일이 들어 있지 않습니다. 런처를 다시 설치해 주세요.', { directory, minecraft });
   }
 
   return path.join(directory, names[names.length - 1]);
 }
 
 /** 현재 설치 상태를 확인한다 (홈 화면 표시용). 아무것도 바꾸지 않는다. */
-async function checkStatus({ minecraftDir, gameDir, resourcesDir }) {
+async function checkStatus({ minecraftDir, profile, resourcesDir }) {
+  const id = versionId(profile.minecraft, profile.loader);
   const profileFiles = await findProfileFiles(minecraftDir);
   let profileInstalled = false;
 
@@ -76,33 +71,45 @@ async function checkStatus({ minecraftDir, gameDir, resourcesDir }) {
     }
   }
 
-  const bundled = await findBundledMod(resourcesDir).catch(() => null);
-  const modInstalled = bundled ? await exists(path.join(gameDir, 'mods', path.basename(bundled))) : false;
+  // 모드 설치 여부는 Cafeteria 가 있는 Fabric 프로필에서만 뜻이 있다. 나머지는 true.
+  let modInstalled = true;
+
+  if (profile.loader === 'fabric' && hasCafeteria(profile.minecraft)) {
+    const bundled = await findBundledMod(resourcesDir, profile.minecraft).catch(() => null);
+    modInstalled = bundled ? await exists(path.join(profile.dir, 'mods', path.basename(bundled))) : false;
+  }
+
+  // 바닐라는 공식 런처가 버전 정보를 받으므로 versions 폴더를 보지 않는다.
+  const versionReady = profile.loader === 'fabric' ? await exists(versionJsonPath(minecraftDir, id)) : true;
 
   return {
     officialLauncherFound: profileFiles.length > 0,
-    installed: profileInstalled && modInstalled && (await exists(versionJsonPath(minecraftDir))),
+    installed: profileInstalled && modInstalled && versionReady,
     modInstalled,
   };
 }
 
 /**
  * 플레이에 필요한 것을 모두 준비한다. 여러 번 실행해도 결과가 같다.
- *  1. 공식 런처의 versions 폴더에 Fabric 버전 정보 저장
- *  2. 게임 폴더의 mods 에 Cafeteria 모드와 Fabric API 넣기
+ *  1. (Fabric) 공식 런처의 versions 폴더에 Fabric 버전 정보 저장
+ *  2. (Fabric) 프로필 폴더의 mods 에 Cafeteria 모드(있는 버전만)와 Fabric API 넣기
  *  3. 공식 런처에 "Cafeteria" 프로필 등록(또는 갱신)
+ *  4. 로더에 맞게 options.txt 의 조작키 보관/되살리기 (공식 런처가 바로 게임을 켠다)
  *
  * @param {object} options
  * @param {string} options.minecraftDir 공식 런처의 .minecraft 폴더
- * @param {string} options.gameDir 카페테리아 게임 폴더
+ * @param {{dir: string, minecraft: string, loader: 'fabric' | 'vanilla', javaPath?: string}} options.profile 설치할 프로필
  * @param {string} options.resourcesDir 런처 리소스 폴더 (mods/*.jar, profile-icon.png)
- * @param {{memoryGb: number, jvmArgs?: string, javaPath?: string, resolution?: {width: number, height: number} | null}} options.profile
- *   공식 런처 프로필에 넣을 실행 옵션
+ * @param {{memoryGb: number, jvmArgs?: string, resolution?: {width: number, height: number} | null}} options.launchOptions
+ *   공식 런처 프로필에 넣을 실행 옵션 (Java 경로는 프로필의 것을 쓴다)
  * @param {import('./mods').ModManager} options.modManager
  * @param {boolean} [options.repair] true 면 이미 있는 Fabric 버전 정보도 새로 받아서 덮어쓴다 (설치 복구)
  * @param {(progress: {message: string, fraction: number}) => void} [options.onProgress]
  */
-async function ensureInstalled({ minecraftDir, gameDir, resourcesDir, profile, modManager, repair = false, onProgress = () => {} }) {
+async function ensureInstalled({ minecraftDir, profile, resourcesDir, launchOptions, modManager, repair = false, onProgress = () => {} }) {
+  const id = versionId(profile.minecraft, profile.loader);
+  const javaPath = cleanJavaPath(profile.javaPath);
+  const fabric = profile.loader === 'fabric';
   const profileFiles = await findProfileFiles(minecraftDir);
 
   if (profileFiles.length === 0) {
@@ -113,38 +120,66 @@ async function ensureInstalled({ minecraftDir, gameDir, resourcesDir, profile, m
     );
   }
 
-  onProgress({ message: 'Fabric 로더 정보를 준비하는 중...', fraction: 0.05 });
-  await installVersionJson(minecraftDir, repair);
+  if (fabric) {
+    onProgress({ message: 'Fabric 로더 정보를 준비하는 중...', fraction: 0.05 });
+    await installVersionJson(minecraftDir, profile.minecraft, repair);
 
-  // 모드 설치의 0~1 을 이 작업의 0.25~0.85 구간으로 옮긴다.
-  await installMods({
-    gameDir,
-    resourcesDir,
-    modManager,
-    onProgress: (progress) => onProgress({ message: progress.message, fraction: 0.25 + progress.fraction * 0.6 }),
-  });
+    // 모드 설치의 0~1 을 이 작업의 0.25~0.85 구간으로 옮긴다.
+    await installMods({
+      gameDir: profile.dir,
+      resourcesDir,
+      modManager,
+      minecraft: profile.minecraft,
+      onProgress: (progress) => onProgress({ message: progress.message, fraction: 0.25 + progress.fraction * 0.6 }),
+    });
+  }
 
   onProgress({ message: '공식 런처에 Cafeteria 프로필을 등록하는 중...', fraction: 0.9 });
   const icon = await profileIcon(resourcesDir);
 
   for (const file of profileFiles) {
-    await writeProfile(file, { gameDir, icon, ...profile });
+    await writeProfile(file, { gameDir: profile.dir, icon, versionId: id, ...launchOptions, javaPath });
   }
+
+  // 공식 런처가 이제 게임을 켠다. 바로 실행과 같이 실행 직전에 조작키를 맞춘다.
+  await prepareLoaderSwitch({ gameDir: profile.dir, loader: profile.loader });
 
   onProgress({ message: '준비 완료', fraction: 1 });
 }
 
+/** settings.js 와 같은 규칙: 문자열만 쓰고 앞뒤 공백은 지운다. 아니면 빈 문자열(지정 안 함). */
+function cleanJavaPath(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 /**
- * 게임 폴더의 mods 에 Cafeteria 모드와 Fabric API 를 넣는다. 공식 런처가 없어도 된다 (바로 실행용).
+ * 로더를 오가도 조작키가 남게 한다. 게임을 켜기 직전에 부른다.
+ * 바닐라는 모드가 없어서 key_ 줄을 지우므로 먼저 보관하고, Fabric 은 보관본에서 빠진 키를 되살린다.
+ *
+ * @param {{gameDir: string, loader: 'fabric' | 'vanilla'}} options
+ */
+async function prepareLoaderSwitch({ gameDir, loader }) {
+  if (loader === 'vanilla') {
+    await keepBeforeVanilla(gameDir);
+  } else {
+    await restoreBeforeFabric(gameDir);
+  }
+}
+
+/**
+ * 프로필 폴더의 mods 를 로더와 버전에 맞게 준비한다. 공식 런처가 없어도 된다 (바로 실행용).
+ * Cafeteria 가 있는 버전이면 그 버전의 모드 jar 를 넣고, 없으면 남아 있는 cafeteria-client 파일만 지운다.
+ * Fabric API 는 그 Minecraft 버전의 고정 파일이다.
  *
  * @param {object} options
- * @param {string} options.gameDir 카페테리아 게임 폴더
+ * @param {string} options.gameDir 프로필 폴더
  * @param {string} options.resourcesDir 런처 리소스 폴더 (mods/*.jar)
  * @param {import('./mods').ModManager} options.modManager
+ * @param {string} options.minecraft Minecraft 버전
  * @param {(progress: {message: string, fraction: number}) => void} [options.onProgress] fraction 은 0~1
  */
-async function ensureMods({ gameDir, resourcesDir, modManager, onProgress = () => {} }) {
-  await installMods({ gameDir, resourcesDir, modManager, onProgress });
+async function ensureMods({ gameDir, resourcesDir, modManager, minecraft, onProgress = () => {} }) {
+  await installMods({ gameDir, resourcesDir, modManager, minecraft, onProgress });
   onProgress({ message: 'Fabric API를 확인하는 중...', fraction: 1 });
 }
 
@@ -152,13 +187,14 @@ async function ensureMods({ gameDir, resourcesDir, modManager, onProgress = () =
  * ensureMods 의 본문. 끝났다는 알림(fraction 1)은 보내지 않아서,
  * ensureInstalled 가 화면에 알리는 문구와 구간이 모드 설치를 떼어 내기 전과 같게 유지된다.
  */
-async function installMods({ gameDir, resourcesDir, modManager, onProgress }) {
+async function installMods({ gameDir, resourcesDir, modManager, minecraft, onProgress }) {
   onProgress({ message: 'Cafeteria 모드를 설치하는 중...', fraction: 0 });
-  await installBundledMod({ gameDir, resourcesDir });
+  await installBundledMod({ gameDir, resourcesDir, minecraft });
 
   onProgress({ message: 'Fabric API를 확인하는 중...', fraction: 0.25 });
   await ensureFabricApi({
     modManager,
+    fabricApi: VERSIONS[minecraft].fabricApi,
     onProgress: (received, total) => {
       const ratio = total > 0 ? received / total : 0;
       onProgress({ message: 'Fabric API를 내려받는 중...', fraction: 0.25 + ratio * 0.75 });
@@ -166,51 +202,55 @@ async function installMods({ gameDir, resourcesDir, modManager, onProgress }) {
   });
 }
 
-async function installVersionJson(minecraftDir, overwrite) {
-  const file = versionJsonPath(minecraftDir);
+async function installVersionJson(minecraftDir, minecraft, overwrite) {
+  const id = versionId(minecraft, 'fabric');
+  const file = versionJsonPath(minecraftDir, id);
 
   if (!overwrite && (await exists(file))) {
     return;
   }
 
-  const json = await http.getJson(FABRIC_PROFILE_URL);
+  const json = await http.getJson(fabricProfileUrl(minecraft));
 
-  if (!json || json.id !== VERSION_ID || json.inheritsFrom !== MINECRAFT_VERSION || !Array.isArray(json.libraries)) {
+  if (!json || json.id !== id || json.inheritsFrom !== minecraft || !Array.isArray(json.libraries)) {
     throw new LauncherError('BAD_RESPONSE', 'Fabric 서버에서 받은 버전 정보가 예상과 다릅니다. 잠시 후 다시 시도해 주세요.');
   }
 
   await writeFileAtomic(file, JSON.stringify(json, null, 2));
 }
 
-async function installBundledMod({ gameDir, resourcesDir }) {
-  const bundled = await findBundledMod(resourcesDir);
+async function installBundledMod({ gameDir, resourcesDir, minecraft }) {
+  // Cafeteria 모드가 없는 버전이면 넣지 않고, 남아 있는 cafeteria-client 파일만 지운다.
+  const bundled = hasCafeteria(minecraft) ? await findBundledMod(resourcesDir, minecraft) : null;
   const modsDir = path.join(gameDir, 'mods');
   await fsp.mkdir(modsDir, { recursive: true });
 
   // 예전 버전의 Cafeteria 모드(켜진 것, 꺼진 것 모두)는 지워서 한 벌만 남긴다.
   for (const name of await fsp.readdir(modsDir)) {
-    if (name.startsWith(CAFETERIA_MOD_FILE_PREFIX) && name !== path.basename(bundled) && /\.jar(\.disabled)?$/i.test(name)) {
+    if (name.startsWith(CAFETERIA_MOD_FILE_PREFIX) && (!bundled || name !== path.basename(bundled)) && /\.jar(\.disabled)?$/i.test(name)) {
       await fsp.rm(path.join(modsDir, name), { force: true });
     }
   }
 
-  await fsp.copyFile(bundled, path.join(modsDir, path.basename(bundled)));
+  if (bundled) {
+    await fsp.copyFile(bundled, path.join(modsDir, path.basename(bundled)));
+  }
 }
 
 /** 켜져 있는 Fabric API 가 없으면 검증된 버전을 내려받는다. */
-async function ensureFabricApi({ modManager, onProgress }) {
+async function ensureFabricApi({ modManager, fabricApi, onProgress }) {
   const mods = await modManager.list();
 
   if (mods.some((mod) => mod.modId === 'fabric-api' && mod.enabled)) {
     return;
   }
 
-  await http.download(FABRIC_API.url, path.join(modManager.modsDir, FABRIC_API.fileName), {
+  await http.download(fabricApi.url, path.join(modManager.modsDir, fabricApi.fileName), {
     allowedHosts: DOWNLOAD_HOSTS,
-    hashes: { sha1: FABRIC_API.sha1, sha512: FABRIC_API.sha512 },
+    hashes: { sha1: fabricApi.sha1, sha512: fabricApi.sha512 },
     onProgress,
   });
-  await modManager.record(FABRIC_API.fileName, { source: 'builtin', title: 'Fabric API' });
+  await modManager.record(fabricApi.fileName, { source: 'builtin', title: 'Fabric API' });
 }
 
 async function profileIcon(resourcesDir) {
@@ -223,7 +263,7 @@ async function profileIcon(resourcesDir) {
  * launcher_profiles.json 에 Cafeteria 프로필을 넣거나 갱신한다. 다른 프로필과 설정은 건드리지 않는다.
  * lastUsed 를 지금으로 맞춰서 공식 런처를 열었을 때 Cafeteria 가 선택돼 있게 한다.
  */
-async function writeProfile(file, { gameDir, icon, memoryGb, jvmArgs = '', javaPath = '', resolution = null }) {
+async function writeProfile(file, { gameDir, icon, versionId: lastVersionId, memoryGb, jvmArgs = '', javaPath = '', resolution = null }) {
   const { json, text } = await readProfiles(file);
   // 처음 손대기 전의 원본을 한 번만 백업해 둔다.
   const backup = `${file}.cafeteria-backup`;
@@ -242,7 +282,7 @@ async function writeProfile(file, { gameDir, icon, memoryGb, jvmArgs = '', javaP
     created: existing.created || now,
     lastUsed: now,
     icon,
-    lastVersionId: VERSION_ID,
+    lastVersionId,
     gameDir,
     javaArgs: javaArgs(memoryGb, jvmArgs),
   };
@@ -310,4 +350,4 @@ async function removeProfile(minecraftDir) {
   return removed;
 }
 
-module.exports = { ensureInstalled, ensureMods, checkStatus, writeProfile, removeProfile, javaArgs, findProfileFiles, versionJsonPath, PROFILE_FILES };
+module.exports = { ensureInstalled, ensureMods, findBundledMod, prepareLoaderSwitch, checkStatus, writeProfile, removeProfile, javaArgs, findProfileFiles, versionJsonPath, PROFILE_FILES };
