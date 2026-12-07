@@ -4,7 +4,7 @@ import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 
@@ -55,8 +55,8 @@ public class PotionHud extends HudElement {
 
 		// 위치 편집 화면에서는 효과가 없어도 예시를 보여 줘서 자리를 잡을 수 있게 한다.
 		if (effects.isEmpty() && isEditing()) {
-			effects.add(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 45 * 20, 0));
-			effects.add(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 90 * 20, 1));
+			effects.add(new MobEffectInstance(MobEffects.STRENGTH, 45 * 20, 0));
+			effects.add(new MobEffectInstance(MobEffects.SPEED, 90 * 20, 1));
 		}
 
 		return effects;
@@ -130,14 +130,14 @@ public class PotionHud extends HudElement {
 			boolean endingSoon = !effect.isInfiniteDuration() && effect.getDuration() <= ENDING_SOON_TICKS;
 
 			if (icons.get()) {
-				graphics.blitSprite(RenderType::guiTextured, minecraft.getMobEffectTextures().get(effect.getEffect()), PADDING, y, ICON, ICON);
+				graphics.blitSprite(RenderPipelines.GUI_TEXTURED, net.minecraft.client.gui.Hud.getMobEffectSprite(effect.getEffect()), PADDING, y, ICON, ICON);
 				int textX = PADDING + ICON + ICON_GAP;
-				graphics.drawString(minecraft.font, name(effect), textX, y + 1, color, shadow.get());
-				graphics.drawString(minecraft.font, time(effect), textX, y + 10, endingSoon ? ENDING_SOON_COLOR : 0xFFC0C0C0, shadow.get());
+				graphics.text(minecraft.font, name(effect), textX, y + 1, color, shadow.get());
+				graphics.text(minecraft.font, time(effect), textX, y + 10, endingSoon ? ENDING_SOON_COLOR : 0xFFC0C0C0, shadow.get());
 			} else {
 				String name = name(effect) + "  ";
-				graphics.drawString(minecraft.font, name, PADDING, y, color, shadow.get());
-				graphics.drawString(minecraft.font, time(effect), PADDING + minecraft.font.width(name), y, endingSoon ? ENDING_SOON_COLOR : color, shadow.get());
+				graphics.text(minecraft.font, name, PADDING, y, color, shadow.get());
+				graphics.text(minecraft.font, time(effect), PADDING + minecraft.font.width(name), y, endingSoon ? ENDING_SOON_COLOR : color, shadow.get());
 			}
 
 			y += rowHeight();

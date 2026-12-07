@@ -63,9 +63,9 @@ public abstract class VanillaHudElement extends HudElement {
 		Box current = live();
 		Minecraft minecraft = Minecraft.getInstance();
 		float factor = scale.asFloat();
-		graphics.pose().pushPose();
-		graphics.pose().translate(x(minecraft, graphics.guiWidth()) - current.x() * factor, y(minecraft, graphics.guiHeight()) - current.y() * factor, 0.0F);
-		graphics.pose().scale(factor, factor, 1.0F);
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(x(minecraft, graphics.guiWidth()) - current.x() * factor, y(minecraft, graphics.guiHeight()) - current.y() * factor);
+		graphics.pose().scale(factor, factor);
 		return true;
 	}
 
@@ -217,10 +217,10 @@ public abstract class VanillaHudElement extends HudElement {
 		}
 
 		Box box = box(minecraft);
-		graphics.pose().pushPose();
-		graphics.pose().translate(-box.x(), -box.y(), 0.0F);
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(-box.x(), -box.y());
 		drawSample(graphics, minecraft);
-		graphics.pose().popPose();
+		graphics.pose().popMatrix();
 	}
 
 	@Override

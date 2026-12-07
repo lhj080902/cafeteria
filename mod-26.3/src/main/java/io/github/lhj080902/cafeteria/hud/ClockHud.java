@@ -129,7 +129,7 @@ public class ClockHud extends TextHudElement {
 
 		for (int i = 0; i < lines.size(); i++) {
 			String line = lines.get(i);
-			graphics.drawString(minecraft.font, line, (width - minecraft.font.width(line)) / 2, PADDING + i * (minecraft.font.lineHeight + 1), textColor.get() | 0xFF000000, shadow.get());
+			graphics.text(minecraft.font, line, (width - minecraft.font.width(line)) / 2, PADDING + i * (minecraft.font.lineHeight + 1), textColor.get() | 0xFF000000, shadow.get());
 		}
 	}
 

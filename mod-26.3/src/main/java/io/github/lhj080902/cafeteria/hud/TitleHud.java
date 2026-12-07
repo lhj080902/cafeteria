@@ -33,7 +33,7 @@ public class TitleHud extends VanillaHudElement {
 	}
 
 	/**
-	 * 바닐라(Gui.renderTitle)가 타이틀과 부제목을 그리는 상자 {x, y, 너비, 높이}.
+	 * 바닐라(Hud.extractTitle)가 타이틀과 부제목을 그리는 상자 {x, y, 너비, 높이}.
 	 * 타이틀은 화면 가운데에서 4배로 (-너비/2, -10) 에, 부제목은 2배로 (-너비/2, 5) 에 그린다. 글자 높이는 9.
 	 * backdrop 이 true 면 글자 뒤에 까는 배경(글자 둘레로 2씩 넓다)까지 넣는다. 이때는 부제목이 빈 글자여도 배경은 그려진다.
 	 */
@@ -75,16 +75,16 @@ public class TitleHud extends VanillaHudElement {
 		Font font = minecraft.font;
 		Component title = sampleTitle();
 		Component subtitle = sampleSubtitle();
-		graphics.pose().pushPose();
-		graphics.pose().translate(graphics.guiWidth() / 2, graphics.guiHeight() / 2, 0.0F);
-		graphics.pose().pushPose();
-		graphics.pose().scale(TITLE_SCALE, TITLE_SCALE, 1.0F);
-		graphics.drawStringWithBackdrop(font, title, -font.width(title) / 2, -10, font.width(title), 0xFFFFFFFF);
-		graphics.pose().popPose();
-		graphics.pose().pushPose();
-		graphics.pose().scale(SUBTITLE_SCALE, SUBTITLE_SCALE, 1.0F);
-		graphics.drawStringWithBackdrop(font, subtitle, -font.width(subtitle) / 2, 5, font.width(subtitle), 0xFFFFFFFF);
-		graphics.pose().popPose();
-		graphics.pose().popPose();
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(graphics.guiWidth() / 2, graphics.guiHeight() / 2);
+		graphics.pose().pushMatrix();
+		graphics.pose().scale(TITLE_SCALE, TITLE_SCALE);
+		graphics.textWithBackdrop(font, title, -font.width(title) / 2, -10, font.width(title), 0xFFFFFFFF);
+		graphics.pose().popMatrix();
+		graphics.pose().pushMatrix();
+		graphics.pose().scale(SUBTITLE_SCALE, SUBTITLE_SCALE);
+		graphics.textWithBackdrop(font, subtitle, -font.width(subtitle) / 2, 5, font.width(subtitle), 0xFFFFFFFF);
+		graphics.pose().popMatrix();
+		graphics.pose().popMatrix();
 	}
 }

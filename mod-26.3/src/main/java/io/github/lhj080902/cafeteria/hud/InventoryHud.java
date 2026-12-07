@@ -80,8 +80,8 @@ public class InventoryHud extends HudElement {
 			}
 
 			if (index < items.size()) {
-				graphics.renderItem(items.get(index), x, y);
-				graphics.renderItemDecorations(minecraft.font, items.get(index), x, y);
+				graphics.item(items.get(index), x, y);
+				graphics.itemDecorations(minecraft.font, items.get(index), x, y);
 			}
 		}
 	}

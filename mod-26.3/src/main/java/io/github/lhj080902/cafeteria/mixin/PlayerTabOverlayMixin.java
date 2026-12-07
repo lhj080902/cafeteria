@@ -17,13 +17,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(PlayerTabOverlay.class)
 public abstract class PlayerTabOverlayMixin {
 	/** 목록 한 칸의 폭에 들어가는 신호 막대 자리(13)를 숫자가 들어가게 넓힌다. */
-	@ModifyExpressionValue(method = "render", at = @At(value = "CONSTANT", args = "intValue=13"), require = 0)
+	@ModifyExpressionValue(method = "extractRenderState", at = @At(value = "CONSTANT", args = "intValue=13"), require = 0)
 	private int cafeteria$widenForPing(int width) {
 		return Modules.TAB_PING.isEnabled() ? width + TabPingModule.EXTRA_WIDTH : width;
 	}
 
 	/** 신호 막대 대신 핑 숫자를 칸의 오른쪽 끝에 맞춰 그린다. */
-	@Inject(method = "renderPingIcon", at = @At("HEAD"), cancellable = true, require = 0)
+	@Inject(method = "extractPingIcon", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$pingNumber(GuiGraphicsExtractor graphics, int width, int x, int y, PlayerInfo info, CallbackInfo ci) {
 		if (!Modules.TAB_PING.isEnabled()) {
 			return;
@@ -32,10 +32,7 @@ public abstract class PlayerTabOverlayMixin {
 		Font font = Minecraft.getInstance().font;
 		int latency = info.getLatency();
 		String text = TabPingModule.text(latency);
-		graphics.pose().pushPose();
-		graphics.pose().translate(0.0F, 0.0F, 100.0F);
-		graphics.drawString(font, text, x + width - 1 - font.width(text), y, TabPingModule.color(latency));
-		graphics.pose().popPose();
+		graphics.text(font, text, x + width - 1 - font.width(text), y, TabPingModule.color(latency));
 		ci.cancel();
 	}
 }

@@ -90,10 +90,10 @@ public class ChatHud extends HudElement {
 	protected void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		float textScale = (float) vanillaScale(minecraft);
 		graphics.fill(0, 0, contentWidth(minecraft), contentHeight(minecraft), 0x40000000);
-		graphics.pose().pushPose();
-		graphics.pose().scale(textScale, textScale, 1.0F);
-		graphics.drawString(minecraft.font, Component.translatable("cafeteria.hud.sample.chat"), 4, 1, 0xFFFFFFFF);
-		graphics.pose().popPose();
+		graphics.pose().pushMatrix();
+		graphics.pose().scale(textScale, textScale);
+		graphics.text(minecraft.font, Component.translatable("cafeteria.hud.sample.chat"), 4, 1, 0xFFFFFFFF);
+		graphics.pose().popMatrix();
 	}
 
 	/** 배율이 바뀌면 채팅 줄바꿈을 다시 한다. 꼭짓점을 끄는 동안에는 값이 계속 바뀌므로 놓은 뒤에 한 번만 한다. */

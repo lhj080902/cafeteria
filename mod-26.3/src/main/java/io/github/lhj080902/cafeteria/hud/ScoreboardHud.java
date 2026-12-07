@@ -19,7 +19,7 @@ public class ScoreboardHud extends VanillaHudElement {
 	/** 바닐라가 한 번에 보여 주는 줄 수와 줄 높이. */
 	private static final int MAX_LINES = 15;
 	private static final int LINE_HEIGHT = 9;
-	/** 바닐라(Gui.SCORE_DISPLAY_ORDER)와 같은 순서: 점수가 높은 것부터, 같으면 이름순. */
+	/** 바닐라(Hud.SCORE_DISPLAY_ORDER)와 같은 순서: 점수가 높은 것부터, 같으면 이름순. */
 	private static final Comparator<PlayerScoreEntry> ORDER = Comparator.comparing(PlayerScoreEntry::value).reversed()
 		.thenComparing(PlayerScoreEntry::owner, String.CASE_INSENSITIVE_ORDER);
 	private static final int SAMPLE_LINES = 3;
@@ -39,7 +39,7 @@ public class ScoreboardHud extends VanillaHudElement {
 	}
 
 	/**
-	 * 바닐라(Gui.displayScoreboardSidebar)가 사이드바를 그리는 상자 {x, y, 너비, 높이}.
+	 * 바닐라(Hud.displayScoreboardSidebar)가 사이드바를 그리는 상자 {x, y, 너비, 높이}.
 	 * 숨기지 않은 점수 중 15개까지를 보여 주고, 너비는 제목과 "이름: 점수" 중 가장 긴 것을 따른다.
 	 */
 	public static int[] box(Font font, Objective objective, int screenWidth, int screenHeight) {
@@ -105,13 +105,13 @@ public class ScoreboardHud extends VanillaHudElement {
 		Component title = sampleTitle();
 		graphics.fill(left, top, right, top + LINE_HEIGHT, minecraft.options.getBackgroundColor(0.4F));
 		graphics.fill(left, top + LINE_HEIGHT, right, bottom, minecraft.options.getBackgroundColor(0.3F));
-		graphics.drawString(font, title, textLeft + width / 2 - font.width(title) / 2, top + 1, 0xFFFFFFFF, false);
+		graphics.text(font, title, textLeft + width / 2 - font.width(title) / 2, top + 1, 0xFFFFFFFF, false);
 
 		for (int line = 0; line < SAMPLE_LINES; line++) {
 			int y = bottom - (SAMPLE_LINES - line) * LINE_HEIGHT;
 			String score = sampleScore(line);
-			graphics.drawString(font, sampleName(line), textLeft, y, 0xFFFFFFFF, false);
-			graphics.drawString(font, score, right - font.width(score), y, 0xFFFF5555, false);
+			graphics.text(font, sampleName(line), textLeft, y, 0xFFFFFFFF, false);
+			graphics.text(font, score, right - font.width(score), y, 0xFFFF5555, false);
 		}
 	}
 }

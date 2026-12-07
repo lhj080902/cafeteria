@@ -115,8 +115,8 @@ public class ArmorHud extends HudElement {
 		int y = 0;
 
 		for (ItemStack stack : items) {
-			graphics.renderItem(stack, 0, y);
-			graphics.drawString(minecraft.font, label(stack), TEXT_X, y + 4, color(stack));
+			graphics.item(stack, 0, y);
+			graphics.text(minecraft.font, label(stack), TEXT_X, y + 4, color(stack));
 			y += ROW;
 		}
 	}

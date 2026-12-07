@@ -74,6 +74,6 @@ public class BossbarHud extends VanillaHudElement {
 		int barX = center - BAR_WIDTH / 2;
 		graphics.fill(barX, FIRST_BAR_Y, barX + BAR_WIDTH, FIRST_BAR_Y + BAR_HEIGHT, 0xFF4A0A3C);
 		graphics.fill(barX, FIRST_BAR_Y, barX + BAR_WIDTH * 3 / 5, FIRST_BAR_Y + BAR_HEIGHT, 0xFFEC00B8);
-		graphics.drawString(minecraft.font, name, center - minecraft.font.width(name) / 2, FIRST_BAR_Y - NAME_HEIGHT, 0xFFFFFFFF);
+		graphics.text(minecraft.font, name, center - minecraft.font.width(name) / 2, FIRST_BAR_Y - NAME_HEIGHT, 0xFFFFFFFF);
 	}
 }

@@ -71,7 +71,7 @@ public class KeystrokesHud extends HudElement {
 
 	private void key(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int height, String label, boolean down) {
 		graphics.fill(x, y, x + width, y + height, background(down));
-		graphics.drawString(font, label, x + (width - font.width(label)) / 2 + 1, y + (height - font.lineHeight) / 2 + 1, foreground(down), false);
+		graphics.text(font, label, x + (width - font.width(label)) / 2 + 1, y + (height - font.lineHeight) / 2 + 1, foreground(down), false);
 	}
 
 	private int background(boolean down) {

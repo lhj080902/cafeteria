@@ -138,11 +138,11 @@ public abstract class HudElement extends Module {
 
 	public final void render(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		float factor = scale.asFloat();
-		graphics.pose().pushPose();
-		graphics.pose().translate(x(minecraft, graphics.guiWidth()), y(minecraft, graphics.guiHeight()), 0.0F);
-		graphics.pose().scale(factor, factor, 1.0F);
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(x(minecraft, graphics.guiWidth()), y(minecraft, graphics.guiHeight()));
+		graphics.pose().scale(factor, factor);
 		draw(graphics, minecraft);
-		graphics.pose().popPose();
+		graphics.pose().popMatrix();
 	}
 
 	@Override
