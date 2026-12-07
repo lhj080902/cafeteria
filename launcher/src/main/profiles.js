@@ -519,4 +519,4 @@ class ProfileStore {
   }
 }
 
-module.exports = { ProfileStore, folderNameFor };
+module.exports = { ProfileStore, folderNameFor, PROFILE_FILE };

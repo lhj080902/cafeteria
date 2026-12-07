@@ -1,0 +1,577 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const { markerSaysRunning } = require('./game-running');
+const { writeFileAtomic } = require('./fs-util');
+const { folderNameFor, PROFILE_FILE } = require('./profiles');
+
+/** 프로필끼리 같이 쓰는 것 (데이터 폴더가 기본 게임 폴더와 같은 곳일 때). 옛 게임 폴더에서 옮기지 않는다. */
+const SHARED_ENTRIES = ['libraries', 'assets', 'runtime', 'versions', 'profiles'];
+/** 1.x 런처는 1.21.4 Fabric 만 띄웠다. 옛 게임 폴더는 이 프로필이 된다. */
+const FIRST_PROFILE = { name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric' };
+/** 옮기기 기록 (profiles/ 안). 첫 이름 바꾸기 전에 쓰고, 이름을 하나 바꿀 때마다 고친다. */
+const JOURNAL_FILE = '.migration.json';
+/**
+ * 옮기는 동안 항목을 모아 두는 profiles/ 아래 폴더의 이름 앞부분. 저장소는 이 이름을 프로필 폴더로 읽지 않으므로
+ * 도중에 꺼지거나 되돌리지 못해도 반쯤 옮긴 폴더가 프로필로 나타나지 않는다. 다 모이면 한 번에 최종 이름으로 바꾼다.
+ */
+const STAGING_PREFIX = '.migrating-';
+const FASTPACK_RECORD = path.join('config', 'fastpack-lastpack.properties');
+const FORMAT = 1;
+const LOG = '[migration]';
+
+/** 같은 폴더인가 (끝의 구분자는 무시하고, Windows 는 대소문자를 가리지 않는다). */
+function samePath(a, b) {
+  const left = path.resolve(a);
+  const right = path.resolve(b);
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+function errorCode(error) {
+  return (error && (error.code || error.name)) || 'ERROR';
+}
+
+/** 그 자리에 무엇이든 있는가 (링크는 따라가지 않는다). 없다고 확인될 때만 false 이고, 볼 수 없으면 있다고 친다. */
+async function present(file) {
+  try {
+    await fsp.lstat(file);
+    return true;
+  } catch (error) {
+    return error.code !== 'ENOENT' && error.code !== 'ENOTDIR';
+  }
+}
+
+function isShared(name) {
+  // Windows 의 이름은 대소문자를 가리지 않는다. 같이 쓰는 폴더를 옮기는 일이 없게 늘 소문자로 견준다.
+  return SHARED_ENTRIES.includes(name.toLowerCase());
+}
+
+/** 이름 순서. 단 프로필 정보 파일은 맨 끝에 옮긴다: 마지막 순간까지 옛 폴더가 그 프로필의 폴더로 읽히게. */
+function moveOrder(a, b) {
+  if ((a === PROFILE_FILE) !== (b === PROFILE_FILE)) {
+    return a === PROFILE_FILE ? 1 : -1;
+  }
+
+  return a < b ? -1 : Number(a > b);
+}
+
+/** 옛 게임 폴더에서 옮길 항목 이름 (같이 쓰는 것을 뺀 모든 파일과 폴더). 폴더가 없으면 빈 목록. */
+async function legacyEntries(dir) {
+  let names;
+
+  try {
+    names = await fsp.readdir(dir);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+
+    throw error;
+  }
+
+  return names.filter((name) => !isShared(name)).sort(moveOrder);
+}
+
+/** 이름을 바꿔 옮긴다. rename 은 받는 자리의 파일을 말없이 덮어쓰므로, 받는 자리에 무엇이 있으면 옮기지 않고 실패한다. */
+async function moveEntry(rename, from, to) {
+  if (await present(to)) {
+    throw Object.assign(new Error(`이미 있습니다: ${path.basename(to)}`), { code: 'EEXIST' });
+  }
+
+  await rename(from, to);
+}
+
+function isEntryName(name) {
+  return typeof name === 'string' && name !== '' && name !== '.' && name !== '..' && !/[\\/]/.test(name) && !isShared(name);
+}
+
+function isDirectChild(dir, root) {
+  return typeof dir === 'string' && path.isAbsolute(dir) && samePath(path.dirname(dir), root);
+}
+
+function isValidJournal(data, root) {
+  return Boolean(data) && typeof data === 'object' && data.format === FORMAT
+    && isDirectChild(data.staging, root) && path.basename(data.staging).startsWith(STAGING_PREFIX)
+    && (data.to === undefined || isDirectChild(data.to, root))
+    && typeof data.profileId === 'string'
+    && Array.isArray(data.entries)
+    && data.entries.every((entry) => Boolean(entry) && isEntryName(entry.name) && typeof entry.moved === 'boolean');
+}
+
+/**
+ * 지난번 옮기기의 기록. 없으면 null. 깨졌거나 profiles/ 밖이나 같이 쓰는 폴더를 가리키면 따르지 않고
+ * .migration.json.broken 으로 치워 둔다 (고쳐 쓴 기록이 아무 폴더나 옮기게 두지 않는다).
+ */
+async function readJournal({ store, journalFile, log }) {
+  let data;
+
+  try {
+    data = JSON.parse(await fsp.readFile(journalFile, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return null;
+    }
+
+    if (!(error instanceof SyntaxError)) {
+      throw error;
+    }
+  }
+
+  if (isValidJournal(data, store.root)) {
+    return data;
+  }
+
+  await fsp.rename(journalFile, `${journalFile}.broken`);
+  log.warn(`${LOG} ${JOURNAL_FILE} 가 올바르지 않아 따르지 않고 ${JOURNAL_FILE}.broken 으로 치워 두었습니다`);
+  return null;
+}
+
+function writeJournal(file, plan) {
+  return writeFileAtomic(file, JSON.stringify(plan, null, 2));
+}
+
+/**
+ * 2.0.0 으로 처음 켤 때 한 번: 옛 게임 폴더를 첫 프로필로 만든다. 런처를 막 켰을 때 부르므로 런처가 띄운 게임은 없고,
+ * 게임이 켜져 있는지는 옛 폴더의 표지 파일로만 본다.
+ *
+ * - 프로필이 이미 있으면 none. 단 옮기기 기록이 남았거나 옮기기를 미뤘으면 이어서 한다 (resumed).
+ * - 설정에서 게임 폴더를 따로 정했으면 옮기지 않고 그 폴더를 external 프로필로 (external).
+ * - 기본 위치에 옛 데이터가 없으면 빈 프로필 (fresh).
+ * - 있으면 같이 쓰는 다섯 개를 뺀 모든 항목을 profiles/1.21.4-fabric 으로 옮긴다 (moved). 게임이 켜져 있으면 미루고 (pending),
+ *   옮기다 실패하면 모두 되돌린다 (rolled-back). 미루거나 되돌리면 그 프로필은 옛 폴더를 그대로 쓰고, 다음 실행에서 다시 시도한다.
+ *
+ * @param {object} options
+ * @param {import('./profiles').ProfileStore} options.store 읽어 둔 프로필 저장소 (root = <gameRoot>/profiles)
+ * @param {string} options.gameRoot 기본 게임 폴더 (paths.defaultGameDir())
+ * @param {string} options.legacyGameDir 설정의 gameDir (빈 문자열이면 기본 위치)
+ * @param {string} options.legacyJavaPath 설정의 javaPath (첫 프로필로 옮긴다)
+ * @param {(dir: string) => Promise<boolean>} [options.isLegacyRunning] 옛 폴더의 게임이 켜져 있는지
+ * @param {(from: string, to: string) => Promise<void>} [options.rename] 항목을 옮길 때 쓰는 이름 바꾸기
+ * @returns {Promise<{ result: 'none'|'fresh'|'moved'|'external'|'pending'|'resumed'|'rolled-back', profileId: string | null }>}
+ */
+async function migrateIfNeeded({
+  store, gameRoot, legacyGameDir, legacyJavaPath,
+  isLegacyRunning = (dir) => markerSaysRunning(dir), rename = fsp.rename, log = console,
+}) {
+  const ctx = { store, gameRoot, isLegacyRunning, rename, log, journalFile: path.join(store.root, JOURNAL_FILE) };
+  const javaPath = legacyJavaPath || '';
+  const journal = await readJournal(ctx);
+
+  if (journal) {
+    // 지난번에 옮기다 멈췄다 (런처가 꺼짐, 되돌리기 실패). 그 프로필이 목록에서 빠졌으면(profiles.json 이 깨짐) 다시 올린다.
+    const profile = legacyProfile(store, gameRoot, journal.profileId) || await adoptLegacy(store, gameRoot, javaPath);
+    return move(ctx, profile, journal, 'resumed');
+  }
+
+  if (!store.isEmpty()) {
+    const pending = store.migration()?.state === 'pending' ? legacyProfile(store, gameRoot, null) : null;
+    return pending ? move(ctx, pending, null, 'resumed') : { result: 'none', profileId: null };
+  }
+
+  const legacyDir = legacyGameDir ? path.resolve(legacyGameDir) : gameRoot;
+
+  if (!samePath(legacyDir, gameRoot)) {
+    // 사용자가 따로 정한 폴더는 남의 폴더 구조이므로 옮기지 않는다. cafeteria-profile.json 만 더해진다.
+    const profile = await store.adopt({ ...FIRST_PROFILE, javaPath, dir: legacyDir, external: true });
+    await store.setMigration({ state: 'done' });
+    log.info(`${LOG} 설정에서 정한 게임 폴더를 옮기지 않고 그대로 프로필로 등록했습니다`);
+    return { result: 'external', profileId: profile.id };
+  }
+
+  if ((await legacyEntries(gameRoot)).length === 0) {
+    let profile = await store.create(FIRST_PROFILE);
+
+    if (javaPath) {
+      profile = await store.update(profile.id, { javaPath });
+    }
+
+    await store.setMigration({ state: 'done' });
+    log.info(`${LOG} 옮길 게임 데이터가 없어 빈 프로필 ${FIRST_PROFILE.name} 을 만들었습니다`);
+    return { result: 'fresh', profileId: profile.id };
+  }
+
+  // 옛 폴더를 먼저 external 프로필로 올려 둔다. 미루거나 되돌리면 이 프로필이 옛 폴더를 그대로 쓴다.
+  const profile = await adoptLegacy(store, gameRoot, javaPath);
+  return move(ctx, profile, null, 'moved');
+}
+
+/** 옮기는 중인 프로필: 기록의 id, 없으면 옛 폴더를 쓰는 external 프로필. */
+function legacyProfile(store, gameRoot, id) {
+  return (id && store.get(id)) || store.list().find((profile) => profile.external && samePath(profile.dir, gameRoot)) || null;
+}
+
+/**
+ * 옛 폴더를 external 프로필로 올린다. 옮기기 상태(pending)를 먼저 적는다: 프로필만 생기고 상태를 못 적은 채 꺼지면
+ * 다음 실행이 "프로필이 이미 있음" 으로 보고 다시는 옮기지 않는다.
+ */
+async function adoptLegacy(store, gameRoot, javaPath) {
+  await store.setMigration({ state: 'pending' });
+  return store.adopt({ ...FIRST_PROFILE, javaPath, dir: gameRoot, external: true });
+}
+
+/** 옛 폴더(gameRoot)의 항목을 profiles/ 의 새 폴더로 옮기고 그 프로필이 새 폴더를 쓰게 한다. journal 이 있으면 이어서 한다. */
+async function move(ctx, profile, journal, doneResult) {
+  const { store, gameRoot, log } = ctx;
+
+  if (await ctx.isLegacyRunning(gameRoot)) {
+    log.info(`${LOG} 게임이 켜져 있어 옛 게임 폴더 옮기기를 다음 실행으로 미룹니다`);
+    return { result: 'pending', profileId: profile.id };
+  }
+
+  const plan = journal
+    ? { ...journal, from: gameRoot, profileId: profile.id }
+    : {
+      format: FORMAT,
+      from: gameRoot,
+      staging: path.join(store.root, `${STAGING_PREFIX}${crypto.randomBytes(4).toString('hex')}`),
+      profileId: profile.id,
+      entries: [],
+    };
+  // 최종 이름으로 바꾼 뒤에 꺼졌으면 남은 것은 뒷정리뿐이다.
+  const published = Boolean(plan.to) && !(await present(plan.staging)) && await present(plan.to);
+
+  if (!published && !(await moveEntries(ctx, plan))) {
+    // 옛 폴더를 그대로 쓴다. 꺼진 틈에 저장소가 옮기던 폴더에서 이 프로필을 읽었을 수 있으니 옛 폴더로 돌려 둔다.
+    if (await present(path.join(gameRoot, PROFILE_FILE))) {
+      await settle(store, profile.id, gameRoot, gameRoot);
+    }
+
+    return { result: 'rolled-back', profileId: profile.id };
+  }
+
+  await rewriteFastPackPaths(path.join(plan.to, FASTPACK_RECORD), path.join(gameRoot, 'downloads'), path.join(plan.to, 'downloads'));
+  await settle(store, profile.id, plan.to, gameRoot);
+  await store.setMigration({ state: 'done' });
+  await fsp.rm(ctx.journalFile, { force: true })
+    .catch((error) => log.warn(`${LOG} ${JOURNAL_FILE} 를 지우지 못했습니다(${errorCode(error)}). 다음 실행에서 뒷정리합니다`));
+  log.info(`${LOG} 옛 게임 폴더의 항목 ${plan.entries.length}개를 profiles/${path.basename(plan.to)} 로 옮겼습니다`);
+  return { result: doneResult, profileId: profile.id };
+}
+
+/**
+ * 남은 항목을 하나씩 옮기던 폴더로 옮기고, 다 모이면 그 폴더를 최종 이름(plan.to)으로 바꾼다.
+ * 이름을 하나 바꿀 때마다 기록을 고쳐서 기록이 늘 각 항목의 자리를 말한다. 실패하면 옮긴 것을 되돌리고 false.
+ */
+async function moveEntries(ctx, plan) {
+  const { entries, both } = await locateEntries(plan);
+
+  if (both.length > 0) {
+    // 되돌리지 못한 항목을 게임이 옛 폴더에 다시 만들었다. 어느 쪽도 덮어쓰지 않고 그대로 둔다.
+    ctx.log.error(`${LOG} 옛 폴더와 옮기던 곳 양쪽에 같은 항목이 있어 옮기지 않았습니다: ${both.join(', ')}`);
+    return false;
+  }
+
+  plan.entries = entries;
+  let step = JOURNAL_FILE;
+
+  try {
+    await writeJournal(ctx.journalFile, plan);
+    await fsp.mkdir(plan.staging, { recursive: true });
+
+    for (const entry of plan.entries.filter((item) => !item.moved)) {
+      step = entry.name;
+      await moveEntry(ctx.rename, path.join(plan.from, entry.name), path.join(plan.staging, entry.name));
+      entry.moved = true;
+      await writeJournal(ctx.journalFile, plan);
+    }
+
+    step = path.basename(plan.staging);
+    plan.to = await finalDir(ctx.store);
+    await writeJournal(ctx.journalFile, plan);
+    await moveEntry(ctx.rename, plan.staging, plan.to);
+    return true;
+  } catch (error) {
+    await rollBack(ctx, plan, step, error);
+    return false;
+  }
+}
+
+/**
+ * 항목마다 지금 어디 있는지 본다. 기록보다 실제 파일을 믿는다 (이름을 바꾼 뒤 기록을 고치기 전에 꺼졌을 수 있다).
+ * 옛 폴더에 새로 생긴 항목도 더한다. 양쪽에 다 있는 항목은 both 에 넣고, 어디에도 없는 항목은 뺀다.
+ */
+async function locateEntries(plan) {
+  const names = new Set([...plan.entries.map((entry) => entry.name), ...await legacyEntries(plan.from)]);
+  const entries = [];
+  const both = [];
+
+  for (const name of [...names].sort(moveOrder)) {
+    const inLegacy = await present(path.join(plan.from, name));
+    const inStaging = await present(path.join(plan.staging, name));
+
+    if (inLegacy && inStaging) {
+      both.push(name);
+    } else if (inLegacy || inStaging) {
+      entries.push({ name, moved: inStaging });
+    }
+  }
+
+  return { entries, both };
+}
+
+/**
+ * 옮긴 항목을 거꾸로 되돌린다. 되돌리기도 실패하면 거기서 멈추고 기록을 남긴다 (기록이 각 항목의 자리를 말한다).
+ * 다 되돌리면 빈 옮기던 폴더와 기록을 지운다.
+ */
+async function rollBack(ctx, plan, step, cause) {
+  const reason = `${step}: ${errorCode(cause)}`;
+
+  for (const entry of [...plan.entries].reverse().filter((item) => item.moved)) {
+    try {
+      await moveEntry(ctx.rename, path.join(plan.staging, entry.name), path.join(plan.from, entry.name));
+    } catch (error) {
+      ctx.log.error(`${LOG} 옮기지 못해(${reason}) 되돌리다가 ${entry.name} 도 되돌리지 못했습니다(${errorCode(error)}). ${JOURNAL_FILE} 를 남겨 두고 다음 실행에서 이어서 처리합니다`);
+      return;
+    }
+
+    entry.moved = false;
+    // 기록을 쓰지 못해도 되돌리기는 계속한다. 다음 실행은 기록보다 실제 자리를 본다.
+    await writeJournal(ctx.journalFile, plan).catch(() => {});
+  }
+
+  // rmdir 는 빈 폴더만 지운다. 옮기던 폴더를 치우지 못하면 기록도 남겨서 다음 실행이 같은 폴더를 쓰게 한다.
+  const cleared = await fsp.rmdir(plan.staging).then(() => true, (error) => error.code === 'ENOENT');
+
+  if (cleared) {
+    await fsp.rm(ctx.journalFile, { force: true }).catch(() => {});
+  }
+
+  ctx.log.warn(`${LOG} 옮기지 못해(${reason}) 모두 되돌렸습니다. 옛 폴더를 그대로 쓰고 다음 실행에서 다시 시도합니다`);
+}
+
+/** 옮긴 폴더의 최종 경로: profiles/1.21.4-fabric (있으면 -2, -3 …). Windows 는 이름의 대소문자를 가리지 않으므로 소문자로 견준다. */
+async function finalDir(store) {
+  const taken = new Set((await fsp.readdir(store.root)).map((name) => name.toLowerCase()));
+  store.list().forEach((profile) => profile.folder && taken.add(profile.folder.toLowerCase()));
+  return path.join(store.root, folderNameFor(FIRST_PROFILE.minecraft, FIRST_PROFILE.loader, taken));
+}
+
+/**
+ * 그 프로필이 dir 를 쓰게 하고, 옛 폴더를 가리키는 다른 external 항목은 목록에서 뺀다. 프로필 정보 파일을 옮긴 뒤
+ * 목록을 고치기 전에 꺼지면, 다음 실행의 저장소는 옮긴 파일에서 그 프로필을 읽고 옛 폴더 항목은 새 id 의 빈 항목으로 남긴다.
+ */
+async function settle(store, id, dir, legacyDir) {
+  if (!samePath(store.get(id).dir, dir)) {
+    await store.relocate(id, dir);
+  }
+
+  for (const other of store.list()) {
+    if (other.id !== id && other.external && samePath(other.dir, legacyDir)) {
+      await store.remove(other.id);
+    }
+  }
+}
+
+// ── FastPack 기록 (java.util.Properties 형식) ──
+
+const PROPERTY_SPACE = ' \t\f';
+const UNESCAPES = { t: '\t', r: '\r', n: '\n', f: '\f' };
+const ESCAPES = { '\\': '\\\\', '\t': '\\t', '\n': '\\n', '\r': '\\r', '\f': '\\f', '=': '\\=', ':': '\\:', '#': '\\#', '!': '\\!' };
+
+/**
+ * Properties.load 의 LineReader.readLine 을 그대로 옮긴 것. 다음 논리 줄(\ 로 이어진 줄은 합친 것)을 읽는다. 끝이면 null.
+ * start~end 는 그 논리 줄이 원문에서 차지하는 범위다 (앞의 공백과 마지막 줄바꿈은 들어가지 않는다).
+ */
+function readLogicalLine(text, cursor) {
+  let chars = '';
+  let start = 0;
+  let skipWhiteSpace = true;
+  let appendedLineBegin = false;
+  let precedingBackslash = false;
+
+  while (cursor.at < text.length) {
+    const c = text[cursor.at++];
+
+    if (skipWhiteSpace) {
+      if (PROPERTY_SPACE.includes(c) || (!appendedLineBegin && (c === '\r' || c === '\n'))) {
+        continue;
+      }
+
+      skipWhiteSpace = false;
+      appendedLineBegin = false;
+    }
+
+    if (chars.length === 0 && (c === '#' || c === '!')) {
+      // 주석 줄은 첫 줄 끝 문자까지 버린다 (주석은 \ 로 이어지지 않는다).
+      const lineEnd = text.slice(cursor.at).search(/[\r\n]/);
+      cursor.at = lineEnd === -1 ? text.length : cursor.at + lineEnd + 1;
+      skipWhiteSpace = true;
+      continue;
+    }
+
+    if (c !== '\r' && c !== '\n') {
+      if (chars.length === 0) {
+        start = cursor.at - 1;
+      }
+
+      chars += c;
+      precedingBackslash = c === '\\' ? !precedingBackslash : false;
+      continue;
+    }
+
+    if (chars.length === 0) {
+      skipWhiteSpace = true;
+      continue;
+    }
+
+    if (!precedingBackslash || cursor.at >= text.length) {
+      return { chars: precedingBackslash ? chars.slice(0, -1) : chars, start, end: cursor.at - 1 };
+    }
+
+    // 줄 끝의 \ 는 다음 줄을 앞 공백을 빼고 이어 붙인다. \r\n 이면 \n 도 건너뛴다.
+    chars = chars.slice(0, -1);
+    skipWhiteSpace = true;
+    appendedLineBegin = true;
+    precedingBackslash = false;
+
+    if (c === '\r' && text[cursor.at] === '\n') {
+      cursor.at += 1;
+    }
+  }
+
+  return chars.length === 0 ? null : { chars: precedingBackslash ? chars.slice(0, -1) : chars, start, end: text.length };
+}
+
+/** Properties.load 의 loadConvert. 잘못된 \uXXXX 는 Java 처럼 오류다. */
+function unescapeProperty(text) {
+  let out = '';
+  let i = 0;
+
+  while (i < text.length) {
+    const c = text[i++];
+
+    if (c !== '\\') {
+      out += c;
+      continue;
+    }
+
+    const next = text[i++];
+
+    if (next === 'u') {
+      const hex = text.slice(i, i + 4);
+
+      if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
+        throw new Error('Malformed \\uxxxx encoding.');
+      }
+
+      out += String.fromCharCode(Number.parseInt(hex, 16));
+      i += 4;
+    } else if (next !== undefined) {
+      out += UNESCAPES[next] || next;
+    }
+  }
+
+  return out;
+}
+
+/** Properties.load 가 논리 줄을 키와 값으로 나누는 방식 그대로. */
+function splitProperty(chars) {
+  let keyEnd = 0;
+  let valueStart = chars.length;
+  let hasSeparator = false;
+  let escaped = false;
+
+  for (; keyEnd < chars.length; keyEnd += 1) {
+    const c = chars[keyEnd];
+
+    if (!escaped && (c === '=' || c === ':' || PROPERTY_SPACE.includes(c))) {
+      valueStart = keyEnd + 1;
+      hasSeparator = c === '=' || c === ':';
+      break;
+    }
+
+    escaped = c === '\\' ? !escaped : false;
+  }
+
+  while (valueStart < chars.length) {
+    const c = chars[valueStart];
+
+    if (!PROPERTY_SPACE.includes(c)) {
+      if (hasSeparator || (c !== '=' && c !== ':')) {
+        break;
+      }
+
+      hasSeparator = true;
+    }
+
+    valueStart += 1;
+  }
+
+  return { key: unescapeProperty(chars.slice(0, keyEnd)), value: unescapeProperty(chars.slice(valueStart)) };
+}
+
+/** Properties.store(Writer) 의 saveConvert (Writer 라서 한글 등은 이스케이프하지 않는다). */
+function escapeProperty(text, escapeSpace) {
+  let out = '';
+
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    out += c === ' ' ? (i === 0 || escapeSpace ? '\\ ' : ' ') : (ESCAPES[c] || c);
+  }
+
+  return out;
+}
+
+/** value 가 dir 이거나 그 아래 경로인가. 구분자는 / 와 \ 를 모두 보고, Windows 는 대소문자를 가리지 않는다. */
+function isUnder(value, dir) {
+  const fold = (text) => (process.platform === 'win32' ? text.toLowerCase() : text);
+  const boundary = value[dir.length];
+  return fold(value.slice(0, dir.length)) === fold(dir) && (boundary === undefined || boundary === '/' || boundary === '\\');
+}
+
+/**
+ * FastPack 의 마지막 서버 팩 기록(config/fastpack-lastpack.properties)에서 fromDownloads 아래를 가리키는
+ * pack.<n>.path 값의 앞부분을 toDownloads 로 바꾼다. 모드는 기록의 경로가 지금 게임 폴더의 downloads 밖이면 기록을 버린다.
+ * java.util.Properties.load(UTF-8 Reader) 와 똑같이 읽고, 바꾼 줄만 Properties.store(Writer) 처럼 다시 쓴다.
+ * 다른 줄(주석, server=, count= 등)은 바이트 그대로 둔다 (독립 FastPack 모드도 같은 파일을 읽는다).
+ *
+ * @returns {Promise<boolean>} 바꿨으면 true. 파일이 없거나 읽지 못하거나(UTF-8 이 아님, 잘못된 \uXXXX) 바꿀 것이 없으면
+ *   false 이고 파일은 그대로다.
+ */
+async function rewriteFastPackPaths(file, fromDownloads, toDownloads) {
+  let text;
+
+  try {
+    // BOM 이 있으면 지우지 않고 그대로 둔다 (Java 의 Reader 도 지우지 않는다).
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await fsp.readFile(file));
+  } catch {
+    return false;
+  }
+
+  let output = '';
+  let copied = 0;
+  let changed = 0;
+
+  try {
+    const cursor = { at: 0 };
+
+    for (let line = readLogicalLine(text, cursor); line; line = readLogicalLine(text, cursor)) {
+      const { key, value } = splitProperty(line.chars);
+
+      if (/^pack\.\d+\.path$/.test(key) && isUnder(value, fromDownloads)) {
+        const moved = toDownloads + value.slice(fromDownloads.length);
+        output += `${text.slice(copied, line.start)}${escapeProperty(key, true)}=${escapeProperty(moved, false)}`;
+        copied = line.end;
+        changed += 1;
+      }
+    }
+  } catch {
+    // Properties.load 가 IllegalArgumentException 을 던질 기록이다. 모드도 읽지 못하므로 손대지 않는다.
+    return false;
+  }
+
+  if (changed === 0) {
+    return false;
+  }
+
+  try {
+    await writeFileAtomic(file, output + text.slice(copied));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { SHARED_ENTRIES, migrateIfNeeded, rewriteFastPackPaths };
