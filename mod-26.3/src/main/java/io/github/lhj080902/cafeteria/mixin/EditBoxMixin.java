@@ -1,6 +1,5 @@
 package io.github.lhj080902.cafeteria.mixin;
 
-import net.minecraft.client.Minecraft;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.KoreanChatModule;
 import io.github.lhj080902.cafeteria.util.HangulComposer;
@@ -8,6 +7,8 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import com.mojang.blaze3d.platform.InputConstants;
+import org.lwjgl.sdl.SDLKeyboard;
+import org.lwjgl.sdl.SDLKeycode;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -30,8 +31,6 @@ public abstract class EditBoxMixin {
 	private int cafeteria$cursor = -1;
 	@Unique
 	private String cafeteria$value;
-	@Unique
-	private static int cafeteria$unknownKeysLogged;
 	/** 마지막으로 조합할 때의 한/영 전환 횟수. 그 사이에 바뀌었으면 조합을 새로 시작한다. */
 	@Unique
 	private int cafeteria$generation;
@@ -48,10 +47,13 @@ public abstract class EditBoxMixin {
 
 		char character = HangulComposer.key(event.codepoint());
 
-		// 쌍자음은 글자의 대소문자가 아니라 실제로 Shift 를 누르고 있는지로 정한다.
-		// Caps Lock 이 켜져 있으면 Shift 없이도 대문자가 와서 ㄲ·ㅃ 처럼 들어갔다 (Windows 한글 입력기도 Caps Lock 을 무시한다).
+		// 쌍자음은 Shift 로 정하고 Caps Lock 은 무시한다 (Windows 한글 입력기도 Caps Lock 을 무시한다).
+		// Shift 는 글자의 대소문자와 Caps Lock 상태로 알아낸다: 대문자는 Shift 와 Caps Lock 가운데 하나만 켜져 있을 때 온다.
+		// 지금 Shift 가 눌려 있는지(hasShiftDown)는 보지 않는다. SDL 은 쌓인 키 입력을 한꺼번에 받아 키 상태를 먼저 바꾼 뒤에
+		// 이벤트를 하나씩 내주므로, 같은 프레임에 Shift 를 누르거나 떼면 틀린다 (있다 → 잇다, 했 → 햬, 따 → 다).
 		if (character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z') {
-			character = Minecraft.getInstance().hasShiftDown() ? Character.toUpperCase(character) : Character.toLowerCase(character);
+			boolean shift = Character.isUpperCase(character) != ((SDLKeyboard.SDL_GetModState() & SDLKeycode.SDL_KMOD_CAPS) != 0);
+			character = shift ? Character.toUpperCase(character) : Character.toLowerCase(character);
 		}
 
 		HangulComposer.Edit edit = cafeteria$composer.type(character);
@@ -95,11 +97,6 @@ public abstract class EditBoxMixin {
 
 		// 글자 키는 "키 눌림" 다음에 "글자 입력"이 오므로 여기서 조합을 끝내면 안 된다 (끝내면 ㅇㅏㄴ 처럼 낱자로 나온다).
 		// 커서를 옮기거나 내용을 바꾸는 키(방향키, Enter, 붙여 넣기 등)는 다음 글자에서 cafeteria$inSync 가 알아채고 새로 시작한다.
-		if (event.key() == InputConstants.UNKNOWN.getValue() && cafeteria$unknownKeysLogged < 5) {
-			// 한/영 키가 자판마다 다른 신호로 와서, 알 수 없는 키의 키 코드를 몇 번 남겨 둔다 (전환 키 추가에 쓴다).
-			cafeteria$unknownKeysLogged++;
-			io.github.lhj080902.cafeteria.CafeteriaClient.LOGGER.info("[한글 채팅] 전환 키로 알 수 없는 키: keycode={}", event.keycode());
-		}
 	}
 
 	@Unique

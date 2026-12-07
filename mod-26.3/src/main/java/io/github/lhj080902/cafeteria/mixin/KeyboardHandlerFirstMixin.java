@@ -46,7 +46,7 @@ public abstract class KeyboardHandlerFirstMixin {
 		} else if (event.key() == InputConstants.UNKNOWN.getValue() && SoupCompat.present()) {
 			if (!cafeteria$loggedSoupFilter) {
 				cafeteria$loggedSoupFilter = true;
-				CafeteriaClient.LOGGER.info("SoupVisuals 와 함께라서 이름 없는 키(keycode={})를 넘기지 않습니다 (키를 정하지 않은 SoupVisuals 기능이 켜졌다 꺼지는 것을 막음)", event.keycode());
+				CafeteriaClient.LOGGER.info("SoupVisuals 와 함께라서 이름 없는 키를 넘기지 않습니다 (키를 정하지 않은 SoupVisuals 기능이 켜졌다 꺼지는 것을 막음)");
 			}
 
 			ci.cancel();

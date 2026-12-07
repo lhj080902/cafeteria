@@ -6,6 +6,7 @@ import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import net.minecraft.util.Util;
+import org.lwjgl.sdl.SDLKeyboard;
 import org.lwjgl.sdl.SDLProperties;
 import org.lwjgl.sdl.SDLVideo;
 
@@ -17,6 +18,8 @@ import org.lwjgl.sdl.SDLVideo;
  * 26.3 의 게임 창은 SDL 창이라서, 윈도우 창 핸들(HWND)은 SDL 창의 속성에서 얻는다.
  * SDL 은 글자 입력을 시작할 때와 창 초점이 돌아올 때 입력기를 다시 붙인다. 그래서 기억해 둔 값을 믿지 않고, 부를 때마다
  * 창에 지금 입력기가 붙어 있는지 보고 원하는 상태와 다를 때만 다시 건다 (매 틱, 그리고 글자 입력을 시작한 직후 TextInputManagerMixin).
+ * 되돌리는 쪽은 SDL 이 글자 입력을 받는 동안(SDL_TextInputActive)에만 한다. SDL 은 글자 입력을 멈출 때 스스로 입력기를 떼어 내므로
+ * (SDL_StopTextInput, Gui 가 화면이 바뀔 때마다 부른다) 그 밖에서는 창을 그대로 둔다.
  * 윈도우가 아니거나 호출에 실패하면 아무것도 하지 않는다.
  */
 public final class ImeControl {
@@ -60,7 +63,7 @@ public final class ImeControl {
 	}
 
 	/**
-	 * disable 이 참이면 게임 창의 윈도우 입력기를 끄고, 거짓이면 되돌린다. window 는 SDL 창(Window.handle())이다.
+	 * disable 이 참이면 게임 창의 윈도우 입력기를 끄고, 거짓이면 SDL 이 글자 입력을 받는 동안에만 되돌린다. window 는 SDL 창(Window.handle())이다.
 	 * KoreanChatModule.tick 이 매 틱 부른다. 기억해 둔 값으로 건너뛰지 않고 부를 때마다 창의 지금 상태를 본다.
 	 * 로그는 원하는 상태가 바뀔 때만 남긴다.
 	 */
@@ -94,6 +97,12 @@ public final class ImeControl {
 			long hwnd = hwnd(window);
 
 			if (hwnd == 0L) {
+				return;
+			}
+
+			// 글자 입력 밖에서 다시 붙이면 SDL 이 떼어 낸 입력기를 매 틱 되살려서, 한글 상태의 입력기가 게임 중에 키를 가로채고 조합 창을 띄운다.
+			// 글자 입력을 다시 시작하면 SDL 이 입력기를 붙이고 TextInputManagerMixin 이 이 함수를 다시 부른다.
+			if (!disable && !SDLKeyboard.SDL_TextInputActive(window)) {
 				return;
 			}
 

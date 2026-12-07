@@ -118,6 +118,7 @@ public class KoreanChatModule extends Module {
 	/**
 	 * 한/영 전환 키인지: 오른쪽 Alt(한/영 키), 또는 SDL 이 한/영 키로 보내는 LANG1.
 	 * 1.21.4(GLFW)는 한/영 키가 이름 없는 키의 스캔코드(0x72, 0xF2 와 확장 키 표시가 붙은 값)로만 오는 자판이 있어서 그것도 봤다.
+	 * 26.3 에서 SDL 이 이름 없는 키로 넘기는 확장 0xF2(원래 값 0xE072)는 SDLEventHandlerMixin 이 LANG1 로 바꿔 넘긴다.
 	 * 키는 KeyEvent.key() (SDL 스캔코드)로 본다.
 	 */
 	public static boolean isToggleKey(KeyEvent event) {

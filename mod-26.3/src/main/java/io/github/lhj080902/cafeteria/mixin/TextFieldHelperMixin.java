@@ -8,6 +8,8 @@ import java.util.function.Supplier;
 import net.minecraft.client.gui.font.TextFieldHelper;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
+import org.lwjgl.sdl.SDLKeyboard;
+import org.lwjgl.sdl.SDLKeycode;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -64,9 +66,10 @@ public abstract class TextFieldHelperMixin implements HangulTextField {
 			cafeteria$composer.reset();
 		}
 
-		// 쌍자음은 대소문자가 아니라 Shift 로 정한다 (EditBoxMixin 과 같은 이유: Caps Lock).
+		// 쌍자음은 Shift 로 정하고 Caps Lock 은 무시한다. Shift 는 글자의 대소문자와 Caps Lock 상태로 알아낸다 (이유는 EditBoxMixin).
 		if (character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z') {
-			character = Minecraft.getInstance().hasShiftDown() ? Character.toUpperCase(character) : Character.toLowerCase(character);
+			boolean shift = Character.isUpperCase(character) != ((SDLKeyboard.SDL_GetModState() & SDLKeycode.SDL_KMOD_CAPS) != 0);
+			character = shift ? Character.toUpperCase(character) : Character.toLowerCase(character);
 		}
 
 		HangulComposer.Edit edit = cafeteria$composer.type(character);
