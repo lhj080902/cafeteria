@@ -5,7 +5,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const AdmZip = require('adm-zip');
 const { validateClientSettings } = require('./client-settings');
-const { CAFETERIA_MOD_FILE_PREFIX, MINECRAFT_VERSION } = require('./constants');
+const { CAFETERIA_MOD_FILE_PREFIX, DEFAULT_MINECRAFT: MINECRAFT_VERSION } = require('./constants');
 const { LauncherError } = require('./errors');
 
 /*

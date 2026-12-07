@@ -1,6 +1,5 @@
 'use strict';
 
-const constants = require('./constants');
 
 /** 바로 실행은 Windows x64 전용이므로 규칙은 항상 이 대상으로 평가한다. */
 const TARGET_OS = { name: 'windows', arch: 'x64' };
@@ -63,16 +62,16 @@ function libraryKey(name) {
 }
 
 /**
- * 실행에 쓸 라이브러리 목록. Fabric 라이브러리를 먼저, 그다음 규칙을 통과한 바닐라 라이브러리를 JSON 순서대로 둔다.
+ * 실행에 쓸 라이브러리 목록. Fabric 라이브러리를 먼저 (fabric 이 null 이면 바닐라뿐), 그다음 규칙을 통과한 바닐라 라이브러리를 JSON 순서대로 둔다.
  * 같은 '그룹:이름[:분류자]' 가 앞에 이미 있으면 (Fabric 이 더 새 ASM 을 쓰는 경우 등) 뒤의 것은 건너뛴다.
  *
  * @returns {{name: string, path: string, sha1: string, size: number, url: string}[]}
  */
-function launchLibraries(versionJson, fabric = constants.FABRIC) {
+function launchLibraries(versionJson, fabric) {
   const result = [];
   const seen = new Set();
 
-  for (const library of fabric.libraries) {
+  for (const library of fabric ? fabric.libraries : []) {
     const libPath = libraryPath(library.name);
     seen.add(libraryKey(library.name));
     result.push({ name: library.name, path: libPath, sha1: library.sha1, size: library.size, url: `${fabric.mavenUrl}${libPath}` });

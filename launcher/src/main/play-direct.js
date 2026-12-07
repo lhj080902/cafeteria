@@ -4,6 +4,8 @@ const installer = require('./installer');
 const gameFiles = require('./game-files');
 const gameLaunch = require('./game-launch');
 const versionMeta = require('./version-meta');
+const { DEFAULT_MINECRAFT } = require('./constants');
+const { pinsFor, versionId } = require('./versions');
 
 const DEFAULT_DEPS = {
   ensureMods: installer.ensureMods,
@@ -51,16 +53,19 @@ async function playDirect({ account, gameDir, dataDir, seedDir, resourcesDir, mo
   const { versionJson, layout } = await ensureGameFiles({ dataDir, seedDir, repair: false, onProgress: stage(onProgress, 0.1, 0.97) });
 
   onProgress({ message: '게임을 시작하는 중...', fraction: 0.97 });
+  const { fabric } = pinsFor(DEFAULT_MINECRAFT, 'fabric');
   const args = buildArgs({
     versionJson,
     layout,
-    libraries: launchLibraries(versionJson),
+    libraries: launchLibraries(versionJson, fabric),
     session,
     gameDir,
     launcherVersion,
     memoryGb: options.memoryGb,
     jvmArgs: options.jvmArgs,
     resolution: options.resolution,
+    fabric,
+    versionName: versionId(DEFAULT_MINECRAFT, 'fabric'),
   });
   const child = await launchGame({ javaPath: options.javaPath || layout.javaPath, args, gameDir });
   onProgress({ message: '게임을 시작하는 중...', fraction: 1 });

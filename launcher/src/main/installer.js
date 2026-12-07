@@ -4,17 +4,22 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const {
   CAFETERIA_MOD_FILE_PREFIX,
+  DEFAULT_MINECRAFT,
   DOWNLOAD_HOSTS,
-  FABRIC_API,
-  FABRIC_PROFILE_URL,
-  MINECRAFT_VERSION,
   PROFILE_KEY,
   PROFILE_NAME,
-  VERSION_ID,
+  VERSIONS,
 } = require('./constants');
 const { LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
+const { fabricProfileUrl, versionId } = require('./versions');
+
+/** 이 파일은 아직 1.21.4 Fabric 만 설치한다 (프로필 연결은 이후 작업). */
+const MINECRAFT_VERSION = DEFAULT_MINECRAFT;
+const VERSION_ID = versionId(DEFAULT_MINECRAFT, 'fabric');
+const FABRIC_PROFILE_URL = fabricProfileUrl(DEFAULT_MINECRAFT);
+const FABRIC_API = VERSIONS[DEFAULT_MINECRAFT].fabricApi;
 
 /** 공식 런처 종류별 프로필 파일. Fabric 공식 설치기와 같은 두 파일을 다룬다. */
 const PROFILE_FILES = ['launcher_profiles.json', 'launcher_profiles_microsoft_store.json'];

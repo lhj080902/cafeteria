@@ -24,6 +24,12 @@ test('라이브러리 이름을 Maven 경로로 바꾼다', () => {
   assert.equal(libraryPath('net.fabricmc:sponge-mixin:0.17.5+mixin.0.8.7'), 'net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar');
 });
 
+test('실행에 쓸 라이브러리: fabric 이 null 이면 바닐라 라이브러리만', () => {
+  const artifact = { path: libraryPath('org.lwjgl:lwjgl:3.3.3'), sha1: 'c'.repeat(40), size: 5, url: 'https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar' };
+  const versionJson = { libraries: [{ name: 'org.lwjgl:lwjgl:3.3.3', downloads: { artifact } }] };
+  assert.deepEqual(launchLibraries(versionJson, null), [{ name: 'org.lwjgl:lwjgl:3.3.3', ...artifact }]);
+});
+
 test('실행에 쓸 라이브러리: Fabric 먼저, 바닐라는 규칙을 통과하고 겹치지 않는 것만', () => {
   const fabric = { mavenUrl: 'https://maven.fabricmc.net/', libraries: [{ name: 'org.ow2.asm:asm:9.10.1', sha1: 'a'.repeat(40), size: 10 }] };
   const artifact = (name, sha1) => ({ path: libraryPath(name), sha1, size: 5, url: `https://libraries.minecraft.net/${libraryPath(name)}` });

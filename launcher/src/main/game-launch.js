@@ -3,7 +3,6 @@
 const childProcess = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const constants = require('./constants');
 const { LauncherError } = require('./errors');
 const { javaArgs } = require('./installer');
 const { ruleAllows } = require('./version-meta');
@@ -96,7 +95,7 @@ function substituteGame(tokens, values) {
 }
 
 /** java 실행 파일 뒤에 올 인수 전체를 만든다. */
-function buildArgs({ versionJson, layout, libraries, session, gameDir, launcherVersion, memoryGb, jvmArgs = '', resolution = null, fabric = constants.FABRIC }) {
+function buildArgs({ versionJson, layout, libraries, session, gameDir, launcherVersion, memoryGb, jvmArgs = '', resolution = null, fabric, versionName }) {
   const features = { has_custom_resolution: Boolean(resolution) };
   const classpath = [
     ...libraries.map((library) => path.join(layout.librariesDir, ...library.path.split('/'))),
@@ -111,7 +110,7 @@ function buildArgs({ versionJson, layout, libraries, session, gameDir, launcherV
     auth_uuid: session.uuid,
     auth_access_token: session.accessToken,
     auth_xuid: session.xuid,
-    version_name: constants.VERSION_ID,
+    version_name: versionName,
     game_directory: gameDir,
     assets_root: layout.assetsDir,
     assets_index_name: versionJson.assetIndex.id,
@@ -129,8 +128,8 @@ function buildArgs({ versionJson, layout, libraries, session, gameDir, launcherV
   return [
     ...splitArgs(javaArgs(memoryGb, jvmArgs)),
     ...vanillaJvm,
-    ...fabric.jvmArgs,
-    fabric.mainClass,
+    ...(fabric ? fabric.jvmArgs : []),
+    fabric ? fabric.mainClass : versionJson.mainClass,
     ...substituteGame(expand(versionJson.arguments.game, features), values),
   ];
 }

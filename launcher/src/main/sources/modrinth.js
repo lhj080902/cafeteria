@@ -1,6 +1,6 @@
 'use strict';
 
-const { MINECRAFT_VERSION } = require('../constants');
+const { DEFAULT_MINECRAFT: MINECRAFT_VERSION } = require('../constants');
 const { LauncherError } = require('../errors');
 const http = require('../http');
 

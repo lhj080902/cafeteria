@@ -4,32 +4,81 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const { DOWNLOAD_HOSTS, FABRIC, FABRIC_PROFILE_URL, JAVA_RUNTIME, MINECRAFT_VERSION, MINECRAFT_VERSION_JSON } = require('../../src/main/constants');
+const { DEFAULT_MINECRAFT, DOWNLOAD_HOSTS, FABRIC_LOADER, LOADERS, SUPPORTED_MINECRAFT, VERSIONS } = require('../../src/main/constants');
 const http = require('../../src/main/http');
+const { libraryPath } = require('../../src/main/version-meta');
+const { fabricProfileUrl } = require('../../src/main/versions');
 const { live, tempDir } = require('./helpers');
 
-test('고정한 1.21.4.json 과 Java 목록은 주소의 내용이 고정한 sha1 과 같다', live, async (t) => {
-  const directory = tempDir(t);
-  await http.download(MINECRAFT_VERSION_JSON.url, path.join(directory, 'version.json'), { allowedHosts: DOWNLOAD_HOSTS, hashes: { sha1: MINECRAFT_VERSION_JSON.sha1 } });
-  await http.download(JAVA_RUNTIME.manifestUrl, path.join(directory, 'runtime.json'), { allowedHosts: DOWNLOAD_HOSTS, hashes: { sha1: JAVA_RUNTIME.sha1 } });
-  const version = JSON.parse(fs.readFileSync(path.join(directory, 'version.json'), 'utf8'));
-  assert.equal(version.id, MINECRAFT_VERSION);
-  assert.equal(version.javaVersion.component, JAVA_RUNTIME.component);
-});
+test('버전 표는 지원 버전마다 항목이 있고 기본 버전은 그 안에 있다', () => {
+  assert.deepEqual(SUPPORTED_MINECRAFT, ['1.20.1', '1.21.4', '26.3']);
+  assert.deepEqual(LOADERS, ['fabric', 'vanilla']);
+  assert.ok(SUPPORTED_MINECRAFT.includes(DEFAULT_MINECRAFT));
+  assert.deepEqual(Object.keys(VERSIONS), SUPPORTED_MINECRAFT);
 
-test('고정한 Fabric 구성이 Fabric 서버의 지금 내용과 같다', live, async () => {
-  const profile = await http.getJson(FABRIC_PROFILE_URL);
-  assert.equal(profile.mainClass, FABRIC.mainClass);
-  assert.deepEqual(profile.arguments.jvm, FABRIC.jvmArgs);
-  assert.deepEqual(profile.arguments.game, []);
-  assert.deepEqual(profile.libraries.map((library) => library.name), FABRIC.libraries.map((library) => library.name));
-
-  for (const [index, library] of profile.libraries.entries()) {
-    assert.equal(library.url, FABRIC.mavenUrl);
-    // 서버가 해시를 주는 라이브러리는 고정한 값과 같아야 한다.
-    if (library.sha1) {
-      assert.equal(library.sha1, FABRIC.libraries[index].sha1);
-      assert.equal(library.size, FABRIC.libraries[index].size);
-    }
+  for (const minecraft of SUPPORTED_MINECRAFT) {
+    assert.equal(VERSIONS[minecraft].minecraft, minecraft);
+    assert.match(VERSIONS[minecraft].versionJson.sha1, /^[0-9a-f]{40}$/);
+    assert.ok(VERSIONS[minecraft].versionJson.url.includes(VERSIONS[minecraft].versionJson.sha1), '주소가 내용의 sha1 로 정해진다');
+    assert.ok(VERSIONS[minecraft].javaRuntime.manifestUrl.includes(VERSIONS[minecraft].javaRuntime.sha1));
   }
 });
+
+test('1.21.4 항목은 이 표로 옮기기 전의 고정값과 같다', () => {
+  const entry = VERSIONS['1.21.4'];
+  assert.equal(entry.cafeteria, true);
+  assert.deepEqual(entry.versionJson, { url: 'https://piston-meta.mojang.com/v1/packages/c88775961e316f2be09859c54e13017660ee7770/1.21.4.json', sha1: 'c88775961e316f2be09859c54e13017660ee7770' });
+  assert.deepEqual(entry.javaRuntime, { component: 'java-runtime-delta', version: '21.0.7', manifestUrl: 'https://piston-meta.mojang.com/v1/packages/cb4394a27089d19f65d5baa6cf0482c27c3c7865/manifest.json', sha1: 'cb4394a27089d19f65d5baa6cf0482c27c3c7865' });
+  assert.equal(entry.fabricApi.fileName, 'fabric-api-0.119.4+1.21.4.jar');
+  assert.equal(entry.fabricApi.url, 'https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.119.4+1.21.4/fabric-api-0.119.4+1.21.4.jar');
+  assert.equal(entry.fabricApi.sha1, '1c7871b6af04edc8b8f0dbad12606d67f6118a11');
+  assert.equal(entry.fabricApi.sha512, '16b679f6a42549ca3b6bc147de710b2c8ba2d5e4661ed88df22782c05a4a5f6c1163d7b13867687ed91acde0fdfe5a5037d05662431c946865b58396284e7ee7');
+  assert.equal(entry.fabricLibraries.length, 8);
+  assert.deepEqual(entry.fabricLibraries.find((library) => library.name === 'net.fabricmc:intermediary:1.21.4'), { name: 'net.fabricmc:intermediary:1.21.4', sha1: 'de610a8c6216662541bf345ba07ab8d099e1ec25', size: 701826 });
+});
+
+for (const minecraft of SUPPORTED_MINECRAFT) {
+  const entry = VERSIONS[minecraft];
+
+  test(`고정한 ${minecraft}.json 과 Java 목록은 주소의 내용이 고정한 sha1 과 같다`, live, async (t) => {
+    const directory = tempDir(t);
+    await http.download(entry.versionJson.url, path.join(directory, 'version.json'), { allowedHosts: DOWNLOAD_HOSTS, hashes: { sha1: entry.versionJson.sha1 } });
+    await http.download(entry.javaRuntime.manifestUrl, path.join(directory, 'runtime.json'), { allowedHosts: DOWNLOAD_HOSTS, hashes: { sha1: entry.javaRuntime.sha1 } });
+    const version = JSON.parse(fs.readFileSync(path.join(directory, 'version.json'), 'utf8'));
+    assert.equal(version.id, minecraft);
+    assert.equal(version.javaVersion.component, entry.javaRuntime.component);
+  });
+
+  test(`고정한 ${minecraft} Fabric 구성이 Fabric 서버의 지금 내용과 같다`, live, async () => {
+    const profile = await http.getJson(fabricProfileUrl(minecraft));
+    assert.equal(profile.mainClass, FABRIC_LOADER.mainClass);
+    assert.deepEqual(profile.arguments.jvm, FABRIC_LOADER.jvmArgs);
+    assert.deepEqual(profile.arguments.game, []);
+    assert.deepEqual(profile.libraries.map((library) => library.name), entry.fabricLibraries.map((library) => library.name));
+    assert.equal(entry.fabricLibraries.some((library) => library.name === `net.fabricmc:intermediary:${minecraft}`), minecraft !== '26.3');
+
+    for (const [index, library] of profile.libraries.entries()) {
+      assert.equal(library.url, FABRIC_LOADER.mavenUrl);
+      // 서버가 해시를 주는 라이브러리는 고정한 값과 같아야 한다.
+      if (library.sha1) {
+        assert.equal(library.sha1, entry.fabricLibraries[index].sha1);
+        assert.equal(library.size, entry.fabricLibraries[index].size);
+      }
+    }
+  });
+
+  test(`고정한 ${minecraft} 용 Fabric 라이브러리 파일은 Maven 에서 받으면 고정한 sha1·크기와 같다`, live, async (t) => {
+    const directory = tempDir(t);
+
+    for (const library of entry.fabricLibraries.filter((item) => item.name.startsWith('net.fabricmc:'))) {
+      const file = path.join(directory, path.basename(libraryPath(library.name)));
+      await http.download(`${FABRIC_LOADER.mavenUrl}${libraryPath(library.name)}`, file, { allowedHosts: DOWNLOAD_HOSTS, hashes: { sha1: library.sha1 } });
+      assert.equal(fs.statSync(file).size, library.size);
+    }
+  });
+
+  test(`고정한 ${minecraft} 용 Fabric API 는 Maven 에서 받으면 고정한 sha1·sha512 와 같다`, live, async (t) => {
+    const file = path.join(tempDir(t), entry.fabricApi.fileName);
+    await http.download(entry.fabricApi.url, file, { allowedHosts: DOWNLOAD_HOSTS, hashes: { sha1: entry.fabricApi.sha1, sha512: entry.fabricApi.sha512 } });
+  });
+}

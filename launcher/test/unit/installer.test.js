@@ -4,12 +4,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { afterEach, test } = require('node:test');
-const { FABRIC_API, FABRIC_PROFILE_URL, VERSION_ID } = require('../../src/main/constants');
+const { DEFAULT_MINECRAFT, VERSIONS } = require('../../src/main/constants');
 const http = require('../../src/main/http');
+const { fabricProfileUrl, versionId } = require('../../src/main/versions');
 const installer = require('../../src/main/installer');
 const { ModManager } = require('../../src/main/mods');
 const { fakeFetch, live, makeJar, tempDir } = require('./helpers');
 
+const FABRIC_API = VERSIONS[DEFAULT_MINECRAFT].fabricApi;
+const FABRIC_PROFILE_URL = fabricProfileUrl(DEFAULT_MINECRAFT);
+const VERSION_ID = versionId(DEFAULT_MINECRAFT, 'fabric');
 const FABRIC_JSON = { id: VERSION_ID, inheritsFrom: '1.21.4', mainClass: 'net.fabricmc.loader.impl.launch.knot.KnotClient', libraries: [] };
 const PROFILE = { memoryGb: 4 };
 
