@@ -99,6 +99,38 @@ test('바닐라(fabric 이 null)면 버전 정보의 메인 클래스로 띄우�
   assert.equal(args.indexOf('--username'), main + 1);
 });
 
+test('옵티파인이면 launchwrapper 로 띄우고, 클래스패스에 옵티파인 라이브러리 둘, 게임 인수 끝에 --tweakClass', () => {
+  const { optifine } = pinsFor('1.21.4', 'optifine');
+  const lwjgl = { path: 'org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar', sha1: 'c'.repeat(40), size: 5, url: 'https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar' };
+  const versionJson = { ...VERSION_JSON, mainClass: 'net.minecraft.client.main.Main', libraries: [{ name: 'org.lwjgl:lwjgl:3.3.3', downloads: { artifact: lwjgl } }] };
+  const args = build({
+    versionJson,
+    libraries: launchLibraries(versionJson, null, optifine),
+    fabric: null,
+    optifine,
+    versionName: versionId('1.21.4', 'optifine'),
+    resolution: { width: 1280, height: 720 },
+  });
+
+  const main = args.indexOf('net.minecraft.launchwrapper.Launch');
+  assert.ok(main > args.indexOf('-cp'), '메인 클래스는 클래스패스 뒤에 온다');
+  assert.ok(!args.includes('net.minecraft.client.main.Main'));
+  assert.ok(!args.some((arg) => arg.includes('FabricMcEmu') || arg.includes('knot')));
+  assert.equal(args.indexOf('--username'), main + 1);
+  assert.deepEqual(args.slice(-2), ['--tweakClass', 'optifine.OptiFineTweaker']);
+  assert.equal(args.filter((arg) => arg === '--tweakClass').length, 1);
+  assert.equal(valueOf(args, '--width'), '1280');
+  assert.equal(valueOf(args, '--version'), '1.21.4-OptiFine_HD_U_J3');
+  assert.equal(valueOf(args, '--gameDir'), GAME_DIR);
+  assert.deepEqual(valueOf(args, '-cp').split(';'), [
+    path.join(LAYOUT.librariesDir, 'org', 'lwjgl', 'lwjgl', '3.3.3', 'lwjgl-3.3.3.jar'),
+    path.join(LAYOUT.librariesDir, 'optifine', 'OptiFine', '1.21.4_HD_U_J3', 'OptiFine-1.21.4_HD_U_J3.jar'),
+    path.join(LAYOUT.librariesDir, 'optifine', 'launchwrapper-of', '2.3', 'launchwrapper-of-2.3.jar'),
+    LAYOUT.clientJar,
+  ]);
+  assert.ok(args.every((arg) => !arg.includes('${')));
+});
+
 test('version_name 은 넘긴 versionName 이다', () => {
   assert.equal(valueOf(build({ versionName: 'fabric-loader-0.20.1-26.3' }), '--version'), 'fabric-loader-0.20.1-26.3');
 });

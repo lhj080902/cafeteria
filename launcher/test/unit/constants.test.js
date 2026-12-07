@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const { DEFAULT_MINECRAFT, DOWNLOAD_HOSTS, FABRIC_LOADER, LOADERS, SUPPORTED_MINECRAFT, VERSIONS } = require('../../src/main/constants');
+const { DEFAULT_MINECRAFT, DOWNLOAD_HOSTS, EXTERNAL_HOSTS, FABRIC_LOADER, LOADERS, OPTIFINE, SUPPORTED_MINECRAFT, VERSIONS } = require('../../src/main/constants');
 const http = require('../../src/main/http');
 const { libraryPath } = require('../../src/main/version-meta');
 const { fabricProfileUrl } = require('../../src/main/versions');
@@ -12,7 +12,7 @@ const { live, tempDir } = require('./helpers');
 
 test('버전 표는 지원 버전마다 항목이 있고 기본 버전은 그 안에 있다', () => {
   assert.deepEqual(SUPPORTED_MINECRAFT, ['1.20.1', '1.21.4', '26.3']);
-  assert.deepEqual(LOADERS, ['fabric', 'vanilla']);
+  assert.deepEqual(LOADERS, ['fabric', 'vanilla', 'optifine']);
   assert.ok(SUPPORTED_MINECRAFT.includes(DEFAULT_MINECRAFT));
   assert.deepEqual(Object.keys(VERSIONS), SUPPORTED_MINECRAFT);
 
@@ -35,6 +35,28 @@ test('1.21.4 항목은 이 표로 옮기기 전의 고정값과 같다', () => {
   assert.equal(entry.fabricApi.sha512, '16b679f6a42549ca3b6bc147de710b2c8ba2d5e4661ed88df22782c05a4a5f6c1163d7b13867687ed91acde0fdfe5a5037d05662431c946865b58396284e7ee7');
   assert.equal(entry.fabricLibraries.length, 8);
   assert.deepEqual(entry.fabricLibraries.find((library) => library.name === 'net.fabricmc:intermediary:1.21.4'), { name: 'net.fabricmc:intermediary:1.21.4', sha1: 'de610a8c6216662541bf345ba07ab8d099e1ec25', size: 701826 });
+});
+
+test('옵티파인 표: 1.21.4 는 HD U J3, 1.20.1 은 HD U I6, 26.3 은 정식판이 없어 null', () => {
+  assert.deepEqual(VERSIONS['1.21.4'].optifine, {
+    build: 'HD_U_J3', fileName: 'OptiFine_1.21.4_HD_U_J3.jar', size: 7423659, sha1: 'bcc6a7a140320566a985b1499a59fcb085255d14', libraryDigest: '8201ba68c2f72bb53824b941188906559b99320e',
+  });
+  assert.deepEqual(VERSIONS['1.20.1'].optifine, {
+    build: 'HD_U_I6', fileName: 'OptiFine_1.20.1_HD_U_I6.jar', size: 7145205, sha1: '227914ab1037762eae44a2e66a568b87d7a02365', libraryDigest: '591ff04f5db0f1bd2245169257df9e2f005721b2',
+  });
+  assert.equal(VERSIONS['26.3'].optifine, null);
+  assert.deepEqual(OPTIFINE, {
+    mainClass: 'net.minecraft.launchwrapper.Launch',
+    tweakClass: 'optifine.OptiFineTweaker',
+    launchwrapper: { version: '2.3', entry: 'launchwrapper-of-2.3.jar', size: 15930, sha1: '073b25f1667904d481b10f706288c95ea9656f0c' },
+    downloadsPage: 'https://optifine.net/downloads',
+  });
+});
+
+test('옵티파인 받는 곳은 브라우저로만 열 수 있고 런처가 받는 곳이 아니다', () => {
+  assert.ok(EXTERNAL_HOSTS.includes('optifine.net'));
+  assert.equal(new URL(OPTIFINE.downloadsPage).hostname, 'optifine.net');
+  assert.equal(DOWNLOAD_HOSTS.some((host) => host.includes('optifine')), false, '런처는 옵티파인을 받지 않는다');
 });
 
 for (const minecraft of SUPPORTED_MINECRAFT) {

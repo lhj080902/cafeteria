@@ -48,3 +48,20 @@ test('실행에 쓸 라이브러리: Fabric 먼저, 바닐라는 규칙을 통�
     { name: 'org.lwjgl:lwjgl:3.3.3:natives-windows', ...artifact('org.lwjgl:lwjgl:3.3.3:natives-windows', 'd'.repeat(40)) },
   ]);
 });
+
+test('실행에 쓸 라이브러리: 옵티파인은 바닐라 라이브러리 뒤에 옵티파인 라이브러리 둘을 더한다 (받을 주소는 없다)', () => {
+  const artifact = { path: libraryPath('org.lwjgl:lwjgl:3.3.3'), sha1: 'c'.repeat(40), size: 5, url: 'https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar' };
+  const versionJson = { libraries: [{ name: 'org.lwjgl:lwjgl:3.3.3', downloads: { artifact } }] };
+  const optifine = {
+    libraries: [
+      { name: 'optifine:OptiFine:1.21.4_HD_U_J3', path: 'optifine/OptiFine/1.21.4_HD_U_J3/OptiFine-1.21.4_HD_U_J3.jar' },
+      { name: 'optifine:launchwrapper-of:2.3', path: 'optifine/launchwrapper-of/2.3/launchwrapper-of-2.3.jar' },
+    ],
+  };
+
+  assert.deepEqual(launchLibraries(versionJson, null, optifine), [
+    { name: 'org.lwjgl:lwjgl:3.3.3', ...artifact },
+    { name: 'optifine:OptiFine:1.21.4_HD_U_J3', path: 'optifine/OptiFine/1.21.4_HD_U_J3/OptiFine-1.21.4_HD_U_J3.jar' },
+    { name: 'optifine:launchwrapper-of:2.3', path: 'optifine/launchwrapper-of/2.3/launchwrapper-of-2.3.jar' },
+  ]);
+});

@@ -6,6 +6,7 @@ const path = require('node:path');
 const { SUPPORTED_MINECRAFT, LOADERS } = require('./constants');
 const { LauncherError } = require('./errors');
 const { writeFileAtomic } = require('./fs-util');
+const { hasOptiFine, optiFineUnsupported } = require('./versions');
 
 const PROFILE_FILE = 'cafeteria-profile.json';
 const INDEX_FILE = 'profiles.json';
@@ -33,7 +34,7 @@ function folderNameFor(minecraft, loader, taken) {
 
 /** 폴더 이름(`<버전>-<로더>[-n]`)에서 버전과 로더를 읽는다. 읽을 수 없으면 null. */
 function parseFolderName(name) {
-  const match = /^(.+?)-(fabric|vanilla)(?:-\d+)?$/.exec(name);
+  const match = /^(.+?)-(fabric|vanilla|optifine)(?:-\d+)?$/.exec(name);
   return match && SUPPORTED_MINECRAFT.includes(match[1]) ? { minecraft: match[1], loader: match[2] } : null;
 }
 
@@ -62,6 +63,13 @@ function checkLoader(value) {
   }
 
   return value;
+}
+
+/** 옵티파인 프로필은 옵티파인 정식판이 있는 버전으로만 만들거나 바꿀 수 있다. */
+function checkOptiFine(minecraft, loader) {
+  if (loader === 'optifine' && !hasOptiFine(minecraft)) {
+    throw optiFineUnsupported(minecraft);
+  }
 }
 
 function noProfile() {
@@ -344,6 +352,7 @@ class ProfileStore {
   /** 이름·버전·로더·개수를 검사한다. 통과하면 다듬은 값을 돌려준다. */
   validate({ name, minecraft, loader }, ignoreId = null) {
     const fields = { minecraft: checkMinecraft(minecraft), loader: checkLoader(loader), name: normalizeName(name) };
+    checkOptiFine(fields.minecraft, fields.loader);
     this.checkDuplicate(fields.name, ignoreId);
 
     if (!ignoreId && this.profiles.length >= MAX_PROFILES) {
@@ -405,6 +414,7 @@ class ProfileStore {
 
       if (changes.loader !== undefined) {
         next.loader = checkLoader(changes.loader);
+        checkOptiFine(next.minecraft, next.loader);
       }
 
       if (changes.javaPath !== undefined) {

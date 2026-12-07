@@ -11,12 +11,17 @@ const {
 } = require('./constants');
 const { LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
+const { ensureGameFiles } = require('./game-files');
 const http = require('./http');
+const optiFine = require('./optifine');
 const { keepBeforeVanilla, restoreBeforeFabric } = require('./options-file');
-const { fabricProfileUrl, hasCafeteria, versionId } = require('./versions');
+const { fabricProfileUrl, hasCafeteria, pinsFor, versionId } = require('./versions');
 
 /** 공식 런처 종류별 프로필 파일. Fabric 공식 설치기와 같은 두 파일을 다룬다. */
 const PROFILE_FILES = ['launcher_profiles.json', 'launcher_profiles_microsoft_store.json'];
+
+/** 테스트에서 바꿔 끼우는 것: 옵티파인 프로필의 게임 파일 받기, 옵티파인 준비, 받아 둔 옵티파인 파일 확인. */
+const DEFAULT_DEPS = { ensureGameFiles, ensureOptiFine: optiFine.ensureOptiFine, optiFineStatus: optiFine.status };
 
 /** 공식 런처의 기본 JVM 옵션에서 최대 메모리만 설정값으로 바꾸고, 사용자가 적은 추가 인수를 뒤에 붙인다. */
 function javaArgs(memoryGb, extraArgs = '') {
@@ -56,8 +61,12 @@ async function findBundledMod(resourcesDir, minecraft) {
   return path.join(directory, names[names.length - 1]);
 }
 
-/** 현재 설치 상태를 확인한다 (홈 화면 표시용). 아무것도 바꾸지 않는다. */
-async function checkStatus({ minecraftDir, profile, resourcesDir }) {
+/**
+ * 현재 설치 상태를 확인한다 (홈 화면 표시용). 아무것도 바꾸지 않는다.
+ * dataDir(런처 데이터 폴더)는 옵티파인 프로필에서만 쓴다 (받아 둔 옵티파인 파일).
+ */
+async function checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps = {} }) {
+  const { optiFineStatus } = { ...DEFAULT_DEPS, ...deps };
   const id = versionId(profile.minecraft, profile.loader);
   const profileFiles = await findProfileFiles(minecraftDir);
   let profileInstalled = false;
@@ -71,16 +80,19 @@ async function checkStatus({ minecraftDir, profile, resourcesDir }) {
     }
   }
 
-  // 모드 설치 여부는 Cafeteria 가 있는 Fabric 프로필에서만 뜻이 있다. 나머지는 true.
+  // 모드 설치 여부는 Cafeteria 가 있는 Fabric 프로필에서만 뜻이 있다. 옵티파인은 받아 둔 옵티파인 파일이 표와 맞는지를 담는다
+  // (바로 실행도 이 값을 본다). 나머지는 true.
   let modInstalled = true;
 
   if (profile.loader === 'fabric' && hasCafeteria(profile.minecraft)) {
     const bundled = await findBundledMod(resourcesDir, profile.minecraft).catch(() => null);
     modInstalled = bundled ? await exists(path.join(profile.dir, 'mods', path.basename(bundled))) : false;
+  } else if (profile.loader === 'optifine') {
+    modInstalled = (await optiFineStatus(dataDir))[profile.minecraft] === true;
   }
 
-  // 바닐라는 공식 런처가 버전 정보를 받으므로 versions 폴더를 보지 않는다.
-  const versionReady = profile.loader === 'fabric' ? await exists(versionJsonPath(minecraftDir, id)) : true;
+  // 바닐라는 공식 런처가 버전 정보를 받으므로 versions 폴더를 보지 않는다. Fabric·옵티파인은 런처가 쓴 버전 정보가 있어야 한다.
+  const versionReady = profile.loader === 'vanilla' ? true : await exists(versionJsonPath(minecraftDir, id));
 
   return {
     officialLauncherFound: profileFiles.length > 0,
@@ -93,20 +105,22 @@ async function checkStatus({ minecraftDir, profile, resourcesDir }) {
  * 플레이에 필요한 것을 모두 준비한다. 여러 번 실행해도 결과가 같다.
  *  1. (Fabric) 공식 런처의 versions 폴더에 Fabric 버전 정보 저장
  *  2. (Fabric) 프로필 폴더의 mods 에 Cafeteria 모드(있는 버전만)와 Fabric API 넣기
+ *     (옵티파인) 런처 데이터 폴더에 게임 파일과 옵티파인 라이브러리를 준비해 공식 런처로 복사하고 버전 정보 저장 (installOptiFine)
  *  3. 공식 런처에 "Cafeteria" 프로필 등록(또는 갱신)
  *  4. 로더에 맞게 options.txt 의 조작키 보관/되살리기 (공식 런처가 바로 게임을 켠다)
  *
  * @param {object} options
  * @param {string} options.minecraftDir 공식 런처의 .minecraft 폴더
- * @param {{dir: string, minecraft: string, loader: 'fabric' | 'vanilla', javaPath?: string}} options.profile 설치할 프로필
+ * @param {string} [options.dataDir] 런처 데이터 폴더 (옵티파인 프로필에서만 쓴다)
+ * @param {{dir: string, minecraft: string, loader: 'fabric' | 'vanilla' | 'optifine', javaPath?: string}} options.profile 설치할 프로필
  * @param {string} options.resourcesDir 런처 리소스 폴더 (mods/*.jar, profile-icon.png)
  * @param {{memoryGb: number, jvmArgs?: string, resolution?: {width: number, height: number} | null}} options.launchOptions
  *   공식 런처 프로필에 넣을 실행 옵션 (Java 경로는 프로필의 것을 쓴다)
  * @param {import('./mods').ModManager} options.modManager
- * @param {boolean} [options.repair] true 면 이미 있는 Fabric 버전 정보도 새로 받아서 덮어쓴다 (설치 복구)
+ * @param {boolean} [options.repair] true 면 이미 있는 Fabric 버전 정보도 새로 받아서 덮어쓴다 (설치 복구. 옵티파인은 게임 파일을 해시까지 확인한다)
  * @param {(progress: {message: string, fraction: number}) => void} [options.onProgress]
  */
-async function ensureInstalled({ minecraftDir, profile, resourcesDir, launchOptions, modManager, repair = false, onProgress = () => {} }) {
+async function ensureInstalled({ minecraftDir, dataDir, profile, resourcesDir, launchOptions, modManager, repair = false, onProgress = () => {}, deps = {} }) {
   const id = versionId(profile.minecraft, profile.loader);
   const javaPath = cleanJavaPath(profile.javaPath);
   const fabric = profile.loader === 'fabric';
@@ -132,6 +146,8 @@ async function ensureInstalled({ minecraftDir, profile, resourcesDir, launchOpti
       minecraft: profile.minecraft,
       onProgress: (progress) => onProgress({ message: progress.message, fraction: 0.25 + progress.fraction * 0.6 }),
     });
+  } else if (profile.loader === 'optifine') {
+    await installOptiFine({ minecraftDir, dataDir, profile, id, repair, onProgress, deps: { ...DEFAULT_DEPS, ...deps } });
   }
 
   onProgress({ message: '공식 런처에 Cafeteria 프로필을 등록하는 중...', fraction: 0.9 });
@@ -147,6 +163,54 @@ async function ensureInstalled({ minecraftDir, profile, resourcesDir, launchOpti
   onProgress({ message: '준비 완료', fraction: 1 });
 }
 
+/**
+ * 옵티파인 프로필을 공식 런처로 켤 수 있게 한다. 옵티파인 라이브러리는 받을 곳이 없어서 공식 런처가 받지 못한다.
+ * 그래서 바로 실행과 같이 런처 데이터 폴더에 준비하고(Patcher 에 바닐라 client.jar 가 필요하다) 공식 런처의 libraries 로 복사한 뒤,
+ * 옵티파인 설치기와 같은 모양의 버전 정보를 쓴다. 나머지(바닐라 버전)는 inheritsFrom 을 보고 공식 런처가 받는다.
+ */
+async function installOptiFine({ minecraftDir, dataDir, profile, id, repair, onProgress, deps }) {
+  const pins = pinsFor(profile.minecraft, 'optifine');
+  const { optifine } = pins;
+
+  // 게임 파일 준비의 0~1 을 0.05~0.7, 옵티파인 준비의 0~1 을 0.7~0.85 로 옮긴다. 공식 런처 폴더에 이미 있는 게임 파일은 받지 않고 복사해 온다.
+  const { layout } = await deps.ensureGameFiles({
+    dataDir,
+    seedDir: minecraftDir,
+    pins,
+    repair,
+    onProgress: (progress) => onProgress({ message: progress.message, fraction: 0.05 + progress.fraction * 0.65 }),
+  });
+  await deps.ensureOptiFine({
+    dataDir,
+    pins,
+    layout,
+    onProgress: (progress) => onProgress({ message: progress.message, fraction: 0.7 + progress.fraction * 0.15 }),
+  });
+
+  onProgress({ message: '공식 런처에 옵티파인을 넣는 중...', fraction: 0.85 });
+  await optiFine.copyLibraries({ pins, from: layout.librariesDir, to: path.join(minecraftDir, 'libraries') });
+
+  const json = {
+    id,
+    inheritsFrom: pins.minecraftVersion,
+    type: 'release',
+    mainClass: optifine.mainClass,
+    arguments: { game: ['--tweakClass', optifine.tweakClass] },
+    libraries: optifine.libraries.map(({ name }) => ({ name })),
+  };
+
+  try {
+    await writeFileAtomic(versionJsonPath(minecraftDir, id), JSON.stringify(json, null, 2));
+  } catch (error) {
+    // 파일 시스템 오류의 문구에는 경로가 들어 있어서 코드만 남긴다.
+    throw new LauncherError(
+      'OPTIFINE_PATCH_FAILED',
+      '공식 런처에 옵티파인 버전 정보를 쓰지 못했습니다. 공식 런처를 닫고 다시 시도해 주세요.',
+      { step: 'versionJson', cause: error.code || error.name },
+    );
+  }
+}
+
 /** settings.js 와 같은 규칙: 문자열만 쓰고 앞뒤 공백은 지운다. 아니면 빈 문자열(지정 안 함). */
 function cleanJavaPath(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -154,15 +218,15 @@ function cleanJavaPath(value) {
 
 /**
  * 로더를 오가도 조작키가 남게 한다. 게임을 켜기 직전에 부른다.
- * 바닐라는 모드가 없어서 key_ 줄을 지우므로 먼저 보관하고, Fabric 은 보관본에서 빠진 키를 되살린다.
+ * 바닐라·옵티파인은 Fabric 모드가 없어서 모르는 key_ 줄을 지우므로 먼저 보관하고, Fabric 은 보관본에서 빠진 키를 되살린다.
  *
- * @param {{gameDir: string, loader: 'fabric' | 'vanilla'}} options
+ * @param {{gameDir: string, loader: 'fabric' | 'vanilla' | 'optifine'}} options
  */
 async function prepareLoaderSwitch({ gameDir, loader }) {
-  if (loader === 'vanilla') {
-    await keepBeforeVanilla(gameDir);
-  } else {
+  if (loader === 'fabric') {
     await restoreBeforeFabric(gameDir);
+  } else {
+    await keepBeforeVanilla(gameDir);
   }
 }
 

@@ -7,7 +7,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { AccountManager } = require('./account');
 const { SETTINGS_EXTENSION, exportFlow, importFlow } = require('./client-settings');
-const { EXTERNAL_HOSTS, LOADER_VERSION, RELEASES_URL, SUPPORTED_MINECRAFT, USER_AGENT } = require('./constants');
+const { EXTERNAL_HOSTS, LOADER_VERSION, OPTIFINE, RELEASES_URL, SUPPORTED_MINECRAFT, USER_AGENT, VERSIONS } = require('./constants');
 const { LauncherError } = require('./errors');
 const { quickStatus } = require('./game-files');
 const { createGameRunningCheck, profileRunning } = require('./game-running');
@@ -20,6 +20,7 @@ const { installMod } = require('./mod-installer');
 const { applyModUpdate, checkModUpdates } = require('./mod-updater');
 const { ModManager, baseName } = require('./mods');
 const { isOfficialLauncherRunning, launchOfficialLauncher } = require('./official-launcher');
+const optiFine = require('./optifine');
 const paths = require('./paths');
 const { playDirect, repairDirect } = require('./play-direct');
 const { PROFILE_EXTENSION } = require('./profile');
@@ -35,12 +36,12 @@ const { SkinService } = require('./skins');
 const { SettingsStore } = require('./settings');
 const { createUnsavedSettings } = require('./unsaved-settings');
 const { UpdateManager, createAttemptStore } = require('./updater');
-const { hasCafeteria, pinsFor } = require('./versions');
+const { hasCafeteria, hasOptiFine, pinsFor } = require('./versions');
 const curseforge = require('./sources/curseforge');
 const modrinth = require('./sources/modrinth');
 
-/** 새 프로필 창에서 고를 수 있는 버전 (화면 순서)과 그 버전에 Cafeteria 모드가 있는지. */
-const VERSION_CHOICES = SUPPORTED_MINECRAFT.map((minecraft) => ({ minecraft, cafeteria: hasCafeteria(minecraft) }));
+/** 새 프로필 창에서 고를 수 있는 버전 (화면 순서), 그 버전에 Cafeteria 모드가 있는지, 그 버전의 옵티파인 정식판 (없으면 null). */
+const VERSION_CHOICES = SUPPORTED_MINECRAFT.map((minecraft) => ({ minecraft, cafeteria: hasCafeteria(minecraft), optifine: optiFineChoice(minecraft) }));
 const SEARCH_PAGE_SIZE = 20;
 const MAX_DROPPED_FILES = 200;
 /** 스크린샷 썸네일의 최대 크기. */
@@ -57,6 +58,17 @@ const PAGE_WINDOW_SIZES = {
 };
 /** 페이지 창의 제목 (작업 표시줄에 보인다). */
 const PAGE_TITLES = { screenshots: '스크린샷', patchnotes: '패치노트', settings: '설정' };
+
+/** 옵티파인 판 이름을 화면에 보이는 모양으로 바꾼다 (HD_U_J3 → HD U J3). */
+function optiFineLabel(build) {
+  return build.replaceAll('_', ' ');
+}
+
+/** 새 프로필 창에 보여 줄 그 버전의 옵티파인: 사용자가 받을 파일 이름과 판 이름. 정식판이 없으면 null. */
+function optiFineChoice(minecraft) {
+  const entry = VERSIONS[minecraft].optifine;
+  return entry ? { fileName: entry.fileName, label: optiFineLabel(entry.build) } : null;
+}
 
 // 테스트나 휴대용 설치에서 런처 데이터 위치를 바꿀 수 있게 한다.
 if (process.env.CAFETERIA_USER_DATA) {
@@ -171,12 +183,16 @@ function requestedProfile(id) {
   return profileOrThrow(readyStore(), id);
 }
 
-/** 모드를 받거나 켜는 일(추가, 켜기·끄기, 검색, 설치, 업데이트, 모드 묶음)에 쓸 고른 프로필. 바닐라 프로필은 모드를 쓰지 않으므로 거절한다. */
+/** 모드를 받거나 켜는 일(추가, 켜기·끄기, 검색, 설치, 업데이트, 모드 묶음)에 쓸 고른 프로필. 바닐라·옵티파인 프로필은 모드를 쓰지 않으므로 거절한다. */
 function moddedProfile() {
   const profile = assertAvailable(selectedProfile());
 
   if (profile.loader === 'vanilla') {
     throw new LauncherError('VANILLA_PROFILE', '바닐라 프로필은 모드를 쓰지 않습니다. 프로필의 로더를 Fabric 으로 바꾼 뒤 다시 시도해 주세요.');
+  }
+
+  if (profile.loader === 'optifine') {
+    throw new LauncherError('OPTIFINE_PROFILE', '옵티파인 프로필은 모드를 쓰지 않습니다. 모드를 쓰려면 프로필의 로더를 Fabric 으로 바꿔 주세요.');
   }
 
   return profile;
@@ -399,11 +415,11 @@ async function refreshModUpdates() {
   return modUpdateCheck.promise;
 }
 
-/** 모드 업데이트 확인 설정이 켜져 있고 고른 프로필이 모드를 쓰면(바닐라가 아니면) 조용히 확인해 둔다. 인터넷이 없으면 로그만 남긴다. */
+/** 모드 업데이트 확인 설정이 켜져 있고 고른 프로필이 모드를 쓰면(Fabric 이면) 조용히 확인해 둔다. 인터넷이 없으면 로그만 남긴다. */
 function refreshModUpdatesInBackground() {
   const profile = selectedOrNull();
 
-  if (settings.get('modUpdateCheck') && profile && !profile.unavailable && profile.loader !== 'vanilla') {
+  if (settings.get('modUpdateCheck') && profile && !profile.unavailable && profile.loader === 'fabric') {
     refreshModUpdates().catch((error) => console.error('[mods:checkUpdates]', error.message));
   }
 }
@@ -603,13 +619,15 @@ function handle(channel, handler) {
 /**
  * 고른 프로필의 설치 상태 (홈 화면 표시용). 프로필이 없거나 그 폴더를 읽을 수 없으면 공식 런처가 있는지만 알려 준다.
  * 바로 실행은 공식 런처 프로필이 필요 없다. 그 프로필의 Cafeteria 모드(들어가는 프로필만)와 그 버전의 게임 파일이 있으면 설치된 것으로 본다.
+ * 옵티파인 프로필은 Cafeteria 모드 대신 받아 둔 옵티파인 파일을 본다.
  */
 async function installStatus(minecraftDir, profile, mode) {
-  if (!profile || profile.unavailable) {
+  // 옵티파인 정식판이 없는 버전의 옵티파인 프로필(손으로 고친 파일 등)은 버전 id 가 없어서 설치할 수 없다.
+  if (!profile || profile.unavailable || (profile.loader === 'optifine' && !hasOptiFine(profile.minecraft))) {
     return { officialLauncherFound: (await installer.findProfileFiles(minecraftDir)).length > 0, installed: false, modInstalled: false };
   }
 
-  const status = await installer.checkStatus({ minecraftDir, profile: launchProfile(profile), resourcesDir });
+  const status = await installer.checkStatus({ minecraftDir, dataDir: paths.dataDir(), profile: launchProfile(profile), resourcesDir });
 
   if (mode === 'direct') {
     status.installed = status.modInstalled && (await quickStatus(paths.dataDir(), pinsFor(profile.minecraft, profile.loader)));
@@ -624,6 +642,16 @@ function profileViews() {
   return Promise.all(readyStore().list().map((profile) => profileView(profile, { childDir })));
 }
 
+/** 홈 화면에 보여 줄 로더 버전: Fabric 은 Fabric 로더 버전, 옵티파인은 판 이름(HD U J3), 바닐라는 없음. */
+function loaderVersionOf(profile) {
+  if (profile && profile.loader === 'fabric') {
+    return LOADER_VERSION;
+  }
+
+  const entry = profile && profile.loader === 'optifine' ? VERSIONS[profile.minecraft].optifine : null;
+  return entry ? optiFineLabel(entry.build) : null;
+}
+
 async function currentState() {
   const minecraftDir = paths.minecraftDir();
   const mode = launchMode();
@@ -632,9 +660,9 @@ async function currentState() {
 
   return {
     appVersion: app.getVersion(),
-    // 버전과 로더는 고른 프로필을 따른다 (바닐라면 로더 버전 없음).
+    // 버전과 로더는 고른 프로필을 따른다 (바닐라면 로더 버전 없음, 옵티파인이면 판 이름).
     minecraftVersion: usable ? usable.minecraft : null,
-    loaderVersion: usable && usable.loader === 'fabric' ? LOADER_VERSION : null,
+    loaderVersion: loaderVersionOf(usable),
     platform: process.platform,
     minecraftDir,
     gameDir: profile ? profile.dir : null,
@@ -672,6 +700,7 @@ async function exclusive(task) {
 function install(profile, scope, repair) {
   return installer.ensureInstalled({
     minecraftDir: paths.minecraftDir(),
+    dataDir: paths.dataDir(),
     profile: launchProfile(profile),
     resourcesDir,
     launchOptions: settings.profileOptions(),
@@ -708,6 +737,16 @@ async function assertMigrationFinished() {
       'MIGRATION_UNFINISHED',
       '옛 게임 폴더를 프로필 폴더로 옮기는 일이 끝나지 않아 게임을 켜지 않았습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.',
     );
+  }
+}
+
+/**
+ * 옵티파인 프로필인데 받아 둔 옵티파인 파일이 없거나 표와 다르면 OPTIFINE_MISSING (정식판이 없는 버전이면 OPTIFINE_UNSUPPORTED).
+ * 플레이·설치 복구가 게임 파일을 받기 시작하기 전에 부른다.
+ */
+async function assertOptiFineReceived(profile) {
+  if (profile.loader === 'optifine') {
+    await optiFine.assertReceived(paths.dataDir(), profile.minecraft);
   }
 }
 
@@ -759,6 +798,7 @@ function play() {
     // 고른 프로필을 한 번 읽어 끝까지 쓴다. 준비하는 동안 다른 프로필을 고르거나 이 프로필이 지워져도 이 프로필로 켠다.
     const profile = assertAvailable(selectedProfile());
     await assertMigrationFinished();
+    await assertOptiFineReceived(profile);
     // 같은 기능이 든 모드(FastPack 등)는 Cafeteria 모드가 들어가는 프로필에서만 꺼 둔다.
     const superseded = profileHasCafeteria(profile) ? await disableSupersededMods(profile) : [];
 
@@ -914,6 +954,23 @@ function errorCode(error) {
   return (error && (error.code || error.name)) || 'ERROR';
 }
 
+/** https 이고 EXTERNAL_HOSTS 에 있는 주소만 기본 브라우저로 연다. 아니면 UNTRUSTED_URL. */
+async function openTrustedUrl(url) {
+  let parsed;
+
+  try {
+    parsed = new URL(String(url));
+  } catch {
+    parsed = null;
+  }
+
+  if (!parsed || parsed.protocol !== 'https:' || !EXTERNAL_HOSTS.includes(parsed.hostname)) {
+    throw new LauncherError('UNTRUSTED_URL', '열 수 없는 주소입니다.');
+  }
+
+  await shell.openExternal(parsed.toString());
+}
+
 function registerHandlers() {
   handle('state:get', currentState);
   handle('game:play', play);
@@ -922,6 +979,7 @@ function registerHandlers() {
   handle('game:repair', () =>
     exclusive(async () => {
       const profile = assertAvailable(selectedProfile());
+      await assertOptiFineReceived(profile);
 
       if (launchMode() !== 'direct') {
         return install(profile, 'repair', true);
@@ -1436,20 +1494,23 @@ function registerHandlers() {
   handle('skins:remove', (id) => skins.removeSkin(id));
   handle('skins:apply', (options) => skins.applySkin(options || {}));
 
-  handle('app:openExternal', async (url) => {
-    let parsed;
+  handle('app:openExternal', openTrustedUrl);
 
-    try {
-      parsed = new URL(String(url));
-    } catch {
-      parsed = null;
-    }
+  // 옵티파인. 런처는 옵티파인을 받지 않는다: 받는 곳을 브라우저로 열어 주고, 사용자가 받은 파일을 고르면 크기·sha1 을 확인해 받아 둔다.
+  // 고른 파일의 경로는 메인만 다룬다. 셋 다 런처 창에서만 받는다 (페이지 창 목록 PAGE_CHANNELS 에 넣지 않는다).
+  handle('optifine:status', () => optiFine.status(paths.dataDir()));
+  handle('optifine:openDownloads', () => openTrustedUrl(OPTIFINE.downloadsPage));
+  handle('optifine:chooseFile', async () => {
+    const result = await dialog.showOpenDialog(senderWindow(), {
+      title: '받은 옵티파인 파일 선택',
+      defaultPath: app.getPath('downloads'),
+      filters: [{ name: '옵티파인 (*.jar)', extensions: ['jar'] }],
+      properties: ['openFile'],
+    });
 
-    if (!parsed || parsed.protocol !== 'https:' || !EXTERNAL_HOSTS.includes(parsed.hostname)) {
-      throw new LauncherError('UNTRUSTED_URL', '열 수 없는 주소입니다.');
-    }
-
-    await shell.openExternal(parsed.toString());
+    return result.canceled || result.filePaths.length === 0
+      ? { canceled: true }
+      : optiFine.importInstaller({ dataDir: paths.dataDir(), file: result.filePaths[0] });
   });
 
   // 창 버튼은 요청을 보낸 창을 다룬다 (런처 창 또는 페이지 창).

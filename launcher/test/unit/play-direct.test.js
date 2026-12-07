@@ -1,9 +1,12 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { test } = require('node:test');
 const { LauncherError } = require('../../src/main/errors');
 const { playDirect, repairDirect } = require('../../src/main/play-direct');
+const { tempDir } = require('./helpers');
 
 function setup(overrides = {}) {
   const calls = [];
@@ -157,5 +160,77 @@ test('설치 복구는 로그인과 실행 없이 모드와 게임 파일만 다
   const { account: a2, launcherVersion: l2, options: o2, ...vanillaOptions } = vanilla.base;
   await repairDirect({ ...vanillaOptions, profile: { ...vanillaOptions.profile, minecraft: '1.20.1', loader: 'vanilla' } });
   assert.deepEqual(vanilla.calls.map(([name]) => name), ['files']);
+  assert.equal(fractions[fractions.length - 1], 1);
+});
+
+/** 옵티파인 프로필: 조작키 보관은 진짜(installer.prepareLoaderSwitch)를 쓰고, 옵티파인 준비와 라이브러리 목록의 인수, 켤 때 보관본이 있었는지를 적어 둔다. */
+function optiFineSetup(t) {
+  const dir = path.join(tempDir(t), '한글 폴더', '1.21.4-optifine');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'options.txt'), 'key_key.jump:key.keyboard.k\nfov:0.5\n');
+  const env = setup();
+  const { calls, base } = env;
+  const launch = base.deps.launchGame;
+  delete base.deps.prepareLoaderSwitch;
+  base.deps.ensureOptiFine = async (options) => {
+    calls.push(['optifine', options]);
+    options.onProgress({ message: '옵티파인', fraction: 0.5 });
+    options.onProgress({ message: '옵티파인', fraction: 1 });
+  };
+  base.deps.launchLibraries = (...args) => {
+    calls.push(['libraries', args]);
+    return ['LIBRARIES'];
+  };
+  base.deps.launchGame = async (options) => {
+    calls.push(['kept', fs.existsSync(path.join(dir, 'cafeteria-options-keep.txt'))]);
+    return launch(options);
+  };
+  base.profile = { ...base.profile, dir, loader: 'optifine' };
+  return { ...env, dir };
+}
+
+test('옵티파인 프로필은 모드 없이 게임 파일 다음에 옵티파인을 준비하고, 켜기 전에 조작키를 보관한다', async (t) => {
+  const { calls, child, layout, fractions, base, dir } = optiFineSetup(t);
+  assert.equal(await playDirect(base), child);
+  assert.deepEqual(calls.map(([name]) => name), ['session', 'files', 'optifine', 'libraries', 'args', 'kept', 'launch']);
+
+  const call = (name) => calls.find(([key]) => key === name)[1];
+  const { pins } = call('files');
+  assert.equal(pins.fabric, null);
+  assert.equal(pins.optifine.build, 'HD_U_J3');
+  assert.equal(call('files').repair, false);
+  assert.equal(call('optifine').dataDir, 'C:\\data');
+  assert.equal(call('optifine').pins, pins);
+  assert.equal(call('optifine').layout, layout);
+  assert.deepEqual(call('libraries'), [{ id: '1.21.4' }, null, pins.optifine]);
+  assert.equal(call('args').optifine, pins.optifine);
+  assert.equal(call('args').fabric, null);
+  assert.equal(call('args').versionName, '1.21.4-OptiFine_HD_U_J3');
+  assert.equal(call('args').gameDir, dir);
+  assert.equal(call('kept'), true, '옵티파인은 바닐라처럼 모르는 키를 지우므로 켜기 전에 key_ 줄을 보관한다');
+  assert.deepEqual(call('launch'), { javaPath: layout.javaPath, args: ['ARGS'], gameDir: dir });
+
+  assert.ok(fractions.every((fraction, index) => fraction >= 0 && fraction <= 1 && (index === 0 || fraction >= fractions[index - 1])), JSON.stringify(fractions));
+  assert.equal(fractions[fractions.length - 1], 1);
+});
+
+test('옵티파인을 준비하지 못하면 조작키를 건드리지 않고 게임도 켜지 않는다', async (t) => {
+  const { calls, base, dir } = optiFineSetup(t);
+  base.deps.ensureOptiFine = async () => {
+    throw new LauncherError('OPTIFINE_MISSING', '옵티파인 파일이 필요합니다.');
+  };
+  await assert.rejects(playDirect(base), { code: 'OPTIFINE_MISSING' });
+  assert.equal(calls.some(([name]) => name === 'kept' || name === 'launch'), false);
+  assert.equal(fs.existsSync(path.join(dir, 'cafeteria-options-keep.txt')), false);
+});
+
+test('옵티파인 프로필의 설치 복구는 모드 없이 게임 파일을 해시까지 확인한 뒤 옵티파인을 확인한다', async (t) => {
+  const { calls, layout, fractions, base } = optiFineSetup(t);
+  const { account, launcherVersion, options, ...repairOptions } = base;
+  await repairDirect(repairOptions);
+  assert.deepEqual(calls.map(([name]) => name), ['files', 'optifine']);
+  assert.equal(calls[0][1].repair, true);
+  assert.equal(calls[1][1].pins, calls[0][1].pins);
+  assert.equal(calls[1][1].layout, layout);
   assert.equal(fractions[fractions.length - 1], 1);
 });

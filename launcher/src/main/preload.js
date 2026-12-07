@@ -80,7 +80,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   /**
    * 프로필. 프로필은 id 로만 가리킨다 (폴더 경로는 보내지도 받지도 않는다). 프로필 하나는
    * { id, name, minecraft, loader, javaPath, createdAt, lastPlayedAt, external, cafeteria, unavailable, fresh, running }.
-   * 목록: { profiles, selected(고른 프로필 id), versions: [{ minecraft, cafeteria }] }.
+   * 목록: { profiles, selected(고른 프로필 id), versions: [{ minecraft, cafeteria, optifine }] }.
+   * optifine 은 그 버전의 옵티파인 정식판 { fileName(사용자가 받을 파일 이름), label(판 이름, 예: 'HD U J3') } 이고 없으면 null.
    */
   listProfiles: () => invoke('profiles:list'),
   /** 새 프로필을 만든다 ({ name, minecraft, loader }). 만든 프로필을 돌려준다. */
@@ -128,6 +129,14 @@ contextBridge.exposeInMainWorld('cafeteria', {
   applySkin: (options) => invoke('skins:apply', options),
 
   openExternal: (url) => invoke('app:openExternal', url),
+
+  /** 버전마다 받아 둔 옵티파인 파일이 확인됐는지 (정식판이 있는 버전만). 예: { '1.20.1': false, '1.21.4': true }. */
+  optiFineStatus: () => invoke('optifine:status'),
+  /** 옵티파인 받는 곳(optifine.net)을 브라우저로 연다. 런처는 옵티파인을 받지 않는다. */
+  openOptiFineDownloads: () => invoke('optifine:openDownloads'),
+  /** 받은 옵티파인 파일을 고르게 하고(메인이 대화상자를 연다) 확인해서 받아 둔다. { minecraft, fileName } 또는 취소하면 { canceled: true }. */
+  chooseOptiFineFile: () => invoke('optifine:chooseFile'),
+
   /** 스크린샷·패치노트·설정 창을 연다 (이미 열려 있으면 앞으로 가져온다). section 은 설정 창에서 보여 줄 섹션 id (예: 'settings-curseforge'). */
   openPage: (name, section) => invoke('page:open', name, section),
   /** 아래 셋은 이 화면이 떠 있는 창을 다룬다 (런처 창 또는 페이지 창). */

@@ -3,7 +3,7 @@
 /** 런처가 고르게 해 주는 Minecraft 버전 (화면 순서), 처음에 쓰는 버전, 로더. 버전마다의 고정값은 아래 VERSIONS. */
 const SUPPORTED_MINECRAFT = ['1.20.1', '1.21.4', '26.3'];
 const DEFAULT_MINECRAFT = '1.21.4';
-const LOADERS = ['fabric', 'vanilla'];
+const LOADERS = ['fabric', 'vanilla', 'optifine'];
 
 /** 세 버전이 함께 쓰는 Fabric 로더. 모드(mod/gradle.properties)와 같은 로더 버전으로 맞춰 둔다. */
 const LOADER_VERSION = '0.20.1';
@@ -30,6 +30,9 @@ const mavenFabricApi = (version, sha1, sha512) => ({
 /**
  * 버전마다 고정한 값. 주소가 내용의 sha1 로 정해지는 파일은 내용이 바뀌지 않는다.
  * cafeteria: Cafeteria 모드가 있는 버전인가. constants.test.js 가 서버의 지금 내용과 비교한다.
+ * optifine: 그 버전의 옵티파인 정식판 (정식판이 없으면 null). 런처는 옵티파인을 받지 않는다 (재배포 금지). 사용자가 optifine.net 에서 받은
+ *   파일이 크기·sha1 과 같을 때만 쓰고, 그 jar 의 Patcher 로 만든 라이브러리는 내용 지문(libraryDigest, optifine.js 의 contentDigest)으로 확인한다.
+ *   새 판은 런처 업데이트로 더한다.
  */
 const VERSIONS = {
   '1.20.1': {
@@ -55,6 +58,7 @@ const VERSIONS = {
       '075a98bb7ad393f2965f10a129302074e1d61074',
       'fbb0b2f252a5495a65a14f0a12ae850584b0504b0690aaf10442a22c518e1563456605b892889f334ac3b5c78d215c70ddb50483a463f59682689ad8997bf3ff',
     ),
+    optifine: { build: 'HD_U_I6', fileName: 'OptiFine_1.20.1_HD_U_I6.jar', size: 7145205, sha1: '227914ab1037762eae44a2e66a568b87d7a02365', libraryDigest: '591ff04f5db0f1bd2245169257df9e2f005721b2' },
   },
 
   '1.21.4': {
@@ -81,6 +85,7 @@ const VERSIONS = {
       '1c7871b6af04edc8b8f0dbad12606d67f6118a11',
       '16b679f6a42549ca3b6bc147de710b2c8ba2d5e4661ed88df22782c05a4a5f6c1163d7b13867687ed91acde0fdfe5a5037d05662431c946865b58396284e7ee7',
     ),
+    optifine: { build: 'HD_U_J3', fileName: 'OptiFine_1.21.4_HD_U_J3.jar', size: 7423659, sha1: 'bcc6a7a140320566a985b1499a59fcb085255d14', libraryDigest: '8201ba68c2f72bb53824b941188906559b99320e' },
   },
 
   '26.3': {
@@ -104,6 +109,8 @@ const VERSIONS = {
       'fcbba93cdddf717dcd35238370f1798ebb7dae46',
       '5637dc2caeb6b1c397340f8066b4ec3db442ba1b1a4801a10a8f76e9466b2fd7bae0da856fd7cc38d1f32d0b40d530e3e5b18395e4eb26f9f54c86089e771e21',
     ),
+    /** 26.3 용 옵티파인은 미리보기판(HD U K3 pre)만 있다. 정식판이 나오면 더한다. */
+    optifine: null,
   },
 };
 
@@ -123,6 +130,17 @@ module.exports = {
     mainClass: 'net.fabricmc.loader.impl.launch.knot.KnotClient',
     jvmArgs: ['-XX:+UnlockDiagnosticVMOptions', '-XX:-UseBASE64Intrinsics', '-DFabricMcEmu= net.minecraft.client.main.Main '],
     mavenUrl: 'https://maven.fabricmc.net/',
+  },
+
+  /**
+   * 옵티파인 실행 구성 (버전 공통). 옵티파인 설치기가 공식 런처에 만드는 버전과 같다: launchwrapper 로 띄우고 OptiFineTweaker 를 넘긴다.
+   * launchwrapper-of 는 옵티파인 jar 안에 들어 있는 것을 꺼내 쓴다 (두 판에서 같은 파일). 받는 곳은 브라우저로 열어 주기만 한다.
+   */
+  OPTIFINE: {
+    mainClass: 'net.minecraft.launchwrapper.Launch',
+    tweakClass: 'optifine.OptiFineTweaker',
+    launchwrapper: { version: '2.3', entry: 'launchwrapper-of-2.3.jar', size: 15930, sha1: '073b25f1667904d481b10f706288c95ea9656f0c' },
+    downloadsPage: 'https://optifine.net/downloads',
   },
 
   /** Fabric API 를 찾을 때 쓰는 프로젝트 id (모드 검색에서 "이미 들어 있는 것" 으로 알아본다). */
@@ -165,5 +183,5 @@ module.exports = {
   },
 
   /** 런처에서 기본 브라우저로 열 수 있는 사이트. */
-  EXTERNAL_HOSTS: ['modrinth.com', 'www.curseforge.com', 'support.curseforge.com', 'console.curseforge.com', 'www.minecraft.net', 'github.com'],
+  EXTERNAL_HOSTS: ['modrinth.com', 'www.curseforge.com', 'support.curseforge.com', 'console.curseforge.com', 'www.minecraft.net', 'github.com', 'optifine.net'],
 };

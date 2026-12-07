@@ -326,3 +326,139 @@ test('프로필 Java 경로가 문자열이 아니면 공식 런처 프로필에
   await installer.ensureInstalled({ ...options, profile: { ...profile, javaPath: 42 } });
   assert.equal('javaDir' in readProfiles(minecraftDir).profiles['cafeteria-client'], false);
 });
+
+const OPTIFINE_ID = '1.21.4-OptiFine_HD_U_J3';
+const OPTIFINE_LIBRARY = ['optifine', 'OptiFine', '1.21.4_HD_U_J3', 'OptiFine-1.21.4_HD_U_J3.jar'];
+const LAUNCHWRAPPER_LIBRARY = ['optifine', 'launchwrapper-of', '2.3', 'launchwrapper-of-2.3.jar'];
+
+/**
+ * 옵티파인 프로필의 공식 런처 방식 설치. 게임 파일 받기와 옵티파인 준비는 가짜다
+ * (가짜 옵티파인 준비가 런처 데이터 폴더의 libraries 에 라이브러리 둘을 쓴다). 옵티파인 파일은 받아 둔 것으로 친다.
+ */
+function optiFineSetup(t) {
+  const env = setup(t);
+  const dataDir = path.join(tempDir(t), '한글 폴더', 'data');
+  const dir = path.join(tempDir(t), '한글 폴더', '1.21.4-optifine');
+  const layout = {
+    librariesDir: path.join(dataDir, 'libraries'),
+    clientJar: path.join(dataDir, 'versions', '1.21.4', '1.21.4.jar'),
+    javaPath: path.join(dataDir, 'runtime', 'java-runtime-delta-21.0.7', 'bin', 'javaw.exe'),
+  };
+  const calls = [];
+  const deps = {
+    ensureGameFiles: async (options) => {
+      calls.push(['files', options]);
+      return { versionJson: { id: '1.21.4' }, layout };
+    },
+    ensureOptiFine: async (options) => {
+      calls.push(['optifine', options]);
+
+      for (const [parts, content] of [[OPTIFINE_LIBRARY, 'patched optifine'], [LAUNCHWRAPPER_LIBRARY, 'launchwrapper']]) {
+        const file = path.join(options.layout.librariesDir, ...parts);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, content);
+      }
+    },
+    optiFineStatus: async (directory) => {
+      calls.push(['status', directory]);
+      return { '1.20.1': false, '1.21.4': true };
+    },
+  };
+  const profile = { dir, minecraft: '1.21.4', loader: 'optifine', javaPath: '' };
+  const options = { minecraftDir: env.minecraftDir, dataDir, profile, resourcesDir: env.resourcesDir, launchOptions: LAUNCH, modManager: new ModManager(dir, { cafeteria: false }), deps };
+  return { ...env, dataDir, dir, layout, calls, deps, profile, options };
+}
+
+test('공식 런처 방식의 옵티파인: 런처 데이터 폴더에서 만든 라이브러리 둘을 공식 런처로 복사하고 버전 정보와 lastVersionId 를 쓴다', async (t) => {
+  const { minecraftDir, dataDir, dir, layout, calls, fetch, options } = optiFineSetup(t);
+  const messages = [];
+  await installer.ensureInstalled({ ...options, onProgress: (progress) => messages.push(progress) });
+
+  assert.deepEqual(calls.map(([name]) => name), ['files', 'optifine']);
+  const [[, files], [, prepared]] = calls;
+  assert.equal(files.dataDir, dataDir);
+  assert.equal(files.seedDir, minecraftDir, '공식 런처 폴더에 있는 게임 파일은 복사해 온다');
+  assert.equal(files.repair, false);
+  assert.equal(files.pins.optifine.build, 'HD_U_J3');
+  assert.equal(files.pins.minecraftVersion, '1.21.4');
+  assert.equal(prepared.dataDir, dataDir);
+  assert.equal(prepared.pins, files.pins);
+  assert.equal(prepared.layout, layout);
+
+  assert.deepEqual(JSON.parse(fs.readFileSync(installer.versionJsonPath(minecraftDir, OPTIFINE_ID), 'utf8')), {
+    id: OPTIFINE_ID,
+    inheritsFrom: '1.21.4',
+    type: 'release',
+    mainClass: 'net.minecraft.launchwrapper.Launch',
+    arguments: { game: ['--tweakClass', 'optifine.OptiFineTweaker'] },
+    libraries: [{ name: 'optifine:OptiFine:1.21.4_HD_U_J3' }, { name: 'optifine:launchwrapper-of:2.3' }],
+  });
+  assert.equal(fs.readFileSync(path.join(minecraftDir, 'libraries', ...OPTIFINE_LIBRARY), 'utf8'), 'patched optifine');
+  assert.equal(fs.readFileSync(path.join(minecraftDir, 'libraries', ...LAUNCHWRAPPER_LIBRARY), 'utf8'), 'launchwrapper');
+
+  const written = readProfiles(minecraftDir).profiles['cafeteria-client'];
+  assert.equal(written.lastVersionId, OPTIFINE_ID);
+  assert.equal(written.gameDir, dir);
+  assert.equal(fetch.calls.length, 0, 'Fabric 정보를 받지 않는다');
+  assert.equal(fs.existsSync(path.join(dir, 'mods')), false, '모드를 넣지 않는다');
+  assert.equal(messages.at(-1).fraction, 1);
+  assert.ok(messages.every((progress, index) => index === 0 || progress.fraction >= messages[index - 1].fraction), '진행률은 줄어들지 않는다');
+});
+
+test('공식 런처의 libraries 에 다른 파일이 있으면 런처 데이터 폴더의 것으로 바꾸고 임시 파일을 남기지 않는다', async (t) => {
+  const { minecraftDir, options } = optiFineSetup(t);
+  const stale = path.join(minecraftDir, 'libraries', ...LAUNCHWRAPPER_LIBRARY);
+  fs.mkdirSync(path.dirname(stale), { recursive: true });
+  fs.writeFileSync(stale, '예전에 받은 다른 파일');
+
+  await installer.ensureInstalled(options);
+  assert.equal(fs.readFileSync(stale, 'utf8'), 'launchwrapper');
+  assert.deepEqual(fs.readdirSync(path.dirname(stale)), ['launchwrapper-of-2.3.jar']);
+  assert.deepEqual(fs.readdirSync(path.join(minecraftDir, 'libraries', ...OPTIFINE_LIBRARY.slice(0, -1))), ['OptiFine-1.21.4_HD_U_J3.jar']);
+});
+
+test('옵티파인 프로필도 공식 런처가 없으면 게임 파일을 받지 않고 안내한다', async (t) => {
+  const { calls, options } = optiFineSetup(t);
+  fs.rmSync(path.join(options.minecraftDir, 'launcher_profiles.json'));
+  await assert.rejects(installer.ensureInstalled(options), { code: 'NO_OFFICIAL_LAUNCHER' });
+  assert.deepEqual(calls, []);
+});
+
+test('옵티파인 프로필은 받아 둔 옵티파인 파일이 맞고 공식 런처에 버전 정보가 있어야 설치된 것으로 본다', async (t) => {
+  const { minecraftDir, resourcesDir, dataDir, calls, deps, profile, options } = optiFineSetup(t);
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps }), { officialLauncherFound: true, installed: false, modInstalled: true });
+  assert.deepEqual(calls.filter(([name]) => name === 'status'), [['status', dataDir]]);
+
+  await installer.ensureInstalled(options);
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps }), { officialLauncherFound: true, installed: true, modInstalled: true });
+
+  // 받아 둔 파일이 없어지면 (바로 실행도 modInstalled 를 본다) 설치 전으로 보인다.
+  const missing = { ...deps, optiFineStatus: async () => ({ '1.20.1': true, '1.21.4': false }) };
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps: missing }), { officialLauncherFound: true, installed: false, modInstalled: false });
+});
+
+test('prepareLoaderSwitch: 옵티파인은 바닐라처럼 켜기 전에 조작키를 보관하고, Fabric 으로 켜기 전에 되살린다', async (t) => {
+  const dir = tempDir(t);
+  fs.writeFileSync(path.join(dir, 'options.txt'), 'key_key.jump:key.keyboard.k\nfov:0.5\n');
+  await installer.prepareLoaderSwitch({ gameDir: dir, loader: 'optifine' });
+  assert.equal(fs.readFileSync(path.join(dir, 'cafeteria-options-keep.txt'), 'utf8'), 'key_key.jump:key.keyboard.k\n');
+
+  // 옵티파인이 모르는 키를 지웠다고 치고 Fabric 으로 켠다.
+  fs.writeFileSync(path.join(dir, 'options.txt'), 'fov:0.5\n');
+  await installer.prepareLoaderSwitch({ gameDir: dir, loader: 'fabric' });
+  assert.equal(fs.readFileSync(path.join(dir, 'options.txt'), 'utf8'), 'fov:0.5\nkey_key.jump:key.keyboard.k\n');
+  assert.equal(fs.existsSync(path.join(dir, 'cafeteria-options-keep.txt')), false);
+});
+
+test('공식 런처에 옵티파인 버전 정보를 쓰지 못하면 OPTIFINE_PATCH_FAILED 이고 오류에 경로가 없다', async (t) => {
+  const { minecraftDir, options } = optiFineSetup(t);
+  // 버전 정보 파일 자리에 폴더가 있으면 임시 파일의 이름을 바꾸지 못한다.
+  fs.mkdirSync(installer.versionJsonPath(minecraftDir, OPTIFINE_ID), { recursive: true });
+
+  const error = await installer.ensureInstalled(options).catch((caught) => caught);
+  assert.equal(error.code, 'OPTIFINE_PATCH_FAILED');
+  assert.equal(error.details.step, 'versionJson');
+  const shown = `${error.message} ${JSON.stringify(error.details)}`;
+  assert.ok(!shown.includes(path.basename(path.dirname(minecraftDir))) && !shown.includes('.minecraft'), shown);
+  assert.equal(readProfiles(minecraftDir).profiles['cafeteria-client'], undefined, '공식 런처 항목을 쓰지 않는다');
+});

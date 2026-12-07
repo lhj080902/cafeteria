@@ -185,3 +185,26 @@ test('목록의 요청은 모두 main.js 에 처리기가 있다', () => {
     assert.match(source, new RegExp(`send\\('${channel}'`), `${channel} 알림을 보내는 곳이 main.js 에 없다`);
   }
 });
+
+test('옵티파인 요청(상태, 받는 곳 열기, 받은 파일 고르기)은 런처 창만 보낼 수 있고 main.js 와 preload.js 에 있다', () => {
+  const channels = ['optifine:status', 'optifine:openDownloads', 'optifine:chooseFile'];
+  const { pages } = manager();
+  const wins = PAGES.map((page) => pages.open(page));
+
+  for (const channel of channels) {
+    assert.equal(Object.values(PAGE_CHANNELS).flat().includes(channel), false, `${channel} 은 페이지 창 목록에 없어야 한다`);
+
+    for (const win of wins) {
+      assert.equal(pages.allows(win.webContents, channel), false, channel);
+    }
+  }
+
+  const source = (name) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', name), 'utf8');
+  const registered = new Set([...source('main.js').matchAll(/handle\('([^']+)'/g)].map((match) => match[1]));
+  const exposed = new Set([...source('preload.js').matchAll(/invoke\('([^']+)'/g)].map((match) => match[1]));
+
+  for (const channel of channels) {
+    assert.ok(registered.has(channel), `${channel} 처리기가 main.js 에 없다`);
+    assert.ok(exposed.has(channel), `${channel} 을 preload.js 가 내놓지 않는다`);
+  }
+});
