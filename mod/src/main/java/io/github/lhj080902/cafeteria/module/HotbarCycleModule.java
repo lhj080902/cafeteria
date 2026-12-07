@@ -75,13 +75,14 @@ public class HotbarCycleModule extends Module {
 	}
 
 	/**
-	 * 휠 입력 (MouseHandlerMixin, 클라이언트 스레드). 줄을 바꿀 수 있을 때(canSwitch)만 휠을 가져가서 가고 싶은 줄을 옮기고 true 를 돌려준다.
+	 * 휠 입력 (MouseHandlerMixin, 클라이언트 스레드). 키를 누르고 있고 줄을 바꿀 수 있을 때(canSwitch)만 휠을 가져가서 가고 싶은 줄을 옮기고 true 를 돌려준다.
 	 * 그때 바닐라의 핫바 선택 칸은 움직이지 않는다. 가져가지 않으면 false 이고 휠은 바닐라대로 간다.
+	 * 키는 여기서만 본다. 클릭은 틱 끝에 하므로 그 사이에 키를 뗐어도 (빠르게 누르고 휠을 튕기고 떼기) 가져간 휠대로 줄을 바꾼다.
 	 */
 	public boolean onScroll(double vertical) {
 		Minecraft minecraft = Minecraft.getInstance();
 
-		if (!canSwitch(minecraft)) {
+		if (!KeyState.isHeld(CafeteriaClient.hotbarCycleKey) || !canSwitch(minecraft)) {
 			return false;
 		}
 
@@ -126,7 +127,8 @@ public class HotbarCycleModule extends Module {
 			return;
 		}
 
-		// 휠을 돌린 뒤 이 틱 안에 화면이 열렸거나(인벤토리 등) 키를 뗐거나 해서 지금은 바꿀 수 없으면, 클릭하지 않고 가고 싶은 줄을 되돌린다.
+		// 휠을 돌린 뒤 이 틱 안에 화면이 열렸거나(인벤토리 등) 해서 지금은 바꿀 수 없으면, 클릭하지 않고 가고 싶은 줄을 되돌린다.
+		// 키를 뗀 것은 되돌릴 이유가 아니다 (키는 휠을 가져갈 때 이미 봤다).
 		if (!canSwitch(minecraft)) {
 			targetRow = row;
 			steps = 0;
@@ -155,13 +157,13 @@ public class HotbarCycleModule extends Module {
 	}
 
 	/**
-	 * 지금 줄을 바꿀 수 있는지: 켜짐, 키 누름, 화면 없음, 살아 있고 관전 모드가 아닌 플레이어, 열린 메뉴가 플레이어 인벤토리이고 커서에 든 물건 없음.
-	 * 아니면 휠은 바닐라대로 가고, 이미 고른 줄로도 바꾸지 않는다.
+	 * 지금 줄을 바꿀 수 있는지: 켜짐, 화면 없음, 살아 있고 관전 모드가 아닌 플레이어, 열린 메뉴가 플레이어 인벤토리이고 커서에 든 물건 없음.
+	 * 아니면 휠은 바닐라대로 가고, 이미 고른 줄로도 바꾸지 않는다. 키는 보지 않는다 (휠을 가져갈 때 onScroll 이 본다).
 	 */
 	private boolean canSwitch(Minecraft minecraft) {
 		LocalPlayer player = minecraft.player;
 		return isEnabled() && minecraft.screen == null && minecraft.gameMode != null && player != null && player.isAlive() && !player.isSpectator()
-			&& player.containerMenu == player.inventoryMenu && player.containerMenu.getCarried().isEmpty() && KeyState.isHeld(CafeteriaClient.hotbarCycleKey);
+			&& player.containerMenu == player.inventoryMenu && player.containerMenu.getCarried().isEmpty();
 	}
 
 	/** 줄 row 의 아홉 칸을 같은 열의 핫바 칸과 바꾼다. */
