@@ -2548,14 +2548,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		items[9] = indicatorBox(screen, HumanoidArm.RIGHT);
 
 		try {
-			// 위 1칸: 줄 2 로.
+			// 위 1칸: 줄 2 로. 열 b 의 칼은 막 주운 것처럼 줍는 애니메이션(팝) 중으로 만든다. 나가는 옛 물건은 팝 없이 제 모양으로 미끄러져야 한다.
+			context.runOnClient(minecraft -> minecraft.player.getInventory().getItem(b).setPopTime(5));
 			flickHotbarRow(context, input, 1.0, 2);
 			BufferedImage[] up = slideFrames(context, "up");
 			checkSlideStaysInSlots(context, up, around, items, "위로 돌린");
 			checkHalfSlot(context, up[1], up[0], slotBox(screen, a), true, "위로 돌린 한가운데의 새 물건이 들어오는 칸 (빈 칸 → 포션)");
-			checkHalfSlot(context, up[1], up[2], slotBox(screen, b), false, "위로 돌린 한가운데의 옛 물건이 나가는 칸 (칼 → 빈 칸)");
+			checkHalfSlot(context, up[1], up[2], slotBox(screen, b), false, "위로 돌린 한가운데의 옛 물건이 나가는 칸 (팝 중이던 칼 → 빈 칸)");
 
-			// 아래 1칸: 제자리(3)로.
+			// 아래 1칸: 제자리(3)로. 이번에 들어오는 칼은 실제 물건이라 바닐라처럼 팝이 보이므로, 팝이 다 끝난 뒤에 바꾼다.
+			context.waitFor(minecraft -> minecraft.player.getInventory().items.stream().allMatch(stack -> stack.getPopTime() == 0));
 			flickHotbarRow(context, input, -1.0, 3);
 			BufferedImage[] down = slideFrames(context, "down");
 			checkSlideStaysInSlots(context, down, around, items, "아래로 돌린");

@@ -186,6 +186,12 @@ public class HotbarCycleModule extends Module {
 
 		for (int column = 0; column < previous.length; column++) {
 			previous[column] = inventory.getItem(column).copy();
+
+			// 복사본은 틱을 받지 않으므로, 줍는 애니메이션(팝) 도중이던 물건이 그 모양 그대로 미끄러져 나가지 않게 팝을 지운다.
+			// 빈 물건의 복사본은 공용 EMPTY 라서 건드리지 않는다.
+			if (!previous[column].isEmpty()) {
+				previous[column].setPopTime(0);
+			}
 		}
 
 		// 지금 줄을 핫바와 바꿔 제자리로 되돌린 다음, 가고 싶은 줄을 핫바와 바꾼다 (한 번에 클릭 9~18번).
