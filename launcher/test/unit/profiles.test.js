@@ -278,3 +278,53 @@ test('고르기, 마지막 플레이 시각, 옮기기 상태가 다시 읽어�
   assert.deepEqual(again.migration(), { state: 'done' });
   assert.deepEqual(again.list().map((p) => p.id), [a.id, b.id]);
 });
+
+test('사용자가 이미 폴더를 지운 프로필은 trash 없이 목록에서만 빠진다', async (t) => {
+  const { store, trashed, make } = await loaded(t);
+  await store.create({ name: 'a', minecraft: '26.3', loader: 'fabric' });
+  const ghost = await store.create({ name: 'b', minecraft: '26.3', loader: 'vanilla' });
+  fs.rmSync(ghost.dir, { recursive: true });
+
+  await store.remove(ghost.id);
+  assert.deepEqual(trashed, []);
+  assert.equal(store.get(ghost.id), null);
+  assert.equal((await make().load()).get(ghost.id), null);
+});
+
+test('폴더를 읽을 수 없는 external 프로필은 목록과 profiles.json 에 남는다', async (t) => {
+  const { store, base, root, make } = await loaded(t);
+  await store.create({ name: 'a', minecraft: '26.3', loader: 'fabric' });
+  const outside = path.join(base, '뽑힌 드라이브', 'mc');
+  const ext = await store.adopt({ name: '옛 폴더', minecraft: '1.21.4', loader: 'fabric', javaPath: '', dir: outside, external: true });
+  fs.rmSync(path.dirname(outside), { recursive: true });
+
+  const again = await make().load();
+  const kept = again.get(ext.id);
+  assert.equal(kept.unavailable, true);
+  assert.equal(kept.external, true);
+  assert.equal(kept.name, 'mc');
+  const index = JSON.parse(fs.readFileSync(path.join(root, 'profiles.json'), 'utf8'));
+  assert.deepEqual(index.external, [{ id: ext.id, dir: outside }]);
+  assert.equal(await code(again.update(ext.id, { name: 'x' })), 'PROFILE_UNAVAILABLE');
+
+  await again.remove(ext.id);
+  assert.equal(again.get(ext.id), null);
+});
+
+test('ENOENT·JSON 오류가 아닌 읽기 오류는 깨진 것으로 보지 않고 그대로 던진다', async (t) => {
+  const { store, root, make } = await loaded(t);
+  const a = await store.create({ name: 'a', minecraft: '26.3', loader: 'fabric' });
+
+  // 파일 자리에 폴더를 두면 읽을 때 EISDIR 이 난다 (잠금 같은 I/O 오류의 대역).
+  fs.rmSync(path.join(root, 'profiles.json'));
+  fs.mkdirSync(path.join(root, 'profiles.json'));
+  assert.ok(await code(make().load()));
+  assert.ok(!fs.existsSync(path.join(root, 'profiles.json.broken')));
+  fs.rmdirSync(path.join(root, 'profiles.json'));
+
+  const file = path.join(a.dir, 'cafeteria-profile.json');
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+  assert.ok(await code(make().load()));
+  assert.ok(!fs.existsSync(`${file}.broken`));
+});

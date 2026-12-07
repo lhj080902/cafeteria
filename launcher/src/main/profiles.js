@@ -72,13 +72,22 @@ async function readJson(file) {
   try {
     return { value: JSON.parse(await fsp.readFile(file, 'utf8')) };
   } catch (error) {
-    return { missing: error.code === 'ENOENT', value: null };
+    // 없는 파일(ENOENT)과 JSON 이 깨진 파일만 구분한다. 잠금(EBUSY, EACCES) 같은 읽기 오류는 깨진 것이 아니므로 그대로 던진다.
+    if (error.code === 'ENOENT') {
+      return { missing: true, value: null };
+    }
+
+    if (error instanceof SyntaxError) {
+      return { missing: false, value: null };
+    }
+
+    throw error;
   }
 }
 
-/** 파일이 깨졌으면 <이름>.broken 으로 치워 둔다 (이미 있으면 덮어쓴다). */
+/** 파일이 깨졌으면 <이름>.broken 으로 치워 둔다 (이미 있으면 덮어쓴다). 옮기지 못하면 오류를 그대로 던진다. */
 async function setAside(file) {
-  await fsp.rename(file, `${file}.broken`).catch(() => {});
+  await fsp.rename(file, `${file}.broken`);
 }
 
 function isValidRecord(data) {
@@ -127,8 +136,8 @@ class ProfileStore {
       const found = [];
       const ids = new Set();
 
-      const add = async (dir, folder, external) => {
-        const profile = await this.readProfileDir(dir, folder, external, ids);
+      const add = async (dir, folder, external, knownId) => {
+        const profile = await this.readProfileDir(dir, folder, external, ids, knownId);
 
         if (profile) {
           ids.add(profile.id);
@@ -148,7 +157,7 @@ class ProfileStore {
       if (usable && Array.isArray(index.value.external)) {
         for (const item of index.value.external) {
           if (item && typeof item.dir === 'string' && path.isAbsolute(item.dir)) {
-            await add(item.dir, null, true);
+            await add(item.dir, null, true, typeof item.id === 'string' ? item.id : null);
           }
         }
       }
@@ -184,7 +193,7 @@ class ProfileStore {
   }
 
   /** 폴더 하나를 프로필로 읽는다. 깨졌으면 폴더 이름에서 되살리고, 그것도 안 되면 null. */
-  async readProfileDir(dir, folder, external, takenIds) {
+  async readProfileDir(dir, folder, external, takenIds, knownId = null) {
     const file = path.join(dir, PROFILE_FILE);
     const read = await readJson(file);
     let data = isValidRecord(read.value) ? read.value : null;
@@ -195,6 +204,15 @@ class ProfileStore {
       const parsed = folder ? parseFolderName(folder) : null;
 
       if (!parsed) {
+        // 밖에 있는 폴더는 연결이 끊긴 드라이브나 잠금 때문에 잠시 못 읽을 수 있다. 목록에서 빼지 않고 못 쓰는 항목으로 남긴다.
+        if (external) {
+          const id = knownId && !takenIds.has(knownId) ? knownId : this.freshId(takenIds);
+          return {
+            id, name: path.basename(dir), minecraft: '', loader: '', javaPath: '', createdAt: 0, lastPlayedAt: null,
+            folder: null, dir, external: true, unavailable: true, repaired: false,
+          };
+        }
+
         return null;
       }
 
@@ -376,6 +394,8 @@ class ProfileStore {
         throw noProfile();
       }
 
+      this.assertAvailable(current);
+
       const next = { ...current };
 
       if (changes.name !== undefined) {
@@ -415,6 +435,7 @@ class ProfileStore {
         throw noProfile();
       }
 
+      this.assertAvailable(current);
       const next = { ...current, lastPlayedAt: this.now() };
       await this.writeProfileFile(next);
       this.profiles = this.profiles.map((p) => (p.id === id ? next : p));
@@ -453,8 +474,8 @@ class ProfileStore {
         throw new LauncherError('GAME_RUNNING', '게임이 켜져 있는 동안에는 프로필을 지울 수 없습니다. 게임을 끄고 다시 시도해 주세요.');
       }
 
-      if (!profile.external) {
-        await this.assertTrashable(profile);
+      // 사용자가 이미 폴더를 지웠으면 휴지통으로 보낼 것이 없다. 목록에서만 뺀다.
+      if (!profile.external && await this.assertTrashable(profile)) {
         await this.trash(profile.dir);
       }
 
@@ -468,7 +489,13 @@ class ProfileStore {
     });
   }
 
-  /** profiles/ 바로 아래의 진짜 폴더(링크 아님)만 휴지통으로 보낸다. */
+  assertAvailable(profile) {
+    if (profile.unavailable) {
+      throw new LauncherError('PROFILE_UNAVAILABLE', '이 프로필의 폴더를 읽을 수 없습니다. 폴더가 연결돼 있는지 확인해 주세요.');
+    }
+  }
+
+  /** profiles/ 바로 아래의 진짜 폴더(링크 아님)만 휴지통으로 보낸다. 폴더가 이미 없으면 false. */
   async assertTrashable(profile) {
     const unsafe = () => new LauncherError('UNSAFE_PROFILE_DIR', '프로필 폴더가 프로필 보관 위치 바로 아래에 있지 않거나 링크라서 지우지 않았습니다.');
 
@@ -476,11 +503,19 @@ class ProfileStore {
       throw unsafe();
     }
 
-    const stat = await fsp.lstat(profile.dir).catch(() => null);
+    const stat = await fsp.lstat(profile.dir).catch((error) => {
+      if (error.code === 'ENOENT') {
+        return null;
+      }
+
+      throw error;
+    });
 
     if (stat && (stat.isSymbolicLink() || !stat.isDirectory())) {
       throw unsafe();
     }
+
+    return Boolean(stat);
   }
 }
 
