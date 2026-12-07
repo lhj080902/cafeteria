@@ -49,7 +49,6 @@ const THUMBNAIL_SIZE = { width: 320, height: 180 };
 const DRAG_ICON_WIDTH = 96;
 /** 크게 보기로 보내는 스크린샷 파일의 최대 크기. 이보다 크면 보여 주지 않는다. */
 const MAX_PREVIEW_BYTES = 64 * 1024 * 1024;
-/** 화면에 보낼 그림의 형식 (확장자 → MIME). */
 /** 페이지 창의 처음 크기와 가장 작은 크기. */
 const PAGE_WINDOW_SIZES = {
   screenshots: { width: 960, height: 680, minWidth: 640, minHeight: 440 },
