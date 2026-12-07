@@ -43,4 +43,4 @@ function hasCafeteria(minecraft) {
   return entryFor(minecraft).cafeteria;
 }
 
-module.exports = { pinsFor, versionId, fabricProfileUrl, hasCafeteria };
+module.exports = { entryFor, pinsFor, versionId, fabricProfileUrl, hasCafeteria };

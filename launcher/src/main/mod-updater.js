@@ -8,6 +8,7 @@ const { installMod } = require('./mod-installer');
 const { baseName, sha1OfFile } = require('./mods');
 const curseforge = require('./sources/curseforge');
 const modrinth = require('./sources/modrinth');
+const { entryFor } = require('./versions');
 
 /*
  * 설치된 모드의 새 버전을 찾고, 예전 파일을 새 파일로 바꿔 넣는다.
@@ -50,10 +51,13 @@ async function mapLimited(items, task) {
  * @param {object} options
  * @param {import('./mods').ModManager} options.modManager
  * @param {string} [options.curseforgeKey]
+ * @param {string} options.minecraft 고른 프로필의 Minecraft 버전. 이 버전용 새 파일만 찾는다
  * @returns {Promise<{updates: ModUpdate[], checked: number, unknown: string[], notes: string[]}>}
  *   checked: 새 버전 여부를 확인한 모드 수, unknown: 어느 사이트에서도 찾지 못한 모드 이름, notes: 화면에 보여 줄 안내
  */
-async function checkModUpdates({ modManager, curseforgeKey = '' }) {
+async function checkModUpdates({ modManager, curseforgeKey = '', minecraft }) {
+  // 모드마다 하는 확인은 오류를 안내(notes)로 바꾸므로, 버전이 잘못된 것은 여기서 먼저 알린다.
+  entryFor(minecraft);
   const index = await modManager.readIndex();
   const mods = (await modManager.list()).filter((mod) => !mod.builtin && !BUILTIN_MOD_IDS.includes(mod.modId) && !mod.superseded);
   const updates = [];
@@ -86,7 +90,7 @@ async function checkModUpdates({ modManager, curseforgeKey = '' }) {
     }
 
     try {
-      const newer = modrinth.pickNewerVersion(current, await modrinth.listVersions(current.project_id));
+      const newer = modrinth.pickNewerVersion(current, await modrinth.listVersions(current.project_id, { minecraft }));
       checked += 1;
 
       if (newer) {
@@ -106,7 +110,7 @@ async function checkModUpdates({ modManager, curseforgeKey = '' }) {
 
   await mapLimited(viaCurseforge, async ({ mod, info }) => {
     try {
-      const file = await curseforge.resolveFile(String(info.projectId), curseforgeKey);
+      const file = await curseforge.resolveFile(String(info.projectId), curseforgeKey, { minecraft });
       checked += 1;
 
       // CurseForge 의 파일 번호는 올라온 순서대로 커진다.
