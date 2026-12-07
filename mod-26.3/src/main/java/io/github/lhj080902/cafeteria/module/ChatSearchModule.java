@@ -6,7 +6,6 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.gui.ChatSearchBar;
 import io.github.lhj080902.cafeteria.mixin.ChatScreenAccessor;
-import io.github.lhj080902.cafeteria.mixin.MinecraftInvoker;
 import io.github.lhj080902.cafeteria.mixin.ScreenInvoker;
 import io.github.lhj080902.cafeteria.util.ChatSearchView;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -204,12 +203,12 @@ public class ChatSearchModule extends Module {
 			: Component.translatable("cafeteria.chat_search.count", matchCount);
 	}
 
-	/** 채팅 검색 키: 바닐라 채팅 키와 같은 방법으로 채팅을 열고, 붙는 검색칸에 바로 초점을 준다. */
+	/** 채팅 검색 키: 바닐라 채팅 키와 같은 방법으로 채팅을 열고(Gui.openChatAndAddText 가 채팅 키와 같은 openChatScreen 을 부른다), 붙는 검색칸에 바로 초점을 준다. */
 	public void openChat(Minecraft minecraft) {
 		focusOnOpen = true;
 
 		try {
-			((MinecraftInvoker) minecraft).cafeteria$openChatScreen("");
+			minecraft.gui.openChatAndAddText(ChatComponent.ChatMethod.MESSAGE, "");
 		} finally {
 			focusOnOpen = false;
 		}
@@ -242,19 +241,20 @@ public class ChatSearchModule extends Module {
 		}
 
 		// 검색칸에서는 Enter·↑·↓·Tab 을 막는다. 바닐라는 이 키를 초점과 상관없이 채팅 입력칸에 쓴다 (보내기, 보낸 기록 넘기기, 초점 옮기기).
-		ScreenKeyboardEvents.allowKeyPress(screen).register((current, key, scancode, modifiers) -> current.getFocused() != bar || !blocked(key));
+		ScreenKeyboardEvents.allowKeyPress(screen).register((current, event) -> current.getFocused() != bar || !blocked(event.key()));
 		// 검색칸 위의 클릭은 그 아래의 채팅 줄(링크 등)과 입력칸보다 검색칸이 먼저 받는다.
 		// 명령어 자동 완성 목록이 떠 있으면 바닐라에 맡긴다. 바닐라는 클릭을 자동 완성 목록(검색칸보다 위에 그려진다)에 가장 먼저 주고,
 		// 목록 밖의 클릭은 위젯 목록을 거쳐 검색칸에 준다 (검색칸이 가린 채팅 줄은 ChatScreenMixin 이 클릭을 받지 않게 한다).
-		ScreenMouseEvents.allowMouseClick(screen).register((current, mouseX, mouseY, button) -> {
-			if (!bar.isMouseOver(mouseX, mouseY) || ((ChatScreenAccessor) screen).cafeteria$commandSuggestions().isVisible()) {
+		// (이 이벤트에는 두 번 누르기 여부가 없어서 검색칸에는 한 번 누르기로 넘긴다.)
+		ScreenMouseEvents.allowMouseClick(screen).register((current, event) -> {
+			if (!bar.isMouseOver(event.x(), event.y()) || ((ChatScreenAccessor) screen).cafeteria$commandSuggestions().isVisible()) {
 				return true;
 			}
 
-			if (bar.mouseClicked(mouseX, mouseY, button)) {
+			if (bar.mouseClicked(event, false)) {
 				current.setFocused(bar);
 
-				if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+				if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 					current.setDragging(true);
 				}
 			}
@@ -262,8 +262,8 @@ public class ChatSearchModule extends Module {
 			return false;
 		});
 		// 바닐라는 입력칸을 눌러도 초점을 옮기지 않는다 (원래 다른 칸이 없으므로). 검색칸에 초점이 있으면 입력칸으로 옮긴다.
-		ScreenMouseEvents.beforeMouseClick(screen).register((current, mouseX, mouseY, button) -> {
-			if (current.getFocused() == bar && input.isMouseOver(mouseX, mouseY)) {
+		ScreenMouseEvents.beforeMouseClick(screen).register((current, event) -> {
+			if (current.getFocused() == bar && input.isMouseOver(event.x(), event.y())) {
 				current.setFocused(input);
 			}
 		});
@@ -366,7 +366,7 @@ public class ChatSearchModule extends Module {
 	 * 채팅창이 그보다 좁으면 DEFAULT_X 에, 화면이 좁으면 화면 오른쪽 끝에 붙인다.
 	 */
 	private static int defaultX(Minecraft minecraft, int screenWidth) {
-		float scale = (float) minecraft.gui.hud.getChat().getScale();
+		float scale = (float) ((ChatSearchView) minecraft.gui.hud.getChat()).cafeteria$scale();
 		// 줄 너비: ChatComponentMixin 이 배경을 그릴 때 쓰는 값처럼, 채팅 배율을 곱하기 전의 폭 ÷ 글자 배율을 올림한다.
 		int lineWidth = Mth.ceil(ChatComponent.getWidth(minecraft.options.chatWidth().get()) / minecraft.options.chatScale().get().floatValue());
 		// 배율을 곱한 좌표에서 오른쪽으로 4 옮겨 그리고, 배경은 줄 너비보다 4 + 4 넓다.
@@ -377,7 +377,7 @@ public class ChatSearchModule extends Module {
 	/** 기본 자리의 위쪽: 바닐라가 채팅을 그릴 때와 같은 계산으로 구한, 초점 높이일 때 채팅창 위 끝의 바로 위. */
 	private static int defaultY(Minecraft minecraft, int screenHeight) {
 		ChatComponent chat = minecraft.gui.hud.getChat();
-		double scale = chat.getScale();
+		double scale = ((ChatSearchView) chat).cafeteria$scale();
 		int lineHeight = (int) (9.0 * (minecraft.options.chatLineSpacing().get() + 1.0));
 		int lines = ChatComponent.getHeight(minecraft.options.chatHeightFocused().get()) / lineHeight;
 		// 채팅창 아랫변은 화면 아래에서 40 위이고, 배율을 곱한 좌표에서 줄 수만큼 올라간 곳이 위 끝이다.
@@ -425,7 +425,7 @@ public class ChatSearchModule extends Module {
 		}
 
 		Component content = parts != null ? ChatTimeModule.join(parts[0], body) : body;
-		return new GuiMessage(message.addedTime(), content, message.signature(), message.tag());
+		return new GuiMessage(message.addedTime(), content, message.signature(), message.source(), message.tag());
 	}
 
 	/** 화면에 보이는 본문 글자: 채팅 시간은 빼고, 색 코드(§)는 적용해서 보이는 글자만. */

@@ -1,14 +1,16 @@
 package io.github.lhj080902.cafeteria.mixin;
 
-import net.minecraft.client.Minecraft;
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.Modules;
-import net.minecraft.client.multiplayer.chat.GuiMessageTag;
+import net.minecraft.client.gui.ActiveTextCollector;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Style;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -18,29 +20,55 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /** 채팅 복사: 채팅창에서 메시지를 Ctrl+좌클릭하면 복사한다. 복사했으면 바닐라의 클릭 처리(링크 열기 등)는 하지 않는다. */
 @Mixin(ChatScreen.class)
 public abstract class ChatScreenMixin {
-	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, require = 0)
-	private void cafeteria$copyMessage(double mouseX, double mouseY, int button, CallbackInfoReturnable<Boolean> cir) {
+	@Inject(method = "mouseClicked(Lnet/minecraft/client/input/MouseButtonEvent;Z)Z", at = @At("HEAD"), cancellable = true, require = 0)
+	private void cafeteria$copyMessage(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
 		// 채팅 검색칸이 가린 줄은 복사하지 않는다 (그 클릭은 검색칸 몫이다).
-		if (button == 0 && Minecraft.getInstance().hasControlDown() && !Modules.CHAT_SEARCH.covers(mouseX, mouseY) && Modules.CHAT_COPY.copyAt(mouseX, mouseY)) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && event.hasControlDown() && !Modules.CHAT_SEARCH.covers(event.x(), event.y())
+			&& Modules.CHAT_COPY.copyAt(event.x(), event.y())) {
 			cir.setReturnValue(true);
 		}
 	}
 
 	/**
-	 * 채팅 검색: 검색칸이 가린 채팅 줄의 글자는 마우스 올림 툴팁을 띄우지 않고 클릭(링크 등)도 받지 않는다.
-	 * 검색칸 위의 클릭은 보통 검색칸이 먼저 받지만, 명령어 자동 완성 목록이 떠 있을 때는 바닐라 순서대로 받으므로 여기서도 막는다.
+	 * 채팅 검색: 검색칸이 가린 채팅 줄의 글자는 클릭(링크 등)을 받지 않는다. 클릭한 글자를 찾지 않으면 바닐라는 위젯(검색칸)에 클릭을 넘긴다.
+	 * 검색칸 위의 클릭은 보통 검색칸이 먼저 받지만, 명령어 자동 완성 목록이 떠 있을 때는 바닐라 순서대로 받으므로 여기서 막는다.
 	 */
-	@ModifyReturnValue(method = "getComponentStyleAt", at = @At("RETURN"), require = 0)
-	private Style cafeteria$hideCoveredStyle(Style style, double mouseX, double mouseY) {
-		return Modules.CHAT_SEARCH.covers(mouseX, mouseY) ? null : style;
+	@WrapOperation(
+		method = "mouseClicked(Lnet/minecraft/client/input/MouseButtonEvent;Z)Z",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;captureClickableText(Lnet/minecraft/client/gui/ActiveTextCollector;IILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;)V"),
+		require = 0)
+	private void cafeteria$ignoreCoveredClick(ChatComponent chat, ActiveTextCollector finder, int screenHeight, int ticks, ChatComponent.DisplayMode displayMode,
+		Operation<Void> original, @Local(argsOnly = true) MouseButtonEvent event) {
+		if (!Modules.CHAT_SEARCH.covers(event.x(), event.y())) {
+			original.call(chat, finder, screenHeight, ticks, displayMode);
+		}
 	}
 
-	/** 채팅 검색: 검색칸이 가린 채팅 줄의 표시(시스템 메시지 등) 툴팁을 띄우지 않는다. */
+	/**
+	 * 채팅 검색: 검색칸이 가린 곳에 마우스가 있으면 채팅창을 마우스가 없는 것처럼 그린다 (글자의 마우스 올림 툴팁·손 모양 커서, 표시 툴팁이 없다).
+	 * 표시 툴팁은 넘기는 마우스 좌표(-1)로 막는다. 글자의 마우스 올림은 graphics 가 가진 마우스 좌표로 찾으므로, 채팅창을 그리는 동안 적힌 글자 모양을
+	 * 그리기 전 값으로 되돌리고, Shift 를 누를 때 바로 바꾸는 커서(changeCursorOnInsertions)는 끈다.
+	 */
 	@WrapOperation(
-		method = "render",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;getMessageTagAt(DD)Lnet/minecraft/client/GuiMessageTag;"),
+		method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V"),
 		require = 0)
-	private GuiMessageTag cafeteria$hideCoveredTag(ChatComponent chat, double mouseX, double mouseY, Operation<GuiMessageTag> original) {
-		return Modules.CHAT_SEARCH.covers(mouseX, mouseY) ? null : original.call(chat, mouseX, mouseY);
+	private void cafeteria$hideCoveredHover(ChatComponent chat, GuiGraphicsExtractor graphics, Font font, int ticks, int mouseX, int mouseY, ChatComponent.DisplayMode displayMode,
+		boolean changeCursorOnInsertions, Operation<Void> original) {
+		if (!Modules.CHAT_SEARCH.covers(mouseX, mouseY)) {
+			original.call(chat, graphics, font, ticks, mouseX, mouseY, displayMode, changeCursorOnInsertions);
+			return;
+		}
+
+		GuiGraphicsExtractorAccessor hover = (GuiGraphicsExtractorAccessor) graphics;
+		Style hovered = hover.cafeteria$hoveredTextStyle();
+		Style clickable = hover.cafeteria$clickableTextStyle();
+
+		try {
+			original.call(chat, graphics, font, ticks, -1, -1, displayMode, false);
+		} finally {
+			hover.cafeteria$setHoveredTextStyle(hovered);
+			hover.cafeteria$setClickableTextStyle(clickable);
+		}
 	}
 }

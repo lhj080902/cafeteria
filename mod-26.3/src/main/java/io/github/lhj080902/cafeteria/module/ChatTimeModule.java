@@ -27,7 +27,7 @@ public class ChatTimeModule extends Module {
 	public final BooleanSetting brackets = add(new BooleanSetting("chat_time_brackets", true));
 
 	/**
-	 * 시간을 붙인 메시지들. 줄바꿈할 때 시간과 본문을 나눠서, 둘째 줄부터를 본문 첫 글자에 맞춰 들여 쓰는 데 쓴다 (ChatComponentMixin).
+	 * 시간을 붙인 메시지들. 줄바꿈할 때 시간과 본문을 나눠서, 둘째 줄부터를 본문 첫 글자에 맞춰 들여 쓰는 데 쓴다 (GuiMessageMixin).
 	 * 같은 객체인지로만 찾고, 채팅창에서 지워진 메시지는 저절로 빠진다.
 	 */
 	private static final Set<Component> DECORATED = Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
@@ -62,7 +62,7 @@ public class ChatTimeModule extends Module {
 			return message;
 		}
 
-		return new GuiMessage(message.addedTime(), withTime(message.content(), LocalTime.now()), message.signature(), message.tag());
+		return new GuiMessage(message.addedTime(), withTime(message.content(), LocalTime.now()), message.signature(), message.source(), message.tag());
 	}
 
 	public Component withTime(Component content, LocalTime time) {

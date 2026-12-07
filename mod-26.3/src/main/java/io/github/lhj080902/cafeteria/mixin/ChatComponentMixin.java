@@ -4,8 +4,6 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.sugar.Local;
-import io.github.lhj080902.cafeteria.module.ChatCopyModule;
 import io.github.lhj080902.cafeteria.module.InfiniteChatModule;
 import io.github.lhj080902.cafeteria.util.ChatLineLookup;
 import io.github.lhj080902.cafeteria.util.ChatSearchView;
@@ -16,13 +14,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import io.github.lhj080902.cafeteria.module.ChatTimeModule;
 import net.minecraft.client.gui.Font;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FormattedText;
-import net.minecraft.network.chat.Style;
-import net.minecraft.util.FormattedCharSequence;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import io.github.lhj080902.cafeteria.Modules;
@@ -81,18 +73,21 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	@Final
 	private List<GuiMessage> allMessages;
 
+	/** 글자 배율 (26.3 에서는 private). 아래 getScale 주입을 거친 값이다. */
 	@Shadow
-	private double screenToChatX(double x) {
+	private double getScale() {
 		throw new AssertionError();
 	}
 
+	/** 채팅 폭 (26.3 에서는 private). 아래 getWidth 주입을 거친 값이다. */
 	@Shadow
-	private double screenToChatY(double y) {
+	private int getWidth() {
 		throw new AssertionError();
 	}
 
+	/** 한 줄의 높이 (채팅창을 그릴 때 쓰는 줄 높이와 같은 계산). */
 	@Shadow
-	private int getMessageLineIndexAt(double chatX, double chatY) {
+	private int getLineHeight() {
 		throw new AssertionError();
 	}
 
@@ -106,10 +101,10 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	 * 로그 파일에는 원래 내용이 남도록, 로그를 남긴 다음(logChatMessage 뒤)에 바꾼다.
 	 */
 	@ModifyVariable(
-		method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V",
+		method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/multiplayer/chat/GuiMessageSource;Lnet/minecraft/client/multiplayer/chat/GuiMessageTag;)V",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/client/gui/components/ChatComponent;logChatMessage(Lnet/minecraft/client/GuiMessage;)V",
+			target = "Lnet/minecraft/client/gui/components/ChatComponent;logChatMessage(Lnet/minecraft/client/multiplayer/chat/GuiMessage;)V",
 			shift = At.Shift.AFTER),
 		require = 0)
 	private GuiMessage cafeteria$addTime(GuiMessage message) {
@@ -136,19 +131,31 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	/**
 	 * 채팅 배율: "채팅 안쪽 좌표로 잰 폭"(폭 ÷ 글자 배율)은 배율을 곱하기 전의 두 값으로 구한다.
 	 * 배율을 곱한 폭은 정수로 내림되므로, 그 값을 다시 나누면 1~2픽셀 좁아져서 한 줄에 들어가는 글자 수가 달라질 수 있다.
-	 * 줄바꿈(addMessageToDisplayQueue)과 클릭 범위(getMessageLineIndexAt, handleChatQueueClicked)가 이 값을 쓴다.
-	 * 세 메서드 모두 Mth.floor(double) 을 처음 부르는 곳이 이 계산이고, 바로 앞에서 getWidth 와 getScale 을 부른다.
+	 * 줄바꿈(addMessageToDisplayQueue)이 이 값을 쓴다. 그 메서드에서 Mth.floor(double) 을 처음 부르는 곳이 이 계산이고, 바로 앞에서 getWidth 와 getScale 을 부른다.
+	 * 클릭 범위(cafeteria$messageAt)도 같은 값으로 잰다.
 	 */
 	@ModifyArg(
-		method = {"addMessageToDisplayQueue", "getMessageLineIndexAt", "handleChatQueueClicked"},
+		method = "addMessageToDisplayQueue",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;floor(D)I", ordinal = 0),
 		require = 0)
 	private double cafeteria$exactInnerWidth(double value) {
-		return cafeteria$plainWidth > 0 && cafeteria$plainScale > 0.0 ? cafeteria$plainWidth / cafeteria$plainScale : value;
+		return cafeteria$innerWidth(value);
 	}
 
-	/** 채팅 배율: 채팅 배경의 폭도 같은 이유로 배율을 곱하기 전의 값으로 구한다 (render 는 float 로 계산한다). */
-	@ModifyArg(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;ceil(F)I", ordinal = 0), require = 0)
+	/** 채팅 안쪽 좌표로 잰 폭: 배율을 곱하기 전의 폭 ÷ 글자 배율. 바로 앞에서 getWidth 와 getScale 을 불렀어야 한다 (아니면 fallback). */
+	@Unique
+	private double cafeteria$innerWidth(double fallback) {
+		return cafeteria$plainWidth > 0 && cafeteria$plainScale > 0.0 ? cafeteria$plainWidth / cafeteria$plainScale : fallback;
+	}
+
+	/**
+	 * 채팅 배율: 채팅 배경의 폭도 같은 이유로 배율을 곱하기 전의 값으로 구한다 (그리는 메서드는 float 로 계산한다).
+	 * 그 메서드에서 Mth.ceil(float) 을 처음 부르는 곳이 배경 폭 계산이고, 바로 앞에서 getScale 과 getWidth 를 부른다.
+	 */
+	@ModifyArg(
+		method = "extractRenderState(Lnet/minecraft/client/gui/components/ChatComponent$ChatGraphicsAccess;IILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;)V",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;ceil(F)I", ordinal = 0),
+		require = 0)
 	private float cafeteria$exactBackgroundWidth(float value) {
 		return cafeteria$plainWidth > 0 && cafeteria$plainScale > 0.0 ? (float) cafeteria$plainWidth / (float) cafeteria$plainScale : value;
 	}
@@ -185,8 +192,8 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	 * 검색 중이면 검색어와 맞는 메시지만 맞는 부분을 강조해서 보이고, 맞지 않는 메시지는 표시 줄에 넣지 않는다 (채팅 기록에는 그대로 들어간다).
 	 */
 	@WrapOperation(
-		method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;addMessageToDisplayQueue(Lnet/minecraft/client/GuiMessage;)V"),
+		method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/multiplayer/chat/GuiMessageSource;Lnet/minecraft/client/multiplayer/chat/GuiMessageTag;)V",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;addMessageToDisplayQueue(Lnet/minecraft/client/multiplayer/chat/GuiMessage;)V"),
 		require = 0)
 	private void cafeteria$searchNewMessage(ChatComponent chat, GuiMessage message, Operation<Void> original) {
 		GuiMessage shown = Modules.CHAT_SEARCH.record(message);
@@ -310,77 +317,62 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 		return -1;
 	}
 
+	/** 채팅 검색칸의 기본 자리를 채팅창 배치로 구할 때 쓴다 (26.3 의 getScale 은 private). */
+	@Override
+	public double cafeteria$scale() {
+		return getScale();
+	}
+
 	/** 채팅 애니메이션: 새 줄이 들어온 직후에는 채팅창 전체를 아래로 내려 그렸다가 끌어올린다. */
-	@WrapMethod(method = "render", require = 0)
-	private void cafeteria$slideChat(GuiGraphicsExtractor graphics, int tickCount, int mouseX, int mouseY, boolean focused, Operation<Void> original) {
-		ChatComponent chat = (ChatComponent) (Object) this;
-		double lineHeight = 9.0 * (Minecraft.getInstance().options.chatLineSpacing().get() + 1.0) * chat.getScale();
+	@WrapMethod(
+		method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",
+		require = 0)
+	private void cafeteria$slideChat(GuiGraphicsExtractor graphics, Font font, int ticks, int mouseX, int mouseY, ChatComponent.DisplayMode displayMode, boolean changeCursorOnInsertions, Operation<Void> original) {
+		double lineHeight = 9.0 * (Minecraft.getInstance().options.chatLineSpacing().get() + 1.0) * getScale();
 		float offset = Modules.CHAT_ANIMATION.offset(lineHeight);
 
 		if (offset <= 0.0F) {
-			original.call(graphics, tickCount, mouseX, mouseY, focused);
+			original.call(graphics, font, ticks, mouseX, mouseY, displayMode, changeCursorOnInsertions);
 			return;
 		}
 
-		graphics.pose().pushPose();
-		graphics.pose().translate(0.0F, offset, 0.0F);
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(0.0F, offset);
 
 		try {
-			original.call(graphics, tickCount, mouseX, mouseY, focused);
+			original.call(graphics, font, ticks, mouseX, mouseY, displayMode, changeCursorOnInsertions);
 		} finally {
-			graphics.pose().popPose();
+			graphics.pose().popMatrix();
 		}
 	}
 
 	/**
-	 * 채팅 시간을 붙인 긴 메시지의 줄바꿈: 본문만 (폭 - 시간 폭) 으로 줄바꿈하고, 첫 줄 앞에 시간을, 둘째 줄부터는 시간 폭만큼 띄운다.
-	 * 그래서 넘어간 줄이 시간 아래가 아니라 본문 첫 글자 아래에서 시작한다.
+	 * 채팅 복사: 화면 좌표의 줄을 찾아 그 줄을 만든 메시지(GuiMessage.Line.parent)를 돌려준다. 채팅창이 열려 있지 않거나 줄이 없으면 null.
+	 * 26.3 의 채팅창 그리기(extractRenderState(ChatGraphicsAccess, ...))와 같은 배치를 거꾸로 푼다. 글자 배율 s 로 늘리고 오른쪽으로 4 옮긴 좌표에서
+	 * 맨 아래 줄의 아랫변은 bottom = floor((화면 높이 - 40) / s) 이고, 아래에서 i 번째 줄(채팅 줄 i + 위로 올려 본 줄 수)은 y 가 [bottom - (i+1)·줄 높이, bottom - i·줄 높이) 에 있다.
+	 * 경계는 바닐라가 마우스 아래를 찾을 때(ActiveTextCollector.isPointInRectangle)처럼 위 끝은 넣고 아래 끝은 뺀다.
+	 * 가로는 1.21.4 의 클릭 범위처럼 줄 왼쪽의 표시 자리(-4)부터 줄 너비까지다.
+	 * 26.3 은 채팅 "숨김" 설정을 표시 줄에서 메시지를 빼는 것(ChatAbilities 의 표시 필터)으로 하므로, 채팅창이 열려 있으면 남은 줄은 모두 그려진 줄이다.
 	 */
-	@WrapOperation(
-		method = "addMessageToDisplayQueue",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ComponentRenderUtils;wrapComponents(Lnet/minecraft/network/chat/FormattedText;ILnet/minecraft/client/gui/Font;)Ljava/util/List;"),
-		require = 0)
-	private List<FormattedCharSequence> cafeteria$indentWrappedLines(FormattedText text, int width, Font font, Operation<List<FormattedCharSequence>> original) {
-		Component[] parts = ChatTimeModule.split(text);
-
-		if (parts == null) {
-			return original.call(text, width, font);
-		}
-
-		int indent = font.width(parts[0]);
-
-		if (indent <= 0 || indent * 3 > width) {
-			return original.call(text, width, font);
-		}
-
-		List<FormattedCharSequence> body = original.call(parts[1], width - indent, font);
-		List<FormattedCharSequence> lines = new ArrayList<>();
-		FormattedCharSequence time = parts[0].getVisualOrderText();
-		FormattedCharSequence pad = FormattedCharSequence.forward(" ".repeat(Math.max(1, Math.round(indent / (float) Math.max(1, font.width(" "))))), Style.EMPTY);
-
-		if (body.isEmpty()) {
-			lines.add(time);
-			return lines;
-		}
-
-		for (int i = 0; i < body.size(); i++) {
-			lines.add(FormattedCharSequence.composite(i == 0 ? time : pad, body.get(i)));
-		}
-
-		return lines;
-	}
-
-	/** 채팅 복사: 줄을 만들 때 그 줄이 어느 메시지의 것인지 적어 둔다 (긴 메시지는 줄 여러 개가 같은 메시지를 가리킨다). */
-	@ModifyExpressionValue(method = "addMessageToDisplayQueue", at = @At(value = "NEW", target = "net/minecraft/client/GuiMessage$Line"), require = 0)
-	private GuiMessage.Line cafeteria$rememberMessage(GuiMessage.Line line, @Local(argsOnly = true) GuiMessage message) {
-		ChatCopyModule.remember(line, message);
-		return line;
-	}
-
-	/** 채팅 복사: 화면 좌표의 줄을 바닐라가 클릭을 처리할 때와 같은 계산으로 찾고, 그 줄의 메시지를 돌려준다. */
 	@Override
 	public GuiMessage cafeteria$messageAt(double mouseX, double mouseY) {
-		int index = getMessageLineIndexAt(screenToChatX(mouseX), screenToChatY(mouseY));
-		return index >= 0 && index < trimmedMessages.size() ? ChatCopyModule.messageOf(trimmedMessages.get(index)) : null;
+		ChatComponent chat = (ChatComponent) (Object) this;
+
+		if (!chat.isChatFocused()) {
+			return null;
+		}
+
+		float scale = (float) getScale();
+		double x = mouseX / scale - 4.0;
+
+		if (x < -4.0 || x > Mth.floor(cafeteria$innerWidth(getWidth() / getScale()))) {
+			return null;
+		}
+
+		int lineHeight = getLineHeight();
+		int bottom = Mth.floor((Minecraft.getInstance().getWindow().getGuiScaledHeight() - 40) / scale);
+		int row = -Mth.floor((mouseY / scale - bottom) / lineHeight) - 1;
+		int shown = Math.min(chat.getLinesPerPage(), trimmedMessages.size() - chatScrollbarPos);
+		return row >= 0 && row < shown ? trimmedMessages.get(row + chatScrollbarPos).parent() : null;
 	}
 }

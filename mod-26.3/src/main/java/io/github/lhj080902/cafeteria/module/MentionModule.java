@@ -167,7 +167,7 @@ public class MentionModule extends Module {
 	 * 서버가 지금 나에게 준 UUID 와도 견준다.
 	 */
 	private static boolean isMe(Minecraft minecraft, GameProfile sender) {
-		return sender.getId().equals(minecraft.getUser().getProfileId()) || minecraft.player != null && sender.getId().equals(minecraft.player.getUUID());
+		return sender.id().equals(minecraft.getUser().getProfileId()) || minecraft.player != null && sender.id().equals(minecraft.player.getUUID());
 	}
 
 	/** 켜져 있고 채팅창이 화면에 그려지는지. 채팅 설정이 "숨김"이면 줄이 와도 보이지 않는다. */

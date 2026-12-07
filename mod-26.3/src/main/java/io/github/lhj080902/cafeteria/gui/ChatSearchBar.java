@@ -9,6 +9,7 @@ import net.minecraft.client.gui.ComponentPath;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.navigation.FocusNavigationEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 import java.util.function.Consumer;
@@ -65,7 +66,7 @@ public class ChatSearchBar extends EditBox {
 	public static void drawPreview(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		graphics.fill(0, 0, WIDTH, HEIGHT, minecraft.options.getBackgroundColor(Integer.MIN_VALUE));
 		drawGrip(graphics, 0, 0, GRIP_COLOR);
-		graphics.drawString(minecraft.font, hint(), HANDLE_WIDTH + 1, 2, 0xFFFFFFFF);
+		graphics.text(minecraft.font, hint(), HANDLE_WIDTH + 1, 2, 0xFFFFFFFF);
 	}
 
 	/** 손잡이: 점 두 줄. */
@@ -112,27 +113,30 @@ public class ChatSearchBar extends EditBox {
 		return isActive() && mouseX >= left && mouseX < fieldRight() + countWidth(Modules.CHAT_SEARCH.countText()) && mouseY >= top && mouseY < top + HEIGHT;
 	}
 
-	/** 손잡이를 누르면 끌기를 시작하고, 그 밖을 누르면 누른 자리로 커서를 옮긴다. */
+	/** 손잡이를 누르면 끌기를 시작하고, 그 밖을 누르면 누른 자리로 커서를 옮긴다 (글자 칸 오른쪽을 누르면 26.3 EditBox 가 글자 칸 끝으로 잡는다). */
 	@Override
-	public void onClick(double mouseX, double mouseY) {
-		grab = mouseX < left + HANDLE_WIDTH ? new double[] {mouseX - left, mouseY - top} : null;
+	public void onClick(MouseButtonEvent event, boolean doubleClick) {
+		grab = event.x() < left + HANDLE_WIDTH ? new double[] {event.x() - left, event.y() - top} : null;
 
 		if (grab == null) {
-			super.onClick(Math.min(mouseX, getRight() - 1), mouseY);
+			super.onClick(event, doubleClick);
 		}
 	}
 
+	/** 손잡이를 끄는 중이면 검색칸을 옮기고, 아니면 바닐라처럼 글자를 고른다. */
 	@Override
-	protected void onDrag(double mouseX, double mouseY, double dragX, double dragY) {
+	protected void onDrag(MouseButtonEvent event, double dx, double dy) {
 		if (grab != null) {
-			Modules.CHAT_SEARCH.setPosition(mouseX - grab[0], mouseY - grab[1], screenWidth, screenHeight);
+			Modules.CHAT_SEARCH.setPosition(event.x() - grab[0], event.y() - grab[1], screenWidth, screenHeight);
 			place();
+		} else {
+			super.onDrag(event, dx, dy);
 		}
 	}
 
 	/** 손잡이를 놓으면 옮긴 자리를 저장한다. */
 	@Override
-	public void onRelease(double mouseX, double mouseY) {
+	public void onRelease(MouseButtonEvent event) {
 		if (grab != null) {
 			grab = null;
 			ConfigManager.save();
@@ -146,27 +150,24 @@ public class ChatSearchBar extends EditBox {
 	}
 
 	@Override
-	public void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		if (!isVisible()) {
 			return;
 		}
 
 		int background = minecraft.options.getBackgroundColor(Integer.MIN_VALUE);
 		Component count = Modules.CHAT_SEARCH.countText();
-		// 채팅 글자(z 50)보다 앞에, 명령어 자동 완성(z 200)보다는 뒤에 그린다.
-		graphics.pose().pushPose();
-		graphics.pose().translate(0.0F, 0.0F, 100.0F);
+		// 채팅 화면은 채팅 글자, 위젯(이 검색칸), 명령어 자동 완성 순서로 그리고, 겹치는 것은 나중에 그린 것이 위에 온다.
+		// 그래서 채팅 글자보다 앞에, 명령어 자동 완성보다는 뒤에 보인다.
 		graphics.fill(left, top, fieldRight(), top + HEIGHT, background);
 		// 손잡이: 끄는 중이거나 마우스를 올리면 밝게.
 		boolean hovered = mouseX >= left && mouseX < left + HANDLE_WIDTH && mouseY >= top && mouseY < top + HEIGHT;
 		drawGrip(graphics, left, top, grab != null || hovered ? 0xFFFFFFFF : GRIP_COLOR);
-		super.renderWidget(graphics, mouseX, mouseY, partialTick);
+		super.extractWidgetRenderState(graphics, mouseX, mouseY, partialTick);
 
 		if (count != null) {
 			graphics.fill(fieldRight(), top, fieldRight() + countWidth(count), top + HEIGHT, background);
-			graphics.drawString(minecraft.font, count, fieldRight() + 2, top + 2, 0xFFAAAAAA);
+			graphics.text(minecraft.font, count, fieldRight() + 2, top + 2, 0xFFAAAAAA);
 		}
-
-		graphics.pose().popPose();
 	}
 }

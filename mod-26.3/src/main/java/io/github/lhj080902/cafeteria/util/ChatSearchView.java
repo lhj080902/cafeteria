@@ -10,4 +10,7 @@ public interface ChatSearchView {
 
 	/** 검색을 끝낸다. 남겨 둔 표시 줄을 되돌리고 검색하는 동안 온 메시지만 더한다. */
 	void cafeteria$endSearch();
+
+	/** 채팅창이 쓰는 글자 배율 (채팅 배율을 곱한 값). 검색칸의 기본 자리를 구할 때 쓴다 (26.3 의 ChatComponent.getScale 은 private). */
+	double cafeteria$scale();
 }
