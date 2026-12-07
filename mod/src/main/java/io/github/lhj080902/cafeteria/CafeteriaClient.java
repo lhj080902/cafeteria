@@ -54,6 +54,8 @@ public class CafeteriaClient implements ClientModInitializer {
 	public static KeyMapping hitboxKey;
 	/** 채팅 검색 키 (기본 Y). 게임 중에 누르면 채팅을 열고 검색칸에 바로 입력한다. */
 	public static KeyMapping chatSearchKey;
+	/** 핫바 빠른 변경 키 (기본 왼쪽 Alt, 프리룩과 같음). 누른 채 휠을 돌리면 핫바가 다른 줄로 옮겨 간다. 둘 다 키를 직접 읽어서 겹쳐도 동작한다. */
+	public static KeyMapping hotbarCycleKey;
 
 	@Override
 	public void onInitializeClient() {
@@ -66,6 +68,7 @@ public class CafeteriaClient implements ClientModInitializer {
 		fullbrightKey = register("key.cafeteria.fullbright", GLFW.GLFW_KEY_G);
 		hitboxKey = register("key.cafeteria.hitbox", GLFW.GLFW_KEY_UNKNOWN);
 		chatSearchKey = register("key.cafeteria.chat_search", GLFW.GLFW_KEY_Y);
+		hotbarCycleKey = register("key.cafeteria.hotbar_cycle", GLFW.GLFW_KEY_LEFT_ALT);
 		// 한 번 눌러서 동작하는 키는 다른 키 설정과 겹쳐도 동작하도록 직접 센다.
 		KeyState.track(menuKey);
 		KeyState.track(macroKey);

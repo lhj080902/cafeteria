@@ -23,6 +23,7 @@ import io.github.lhj080902.cafeteria.hud.InventoryHud;
 import io.github.lhj080902.cafeteria.module.ContainerPreviewModule;
 import io.github.lhj080902.cafeteria.module.FastPackModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
+import io.github.lhj080902.cafeteria.module.HotbarCycleModule;
 import io.github.lhj080902.cafeteria.module.MentionModule;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.module.ModuleAction;
@@ -42,6 +43,10 @@ import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
 import io.github.lhj080902.cafeteria.module.setting.Setting;
 import io.github.lhj080902.cafeteria.render.HealthBarRenderer;
 import io.github.lhj080902.cafeteria.util.ScreenshotClipboard;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -74,6 +79,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MessageSignature;
+import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ParticleStatus;
@@ -97,6 +103,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.ChatVisiblity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.inventory.tooltip.BundleTooltip;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
@@ -104,9 +111,12 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.component.SeededContainerLoot;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.phys.Vec3;
@@ -235,6 +245,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testChatAnimation(context);
 			testBackgroundSaver(context);
 			testMacro(context, input);
+			testHotbarCycle(context, input, server);
+			testHotbarCycleFastScroll(context, input, server);
+			testHotbarCycleCancelled(context, input, server);
+			testHotbarCycleVanillaWhenOff(context, input, server);
 			testRain(context);
 			testClock(context);
 			testKeepSprint(context);
@@ -1938,6 +1952,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		keyed.put(Modules.FULLBRIGHT, CafeteriaClient.fullbrightKey);
 		keyed.put(Modules.HITBOX, CafeteriaClient.hitboxKey);
 		keyed.put(Modules.MACRO, CafeteriaClient.macroKey);
+		keyed.put(Modules.HOTBAR_CYCLE, CafeteriaClient.hotbarCycleKey);
 
 		for (Map.Entry<Module, KeyMapping> entry : keyed.entrySet()) {
 			context.setScreen(() -> new ModuleSettingsScreen(null, entry.getKey()));
@@ -2202,6 +2217,400 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.MACRO.macros().clear();
 			minecraft.gui.getChat().clearMessages(false);
 		});
+	}
+
+	/**
+	 * 핫바 빠른 변경: 키(기본 왼쪽 Alt)를 누른 채 휠 한 칸마다 핫바가 위·아래 줄로 옮겨 간다 (그 줄과 핫바의 물건만 서로 바뀐다).
+	 * 서바이벌에서 실제 입력(키 누름·휠)으로 돌리고, 클라이언트와 서버의 인벤토리, 선택 칸, 서버로 보낸 클릭을 본다 (cycleHotbar).
+	 */
+	private static void testHotbarCycle(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		check(!new HotbarCycleModule().isEnabled(), "핫바 빠른 변경은 기본으로 꺼져 있어야 합니다");
+		check(CafeteriaClient.hotbarCycleKey.getDefaultKey().equals(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_LEFT_ALT)),
+			"핫바 빠른 변경 키의 기본은 왼쪽 Alt 여야 합니다: " + CafeteriaClient.hotbarCycleKey.getDefaultKey().getName());
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			// 위 1칸: 핫바가 줄 2 로 간다. 핫바 = 포션, 줄 2 = 칼, 줄 0·1 그대로 (줄 2 를 핫바와 바꾼다).
+			cycleHotbar(context, input, server, clicks, 1, 2, new int[] {0, 1, 3, 2}, 2);
+			context.takeScreenshot("hotbar-cycle-row-2");
+			// 위 2칸 더 (한 틱에): 줄 0. 핫바 = 돌, 줄 0 = 칼, 줄 1·2 는 처음 그대로 (줄 2 를 되돌리고 줄 0 을 바꾼다).
+			cycleHotbar(context, input, server, clicks, 2, 0, new int[] {3, 1, 2, 0}, 2, 0);
+			// 위 1칸: 맨 위에서 넘어가 제자리(3). 처음 배치와 같다.
+			cycleHotbar(context, input, server, clicks, 1, 3, new int[] {0, 1, 2, 3}, 0);
+			// 아래 1칸: 제자리에서 아래로 넘어가 줄 0.
+			cycleHotbar(context, input, server, clicks, -1, 0, new int[] {3, 1, 2, 0}, 0);
+			// 위 1칸: 다시 제자리.
+			cycleHotbar(context, input, server, clicks, 1, 3, new int[] {0, 1, 2, 3}, 0);
+		}
+
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 한 틱에 휠을 위로 5칸: 그 틱 끝의 클릭은 한 묶음(지금 줄 3 → 가고 싶은 줄 2, 9번)뿐이고 다음 틱으로 이어지지 않는다.
+	 * 마지막 줄은 5칸 넘어간 2 (3→2→1→0→3→2)라서 배치는 위 1칸과 같고, 물건 개수 합은 그대로다.
+	 */
+	private static void testHotbarCycleFastScroll(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			cycleHotbar(context, input, server, clicks, 5, 2, new int[] {0, 1, 3, 2}, 2);
+			context.waitTicks(5);
+			List<String> later = clicks.take();
+			int row = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.row());
+			check(later.isEmpty() && row == 2, "빨리 돌린 휠의 클릭이 다음 틱에도 이어졌습니다: 줄 " + row + ", 클릭 " + later);
+			// 처음 배치의 물건 개수: 돌 1~9개(45) + 화살 1~9개(45) + 포션 9 + 칼 9 = 108.
+			int clientCount = context.computeOnClient(minecraft -> itemCount(minecraft.player.getInventory()));
+			int serverCount = server.computeOnServer(minecraftServer -> itemCount(minecraftServer.getPlayerList().getPlayers().get(0).getInventory()));
+			check(clientCount == 108 && serverCount == 108, "휠을 빨리 돌렸더니 물건 개수가 달라졌습니다: 클라이언트 " + clientCount + ", 서버 " + serverCount + " (기대 108)");
+			// 아래 1칸: 제자리로 (줄 2 를 되돌린다).
+			cycleHotbar(context, input, server, clicks, -1, 3, new int[] {0, 1, 2, 3}, 2);
+		}
+
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 휠을 돌린 같은 틱에 인벤토리 화면이 열리면 그 틱 끝에 클릭하지 않고, 가고 싶은 줄을 지금 줄로 되돌린다.
+	 * 인벤토리는 실제 인벤토리 키로 연다 (그 틱의 키 처리가 화면을 연 다음에 모듈의 틱이 돈다). 화면을 닫은 뒤에도 되살아나지 않는다.
+	 */
+	private static void testHotbarCycleCancelled(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+		int slot = selectedSlot(context);
+		long switched = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.switchedAtMillis());
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			input.scroll(1.0);
+			int[] picked = cycleRows(context);
+			check(picked[0] == 3 && picked[1] == 2, "키를 누른 채 휠을 돌렸는데 가고 싶은 줄만 2 로 바뀌지 않았습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(picked));
+			// 같은 틱에 인벤토리 키를 누른다 (pressKey 가 그 틱을 보낸다).
+			input.pressKey(options -> options.keyInventory);
+			check(context.computeOnClient(minecraft -> minecraft.screen instanceof InventoryScreen), "인벤토리 키를 눌렀는데 그 틱에 인벤토리가 열리지 않았습니다");
+			int[] cancelled = cycleRows(context);
+			check(cancelled[0] == 3 && cancelled[1] == 3, "휠을 돌린 틱에 인벤토리를 열었는데 가고 싶은 줄이 지금 줄로 돌아오지 않았습니다: " + Arrays.toString(cancelled));
+			int[] shown = clientLayout(context);
+			check(Arrays.equals(shown, new int[] {0, 1, 2, 3}), "휠을 돌린 틱에 인벤토리를 열었는데 핫바가 바뀌었습니다: " + Arrays.toString(shown));
+
+			// 인벤토리를 닫고 키를 누른 채로 있어도 되돌린 줄로 다시 가지 않는다.
+			context.setScreen(() -> null);
+			context.waitTicks(5);
+			checkHotbarCycleUnchanged(context, server, clicks, "휠을 돌린 틱에 인벤토리를 열었다가 닫았는데");
+			check(selectedSlot(context) == slot, "휠을 돌린 틱에 인벤토리를 열었는데 핫바 선택 칸이 바뀌었습니다: " + slot + " → " + selectedSlot(context));
+			check(context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.switchedAtMillis()) == switched, "줄을 바꾸지 않았는데 바뀐 시각이 달라졌습니다");
+		}
+
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 바닐라 그대로일 때: 모듈이 꺼져 있으면 키를 누른 채 휠을 돌려도 바닐라처럼 선택 칸이 움직이고 배치는 그대로다.
+	 * 모듈이 켜져 있어도 화면이 열려 있으면 휠은 그 화면이 받고, 관전 모드면 바닐라처럼 비행 속도가 바뀐다 (둘 다 배치는 그대로).
+	 */
+	private static void testHotbarCycleVanillaWhenOff(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		int slot = selectedSlot(context);
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			// 1) 모듈 꺼짐: 휠 위 1칸은 바닐라처럼 선택 칸을 하나 앞(왼쪽, 0 에서는 8)으로 옮긴다.
+			input.scroll(1.0);
+			context.waitTicks(2);
+			check(selectedSlot(context) == (slot + 8) % 9, "모듈이 꺼져 있는데 키를 누른 채 돌린 휠이 선택 칸을 바닐라처럼 옮기지 않았습니다: " + slot + " → " + selectedSlot(context));
+			checkHotbarCycleUnchanged(context, server, clicks, "모듈이 꺼져 있는데");
+			input.scroll(-1.0);
+			context.waitTicks(2);
+			check(selectedSlot(context) == slot, "모듈이 꺼져 있을 때 휠을 아래로 돌렸는데 선택 칸이 돌아오지 않았습니다: " + selectedSlot(context));
+
+			// 2) 모듈 켜짐 + 화면 열림: 휠은 화면이 받고, 선택 칸과 배치는 그대로다.
+			context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+			AtomicInteger screenScrolls = new AtomicInteger();
+			context.setScreen(() -> new InventoryScreen(Minecraft.getInstance().player) {
+				@Override
+				public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+					screenScrolls.incrementAndGet();
+					return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+				}
+			});
+			input.scroll(1.0);
+			context.waitTicks(2);
+			check(screenScrolls.get() == 1, "화면이 열려 있는데 휠이 화면에 가지 않았습니다: " + screenScrolls.get() + "번");
+			check(selectedSlot(context) == slot, "화면이 열려 있는데 휠이 선택 칸을 옮겼습니다: " + slot + " → " + selectedSlot(context));
+			checkHotbarCycleUnchanged(context, server, clicks, "화면이 열려 있는데");
+			context.setScreen(() -> null);
+
+			// 3) 모듈 켜짐 + 관전 모드: 휠은 바닐라처럼 비행 속도를 바꾸고, 배치는 그대로다.
+			server.runCommand("gamemode spectator @a");
+			context.waitFor(minecraft -> minecraft.player.isSpectator());
+			float speed = context.computeOnClient(minecraft -> minecraft.player.getAbilities().getFlyingSpeed());
+			input.scroll(1.0);
+			context.waitTicks(2);
+			float faster = context.computeOnClient(minecraft -> minecraft.player.getAbilities().getFlyingSpeed());
+			check(faster > speed, "관전 모드에서 휠이 바닐라처럼 비행 속도를 바꾸지 않았습니다: " + speed + " → " + faster);
+			checkHotbarCycleUnchanged(context, server, clicks, "관전 모드인데");
+			context.runOnClient(minecraft -> minecraft.player.getAbilities().setFlyingSpeed(speed));
+			server.runCommand("gamemode survival @a");
+			context.waitFor(minecraft -> !minecraft.player.isSpectator());
+		}
+
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/** 핫바 빠른 변경 검사 전의 게임 모드와 시점. 검사가 끝나면 되돌리고 확인한다. */
+	private record HotbarCycleStart(GameType mode, CameraType camera) {
+	}
+
+	/**
+	 * 핫바 빠른 변경 검사 준비: 화면을 닫고, 서바이벌로 바꾸고 (실제 PvP 상황), 인벤토리 네 줄에 처음 배치(cycleItem)를 넣는다. 모듈은 꺼진 채로 둔다.
+	 * 앞 검사가 모듈을 켜 두었거나 핫바를 다른 줄에 둔 채로 끝났으면 여기서 걸린다.
+	 */
+	private static HotbarCycleStart startHotbarCycle(ClientGameTestContext context, TestServerContext server) {
+		context.setScreen(() -> null);
+		int[] rows = cycleRows(context);
+		check(!Modules.HOTBAR_CYCLE.isEnabled() && rows[0] == HotbarCycleModule.HOTBAR_ROW && rows[1] == HotbarCycleModule.HOTBAR_ROW,
+			"앞 검사가 핫바 빠른 변경을 켜 두었거나 핫바를 다른 줄에 둔 채로 끝났습니다: " + Arrays.toString(rows));
+		HotbarCycleStart start = context.computeOnClient(minecraft -> new HotbarCycleStart(minecraft.gameMode.getPlayerMode(), minecraft.options.getCameraType()));
+
+		if (start.mode() != GameType.SURVIVAL) {
+			server.runCommand("gamemode survival @a");
+			context.waitFor(minecraft -> minecraft.gameMode.getPlayerMode() == GameType.SURVIVAL);
+		}
+
+		server.runOnServer(minecraftServer -> {
+			Inventory inventory = minecraftServer.getPlayerList().getPlayers().get(0).getInventory();
+			inventory.clearContent();
+
+			for (int row = 0; row < 4; row++) {
+				for (int column = 0; column < 9; column++) {
+					inventory.setItem(cycleSlot(row, column), cycleItem(row, column));
+				}
+			}
+		});
+		context.waitFor(minecraft -> Arrays.equals(rowLayout(minecraft.player.getInventory()), new int[] {0, 1, 2, 3}));
+		return start;
+	}
+
+	/**
+	 * 핫바 빠른 변경 검사 정리: 키를 떼고, 모듈을 끄고, 인벤토리를 비우고, 게임 모드를 되돌린다.
+	 * 프리룩 키도 같은 왼쪽 Alt 라서 함께 눌려 있었다. 키를 떼면 프리룩이 끝나고 시점이 검사 전으로 돌아와야 한다.
+	 */
+	private static void finishHotbarCycle(ClientGameTestContext context, TestInput input, TestServerContext server, HotbarCycleStart start) {
+		input.releaseKey(CafeteriaClient.hotbarCycleKey);
+		context.setScreen(() -> null);
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(false));
+		server.runCommand("clear @a");
+
+		if (start.mode() != GameType.SURVIVAL) {
+			server.runCommand("gamemode " + start.mode().getName() + " @a");
+		}
+
+		context.waitFor(minecraft -> minecraft.player.getInventory().isEmpty() && minecraft.gameMode.getPlayerMode() == start.mode());
+		context.waitTicks(3);
+		check(context.computeOnClient(minecraft -> !Modules.FREELOOK.isActive() && minecraft.options.getCameraType() == start.camera()),
+			"핫바 빠른 변경 키(왼쪽 Alt)를 뗐는데 프리룩이 끝나지 않았거나 시점이 돌아오지 않았습니다: " + cameraType(context));
+		int[] rows = cycleRows(context);
+		check(rows[0] == HotbarCycleModule.HOTBAR_ROW && rows[1] == HotbarCycleModule.HOTBAR_ROW, "검사를 마쳤는데 핫바가 제자리(3)가 아닙니다: " + Arrays.toString(rows));
+	}
+
+	/**
+	 * 키를 누른 채 휠을 notches 칸(위 +, 아래 -) 한 틱 안에 돌리고 그 틱을 보낸다. 그 틱이 끝나면 핫바가 줄 row 에 가 있고 (가고 싶은 줄도 row),
+	 * 네 줄이 layout (줄마다 처음 배치의 몇 번 줄 물건인지)이고, 선택 칸은 그대로여야 한다. 애니메이션이 쓰는 값도 본다:
+	 * 바뀌기 직전의 핫바, 바뀐 시각(이번 틱), 방향(휠 위 -1, 아래 +1).
+	 * 서버로 보낸 클릭은 그 틱의 한 묶음뿐이고 swappedRows 의 줄을 차례로 핫바와 바꾼 것이어야 하며, 서버의 인벤토리도 layout 이 되어야 한다.
+	 */
+	private static void cycleHotbar(ClientGameTestContext context, TestInput input, TestServerContext server, ClickRecorder clicks, int notches, int row, int[] layout, int... swappedRows) {
+		String move = "휠 " + (notches > 0 ? "위 " : "아래 ") + Math.abs(notches) + "칸";
+		int slot = selectedSlot(context);
+		List<ItemStack> hotbar = context.computeOnClient(minecraft -> {
+			List<ItemStack> stacks = new ArrayList<>();
+
+			for (int column = 0; column < 9; column++) {
+				stacks.add(minecraft.player.getInventory().getItem(column).copy());
+			}
+
+			return stacks;
+		});
+		long before = context.computeOnClient(minecraft -> Util.getMillis());
+
+		for (int i = 0; i < Math.abs(notches); i++) {
+			input.scroll(Math.signum(notches));
+		}
+
+		context.waitTick();
+		int[] rows = cycleRows(context);
+		check(rows[0] == row && rows[1] == row, move + " 뒤 그 틱에 핫바가 줄 " + row + " 로 가지 않았습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+		int[] shown = clientLayout(context);
+		check(Arrays.equals(shown, layout), move + " 뒤 인벤토리 배치가 다릅니다: " + Arrays.toString(shown) + " (기대 " + Arrays.toString(layout) + ")");
+		check(selectedSlot(context) == slot, move + " 에 핫바 선택 칸이 움직였습니다: " + slot + " → " + selectedSlot(context));
+		boolean[] animation = context.computeOnClient(minecraft -> {
+			boolean previous = true;
+
+			for (int column = 0; column < 9; column++) {
+				previous &= ItemStack.matches(Modules.HOTBAR_CYCLE.previousStack(column), hotbar.get(column));
+			}
+
+			long switched = Modules.HOTBAR_CYCLE.switchedAtMillis();
+			return new boolean[] {previous, switched >= before && switched <= Util.getMillis(), Modules.HOTBAR_CYCLE.switchDirection() == (notches > 0 ? -1 : 1)};
+		});
+		check(animation[0] && animation[1] && animation[2], move + " 뒤 애니메이션이 쓰는 값이 다릅니다 (바뀌기 전 핫바, 바뀐 시각, 방향): " + Arrays.toString(animation));
+
+		// 클릭이 서버에 닿아 처리되는 데 몇 틱 걸린다. 그 뒤로 더 보낸 클릭이 없는지도 보려고 조금 더 기다린다.
+		for (int tick = 0; tick < 40 && !Arrays.equals(serverLayout(server), layout); tick++) {
+			context.waitTick();
+		}
+
+		int[] serverShown = serverLayout(server);
+		check(Arrays.equals(serverShown, layout), move + " 뒤 서버의 인벤토리 배치가 다릅니다: " + Arrays.toString(serverShown) + " (기대 " + Arrays.toString(layout) + ")");
+		context.waitTicks(3);
+		List<String> sent = clicks.take();
+		List<String> expected = swapClicks(swappedRows);
+		check(sent.equals(expected), move + " 에 서버로 보낸 클릭이 다릅니다 (" + sent.size() + "번, 기대 " + expected.size() + "번): " + sent);
+		int[] settled = clientLayout(context);
+		check(Arrays.equals(settled, layout), move + " 뒤 서버와 주고받고 나니 인벤토리 배치가 바뀌었습니다: " + Arrays.toString(settled));
+	}
+
+	/** 핫바 빠른 변경이 아무것도 하지 않았다: 제자리(3)이고 가고 싶은 줄도 3, 클라이언트·서버의 배치가 처음 그대로, 서버로 보낸 클릭이 없다. */
+	private static void checkHotbarCycleUnchanged(ClientGameTestContext context, TestServerContext server, ClickRecorder clicks, String when) {
+		int[] rows = cycleRows(context);
+		int[] client = clientLayout(context);
+		int[] serverShown = serverLayout(server);
+		List<String> sent = clicks.take();
+		check(rows[0] == 3 && rows[1] == 3 && Arrays.equals(client, new int[] {0, 1, 2, 3}) && Arrays.equals(serverShown, new int[] {0, 1, 2, 3}) && sent.isEmpty(),
+			when + " 핫바 빠른 변경이 동작했습니다: 줄(지금, 가고 싶은) " + Arrays.toString(rows) + ", 클라이언트 " + Arrays.toString(client) + ", 서버 " + Arrays.toString(serverShown) + ", 클릭 " + sent);
+	}
+
+	/** 핫바 빠른 변경의 지금 줄과 가고 싶은 줄. */
+	private static int[] cycleRows(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> new int[] {Modules.HOTBAR_CYCLE.row(), Modules.HOTBAR_CYCLE.targetRow()});
+	}
+
+	private static int[] clientLayout(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> rowLayout(minecraft.player.getInventory()));
+	}
+
+	private static int[] serverLayout(TestServerContext server) {
+		return server.computeOnServer(minecraftServer -> rowLayout(minecraftServer.getPlayerList().getPlayers().get(0).getInventory()));
+	}
+
+	/** 인벤토리 네 줄(0~2 위에서부터, 3 핫바)이 각각 처음 배치(cycleItem)의 몇 번 줄 물건을 같은 열에 그대로 담고 있는지. 어느 줄과도 다르면 -1. */
+	private static int[] rowLayout(Inventory inventory) {
+		int[] layout = new int[4];
+
+		for (int row = 0; row < 4; row++) {
+			layout[row] = -1;
+
+			for (int original = 0; original < 4 && layout[row] < 0; original++) {
+				boolean same = true;
+
+				for (int column = 0; column < 9; column++) {
+					same &= ItemStack.matches(inventory.getItem(cycleSlot(row, column)), cycleItem(original, column));
+				}
+
+				if (same) {
+					layout[row] = original;
+				}
+			}
+		}
+
+		return layout;
+	}
+
+	/** 줄 row(0~2 인벤토리 위에서부터, 3 핫바)·열 column 의 인벤토리 칸 번호 (Inventory 기준: 핫바 0~8, 인벤토리 9~35). */
+	private static int cycleSlot(int row, int column) {
+		return row == 3 ? column : 9 + 9 * row + column;
+	}
+
+	/**
+	 * 핫바 빠른 변경 검사의 처음 배치에서 줄 row·열 column 에 넣는 물건. 줄마다 종류가 다르고, 같은 줄 안에서도 열마다 달라서
+	 * (돌·화살은 개수, 포션은 종류, 칼은 닳은 정도) 어느 칸으로 갔는지 알아볼 수 있다.
+	 */
+	private static ItemStack cycleItem(int row, int column) {
+		return switch (row) {
+			case 0 -> new ItemStack(Items.STONE, column + 1);
+			case 1 -> new ItemStack(Items.ARROW, column + 1);
+			case 2 -> PotionContents.createItemStack(Items.SPLASH_POTION, List.of(Potions.HEALING, Potions.SWIFTNESS, Potions.STRENGTH, Potions.REGENERATION,
+				Potions.FIRE_RESISTANCE, Potions.NIGHT_VISION, Potions.WATER_BREATHING, Potions.LEAPING, Potions.POISON).get(column));
+			default -> {
+				ItemStack sword = new ItemStack(Items.DIAMOND_SWORD);
+				sword.setDamageValue(column * 10);
+				yield sword;
+			}
+		};
+	}
+
+	private static int itemCount(Inventory inventory) {
+		int count = 0;
+
+		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+			count += inventory.getItem(slot).getCount();
+		}
+
+		return count;
+	}
+
+	/**
+	 * 줄들을 차례로 핫바와 바꾸는 클릭 (ClickRecorder 의 "메뉴:칸:버튼:종류"). 플레이어 인벤토리 메뉴(0)에서 줄 k 의 칸 9 + 9k + 열 을
+	 * 같은 열의 핫바 칸(버튼 = 열)과 SWAP 한다.
+	 */
+	private static List<String> swapClicks(int... rows) {
+		List<String> clicks = new ArrayList<>();
+
+		for (int row : rows) {
+			for (int column = 0; column < 9; column++) {
+				clicks.add("0:" + (9 + 9 * row + column) + ":" + column + ":SWAP");
+			}
+		}
+
+		return clicks;
+	}
+
+	/**
+	 * 클라이언트가 서버로 보내는 인벤토리 클릭(ServerboundContainerClickPacket)을 "메뉴:칸:버튼:종류" 로 받아 적는다.
+	 * 접속의 Netty 파이프라인 맨 끝에 끼워서 보내는 패킷을 다른 처리보다 먼저 본다. 접속(Connection)의 채널 필드는 배포 환경에서 이름이 바뀌므로 형식으로 찾는다.
+	 * 패킷은 네트워크 스레드에서 지나가므로 목록은 잠가서 쓴다. 다 쓰면 close 로 뺀다.
+	 */
+	private static final class ClickRecorder extends ChannelOutboundHandlerAdapter implements AutoCloseable {
+		private final List<String> clicks = new ArrayList<>();
+		private final Channel channel;
+
+		ClickRecorder(ClientGameTestContext context) {
+			channel = context.computeOnClient(minecraft -> (Channel) fieldOfType(minecraft.getConnection().getConnection(), Channel.class));
+			channel.pipeline().addLast("cafeteria_gametest_clicks", this);
+		}
+
+		@Override
+		public void write(ChannelHandlerContext handler, Object message, ChannelPromise promise) throws Exception {
+			if (message instanceof ServerboundContainerClickPacket click) {
+				synchronized (clicks) {
+					clicks.add(click.getContainerId() + ":" + click.getSlotNum() + ":" + click.getButtonNum() + ":" + click.getClickType());
+				}
+			}
+
+			super.write(handler, message, promise);
+		}
+
+		/** 지금까지 받아 적은 클릭을 돌려주고 비운다. */
+		List<String> take() {
+			synchronized (clicks) {
+				List<String> taken = List.copyOf(clicks);
+				clicks.clear();
+				return taken;
+			}
+		}
+
+		@Override
+		public void close() {
+			channel.pipeline().remove(this);
+		}
 	}
 
 	/** 시계: 기본은 꺼져 있고, 형식 글자대로 보이며, 틀린 형식은 "형식 오류"로 알려 준다. */

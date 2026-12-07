@@ -1,0 +1,173 @@
+package io.github.lhj080902.cafeteria.module;
+
+import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.KeyState;
+import net.minecraft.Util;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.Arrays;
+
+/**
+ * 핫바 빠른 변경. 키(기본 왼쪽 Alt)를 누른 채 휠을 돌리면 인벤토리는 그대로 두고 핫바가 위·아래 줄로 옮겨 간다.
+ * 줄 번호는 위에서부터 0·1·2 (인벤토리 칸 9–17, 18–26, 27–35)이고 3 이 핫바 자리(36–44)다. 핫바가 줄 r 로 가면 핫바와 줄 r 의 물건만
+ * 서로 바뀌고 다른 줄은 그대로다. 3 으로 돌아오면 처음 배치가 된다. 물건을 따라다니지 않고 자리로만 센다 (접속·리스폰·월드가 바뀌면 그때 놓인 상태가 3).
+ * 휠(MouseHandlerMixin)은 가고 싶은 줄만 옮기고, 실제 자리 바꾸기는 틱 끝(tick)에서 한 틱에 한 번, 지금 줄에서 가고 싶은 줄로 곧장 한다.
+ * 그래서 휠을 빨리 여러 칸 돌려도 클릭이 쌓이지 않는다. 자리 바꾸기는 인벤토리 화면에서 칸에 커서를 두고 숫자 키를 누른 것과 같은 SWAP 클릭으로 서버에 보낸다.
+ */
+public class HotbarCycleModule extends Module {
+	/** 핫바 자리의 줄 번호. */
+	public static final int HOTBAR_ROW = 3;
+	private static final int ROWS = 4;
+
+	private int row = HOTBAR_ROW;
+	private int targetRow = HOTBAR_ROW;
+	/** 아직 한 칸이 되지 않은 휠 값 (터치패드). */
+	private double scroll;
+	/** 지난번 자리 바꾸기 뒤로 휠을 돌린 칸 수의 합 (위 +). 다음 자리 바꾸기의 방향이 된다. */
+	private int steps;
+	/** 지난 틱의 플레이어와 월드. 새로 만들어졌으면(접속·리스폰·차원 이동) 줄을 3 으로 되돌린다. */
+	private LocalPlayer lastPlayer;
+	private ClientLevel lastLevel;
+	private final ItemStack[] previous = new ItemStack[Inventory.getSelectionSize()];
+	private long switchedAtMillis = Long.MIN_VALUE;
+	private int switchDirection;
+
+	public HotbarCycleModule() {
+		super("hotbar_cycle", false);
+		Arrays.fill(previous, ItemStack.EMPTY);
+	}
+
+	/** 모드 설정 화면의 키 버튼이 바꾸는 키. */
+	@Override
+	public KeyMapping keyMapping() {
+		return CafeteriaClient.hotbarCycleKey;
+	}
+
+	/** 핫바가 지금 실제로 가 있는 줄 (0~2 인벤토리 위에서부터, 3 제자리). */
+	public int row() {
+		return row;
+	}
+
+	/** 휠로 고른 줄. 다음 틱 끝에 그 줄로 바꾸고, 그때 바꿀 수 없으면 지금 줄로 돌아간다. */
+	public int targetRow() {
+		return targetRow;
+	}
+
+	/** 마지막으로 줄을 바꾸기 직전 핫바 column 번 칸의 물건 (복사본이지만 고치지 말 것). 바꾼 적이 없으면 빈 물건. */
+	public ItemStack previousStack(int column) {
+		return previous[column];
+	}
+
+	/** 마지막으로 줄을 바꾼 시각 (Util.getMillis). 바꾼 적이 없거나 그 뒤 접속·리스폰·월드가 바뀌었으면 Long.MIN_VALUE. */
+	public long switchedAtMillis() {
+		return switchedAtMillis;
+	}
+
+	/** 마지막으로 줄을 바꾼 방향: -1 위, +1 아래. 휠을 돌린 방향이라서 0 → 3 처럼 끝에서 넘어가도 위로 돌렸으면 -1 이다. 바꾼 적이 없으면 0. */
+	public int switchDirection() {
+		return switchDirection;
+	}
+
+	/**
+	 * 휠 입력 (MouseHandlerMixin, 클라이언트 스레드). 줄을 바꿀 수 있을 때(canSwitch)만 휠을 가져가서 가고 싶은 줄을 옮기고 true 를 돌려준다.
+	 * 그때 바닐라의 핫바 선택 칸은 움직이지 않는다. 가져가지 않으면 false 이고 휠은 바닐라대로 간다.
+	 */
+	public boolean onScroll(double vertical) {
+		Minecraft minecraft = Minecraft.getInstance();
+
+		if (!canSwitch(minecraft)) {
+			return false;
+		}
+
+		// 바닐라(MouseHandler#onScroll, ScrollWheelHandler)와 같이 센다: "끊어서 굴리기"면 방향만 보고, 휠 감도를 곱한다.
+		// 터치패드의 잘게 나뉜 값은 모았다가 한 칸(1)이 될 때마다 세고, 방향이 바뀌면 모은 값을 버린다.
+		double amount = (minecraft.options.discreteMouseScroll().get() ? Math.signum(vertical) : vertical) * minecraft.options.mouseWheelSensitivity().get();
+
+		if (scroll != 0.0 && Math.signum(amount) != Math.signum(scroll)) {
+			scroll = 0.0;
+		}
+
+		scroll += amount;
+		int notches = (int) scroll;
+		scroll -= notches;
+		// 휠 위(+) = 위 줄 (3→2→1→0→3), 아래(-) = 아래 줄 (0→1→2→3→0).
+		targetRow = Math.floorMod(targetRow - notches, ROWS);
+		steps += notches;
+		return true;
+	}
+
+	@Override
+	public void tick(Minecraft minecraft) {
+		LocalPlayer player = minecraft.player;
+
+		// 접속·리스폰·차원 이동이면 플레이어나 월드가 새로 만들어진다. 그때와 죽었을 때는 지금 놓인 상태를 그대로 3번 줄로 본다.
+		if (player == null || player != lastPlayer || minecraft.level != lastLevel || !player.isAlive()) {
+			lastPlayer = player;
+			lastLevel = minecraft.level;
+			row = HOTBAR_ROW;
+			targetRow = HOTBAR_ROW;
+			steps = 0;
+			switchedAtMillis = Long.MIN_VALUE;
+		}
+
+		// 키를 떼거나 모듈을 끄면 모으던 휠 값을 버린다.
+		if (!isEnabled() || !KeyState.isHeld(CafeteriaClient.hotbarCycleKey)) {
+			scroll = 0.0;
+		}
+
+		if (targetRow == row) {
+			steps = 0;
+			return;
+		}
+
+		// 휠을 돌린 뒤 이 틱 안에 화면이 열렸거나(인벤토리 등) 키를 뗐거나 해서 지금은 바꿀 수 없으면, 클릭하지 않고 가고 싶은 줄을 되돌린다.
+		if (!canSwitch(minecraft)) {
+			targetRow = row;
+			steps = 0;
+			return;
+		}
+
+		Inventory inventory = player.getInventory();
+
+		for (int column = 0; column < previous.length; column++) {
+			previous[column] = inventory.getItem(column).copy();
+		}
+
+		// 지금 줄을 핫바와 바꿔 제자리로 되돌린 다음, 가고 싶은 줄을 핫바와 바꾼다 (한 번에 클릭 9~18번).
+		if (row != HOTBAR_ROW) {
+			swapWithHotbar(minecraft, player, row);
+		}
+
+		if (targetRow != HOTBAR_ROW) {
+			swapWithHotbar(minecraft, player, targetRow);
+		}
+
+		switchDirection = steps > 0 ? -1 : 1;
+		switchedAtMillis = Util.getMillis();
+		row = targetRow;
+		steps = 0;
+	}
+
+	/**
+	 * 지금 줄을 바꿀 수 있는지: 켜짐, 키 누름, 화면 없음, 살아 있고 관전 모드가 아닌 플레이어, 열린 메뉴가 플레이어 인벤토리이고 커서에 든 물건 없음.
+	 * 아니면 휠은 바닐라대로 가고, 이미 고른 줄로도 바꾸지 않는다.
+	 */
+	private boolean canSwitch(Minecraft minecraft) {
+		LocalPlayer player = minecraft.player;
+		return isEnabled() && minecraft.screen == null && minecraft.gameMode != null && player != null && player.isAlive() && !player.isSpectator()
+			&& player.containerMenu == player.inventoryMenu && player.containerMenu.getCarried().isEmpty() && KeyState.isHeld(CafeteriaClient.hotbarCycleKey);
+	}
+
+	/** 줄 row 의 아홉 칸을 같은 열의 핫바 칸과 바꾼다. */
+	private static void swapWithHotbar(Minecraft minecraft, LocalPlayer player, int row) {
+		for (int column = 0; column < Inventory.getSelectionSize(); column++) {
+			minecraft.gameMode.handleInventoryMouseClick(player.inventoryMenu.containerId, 9 + 9 * row + column, column, ClickType.SWAP, player);
+		}
+	}
+}
