@@ -201,15 +201,15 @@
       <header class="page-header">
         <div class="page-title">
           <h1 id="page-screenshots-title">스크린샷</h1>
-          <p class="muted">게임에서 F2 로 찍은 스크린샷입니다. 누르면 크게 보이고, 탐색기나 메신저 창으로 끌어다 놓으면 파일이 옮겨 갑니다.</p>
+          <p class="muted">게임에서 F2 로 찍은 스크린샷입니다. 프로필 폴더를 열어 보세요. 누르면 크게 보이고, 탐색기나 메신저 창으로 끌어다 놓으면 파일이 옮겨 갑니다.</p>
         </div>
         <div class="actions">
-          <select id="screenshots-order" class="select" aria-label="정렬">
+          <select id="screenshots-order" class="select" aria-label="정렬" hidden>
             <option value="newest">최신순</option>
             <option value="oldest">오래된순</option>
           </select>
           <button id="screenshots-refresh" type="button" class="button">새로 고침</button>
-          <button id="screenshots-open-folder" type="button" class="button primary">스크린샷 폴더 열기</button>
+          <button id="screenshots-open-folder" type="button" class="button primary">폴더 열기</button>
         </div>
         <div class="page-window-controls">
           <button type="button" class="page-minimize" aria-label="최소화" title="최소화">&#x2013;</button>
@@ -218,7 +218,12 @@
         </div>
       </header>
       <div class="page-body">
-        <div id="screenshots-grid" class="shot-grid"></div>
+        <div class="shot-location">
+          <button id="screenshots-back" type="button" class="button" title="뒤로 (Backspace, Alt+←)" aria-label="뒤로" disabled>&larr;</button>
+          <div id="screenshots-path" class="shot-path" aria-label="경로"></div>
+        </div>
+        <div id="screenshots-folders" class="shot-grid"></div>
+        <div id="screenshots-grid" class="shot-grid" hidden></div>
         <nav id="screenshots-pages" class="shot-pages" aria-label="쪽" hidden></nav>
       </div>
     </section>

@@ -210,13 +210,9 @@ function isProfileRunning(profile) {
   return profileRunning({ dir: profile.dir, childDir: game ? game.dir : null });
 }
 
-/**
- * 스크린샷 요청이 가리키는 screenshots 폴더. 지운 프로필의 id 면 NO_PROFILE.
- * profileId 를 보내지 않은 요청(프로필 폴더를 고르기 전의 스크린샷 창)은 고른 프로필의 폴더를 쓴다.
- */
+/** 스크린샷 요청이 가리키는 screenshots 폴더. 보내지 않았거나 지운 프로필의 id 면 NO_PROFILE. */
 function screenshotsDirFor(profileId) {
-  const profile = profileId === undefined ? selectedProfile() : requestedProfile(profileId);
-  return screenshots.screenshotsDir(assertAvailable(profile).dir);
+  return screenshots.profileScreenshotsDir(readyStore(), profileId);
 }
 
 /** 화면이 보낸 요청 객체. 객체가 아니면 빈 객체. */
@@ -1060,7 +1056,7 @@ function registerHandlers() {
   handle('screenshots:folders', () => screenshots.listFolders(readyStore().list(), screenshotThumbnail));
 
   // 스크린샷: 화면은 프로필 id 와 파일 이름만 보낸다. 여기서 id 로 프로필을 찾고(지운 프로필이면 NO_PROFILE) 이름을 검사한 뒤에만
-  // 읽거나 끌어 준다 (screenshots.js 의 resolveScreenshot). 프로필 id 가 없는 요청은 고른 프로필의 스크린샷 (screenshotsDirFor).
+  // 읽거나 끌어 준다 (screenshots.js 의 resolveScreenshot).
   handle('screenshots:list', async (request) => {
     const { profileId, offset, order } = fields(request);
     const { total, items } = await screenshots.listScreenshots(screenshotsDirFor(profileId), { offset, order: order === 'oldest' ? 'oldest' : 'newest' });
@@ -1091,18 +1087,14 @@ function registerHandlers() {
     const { profileId, name } = fields(request);
     const file = screenshots.resolveScreenshot(screenshotsDirFor(profileId), name);
 
-    try {
-      await shell.trashItem(file);
-    } catch (error) {
-      throw new LauncherError('SCREENSHOT_TRASH_FAILED', '스크린샷을 휴지통으로 옮기지 못했습니다.', { cause: error.message });
-    }
+    await withoutPaths('SCREENSHOT_TRASH_FAILED', '스크린샷을 휴지통으로 옮기지 못했습니다.', () => shell.trashItem(file));
   });
 
   // profileId 가 null 이면(스크린샷 창의 홈) 프로필 폴더들이 든 profiles 폴더를 연다.
   handle('screenshots:openFolder', async (request) => {
     const { profileId } = fields(request);
     const directory = profileId === null ? paths.profilesRoot() : screenshotsDirFor(profileId);
-    await fsp.mkdir(directory, { recursive: true });
+    await withoutPaths('FOLDER_OPEN_FAILED', '스크린샷 폴더를 열지 못했습니다.', () => fsp.mkdir(directory, { recursive: true }));
     await shell.openPath(directory);
   });
 

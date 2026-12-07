@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { LauncherError } = require('./errors');
+const { assertAvailable, profileOrThrow } = require('./profile-view');
 
 /*
  * "스크린샷" 화면이 쓰는 프로필 폴더의 screenshots 폴더 다루기: 홈의 폴더 목록, 목록(최신순, 나눠서), 파일 이름 검사.
@@ -132,18 +133,31 @@ async function listScreenshots(directory, { offset = 0, limit = SCREENSHOT_PAGE_
 /**
  * 스크린샷 창 홈의 폴더 목록: 프로필마다 스크린샷 장 수와 가장 최근 1장의 썸네일. 프로필 순서 그대로.
  * 폴더를 읽을 수 없는 프로필(unavailable)은 그 폴더를 보지 않고 0장으로 둔다.
+ * 폴더를 열었는데 읽지 못한 프로필은 0장에 unreadable: true (요청 전체가 실패하지 않는다).
  *
  * @param {object[]} profiles 프로필 저장소의 기록 (store.list())
  * @param {(file: string) => Promise<string | null>} thumbnail 스크린샷 파일로 썸네일(data: 주소)을 만든다. 그림으로 읽지 못하면 null
  * @returns {Promise<{profileId: string, name: string, minecraft: string, loader: string, total: number, thumbnail: string | null,
- *   unavailable: boolean}[]>}
+ *   unavailable: boolean, unreadable: boolean}[]>}
  */
 async function listFolders(profiles, thumbnail) {
   const folders = [];
 
   for (const profile of profiles) {
     const unavailable = profile.unavailable === true;
-    const { total, items } = unavailable ? { total: 0, items: [] } : await listScreenshots(screenshotsDir(profile.dir), { limit: 1 });
+    let { total, items } = { total: 0, items: [] };
+    let unreadable = false;
+
+    if (!unavailable) {
+      try {
+        ({ total, items } = await listScreenshots(screenshotsDir(profile.dir), { limit: 1 }));
+      } catch (error) {
+        // 한 프로필의 폴더를 읽지 못해도(권한, screenshots 가 파일) 나머지 칸은 보여 준다. 그 칸은 빈 폴더처럼 보인다. 경로는 남기지 않는다.
+        unreadable = true;
+        console.error('[screenshots:folders]', error.code || error.name);
+      }
+    }
+
     folders.push({
       profileId: profile.id,
       name: profile.name,
@@ -152,10 +166,21 @@ async function listFolders(profiles, thumbnail) {
       total,
       thumbnail: items.length > 0 ? await thumbnail(items[0].file) : null,
       unavailable,
+      unreadable,
     });
   }
 
   return folders;
 }
 
-module.exports = { SCREENSHOT_EXTENSIONS, SCREENSHOT_PAGE_SIZE, screenshotsDir, resolveScreenshot, listScreenshots, listFolders };
+/**
+ * 스크린샷 요청이 가리키는 screenshots 폴더. 없는 id 나 id 가 아닌 값(보내지 않은 것 포함)은 NO_PROFILE,
+ * 폴더를 읽을 수 없는 프로필이면 PROFILE_UNAVAILABLE.
+ *
+ * @param {import('./profiles').ProfileStore} store
+ */
+function profileScreenshotsDir(store, profileId) {
+  return screenshotsDir(assertAvailable(profileOrThrow(store, profileId)).dir);
+}
+
+module.exports = { profileScreenshotsDir, SCREENSHOT_EXTENSIONS, SCREENSHOT_PAGE_SIZE, screenshotsDir, resolveScreenshot, listScreenshots, listFolders };

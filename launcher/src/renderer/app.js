@@ -28,7 +28,7 @@ const state = {
   /** 설치 복구가 도는 동안 true. 이때만 'repair' 진행률을 복구 버튼에 쓴다. */
   repairing: false,
   /** 스크린샷 화면: 지금까지 받은 수, 마지막 요청 번호(늦게 온 옛 응답을 버린다) */
-  screenshots: { page: 0, order: 'newest', requestId: 0, items: [], total: 0, pageCount: 1, viewing: -1 },
+  screenshots: { profileId: null, profileName: '', folderRequestId: 0, page: 0, order: 'newest', requestId: 0, items: [], total: 0, pageCount: 1, viewing: -1 },
   /** 페이지 창이면 그 페이지('screenshots' | 'patchnotes' | 'settings'), 런처 창이면 null */
   page: null,
   /** 페이지 창을 닫는 중이면 그 작업 (설정 창은 저장이 끝나야 닫힌다) */
@@ -1107,12 +1107,18 @@ const screenshotDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', t
 async function loadScreenshots(page = state.screenshots.page) {
   const grid = $('#screenshots-grid');
   const pages = $('#screenshots-pages');
+  const profileId = state.screenshots.profileId;
+
+  if (profileId === null) {
+    return;
+  }
+
   const requestId = ++state.screenshots.requestId;
   grid.replaceChildren(el('div', { className: 'empty', text: '스크린샷을 불러오는 중...' }));
 
   try {
     const target = Math.max(0, page);
-    let result = await unwrap(api.listScreenshots(target * SHOT_PAGE_SIZE, state.screenshots.order));
+    let result = await unwrap(api.listScreenshots(target * SHOT_PAGE_SIZE, state.screenshots.order, profileId));
 
     // 그 사이에 다른 쪽을 눌렀으면 이 응답은 버린다.
     if (requestId !== state.screenshots.requestId) {
@@ -1142,10 +1148,147 @@ async function loadScreenshots(page = state.screenshots.page) {
     renderScreenshotPages(pages, target, pageCount, result.total);
   } catch (error) {
     if (requestId === state.screenshots.requestId) {
+      // 보던 프로필이 그 사이에 지워졌으면 홈으로 간다.
+      if (error.code === 'NO_PROFILE') {
+        showScreenshotsHome();
+        return;
+      }
+
       showError(error);
       grid.replaceChildren(el('div', { className: 'empty', text: '스크린샷을 불러오지 못했습니다.' }));
     }
   }
+}
+
+/** 프로필 로더의 화면 이름. */
+const LOADER_NAMES = { fabric: 'Fabric', vanilla: '바닐라', forge: 'Forge' };
+
+/** 홈의 폴더 칸 하나: 가장 최근 스크린샷 썸네일(없으면 빈 폴더 그림), 이름, `버전 · 로더`, 장 수. */
+function screenshotFolderCard(folder) {
+  const picture = folder.thumbnail
+    ? el('img', { className: 'shot-thumb', attrs: { src: folder.thumbnail, alt: '', draggable: 'false' } })
+    : el('div', { className: 'shot-thumb placeholder folder-empty', attrs: { 'aria-hidden': 'true' } });
+  const kind = folder.unavailable ? '폴더를 읽을 수 없음' : [folder.minecraft, LOADER_NAMES[folder.loader] || folder.loader].filter(Boolean).join(' · ');
+  const open = () => enterScreenshotFolder(folder);
+
+  return el(
+    'div',
+    {
+      className: 'shot shot-folder',
+      attrs: { role: 'button', tabindex: '0', 'data-profile-id': folder.profileId, title: folder.name },
+      on: {
+        click: open,
+        keydown: (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            open();
+          }
+        },
+      },
+    },
+    [
+      picture,
+      el('span', { className: 'shot-name', text: folder.name }),
+      el('span', { className: 'shot-meta', text: kind }),
+      el('span', { className: 'shot-meta shot-folder-count', text: `${folder.total}장` }),
+    ],
+  );
+}
+
+/** 홈의 폴더 목록을 다시 읽는다. 보던 프로필이 목록에 없으면 홈으로 돌아온다. */
+async function loadScreenshotFolders() {
+  const grid = $('#screenshots-folders');
+  const requestId = ++state.screenshots.folderRequestId;
+
+  try {
+    const folders = await unwrap(api.listScreenshotFolders());
+
+    if (requestId !== state.screenshots.folderRequestId) {
+      return;
+    }
+
+    const viewing = state.screenshots.profileId;
+
+    if (viewing !== null) {
+      const folder = folders.find((item) => item.profileId === viewing);
+
+      if (folder) {
+        // 이름이 바뀌었을 수 있다. 폴더 안 화면은 그대로 두고 경로 줄만 고친다.
+        state.screenshots.profileName = folder.name;
+        renderScreenshotsPath();
+      } else {
+        showScreenshotsHome();
+      }
+
+      return;
+    }
+
+    grid.replaceChildren(...folders.map(screenshotFolderCard));
+  } catch (error) {
+    if (requestId === state.screenshots.folderRequestId) {
+      showError(error);
+      grid.replaceChildren(el('div', { className: 'empty', text: '프로필 폴더를 불러오지 못했습니다.' }));
+    }
+  }
+}
+
+/** 경로 줄: 홈은 `~`, 폴더 안은 `~ / 이름`. 첫 칸 `~` 을 누르면 홈으로 간다. */
+function renderScreenshotsPath() {
+  const inside = state.screenshots.profileId !== null;
+  const home = el('button', { className: 'shot-crumb', text: '~', attrs: { type: 'button', 'data-crumb': 'home', title: '홈으로 (Backspace)' }, on: { click: () => showScreenshotsHome() } });
+  $('#screenshots-path').replaceChildren(...(inside ? [home, el('span', { className: 'shot-crumb-sep', text: '/' }), el('span', { className: 'shot-crumb-name', text: state.screenshots.profileName })] : [home]));
+  $('#screenshots-back').disabled = !inside;
+  $('#screenshots-folders').hidden = inside;
+  $('#screenshots-grid').hidden = !inside;
+  $('#screenshots-order').hidden = !inside;
+  $('#screenshots-pages').hidden = true;
+}
+
+/** 홈(프로필 폴더들)으로 간다. 크게 보기가 열려 있으면 닫고, 폴더 안에서 오던 요청의 답은 버린다. */
+function showScreenshotsHome() {
+  const shots = state.screenshots;
+  shots.profileId = null;
+  shots.profileName = '';
+  shots.page = 0;
+  shots.items = [];
+  shots.total = 0;
+  shots.viewing = -1;
+  shots.requestId += 1;
+  $('#screenshot-dialog').close();
+  renderScreenshotsPath();
+  loadScreenshotFolders();
+}
+
+/** 프로필 폴더 안으로 들어간다: 첫 쪽부터 그 프로필의 스크린샷. */
+function enterScreenshotFolder(folder) {
+  const shots = state.screenshots;
+  shots.profileId = folder.profileId;
+  shots.profileName = folder.name;
+  shots.page = 0;
+  renderScreenshotsPath();
+  loadScreenshots(0);
+}
+
+/** 뒤로가기: 크게 보기가 열려 있으면 그것을 닫고, 아니면 폴더 안에서 홈으로. 한 일이 있으면 true. */
+function screenshotsBack() {
+  const dialog = $('#screenshot-dialog');
+
+  if (dialog.open) {
+    dialog.close();
+    return true;
+  }
+
+  if (state.screenshots.profileId !== null) {
+    showScreenshotsHome();
+    return true;
+  }
+
+  return false;
+}
+
+/** 새로 고침: 홈이면 폴더 목록, 폴더 안이면 그 폴더의 스크린샷. */
+function refreshScreenshots() {
+  return state.screenshots.profileId === null ? loadScreenshotFolders() : loadScreenshots();
 }
 
 /** 한 쪽에 보이는 스크린샷 수 (메인의 SCREENSHOT_PAGE_SIZE 와 같다. 응답의 pageSize 가 우선한다). */
@@ -1252,7 +1395,7 @@ async function deleteScreenshot(name) {
   const viewing = dialog.open ? state.screenshots.viewing : -1;
 
   try {
-    await unwrap(api.deleteScreenshot(name));
+    await unwrap(api.deleteScreenshot(name, state.screenshots.profileId));
     toast('스크린샷을 휴지통으로 옮겼습니다.');
     await loadScreenshots();
 
@@ -1264,14 +1407,18 @@ async function deleteScreenshot(name) {
       }
     }
   } catch (error) {
-    showError(error);
+    if (error.code === 'NO_PROFILE') {
+      showScreenshotsHome();
+    } else {
+      showError(error);
+    }
   }
 }
 
 /** 브라우저의 끌기 대신 메인 프로세스가 실제 파일을 끌게 한다. */
 function startScreenshotDrag(event, name) {
   event.preventDefault();
-  api.startScreenshotDrag(name);
+  api.startScreenshotDrag(name, state.screenshots.profileId);
 }
 
 /** 크게 보기의 확대 상태: 배율과 끌어서 옮긴 거리(화면 픽셀). */
@@ -1343,7 +1490,7 @@ async function viewScreenshot(name) {
   const dialog = $('#screenshot-dialog');
 
   try {
-    const url = await unwrap(api.viewScreenshot(name));
+    const url = await unwrap(api.viewScreenshot(name, state.screenshots.profileId));
     $('#screenshot-image').src = url;
     $('#screenshot-image').dataset.name = name;
     $('#screenshot-name').textContent = name;
@@ -1354,7 +1501,12 @@ async function viewScreenshot(name) {
       dialog.showModal();
     }
   } catch (error) {
-    showError(error);
+    // 보던 프로필이 지워졌으면 홈으로 간다.
+    if (error.code === 'NO_PROFILE') {
+      showScreenshotsHome();
+    } else {
+      showError(error);
+    }
   }
 }
 
@@ -1362,12 +1514,29 @@ function bindScreenshotEvents() {
   const dialog = $('#screenshot-dialog');
   const image = $('#screenshot-image');
 
-  $('#screenshots-refresh').addEventListener('click', () => loadScreenshots());
+  $('#screenshots-refresh').addEventListener('click', () => refreshScreenshots());
+  $('#screenshots-back').addEventListener('click', () => screenshotsBack());
+  // 뒤로가기: Backspace(입력칸 밖), Alt+←, 마우스 뒤로 버튼. 크게 보기가 열려 있으면 그것부터 닫는다.
+  window.addEventListener('keydown', (event) => {
+    const typing = event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]');
+    const back = (event.key === 'Backspace' && !typing && !event.altKey && !event.ctrlKey && !event.metaKey) || (event.key === 'ArrowLeft' && event.altKey && !typing);
+
+    if (back && !event.repeat) {
+      event.preventDefault();
+      screenshotsBack();
+    }
+  });
+  window.addEventListener('mouseup', (event) => {
+    if (event.button === 3) {
+      event.preventDefault();
+      screenshotsBack();
+    }
+  });
   $('#screenshots-order').addEventListener('change', (event) => {
     state.screenshots.order = event.target.value === 'oldest' ? 'oldest' : 'newest';
     loadScreenshots(0);
   });
-  $('#screenshots-open-folder').addEventListener('click', () => unwrap(api.openScreenshotsFolder()).catch(showError));
+  $('#screenshots-open-folder').addEventListener('click', () => unwrap(api.openScreenshotsFolder(state.screenshots.profileId)).catch(showError));
   $('#screenshot-close').addEventListener('click', () => dialog.close());
   $('#screenshot-prev').addEventListener('click', () => stepScreenshot(-1));
   $('#screenshot-next').addEventListener('click', () => stepScreenshot(1));
@@ -1408,6 +1577,11 @@ function bindScreenshotEvents() {
   });
   // 키보드: ← → 로 넘기기, + - 0 으로 확대.
   dialog.addEventListener('keydown', (event) => {
+    // Alt+← 는 뒤로가기 (위의 window 처리기): 앞 스크린샷으로 넘기지 않는다.
+    if (event.altKey) {
+      return;
+    }
+
     const keys = { ArrowLeft: () => stepScreenshot(-1), ArrowRight: () => stepScreenshot(1), '+': () => setShotZoom(shotZoom.scale * 1.25), '=': () => setShotZoom(shotZoom.scale * 1.25), '-': () => setShotZoom(shotZoom.scale / 1.25), '0': () => setShotZoom(1), Delete: () => deleteScreenshot(image.dataset.name) };
 
     if (keys[event.key]) {
@@ -2707,8 +2881,10 @@ function bindPageWindowEvents() {
     bindSettingsEvents();
   } else if (PAGE_WINDOW === 'screenshots') {
     bindScreenshotEvents();
-    // 설정 창에서 게임 폴더를 바꾸면 그 폴더의 스크린샷을 보여 준다.
-    api.onSettingsSaved(() => loadScreenshots(0));
+    // 설정 창에서 게임 폴더를 바꾸면 그 폴더의 스크린샷을 보여 준다. 프로필이 바뀌어도(만들기·이름·지우기) 홈 목록을 다시 읽고,
+    // 보던 프로필이 없어졌으면 홈으로 간다 (loadScreenshotFolders).
+    api.onSettingsSaved(() => showScreenshotsHome());
+    api.onProfilesChanged(() => loadScreenshotFolders());
   }
 
   bindCommonEvents();
@@ -2724,7 +2900,7 @@ async function startPageWindow() {
   page.focus({ preventScroll: true });
 
   if (PAGE_WINDOW === 'screenshots') {
-    loadScreenshots(0);
+    showScreenshotsHome();
   } else if (PAGE_WINDOW === 'patchnotes') {
     loadPatchNotes();
   } else {

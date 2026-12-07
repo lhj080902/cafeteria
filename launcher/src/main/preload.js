@@ -62,10 +62,10 @@ contextBridge.exposeInMainWorld('cafeteria', {
   /** 요약을 본 프로필을 적용하지 않고 그만둔다. */
   cancelProfile: () => invoke('profile:cancel'),
 
-  /** 스크린샷 창의 홈: 프로필마다 [{ profileId, name, minecraft, loader, total, thumbnail, unavailable }] (프로필 순서, thumbnail 은 가장 최근 1장의 data: 주소 또는 null). */
+  /** 스크린샷 창의 홈: 프로필마다 [{ profileId, name, minecraft, loader, total, thumbnail, unavailable, unreadable }] (프로필 순서, thumbnail 은 가장 최근 1장의 data: 주소 또는 null). */
   listScreenshotFolders: () => invoke('screenshots:folders'),
   /**
-   * 아래 스크린샷 요청은 프로필 id(profileId)로 폴더를 정한다. 지운 프로필이면 NO_PROFILE. profileId 를 넘기지 않으면 고른 프로필의 스크린샷.
+   * 아래 스크린샷 요청은 프로필 id(profileId)로 폴더를 정한다. 지운 프로필이면 NO_PROFILE. profileId 를 넘기지 않아도 NO_PROFILE.
    * 스크린샷 목록(최신순)을 offset 번째부터 한 쪽만큼 받는다: { total, pageSize, items: [{ name, size, modified, thumbnail }] }.
    */
   listScreenshots: (offset, order, profileId) => invoke('screenshots:list', { profileId, offset, order }),

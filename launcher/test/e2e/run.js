@@ -506,10 +506,31 @@ async function main() {
     await shot('mods-builtin');
 
     // ── 스크린샷 (알약으로 여는 페이지): 없을 때 안내문 → 생기면 최신순 썸네일, 누르면 크게 보기 ──
+    // 창은 홈(프로필마다 폴더 한 칸)에서 열린다. 프로필은 하나뿐이고 아직 스크린샷이 없어 0장이다.
     const shotsWindow = await openPage('screenshots');
+    // 경로 줄의 칸들을 공백으로 이은 글: 홈은 `~`, 폴더 안은 `~ / <이름>`
+    const shotsPath = () => shotsWindow.locator('#screenshots-path').evaluate((node) => [...node.children].map((child) => child.textContent).join(' '));
+    const homeCards = () => shotsWindow.locator('#screenshots-folders .shot-folder').count();
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().waitFor();
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder').count(), 1, '프로필 수만큼 폴더 칸');
+    assert.equal(await shotsPath(), '~');
+    assert.equal(await shotsWindow.locator('#screenshots-back').isDisabled(), true, '홈에서는 뒤로 갈 곳이 없다');
+    assert.equal(await shotsWindow.locator('#screenshots-grid').isHidden(), true, '격자는 폴더 안에서만 보인다');
+    assert.equal(await shotsWindow.locator('#screenshots-order').isHidden(), true, '정렬은 폴더 안에서만 보인다');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-folder-count').innerText(), '0장');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-name').innerText(), '1.21.4 Fabric');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-meta').first().innerText(), '1.21.4 · Fabric');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .folder-empty').count(), 1, '스크린샷이 없으면 빈 폴더 그림');
+    await shot('screenshots-home-empty');
+
+    // 폴더 안: 없을 때 안내문.
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
     await waitForText('#screenshots-grid .empty', '아직 스크린샷이 없습니다.');
+    assert.equal(await shotsPath(), '~ / 1.21.4 Fabric', '경로 줄');
     assert.equal(await shotsWindow.locator('#screenshots-pages').isHidden(), true, '한 쪽뿐이면 쪽 번호를 숨긴다');
     await shot('screenshots-empty');
+    await shotsWindow.locator('#screenshots-back').click();
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().waitFor();
 
     const screenshotsDir = path.join(profileDir, 'screenshots');
     fs.mkdirSync(screenshotsDir, { recursive: true });
@@ -521,8 +542,18 @@ async function main() {
     }
 
     fs.writeFileSync(path.join(screenshotsDir, 'notes.txt'), '그림이 아님');
+    // 홈의 새로 고침: 1.21.4 칸이 2장(그림이 아닌 파일은 세지 않는다)과 가장 최근 1장의 썸네일을 보여 준다.
     await shotsWindow.locator('#screenshots-refresh').click();
+    await shotsWindow.waitForFunction(() => document.querySelector('#screenshots-folders .shot-folder .shot-folder-count')?.textContent === '2장');
+    await shotsWindow.waitForFunction(() => [...document.querySelectorAll('#screenshots-folders .shot-folder img.shot-thumb')].every((image) => image.naturalWidth > 0));
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder img.shot-thumb').count(), 1, '폴더 칸에 썸네일');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder[data-profile-id]').count(), 1);
+    await shot('screenshots-home');
+    await shotsWindow.locator('#screenshots-folders .shot-folder', { hasText: '1.21.4 Fabric' }).click();
+    assert.equal(await shotsPath(), '~ / 1.21.4 Fabric');
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 2);
+    assert.equal(await shotsWindow.locator('#screenshots-grid').isVisible(), true);
+    assert.equal(await shotsWindow.locator('#screenshots-folders').isHidden(), true, '폴더 안에서는 홈 격자를 숨긴다');
     assert.deepEqual(await shotsWindow.locator('#screenshots-grid .shot-name').allInnerTexts(), ['2026-01-02_10.00.00.png', '2026-01-01_10.00.00.png']);
     await shotsWindow.waitForFunction(() => [...document.querySelectorAll('#screenshots-grid img.shot-thumb')].every((image) => image.naturalWidth > 0));
     assert.equal(await shotsWindow.locator('#screenshots-grid img.shot-thumb').count(), 2, '썸네일이 보여야 한다');
@@ -584,6 +615,84 @@ async function main() {
       assert.equal(refused.ok, false, name);
       assert.equal(refused.error.code, 'BAD_REQUEST', name);
     }
+
+    // ── 뒤로가기 ──
+    const insideFolder = async () => (await shotsWindow.locator('#screenshots-folders').isHidden()) && (await shotsPath()) === '~ / 1.21.4 Fabric';
+    const atHome = async () => {
+      await shotsWindow.locator('#screenshots-folders .shot-folder').first().waitFor();
+      assert.equal(await shotsPath(), '~');
+    };
+    // 정렬 목록(입력칸)에서 Backspace 는 뒤로가기가 아니다.
+    await shotsWindow.locator('#screenshots-order').focus();
+    await shotsWindow.keyboard.press('Backspace');
+    await shotsWindow.waitForTimeout(300);
+    assert.equal(await insideFolder(), true, '입력칸에서 Backspace 로 홈으로 가면 안 된다');
+    await shotsWindow.locator('#screenshots-order').evaluate((node) => node.blur());
+    // 크게 보기가 열려 있으면 뒤로가기는 그것부터 닫는다 (Backspace).
+    await shotsWindow.locator('#screenshots-grid .shot').first().click();
+    await screenshotDialog.waitFor();
+    await shotsWindow.waitForFunction(() => document.querySelector('#screenshot-image').naturalWidth > 0);
+    await shotsWindow.keyboard.press('Backspace');
+    await screenshotDialog.waitFor({ state: 'hidden' });
+    assert.equal(await insideFolder(), true, '크게 보기만 닫히고 폴더 안에 남는다');
+    // Alt+← 는 크게 보기에서 앞 스크린샷으로 넘기지 않고 뒤로간다.
+    await shotsWindow.locator('#screenshots-grid .shot').nth(1).click();
+    await screenshotDialog.waitFor();
+    await shotsWindow.waitForFunction(() => document.querySelector('#screenshot-name').textContent !== '');
+    const viewedName = await text('#screenshot-name');
+    await shotsWindow.keyboard.press('Alt+ArrowLeft');
+    await screenshotDialog.waitFor({ state: 'hidden' });
+    assert.equal(viewedName.length > 0 && (await insideFolder()), true);
+    // ← 버튼으로 홈.
+    await shotsWindow.locator('#screenshots-back').click();
+    await atHome();
+    assert.equal(await shotsWindow.locator('#screenshots-back').isDisabled(), true);
+    // 다시 들어가서 Backspace 로 홈.
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await shotsWindow.keyboard.press('Backspace');
+    await atHome();
+    // 홈에서 다시 Backspace 를 눌러도 아무 일이 없다.
+    await shotsWindow.keyboard.press('Backspace');
+    assert.equal(await shotsPath(), '~');
+    // 마우스 뒤로 버튼(button 3)과 경로 줄의 `~` 칸.
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await shotsWindow.evaluate(() => window.dispatchEvent(new MouseEvent('mouseup', { button: 3, bubbles: true, cancelable: true })));
+    await atHome();
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await shotsWindow.locator('#screenshots-path [data-crumb="home"]').click();
+    await atHome();
+    await shot('screenshots-home-again');
+
+    // 프로필 id 가 없거나 모르는 값이면 메인이 NO_PROFILE 로 거절한다 (고른 프로필로 대신 답하지 않는다).
+    for (const request of [() => window.cafeteria.listScreenshots(0, 'newest'), () => window.cafeteria.listScreenshots(0, 'newest', 'no-such-profile'), () => window.cafeteria.viewScreenshot('a.png'), () => window.cafeteria.openScreenshotsFolder()]) {
+      const refused = await shotsWindow.evaluate(request);
+      assert.equal(refused.ok, false, String(request));
+      assert.equal(refused.error.code, 'NO_PROFILE', String(request));
+    }
+
+    // 보던 프로필이 없어지면 홈으로: 폴더 안에서 그 프로필이 사라진 것처럼(없는 id) 다시 읽으면 NO_PROFILE 을 받고 홈으로 간다.
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await shotsWindow.evaluate(() => {
+      state.screenshots.profileId = 'gone-profile';
+    });
+    await shotsWindow.locator('#screenshots-refresh').click();
+    await atHome();
+    assert.equal(await shotsWindow.locator('.toast.error').count(), 0, '홈으로 돌아올 때 오류를 띄우지 않는다');
+
+    // 런처에서 프로필을 하나 만들면 (profiles-changed) 스크린샷 창의 홈 칸이 하나 늘어난다. 새 칸은 0장이다.
+    // 프로필 만들기 화면은 아직 없어서 런처 창에서 화면이 쓰는 함수를 바로 부른다.
+    const before = await homeCards();
+    const created = await page.evaluate(() => window.cafeteria.createProfile({ name: '1.20.1 바닐라', minecraft: '1.20.1', loader: 'vanilla' }));
+    assert.equal(created.ok, true, JSON.stringify(created));
+    await shotsWindow.waitForFunction((count) => document.querySelectorAll('#screenshots-folders .shot-folder').length === count, before + 1);
+    assert.deepEqual(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-name').allInnerTexts(), ['1.21.4 Fabric', '1.20.1 바닐라']);
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-folder-count').last().innerText(), '0장');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-meta').nth(2).innerText(), '1.20.1 · 바닐라');
+    await shot('screenshots-home-two-profiles');
 
     fs.rmSync(screenshotsDir, { recursive: true });
 

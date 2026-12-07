@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const { SCREENSHOT_PAGE_SIZE, listFolders, listScreenshots, resolveScreenshot, screenshotsDir } = require('../../src/main/screenshots');
+const { SCREENSHOT_PAGE_SIZE, listFolders, profileScreenshotsDir, listScreenshots, resolveScreenshot, screenshotsDir } = require('../../src/main/screenshots');
+const { ProfileStore } = require('../../src/main/profiles');
 const { tempDir } = require('./helpers');
 
 /** 게임 폴더(gameDir, 없으면 새 임시 폴더)에 screenshots 폴더를 만들고 이름 → 고친 시각(초)대로 파일을 둔다. */
@@ -43,8 +44,8 @@ test('listFolders 는 프로필 순서대로 장 수와 가장 최근 1장을 �
   );
 
   assert.deepEqual(folders, [
-    { profileId: 'p-b', name: '26.3 서버용', minecraft: '26.3', loader: 'fabric', total: 3, thumbnail: 'thumb:new.png', unavailable: false },
-    { profileId: 'p-a', name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric', total: 1, thumbnail: 'thumb:only.png', unavailable: false },
+    { profileId: 'p-b', name: '26.3 서버용', minecraft: '26.3', loader: 'fabric', total: 3, thumbnail: 'thumb:new.png', unavailable: false, unreadable: false },
+    { profileId: 'p-a', name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric', total: 1, thumbnail: 'thumb:only.png', unavailable: false, unreadable: false },
   ]);
   // 썸네일은 프로필마다 가장 최근 1장만 만든다.
   assert.deepEqual(asked, [path.join(screenshotsDir(server), 'new.png'), path.join(screenshotsDir(main), 'only.png')]);
@@ -58,13 +59,13 @@ test('스크린샷 폴더가 없는 프로필은 0장', async (t) => {
   const noThumbnail = async () => assert.fail('썸네일을 만들 스크린샷이 없다');
 
   assert.deepEqual(await listFolders([profile('p-c', '1.20.1 바닐라', '1.20.1', 'vanilla', vanilla)], noThumbnail), [
-    { profileId: 'p-c', name: '1.20.1 바닐라', minecraft: '1.20.1', loader: 'vanilla', total: 0, thumbnail: null, unavailable: false },
+    { profileId: 'p-c', name: '1.20.1 바닐라', minecraft: '1.20.1', loader: 'vanilla', total: 0, thumbnail: null, unavailable: false, unreadable: false },
   ]);
 
   // 폴더를 읽을 수 없는 프로필도 0장이고, 그 폴더는 보지 않는다.
-  const unavailable = profile('p-u', '연결 끊긴 폴더', '', '', missing, { external: true, unavailable: true });
+  const unavailable = profile('p-u', '연결 끊긴 폴더', '', '', missing, { external: true, unavailable: true, unreadable: false });
   assert.deepEqual(await listFolders([unavailable], noThumbnail), [
-    { profileId: 'p-u', name: '연결 끊긴 폴더', minecraft: '', loader: '', total: 0, thumbnail: null, unavailable: true },
+    { profileId: 'p-u', name: '연결 끊긴 폴더', minecraft: '', loader: '', total: 0, thumbnail: null, unavailable: true, unreadable: false },
   ]);
   assert.equal(fs.existsSync(missing), false);
 
@@ -72,7 +73,7 @@ test('스크린샷 폴더가 없는 프로필은 0장', async (t) => {
   const broken = path.join(base, '1.21.4-fabric');
   shotsFolder(t, { 'broken.png': 1000 }, broken);
   assert.deepEqual(await listFolders([profile('p-d', '깨진 그림', '1.21.4', 'fabric', broken)], async () => null), [
-    { profileId: 'p-d', name: '깨진 그림', minecraft: '1.21.4', loader: 'fabric', total: 1, thumbnail: null, unavailable: false },
+    { profileId: 'p-d', name: '깨진 그림', minecraft: '1.21.4', loader: 'fabric', total: 1, thumbnail: null, unavailable: false, unreadable: false },
   ]);
 });
 
@@ -206,4 +207,51 @@ test('스크린샷 이름 검사: 없는 파일, 폴더, 링크는 찾을 수 �
   for (const name of ['없는 파일.png', '폴더.png', ...(linked ? ['link.png'] : [])]) {
     assert.throws(() => resolveScreenshot(directory, name), { code: 'NO_SCREENSHOT' }, name);
   }
+});
+
+test('listFolders 는 폴더를 읽지 못하는 프로필 하나 때문에 전체가 실패하지 않는다', async (t) => {
+  const base = tempDir(t, 'cafeteria 한글 폴더-');
+  const good = path.join(base, '1.21.4-fabric');
+  const broken = path.join(base, '26.3-fabric');
+  shotsFolder(t, { 'a.png': 1000 }, good);
+  // screenshots 가 폴더가 아니라 파일이면 읽을 때 ENOTDIR 이 난다.
+  fs.mkdirSync(broken);
+  fs.writeFileSync(screenshotsDir(broken), 'not a folder');
+  const errors = [];
+  const original = console.error;
+  console.error = (...args) => errors.push(args.join(' '));
+
+  let folders;
+
+  try {
+    folders = await listFolders(
+      [profile('p-x', '깨진 폴더', '26.3', 'fabric', broken), profile('p-a', '1.21.4 Fabric', '1.21.4', 'fabric', good)],
+      async (file) => `thumb:${path.basename(file)}`,
+    );
+  } finally {
+    console.error = original;
+  }
+
+  assert.deepEqual(folders, [
+    { profileId: 'p-x', name: '깨진 폴더', minecraft: '26.3', loader: 'fabric', total: 0, thumbnail: null, unavailable: false, unreadable: true },
+    { profileId: 'p-a', name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric', total: 1, thumbnail: 'thumb:a.png', unavailable: false, unreadable: false },
+  ]);
+  assert.equal(errors.some((line) => line.includes(base)), false, '로그에 경로를 남기지 않는다');
+});
+
+test('프로필 id 가 없거나 모르는 값이면 스크린샷 폴더를 정하지 못하고 NO_PROFILE', async (t) => {
+  const store = await new ProfileStore({ root: path.join(tempDir(t), 'profiles'), trash: async (dir) => fs.rmSync(dir, { recursive: true }) }).load();
+  const first = await store.create({ name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric' });
+  const second = await store.create({ name: '26.3 서버용', minecraft: '26.3', loader: 'fabric' });
+  await store.select(second.id);
+
+  assert.equal(profileScreenshotsDir(store, first.id), screenshotsDir(first.dir));
+
+  // 고른 프로필이 있어도 id 를 보내지 않은 요청은 고른 프로필로 보내지 않는다.
+  for (const id of [undefined, null, '', 'nope', 42]) {
+    assert.throws(() => profileScreenshotsDir(store, id), { code: 'NO_PROFILE' }, String(id));
+  }
+
+  await store.remove(first.id);
+  assert.throws(() => profileScreenshotsDir(store, first.id), { code: 'NO_PROFILE' });
 });
