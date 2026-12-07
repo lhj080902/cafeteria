@@ -173,7 +173,7 @@ async function installOptiFine({ minecraftDir, dataDir, profile, id, repair, onP
   const { optifine } = pins;
 
   // 게임 파일 준비의 0~1 을 0.05~0.7, 옵티파인 준비의 0~1 을 0.7~0.85 로 옮긴다. 공식 런처 폴더에 이미 있는 게임 파일은 받지 않고 복사해 온다.
-  const { layout } = await deps.ensureGameFiles({
+  const { versionJson, layout } = await deps.ensureGameFiles({
     dataDir,
     seedDir: minecraftDir,
     pins,
@@ -190,9 +190,12 @@ async function installOptiFine({ minecraftDir, dataDir, profile, id, repair, onP
   onProgress({ message: '공식 런처에 옵티파인을 넣는 중...', fraction: 0.85 });
   await optiFine.copyLibraries({ pins, from: layout.librariesDir, to: path.join(minecraftDir, 'libraries') });
 
+  // 시간은 sha1 을 확인한 바닐라 버전 정보의 것을 그대로 쓴다 (Mojang·Fabric·옵티파인 설치기가 쓰는 버전 정보에는 모두 있다).
   const json = {
     id,
     inheritsFrom: pins.minecraftVersion,
+    time: versionJson.time,
+    releaseTime: versionJson.releaseTime,
     type: 'release',
     mainClass: optifine.mainClass,
     arguments: { game: ['--tweakClass', optifine.tweakClass] },

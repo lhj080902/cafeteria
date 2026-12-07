@@ -8,8 +8,11 @@ const { markerSaysRunning } = require('./game-running');
 const { writeFileAtomic } = require('./fs-util');
 const { folderNameFor, PROFILE_FILE } = require('./profiles');
 
-/** 프로필끼리 같이 쓰는 것 (데이터 폴더가 기본 게임 폴더와 같은 곳일 때). 옛 게임 폴더에서 옮기지 않는다. */
-const SHARED_ENTRIES = ['libraries', 'assets', 'runtime', 'versions', 'profiles'];
+/**
+ * 프로필끼리 같이 쓰는 것 (데이터 폴더가 기본 게임 폴더와 같은 곳일 때). 옛 게임 폴더에서 옮기지 않는다.
+ * optifine 은 받아 둔 옵티파인 파일이 있는 곳으로, 모든 옵티파인 프로필이 같이 쓴다.
+ */
+const SHARED_ENTRIES = ['libraries', 'assets', 'runtime', 'versions', 'profiles', 'optifine'];
 /** 1.x 런처는 1.21.4 Fabric 만 띄웠다. 옛 게임 폴더는 이 프로필이 된다. */
 const FIRST_PROFILE = { name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric' };
 /** 옮기기 기록 (profiles/ 안). 첫 이름 바꾸기 전에 쓰고, 이름을 하나 바꿀 때마다 고친다. */

@@ -330,6 +330,8 @@ test('프로필 Java 경로가 문자열이 아니면 공식 런처 프로필에
 const OPTIFINE_ID = '1.21.4-OptiFine_HD_U_J3';
 const OPTIFINE_LIBRARY = ['optifine', 'OptiFine', '1.21.4_HD_U_J3', 'OptiFine-1.21.4_HD_U_J3.jar'];
 const LAUNCHWRAPPER_LIBRARY = ['optifine', 'launchwrapper-of', '2.3', 'launchwrapper-of-2.3.jar'];
+/** 가짜 게임 파일 받기가 돌려주는 바닐라 버전 정보. time 과 releaseTime 을 다르게 두어 서로 바뀌지 않았는지도 본다. */
+const PARENT_JSON = { id: '1.21.4', time: '2024-12-03T10:20:52+00:00', releaseTime: '2024-12-03T10:12:57+00:00' };
 
 /**
  * 옵티파인 프로필의 공식 런처 방식 설치. 게임 파일 받기와 옵티파인 준비는 가짜다
@@ -348,7 +350,7 @@ function optiFineSetup(t) {
   const deps = {
     ensureGameFiles: async (options) => {
       calls.push(['files', options]);
-      return { versionJson: { id: '1.21.4' }, layout };
+      return { versionJson: PARENT_JSON, layout };
     },
     ensureOptiFine: async (options) => {
       calls.push(['optifine', options]);
@@ -388,6 +390,8 @@ test('공식 런처 방식의 옵티파인: 런처 데이터 폴더에서 만든
   assert.deepEqual(JSON.parse(fs.readFileSync(installer.versionJsonPath(minecraftDir, OPTIFINE_ID), 'utf8')), {
     id: OPTIFINE_ID,
     inheritsFrom: '1.21.4',
+    time: '2024-12-03T10:20:52+00:00',
+    releaseTime: '2024-12-03T10:12:57+00:00',
     type: 'release',
     mainClass: 'net.minecraft.launchwrapper.Launch',
     arguments: { game: ['--tweakClass', 'optifine.OptiFineTweaker'] },

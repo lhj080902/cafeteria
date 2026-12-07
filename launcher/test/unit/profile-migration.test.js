@@ -421,6 +421,31 @@ test('게임이 켜져 있으면 미루고 다음에 옮긴다', async (t) => {
   await assertMigrated(env, before, second, old.id);
 });
 
+test('미룬 옮기기를 이어서 할 때 옛 게임 폴더(= 런처 데이터 폴더)의 optifine/ 은 제자리에 두고 1.21.4 프로필로 가져가지 않는다', async (t) => {
+  const env = setup(t);
+  makeLegacy(env.gameRoot);
+  const first = await env.open();
+  const deferred = await env.migrate({ store: first, isLegacyRunning: async (dir) => dir === env.gameRoot });
+  const [old] = first.list();
+  assert.deepEqual(deferred, { result: 'pending', profileId: old.id });
+
+  // 미룬 사이 받은 옵티파인 파일을 골랐다: 런처 데이터 폴더(기본 위치에서는 옛 게임 폴더와 같은 곳)의 optifine/ 에 생긴다.
+  const received = path.join(env.gameRoot, 'optifine', 'OptiFine_1.21.4_HD_U_J3.jar');
+  write(received, '받아 둔 옵티파인');
+
+  const second = await env.open();
+  assert.deepEqual(await env.migrate({ store: second }), { result: 'resumed', profileId: old.id });
+
+  const final = path.join(env.root, '1.21.4-fabric');
+  assert.equal(second.get(old.id).dir, final);
+  assert.deepEqual(fs.readdirSync(env.gameRoot).sort(), ['assets', 'libraries', 'optifine', 'profiles', 'runtime', 'versions']);
+  assert.deepEqual(snapshot(path.join(env.gameRoot, 'optifine')), { 'OptiFine_1.21.4_HD_U_J3.jar': sha1('받아 둔 옵티파인') });
+  const moved = snapshot(final);
+  assert.ok(moved['mods/a.jar'], '게임 항목은 옮긴다');
+  assert.deepEqual(Object.keys(moved).filter((relative) => relative.toLowerCase().startsWith('optifine')), []);
+  assert.equal(Object.values(moved).includes(sha1('받아 둔 옵티파인')), false);
+});
+
 test('rename 이 세 번째 항목에서 실패하면 모두 되돌린다', async (t) => {
   const env = setup(t);
   makeLegacy(env.gameRoot);
