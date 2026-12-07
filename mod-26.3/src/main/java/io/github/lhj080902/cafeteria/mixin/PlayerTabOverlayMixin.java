@@ -5,7 +5,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.TabPingModule;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,7 +24,7 @@ public abstract class PlayerTabOverlayMixin {
 
 	/** 신호 막대 대신 핑 숫자를 칸의 오른쪽 끝에 맞춰 그린다. */
 	@Inject(method = "renderPingIcon", at = @At("HEAD"), cancellable = true, require = 0)
-	private void cafeteria$pingNumber(GuiGraphics graphics, int width, int x, int y, PlayerInfo info, CallbackInfo ci) {
+	private void cafeteria$pingNumber(GuiGraphicsExtractor graphics, int width, int x, int y, PlayerInfo info, CallbackInfo ci) {
 		if (!Modules.TAB_PING.isEnabled()) {
 			return;
 		}

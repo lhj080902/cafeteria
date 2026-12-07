@@ -12,7 +12,7 @@ import io.github.lhj080902.cafeteria.util.ChatSearchView;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
-import net.minecraft.client.GuiMessage;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ChatComponent;
@@ -25,7 +25,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.Mth;
 import net.minecraft.util.StringDecomposer;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -86,7 +86,7 @@ public class ChatSearchModule extends Module {
 		super.setEnabled(enabled);
 
 		if (!enabled && !query.isEmpty()) {
-			setQuery(Minecraft.getInstance().gui.getChat(), "");
+			setQuery(Minecraft.getInstance().gui.hud.getChat(), "");
 		}
 	}
 
@@ -227,7 +227,7 @@ public class ChatSearchModule extends Module {
 			return;
 		}
 
-		ChatComponent chat = minecraft.gui.getChat();
+		ChatComponent chat = minecraft.gui.hud.getChat();
 		// 창 크기가 바뀌면 바닐라가 위젯을 모두 지우고 다시 만들므로, 그때마다 새 검색칸을 지금 검색어로 붙인다.
 		// 바닐라와 같은 방법으로 위젯 목록의 맨 뒤에 더해서, 바닐라 위젯(채팅 입력칸)의 순서는 그대로 둔다.
 		ChatSearchBar bar = ((ScreenInvoker) screen).cafeteria$addRenderableWidget(
@@ -254,7 +254,7 @@ public class ChatSearchModule extends Module {
 			if (bar.mouseClicked(mouseX, mouseY, button)) {
 				current.setFocused(bar);
 
-				if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+				if (button == InputConstants.MOUSE_BUTTON_LEFT) {
 					current.setDragging(true);
 				}
 			}
@@ -291,7 +291,7 @@ public class ChatSearchModule extends Module {
 	}
 
 	private static boolean blocked(int key) {
-		return key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN || key == GLFW.GLFW_KEY_TAB;
+		return key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER || key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN || key == InputConstants.KEY_TAB;
 	}
 
 	/**
@@ -366,7 +366,7 @@ public class ChatSearchModule extends Module {
 	 * 채팅창이 그보다 좁으면 DEFAULT_X 에, 화면이 좁으면 화면 오른쪽 끝에 붙인다.
 	 */
 	private static int defaultX(Minecraft minecraft, int screenWidth) {
-		float scale = (float) minecraft.gui.getChat().getScale();
+		float scale = (float) minecraft.gui.hud.getChat().getScale();
 		// 줄 너비: ChatComponentMixin 이 배경을 그릴 때 쓰는 값처럼, 채팅 배율을 곱하기 전의 폭 ÷ 글자 배율을 올림한다.
 		int lineWidth = Mth.ceil(ChatComponent.getWidth(minecraft.options.chatWidth().get()) / minecraft.options.chatScale().get().floatValue());
 		// 배율을 곱한 좌표에서 오른쪽으로 4 옮겨 그리고, 배경은 줄 너비보다 4 + 4 넓다.
@@ -376,7 +376,7 @@ public class ChatSearchModule extends Module {
 
 	/** 기본 자리의 위쪽: 바닐라가 채팅을 그릴 때와 같은 계산으로 구한, 초점 높이일 때 채팅창 위 끝의 바로 위. */
 	private static int defaultY(Minecraft minecraft, int screenHeight) {
-		ChatComponent chat = minecraft.gui.getChat();
+		ChatComponent chat = minecraft.gui.hud.getChat();
 		double scale = chat.getScale();
 		int lineHeight = (int) (9.0 * (minecraft.options.chatLineSpacing().get() + 1.0));
 		int lines = ChatComponent.getHeight(minecraft.options.chatHeightFocused().get()) / lineHeight;

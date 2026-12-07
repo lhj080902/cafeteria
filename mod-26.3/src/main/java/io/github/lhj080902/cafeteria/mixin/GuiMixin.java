@@ -7,7 +7,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.scores.Objective;
@@ -33,7 +33,7 @@ public abstract class GuiMixin {
 	 * 옮기지 않았고 100%면 아무것도 걸지 않는다. 다른 모드와 겹쳐 주입에 실패해도 게임은 켜지고 타이틀만 바닐라 그대로다.
 	 */
 	@WrapMethod(method = "renderTitle", require = 0)
-	private void cafeteria$placeTitle(GuiGraphics graphics, DeltaTracker deltaTracker, Operation<Void> original) {
+	private void cafeteria$placeTitle(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, Operation<Void> original) {
 		boolean transformed = title != null && titleTime > 0 && Modules.TITLE.begin(graphics, title, subtitle);
 
 		try {
@@ -47,7 +47,7 @@ public abstract class GuiMixin {
 
 	/** 스코어보드 위치·크기: 바닐라가 사이드바를 그리는 동안만 이동·배율 변환을 건다. 타이틀과 같은 방식이다. */
 	@WrapMethod(method = "displayScoreboardSidebar", require = 0)
-	private void cafeteria$placeScoreboard(GuiGraphics graphics, Objective objective, Operation<Void> original) {
+	private void cafeteria$placeScoreboard(GuiGraphicsExtractor graphics, Objective objective, Operation<Void> original) {
 		boolean transformed = Modules.SCOREBOARD.begin(graphics, objective);
 
 		try {
@@ -61,7 +61,7 @@ public abstract class GuiMixin {
 
 	/** 포션 효과 HUD 의 "기본 효과 아이콘 숨기기": 화면 오른쪽 위에 뜨는 바닐라 효과 아이콘을 그리지 않는다. */
 	@Inject(method = "renderEffects", at = @At("HEAD"), cancellable = true, require = 0)
-	private void cafeteria$hideVanillaEffects(GuiGraphics graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
+	private void cafeteria$hideVanillaEffects(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
 		if (Modules.POTIONS.hidesVanillaIcons()) {
 			ci.cancel();
 		}
@@ -79,7 +79,7 @@ public abstract class GuiMixin {
 			return;
 		}
 
-		Minecraft.getInstance().getChatListener().clearQueue();
+		Minecraft.getInstance().gui.chatListener().clearQueue();
 		chat.addMessage(Component.translatable("cafeteria.chat.disconnected"));
 	}
 }

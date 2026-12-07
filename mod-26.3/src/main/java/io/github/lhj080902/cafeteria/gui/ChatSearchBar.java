@@ -6,7 +6,7 @@ import io.github.lhj080902.cafeteria.config.ConfigManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ComponentPath;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.navigation.FocusNavigationEvent;
 import net.minecraft.network.chat.Component;
@@ -62,14 +62,14 @@ public class ChatSearchBar extends EditBox {
 	 * 안내 글은 채팅 화면의 입력칸과 같은 자리(손잡이 오른쪽 1, 위에서 2)에 그린다. 배경은 검색 중에 개수가 나오는 오른쪽 자리까지
 	 * 칠해서, 배치 화면에서 잡히는 영역(자리를 잡을 때 쓰는 전체 폭 WIDTH)이 그대로 보이게 한다.
 	 */
-	public static void drawPreview(GuiGraphics graphics, Minecraft minecraft) {
+	public static void drawPreview(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		graphics.fill(0, 0, WIDTH, HEIGHT, minecraft.options.getBackgroundColor(Integer.MIN_VALUE));
 		drawGrip(graphics, 0, 0, GRIP_COLOR);
 		graphics.drawString(minecraft.font, hint(), HANDLE_WIDTH + 1, 2, 0xFFFFFFFF);
 	}
 
 	/** 손잡이: 점 두 줄. */
-	private static void drawGrip(GuiGraphics graphics, int left, int top, int color) {
+	private static void drawGrip(GuiGraphicsExtractor graphics, int left, int top, int color) {
 		for (int row = 0; row < 3; row++) {
 			for (int column = 0; column < 2; column++) {
 				int x = left + 2 + column * 3;
@@ -146,7 +146,7 @@ public class ChatSearchBar extends EditBox {
 	}
 
 	@Override
-	public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+	public void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		if (!isVisible()) {
 			return;
 		}

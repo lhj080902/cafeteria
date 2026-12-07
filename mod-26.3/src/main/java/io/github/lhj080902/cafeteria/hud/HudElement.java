@@ -5,7 +5,7 @@ import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Mth;
 
 /**
@@ -51,7 +51,7 @@ public abstract class HudElement extends Module {
 	protected abstract int contentHeight(Minecraft minecraft);
 
 	/** (0, 0)을 왼쪽 위로 해서 내용을 그린다. 위치·배율은 render() 가 이미 적용해 둔다. */
-	protected abstract void draw(GuiGraphics graphics, Minecraft minecraft);
+	protected abstract void draw(GuiGraphicsExtractor graphics, Minecraft minecraft);
 
 	/** 배율을 곱하기 전의 크기. 편집 화면이 꼭짓점을 끈 거리로 배율을 구할 때 쓴다. */
 	public int baseWidth(Minecraft minecraft) {
@@ -136,7 +136,7 @@ public abstract class HudElement extends Module {
 		anchorY = defaultAnchorY;
 	}
 
-	public final void render(GuiGraphics graphics, Minecraft minecraft) {
+	public final void render(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		float factor = scale.asFloat();
 		graphics.pose().pushPose();
 		graphics.pose().translate(x(minecraft, graphics.guiWidth()), y(minecraft, graphics.guiHeight()), 0.0F);

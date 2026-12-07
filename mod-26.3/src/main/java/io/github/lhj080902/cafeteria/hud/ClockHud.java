@@ -3,7 +3,7 @@ package io.github.lhj080902.cafeteria.hud;
 import io.github.lhj080902.cafeteria.module.ModuleAction;
 import io.github.lhj080902.cafeteria.module.setting.TextSetting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 
@@ -119,7 +119,7 @@ public class ClockHud extends TextHudElement {
 
 	/** 줄마다 가운데 맞춰 그린다. */
 	@Override
-	protected void draw(GuiGraphics graphics, Minecraft minecraft) {
+	protected void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		List<String> lines = lines(LocalDateTime.now());
 		int width = contentWidth(minecraft);
 

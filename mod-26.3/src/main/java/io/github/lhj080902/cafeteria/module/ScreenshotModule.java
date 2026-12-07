@@ -100,7 +100,7 @@ public class ScreenshotModule extends Module {
 		Path file = minecraft.gameDirectory.toPath().resolve("screenshots").resolve(fileName == null ? "" : fileName.trim());
 
 		if (fileName == null || !FILE_NAME.matcher(fileName.trim()).matches() || !Files.isRegularFile(file)) {
-			minecraft.gui.getChat().addMessage(Component.translatable("cafeteria.screenshot.not_found").withStyle(ChatFormatting.RED));
+			minecraft.gui.hud.getChat().addMessage(Component.translatable("cafeteria.screenshot.not_found").withStyle(ChatFormatting.RED));
 			return;
 		}
 
@@ -112,10 +112,10 @@ public class ScreenshotModule extends Module {
 		Minecraft minecraft = Minecraft.getInstance();
 		ScreenshotClipboard.copy(file).whenComplete((nothing, error) -> minecraft.execute(() -> {
 			if (error == null) {
-				minecraft.gui.setOverlayMessage(Component.translatable("cafeteria.screenshot.copied"), false);
+				minecraft.gui.hud.setOverlayMessage(Component.translatable("cafeteria.screenshot.copied"), false);
 			} else {
 				Throwable cause = error.getCause() != null ? error.getCause() : error;
-				minecraft.gui.getChat().addMessage(Component.translatable("cafeteria.screenshot.copy_failed", String.valueOf(cause.getMessage())).withStyle(ChatFormatting.RED));
+				minecraft.gui.hud.getChat().addMessage(Component.translatable("cafeteria.screenshot.copy_failed", String.valueOf(cause.getMessage())).withStyle(ChatFormatting.RED));
 			}
 		}));
 	}

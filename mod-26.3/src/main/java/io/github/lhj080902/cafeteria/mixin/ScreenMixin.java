@@ -2,7 +2,7 @@ package io.github.lhj080902.cafeteria.mixin;
 
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.util.SoupCompat;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,8 +20,8 @@ public abstract class ScreenMixin {
 	}
 
 	/** 깨끗한 메뉴 배경: 바닐라의 어두운 배경 그림 대신 설정한 만큼만 어둡게 덮는다. */
-	@Inject(method = "renderMenuBackground(Lnet/minecraft/client/gui/GuiGraphics;IIII)V", at = @At("HEAD"), cancellable = true, require = 0)
-	private void cafeteria$dimBackground(GuiGraphics graphics, int x, int y, int width, int height, CallbackInfo ci) {
+	@Inject(method = "renderMenuBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIII)V", at = @At("HEAD"), cancellable = true, require = 0)
+	private void cafeteria$dimBackground(GuiGraphicsExtractor graphics, int x, int y, int width, int height, CallbackInfo ci) {
 		// SoupVisuals 의 메뉴 화면은 자기 배경을 쓰므로 건드리지 않는다.
 		if (!Modules.MENU_BACKGROUND.isEnabled() || SoupCompat.isSoupScreen(this)) {
 			return;

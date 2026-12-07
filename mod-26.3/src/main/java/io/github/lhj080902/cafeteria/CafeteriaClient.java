@@ -12,16 +12,16 @@ import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.render.HealthBarRenderer;
 import io.github.lhj080902.cafeteria.util.ScreenshotClipboard;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudLayerRegistrationCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.IdentifiedLayer;
-import net.fabricmc.fabric.api.client.rendering.v1.TooltipComponentCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.ClientTooltipComponentCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
@@ -30,9 +30,8 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionResult;
-import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -59,13 +58,13 @@ public class CafeteriaClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		// 스크린샷을 클립보드에 넣을 수 있도록, 자바 화면 기능이 처음 쓰이기 전에 준비해 둔다.
 		ScreenshotClipboard.prepare();
-		menuKey = register("key.cafeteria.menu", GLFW.GLFW_KEY_RIGHT_SHIFT);
-		macroKey = register("key.cafeteria.macro", GLFW.GLFW_KEY_RIGHT_CONTROL);
-		freelookKey = register("key.cafeteria.freelook", GLFW.GLFW_KEY_LEFT_ALT);
-		zoomKey = register("key.cafeteria.zoom", GLFW.GLFW_KEY_C);
-		fullbrightKey = register("key.cafeteria.fullbright", GLFW.GLFW_KEY_G);
-		hitboxKey = register("key.cafeteria.hitbox", GLFW.GLFW_KEY_UNKNOWN);
-		chatSearchKey = register("key.cafeteria.chat_search", GLFW.GLFW_KEY_Y);
+		menuKey = register("key.cafeteria.menu", InputConstants.KEY_RSHIFT);
+		macroKey = register("key.cafeteria.macro", InputConstants.KEY_RCONTROL);
+		freelookKey = register("key.cafeteria.freelook", InputConstants.KEY_LALT);
+		zoomKey = register("key.cafeteria.zoom", InputConstants.KEY_C);
+		fullbrightKey = register("key.cafeteria.fullbright", InputConstants.KEY_G);
+		hitboxKey = register("key.cafeteria.hitbox", InputConstants.UNKNOWN.getValue());
+		chatSearchKey = register("key.cafeteria.chat_search", InputConstants.KEY_Y);
 		// 한 번 눌러서 동작하는 키는 다른 키 설정과 겹쳐도 동작하도록 직접 센다.
 		KeyState.track(menuKey);
 		KeyState.track(macroKey);
@@ -86,21 +85,21 @@ public class CafeteriaClient implements ClientModInitializer {
 		});
 		HudLayerRegistrationCallback.EVENT.register(layers -> {
 			// 채팅보다 위 레이어에 그려서 채팅 글자와 배경이 HUD 를 가리지 않게 한다. (Tab 플레이어 목록보다는 아래)
-			layers.attachLayerAfter(IdentifiedLayer.CHAT, ResourceLocation.fromNamespaceAndPath(MOD_ID, "hud"), (graphics, deltaTracker) -> HudRenderer.render(graphics));
+			layers.attachLayerAfter(IdentifiedLayer.CHAT, Identifier.fromNamespaceAndPath(MOD_ID, "hud"), (graphics, deltaTracker) -> HudRenderer.render(graphics));
 			// 체력바는 바닐라 HUD 의 맨 앞 단계보다 먼저 그린다. 월드보다는 앞이고 조준선·핫바·채팅보다는 뒤다. F1 로 HUD 를 숨기면 같이 숨는다.
-			layers.attachLayerBefore(IdentifiedLayer.MISC_OVERLAYS, ResourceLocation.fromNamespaceAndPath(MOD_ID, "health_bar"), HealthBarRenderer::render);
+			layers.attachLayerBefore(IdentifiedLayer.MISC_OVERLAYS, Identifier.fromNamespaceAndPath(MOD_ID, "health_bar"), HealthBarRenderer::render);
 		});
 		// 체력바가 머리 위 지점을 화면 좌표로 옮길 때 쓸, 그 프레임의 행렬과 카메라 위치를 받아 둔다.
 		WorldRenderEvents.END.register(HealthBarRenderer::captureFrame);
 		// 스크린샷 안내의 [복사] 버튼이 실행하는 명령어: /cafeteria screenshot copy <파일 이름>
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
-			ClientCommandManager.literal("cafeteria").then(ClientCommandManager.literal("screenshot").then(ClientCommandManager.literal("copy").then(
-				ClientCommandManager.argument("file", StringArgumentType.greedyString()).executes(context -> {
+			ClientCommands.literal("cafeteria").then(ClientCommands.literal("screenshot").then(ClientCommands.literal("copy").then(
+				ClientCommands.argument("file", StringArgumentType.greedyString()).executes(context -> {
 					Modules.SCREENSHOT.copyByName(StringArgumentType.getString(context, "file"));
 					return 1;
 				}))))));
 		// 컨테이너 미리보기가 툴팁에 넣은 자료를 실제로 그리는 쪽과 이어 준다.
-		TooltipComponentCallback.EVENT.register(data -> data instanceof ContainerPreviewTooltip preview ? new ContainerPreviewTooltip.Renderer(preview) : null);
+		ClientTooltipComponentCallback.EVENT.register(data -> data instanceof ContainerPreviewTooltip preview ? new ContainerPreviewTooltip.Renderer(preview) : null);
 		// 멘션 알림에 받은 채팅 줄과, 내가 채팅이나 명령어를 보낸 때를 알려 준다.
 		// 바닐라에서는 넷 다 클라이언트 스레드에서 불린다 (받은 줄은 패킷 처리가 클라이언트 스레드로 넘긴 뒤에, 보내기는 채팅 화면에서).
 		ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> Modules.MENTION.onPlayerChat(message, sender));
@@ -110,7 +109,7 @@ public class CafeteriaClient implements ClientModInitializer {
 		// 게임 중 서버 목록: Esc 메뉴에 "서버 목록" 버튼을 붙인다.
 		ScreenEvents.AFTER_INIT.register((minecraft, screen, width, height) -> {
 			if (screen instanceof net.minecraft.client.gui.screens.PauseScreen pause) {
-				Modules.SERVER_LIST.addPauseButton(minecraft, pause, Screens.getButtons(pause));
+				Modules.SERVER_LIST.addPauseButton(minecraft, pause, Screens.getWidgets(pause));
 			}
 
 			// 채팅 검색: 채팅 화면에 검색칸을 붙인다.
@@ -135,19 +134,19 @@ public class CafeteriaClient implements ClientModInitializer {
 	}
 
 	private static KeyMapping register(String name, int defaultKey) {
-		return KeyBindingHelper.registerKeyBinding(new KeyMapping(name, InputConstants.Type.KEYSYM, defaultKey, KEY_CATEGORY));
+		return KeyMappingHelper.registerKeyMapping(new KeyMapping(name, InputConstants.Type.KEYBOARD, defaultKey, KEY_CATEGORY));
 	}
 
 	private static void tick(Minecraft minecraft) {
 		while (KeyState.consumeClick(menuKey)) {
-			if (minecraft.screen == null) {
-				minecraft.setScreen(new HudEditScreen(null));
+			if (minecraft.gui.screen() == null) {
+				minecraft.gui.setScreen(new HudEditScreen(null));
 			}
 		}
 
 		while (KeyState.consumeClick(macroKey)) {
-			if (minecraft.screen == null && Modules.MACRO.isEnabled()) {
-				minecraft.setScreen(new io.github.lhj080902.cafeteria.gui.MacroScreen(null));
+			if (minecraft.gui.screen() == null && Modules.MACRO.isEnabled()) {
+				minecraft.gui.setScreen(new io.github.lhj080902.cafeteria.gui.MacroScreen(null));
 			}
 		}
 
@@ -155,20 +154,20 @@ public class CafeteriaClient implements ClientModInitializer {
 			Modules.FULLBRIGHT.toggle();
 			ConfigManager.save();
 			// 켜졌는지 꺼졌는지 핫바 위에 잠깐 알려 준다.
-			minecraft.gui.setOverlayMessage(
+			minecraft.gui.hud.setOverlayMessage(
 				Component.translatable(Modules.FULLBRIGHT.isEnabled() ? "cafeteria.message.fullbright_on" : "cafeteria.message.fullbright_off"), false);
 		}
 
 		while (KeyState.consumeClick(hitboxKey)) {
 			Modules.HITBOX.toggle();
 			ConfigManager.save();
-			minecraft.gui.setOverlayMessage(
+			minecraft.gui.hud.setOverlayMessage(
 				Component.translatable(Modules.HITBOX.isEnabled() ? "cafeteria.message.hitbox_on" : "cafeteria.message.hitbox_off"), false);
 		}
 
 		// 채팅 검색 키: 채팅은 키를 누른 다음 틱에 열리므로, 키와 함께 오는 글자(y)는 화면이 없을 때 와서 검색칸에 들어가지 않는다.
 		while (KeyState.consumeClick(chatSearchKey)) {
-			if (minecraft.screen == null && minecraft.player != null && Modules.CHAT_SEARCH.isEnabled()) {
+			if (minecraft.gui.screen() == null && minecraft.player != null && Modules.CHAT_SEARCH.isEnabled()) {
 				Modules.CHAT_SEARCH.openChat(minecraft);
 			}
 		}

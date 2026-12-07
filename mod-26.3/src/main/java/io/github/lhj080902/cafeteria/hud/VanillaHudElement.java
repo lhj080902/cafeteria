@@ -3,7 +3,7 @@ package io.github.lhj080902.cafeteria.hud;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Mth;
 
 import java.util.function.Supplier;
@@ -45,7 +45,7 @@ public abstract class VanillaHudElement extends HudElement {
 	 *
 	 * @return 변환을 걸었으면 true. 이때는 부른 쪽이 바닐라 그리기가 끝난 뒤(예외로 끝나도) popPose 를 해야 한다.
 	 */
-	public final boolean begin(GuiGraphics graphics, Supplier<int[]> box) {
+	public final boolean begin(GuiGraphicsExtractor graphics, Supplier<int[]> box) {
 		if (!isEnabled()) {
 			return false;
 		}
@@ -86,7 +86,7 @@ public abstract class VanillaHudElement extends HudElement {
 
 	/** 바닐라가 지금 이 내용을 화면에 그리고 있는지 (이번 프레임이나 바로 앞 프레임에 그렸는지). */
 	public final boolean isLive(Minecraft minecraft) {
-		return liveSource != null && minecraft.level != null && !minecraft.options.hideGui && liveFrame >= HudRenderer.frame() - 1;
+		return liveSource != null && minecraft.level != null && !minecraft.gui.hud.isHidden() && liveFrame >= HudRenderer.frame() - 1;
 	}
 
 	/** 바닐라가 더는 그리지 않는 내용(사라진 타이틀, 나간 월드의 스코어보드)을 붙잡고 있지 않는다. */
@@ -107,7 +107,7 @@ public abstract class VanillaHudElement extends HudElement {
 	protected abstract int[] sampleBox(Minecraft minecraft, int screenWidth, int screenHeight);
 
 	/** 예시 내용을 바닐라가 그리는 자리(화면 좌표)에 그대로 그린다. 상자의 왼쪽 위로 옮기는 일은 이 클래스가 한다. */
-	protected abstract void drawSample(GuiGraphics graphics, Minecraft minecraft);
+	protected abstract void drawSample(GuiGraphicsExtractor graphics, Minecraft minecraft);
 
 	/** 지금 기준이 되는 상자: 화면에 떠 있으면 그 내용, 아니면 예시. */
 	private Box box(Minecraft minecraft) {
@@ -211,7 +211,7 @@ public abstract class VanillaHudElement extends HudElement {
 
 	/** 편집 화면이 부른다. 실제 내용은 바닐라가 이미 그렸으므로, 내용이 없을 때만 예시를 그린다. */
 	@Override
-	protected final void draw(GuiGraphics graphics, Minecraft minecraft) {
+	protected final void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		if (isLive(minecraft)) {
 			return;
 		}

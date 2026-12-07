@@ -1,10 +1,11 @@
 package io.github.lhj080902.cafeteria.mixin;
 
+import net.minecraft.client.Minecraft;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.KoreanChatModule;
 import io.github.lhj080902.cafeteria.util.HangulComposer;
 import net.minecraft.client.gui.components.EditBox;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -45,7 +46,7 @@ public abstract class EditBoxMixin {
 		// 쌍자음은 글자의 대소문자가 아니라 실제로 Shift 를 누르고 있는지로 정한다.
 		// Caps Lock 이 켜져 있으면 Shift 없이도 대문자가 와서 ㄲ·ㅃ 처럼 들어갔다 (Windows 한글 입력기도 Caps Lock 을 무시한다).
 		if (character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z') {
-			character = net.minecraft.client.gui.screens.Screen.hasShiftDown() ? Character.toUpperCase(character) : Character.toLowerCase(character);
+			character = Minecraft.getInstance().hasShiftDown() ? Character.toUpperCase(character) : Character.toLowerCase(character);
 		}
 
 		HangulComposer.Edit edit = cafeteria$composer.type(character);
@@ -73,7 +74,7 @@ public abstract class EditBoxMixin {
 			return;
 		}
 
-		if (keyCode == GLFW.GLFW_KEY_BACKSPACE && modifiers == 0 && cafeteria$inSync()) {
+		if (keyCode == InputConstants.KEY_BACKSPACE && modifiers == 0 && cafeteria$inSync()) {
 			HangulComposer.Edit edit = cafeteria$composer.backspace();
 
 			if (edit != null) {
@@ -85,7 +86,7 @@ public abstract class EditBoxMixin {
 
 		// 글자 키는 "키 눌림" 다음에 "글자 입력"이 오므로 여기서 조합을 끝내면 안 된다 (끝내면 ㅇㅏㄴ 처럼 낱자로 나온다).
 		// 커서를 옮기거나 내용을 바꾸는 키(방향키, Enter, 붙여 넣기 등)는 다음 글자에서 cafeteria$inSync 가 알아채고 새로 시작한다.
-		if (keyCode == GLFW.GLFW_KEY_UNKNOWN && cafeteria$unknownKeysLogged < 5) {
+		if (keyCode == InputConstants.UNKNOWN.getValue() && cafeteria$unknownKeysLogged < 5) {
 			// 한/영 키가 자판마다 다른 신호로 와서, 알 수 없는 키의 스캔코드를 몇 번 남겨 둔다 (전환 키 추가에 쓴다).
 			cafeteria$unknownKeysLogged++;
 			io.github.lhj080902.cafeteria.CafeteriaClient.LOGGER.info("[한글 채팅] 전환 키로 알 수 없는 키: scancode={}", scanCode);
@@ -127,7 +128,7 @@ public abstract class EditBoxMixin {
 
 	/** 한글 채팅: 글자를 치고 있는 입력칸 오른쪽 끝에 지금 한글(한)인지 영문(A)인지 작게 보여 준다. 채팅창, 매크로 편집 등 모든 입력칸. */
 	@Inject(method = "renderWidget", at = @At("TAIL"), require = 0)
-	private void cafeteria$showHangulMode(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY, float partialTick, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+	private void cafeteria$showHangulMode(net.minecraft.client.gui.GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
 		EditBox self = cafeteria$self();
 
 		if (!Modules.KOREAN_CHAT.isEnabled() || !self.isVisible() || !self.isFocused()) {

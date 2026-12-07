@@ -1,7 +1,7 @@
 package io.github.lhj080902.cafeteria.gui;
 
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -141,7 +141,7 @@ public class ColorPickerScreen extends Screen {
 		int buttonY = Math.min(height - 24, y + SWATCH + 8);
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> {
 			setting.set(color());
-			minecraft.setScreen(parent);
+			minecraft.gui.setScreen(parent);
 		}).bounds(width / 2 - 104, buttonY, 100, 20).build());
 		addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, button -> onClose()).bounds(width / 2 + 4, buttonY, 100, 20).build());
 	}
@@ -243,7 +243,7 @@ public class ColorPickerScreen extends Screen {
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.render(graphics, mouseX, mouseY, partialTick);
 		graphics.drawCenteredString(font, title, width / 2, 10, 0xFFFFFFFF);
 		int sx = squareX();
@@ -283,7 +283,7 @@ public class ColorPickerScreen extends Screen {
 		graphics.renderOutline(previewX - 1, sy - 1, 26, 34, 0xFF000000);
 	}
 
-	private static void drawChecker(GuiGraphics graphics, int x, int y, int w, int h) {
+	private static void drawChecker(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
 		for (int i = 0; i < w; i += 4) {
 			for (int j = 0; j < h; j += 4) {
 				graphics.fill(x + i, y + j, Math.min(x + w, x + i + 4), Math.min(y + h, y + j + 4), ((i + j) / 4) % 2 == 0 ? 0xFFFFFFFF : 0xFFBBBBBB);
@@ -293,7 +293,7 @@ public class ColorPickerScreen extends Screen {
 
 	@Override
 	public void onClose() {
-		minecraft.setScreen(parent);
+		minecraft.gui.setScreen(parent);
 	}
 
 	/** 기본 색상표의 한 칸. 누르면 그 색(불투명도는 지금 값 유지)으로 바꾼다. */
@@ -313,7 +313,7 @@ public class ColorPickerScreen extends Screen {
 		}
 
 		@Override
-		protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 			graphics.fill(getX() - 1, getY() - 1, getX() + width + 1, getY() + height + 1, isHovered() ? 0xFFFFFFFF : 0xFF000000);
 			graphics.fill(getX(), getY(), getX() + width, getY() + height, swatch | 0xFF000000);
 		}

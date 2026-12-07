@@ -14,7 +14,7 @@ public abstract class PlayerMixin {
 	private void cafeteria$countExhaustion(float amount, CallbackInfo ci) {
 		Player self = (Player) (Object) this;
 
-		if (self.level().isClientSide) {
+		if (self.level().isClientSide()) {
 			Modules.SATURATION.addExhaustion(self, amount);
 		}
 	}

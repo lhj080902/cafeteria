@@ -5,7 +5,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.NoFogModule;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.FogParameters;
-import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import org.joml.Vector4f;
@@ -24,7 +24,7 @@ public abstract class FogRendererMixin {
 			return original;
 		}
 
-		if (camera.getEntity() instanceof LivingEntity living && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS))) {
+		if (camera.entity() instanceof LivingEntity living && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS))) {
 			return original;
 		}
 

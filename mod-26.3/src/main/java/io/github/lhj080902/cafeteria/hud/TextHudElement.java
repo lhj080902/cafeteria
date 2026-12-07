@@ -3,7 +3,7 @@ package io.github.lhj080902.cafeteria.hud;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** 한 줄짜리 글자 HUD (FPS, CPS, 핑). */
 public abstract class TextHudElement extends HudElement {
@@ -47,7 +47,7 @@ public abstract class TextHudElement extends HudElement {
 	}
 
 	@Override
-	protected void draw(GuiGraphics graphics, Minecraft minecraft) {
+	protected void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		String text = text(minecraft);
 		int width = contentWidth(minecraft);
 

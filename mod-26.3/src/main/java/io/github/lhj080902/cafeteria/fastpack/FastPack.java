@@ -136,7 +136,7 @@ public final class FastPack {
 
 		for (Notice notice : pending) {
 			if (now - notice.createdAt() <= NOTICE_LIFETIME_NANOS) {
-				minecraft.gui.getChat().addMessage(Component.literal("[FastPack] ").withStyle(ChatFormatting.AQUA)
+				minecraft.gui.hud.getChat().addMessage(Component.literal("[FastPack] ").withStyle(ChatFormatting.AQUA)
 					.append(notice.message().copy().withStyle(ChatFormatting.GRAY)));
 			}
 		}
@@ -147,7 +147,7 @@ public final class FastPack {
 	 * 지난번 서버 팩을 미리 불러온 채로 게임이 끝까지 켜졌다는 뜻이다 (FastPackState). 잠겨 있으면 아무것도 하지 않는다.
 	 */
 	public static void afterStartup(Minecraft minecraft) {
-		if (STANDALONE_PRESENT || startupFinished || minecraft.getOverlay() != null) {
+		if (STANDALONE_PRESENT || startupFinished || minecraft.gui.overlay() != null) {
 			return;
 		}
 

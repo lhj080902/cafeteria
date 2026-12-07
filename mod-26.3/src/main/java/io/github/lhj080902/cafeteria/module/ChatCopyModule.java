@@ -3,7 +3,7 @@ package io.github.lhj080902.cafeteria.module;
 import com.google.common.collect.MapMaker;
 import io.github.lhj080902.cafeteria.util.ChatLineLookup;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.GuiMessage;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
@@ -36,7 +36,7 @@ public class ChatCopyModule extends Module {
 	public boolean copyAt(double mouseX, double mouseY) {
 		Minecraft minecraft = Minecraft.getInstance();
 
-		if (!isEnabled() || !(minecraft.gui.getChat() instanceof ChatLineLookup lookup)) {
+		if (!isEnabled() || !(minecraft.gui.hud.getChat() instanceof ChatLineLookup lookup)) {
 			return false;
 		}
 
@@ -48,7 +48,7 @@ public class ChatCopyModule extends Module {
 		}
 
 		minecraft.keyboardHandler.setClipboard(text);
-		minecraft.gui.setOverlayMessage(Component.translatable("cafeteria.chat_copy.copied"), false);
+		minecraft.gui.hud.setOverlayMessage(Component.translatable("cafeteria.chat_copy.copied"), false);
 		return true;
 	}
 

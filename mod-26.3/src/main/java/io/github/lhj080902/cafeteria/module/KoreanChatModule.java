@@ -7,7 +7,7 @@ import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 /**
  * 한글 채팅 (Korean Chat Patch 와 같은 방식). 영문 자판 그대로 두벌식으로 한글을 친다.
@@ -49,7 +49,7 @@ public class KoreanChatModule extends Module {
 
 		// 윈도우 입력기에 맡긴 화면이면 입력기도 같은 상태로 맞춘다 (입력기가 같은 키로 스스로 바꿨어도 결과는 같다).
 		if (delegated) {
-			long window = Minecraft.getInstance().getWindow().getWindow();
+			long window = Minecraft.getInstance().getWindow().handle();
 			ImeControl.setKorean(window, korean);
 			imeKorean = ImeControl.isKorean(window);
 		}
@@ -66,8 +66,8 @@ public class KoreanChatModule extends Module {
 	 */
 	@Override
 	public void tick(Minecraft minecraft) {
-		long window = minecraft.getWindow().getWindow();
-		boolean ime = isEnabled() && usesWindowsIme(minecraft.screen);
+		long window = minecraft.getWindow().handle();
+		boolean ime = isEnabled() && usesWindowsIme(minecraft.gui.screen());
 		ImeControl.setDisabled(window, isEnabled() && !ime);
 
 		if (ime && !delegated) {
@@ -115,10 +115,10 @@ public class KoreanChatModule extends Module {
 
 	/** 한/영 전환 키인지: 오른쪽 Alt(한/영 키), 또는 한/영 키가 스캔코드로만 오는 자판 (0x72, 0xF2 와 확장 키 표시가 붙은 값). */
 	public static boolean isToggleKey(int keyCode, int scanCode, int modifiers) {
-		if (keyCode == GLFW.GLFW_KEY_RIGHT_ALT) {
+		if (keyCode == InputConstants.KEY_RALT) {
 			return true;
 		}
 
-		return keyCode == GLFW.GLFW_KEY_UNKNOWN && (scanCode == 0x72 || scanCode == 0xF2 || scanCode == 0x172 || scanCode == 0x1F2);
+		return keyCode == InputConstants.UNKNOWN.getValue() && (scanCode == 0x72 || scanCode == 0xF2 || scanCode == 0x172 || scanCode == 0x1F2);
 	}
 }

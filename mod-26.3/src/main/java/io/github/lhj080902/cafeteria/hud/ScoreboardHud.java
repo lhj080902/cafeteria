@@ -2,7 +2,7 @@ package io.github.lhj080902.cafeteria.hud;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.numbers.NumberFormat;
 import net.minecraft.network.chat.numbers.StyledFormat;
@@ -32,7 +32,7 @@ public class ScoreboardHud extends VanillaHudElement {
 	 * 믹스인이 바닐라가 사이드바를 그리기 직전에 부른다. 돌려주는 값의 뜻은 {@link VanillaHudElement#begin} 과 같다.
 	 * 상자는 점수 목록을 걸러서 정렬해야 나오므로(바닐라도 그리면서 한 번 한다) 여기서 바로 구하지 않고 식으로 넘긴다.
 	 */
-	public boolean begin(GuiGraphics graphics, Objective objective) {
+	public boolean begin(GuiGraphicsExtractor graphics, Objective objective) {
 		int screenWidth = graphics.guiWidth();
 		int screenHeight = graphics.guiHeight();
 		return begin(graphics, () -> box(Minecraft.getInstance().font, objective, screenWidth, screenHeight));
@@ -93,7 +93,7 @@ public class ScoreboardHud extends VanillaHudElement {
 	}
 
 	@Override
-	protected void drawSample(GuiGraphics graphics, Minecraft minecraft) {
+	protected void drawSample(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		Font font = minecraft.font;
 		int width = sampleWidth(font);
 		int[] box = layout(width, SAMPLE_LINES, graphics.guiWidth(), graphics.guiHeight());

@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.mixin;
 
+import net.minecraft.client.Minecraft;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.util.HangulComposer;
 import io.github.lhj080902.cafeteria.util.HangulTextField;
@@ -63,7 +64,7 @@ public abstract class TextFieldHelperMixin implements HangulTextField {
 
 		// 쌍자음은 대소문자가 아니라 Shift 로 정한다 (EditBoxMixin 과 같은 이유: Caps Lock).
 		if (character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z') {
-			character = Screen.hasShiftDown() ? Character.toUpperCase(character) : Character.toLowerCase(character);
+			character = Minecraft.getInstance().hasShiftDown() ? Character.toUpperCase(character) : Character.toLowerCase(character);
 		}
 
 		HangulComposer.Edit edit = cafeteria$composer.type(character);
@@ -88,7 +89,7 @@ public abstract class TextFieldHelperMixin implements HangulTextField {
 	/** 지우기(Backspace)는 표지판·책 모두 결국 커서 앞 한 글자 지우기로 온다. 조합 중이면 한 단계만 되돌린다. Ctrl+지우기(단어 지우기)는 그대로 둔다. */
 	@Inject(method = "removeCharsFromCursor", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$hangulBackspace(int count, CallbackInfo ci) {
-		if (cafeteria$applying || count != -1 || Screen.hasControlDown() || !Modules.KOREAN_CHAT.isEnabled() || !cafeteria$inSync()) {
+		if (cafeteria$applying || count != -1 || Minecraft.getInstance().hasControlDown() || !Modules.KOREAN_CHAT.isEnabled() || !cafeteria$inSync()) {
 			return;
 		}
 

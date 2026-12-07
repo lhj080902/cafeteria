@@ -10,7 +10,7 @@ import io.github.lhj080902.cafeteria.module.InfiniteChatModule;
 import io.github.lhj080902.cafeteria.util.ChatLineLookup;
 import io.github.lhj080902.cafeteria.util.ChatSearchView;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.MessageSignature;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -26,7 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import io.github.lhj080902.cafeteria.Modules;
-import net.minecraft.client.GuiMessage;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.util.Mth;
 import org.spongepowered.asm.mixin.Final;
@@ -312,7 +312,7 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 
 	/** 채팅 애니메이션: 새 줄이 들어온 직후에는 채팅창 전체를 아래로 내려 그렸다가 끌어올린다. */
 	@WrapMethod(method = "render", require = 0)
-	private void cafeteria$slideChat(GuiGraphics graphics, int tickCount, int mouseX, int mouseY, boolean focused, Operation<Void> original) {
+	private void cafeteria$slideChat(GuiGraphicsExtractor graphics, int tickCount, int mouseX, int mouseY, boolean focused, Operation<Void> original) {
 		ChatComponent chat = (ChatComponent) (Object) this;
 		double lineHeight = 9.0 * (Minecraft.getInstance().options.chatLineSpacing().get() + 1.0) * chat.getScale();
 		float offset = Modules.CHAT_ANIMATION.offset(lineHeight);

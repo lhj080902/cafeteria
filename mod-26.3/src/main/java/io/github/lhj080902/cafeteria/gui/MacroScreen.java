@@ -4,7 +4,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.module.MacroModule;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.components.EditBox;
@@ -12,7 +12,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.List;
 
@@ -90,7 +90,7 @@ public class MacroScreen extends Screen {
 
 		int buttonY = height - 28;
 		Button add = addRenderableWidget(Button.builder(Component.translatable("cafeteria.macro.add"), button -> {
-			macros().add(new MacroModule.Macro(GLFW.GLFW_KEY_UNKNOWN, ""));
+			macros().add(new MacroModule.Macro(InputConstants.UNKNOWN.getValue(), ""));
 			firstRow = Math.max(0, macros().size() - visibleRows());
 			listening = macros().size() - 1;
 			rebuildWidgets();
@@ -105,7 +105,7 @@ public class MacroScreen extends Screen {
 		}
 
 		MacroModule.Macro macro = macros().get(index);
-		return macro.key == GLFW.GLFW_KEY_UNKNOWN ? Component.translatable("cafeteria.macro.no_key") : macro.keyName();
+		return macro.key == InputConstants.UNKNOWN.getValue() ? Component.translatable("cafeteria.macro.no_key") : macro.keyName();
 	}
 
 	/** 줄의 키 버튼을 누른 것처럼 키를 기다리게 한다 (게임 테스트용). */
@@ -153,8 +153,8 @@ public class MacroScreen extends Screen {
 			}
 
 			MacroModule.Macro macro = macros().get(listening);
-			boolean clear = keyCode == GLFW.GLFW_KEY_ESCAPE;
-			macro.key = clear ? GLFW.GLFW_KEY_UNKNOWN : keyCode;
+			boolean clear = keyCode == InputConstants.KEY_ESCAPE;
+			macro.key = clear ? InputConstants.UNKNOWN.getValue() : keyCode;
 			macro.mouse = false;
 			macro.modifiers = clear ? 0 : MacroModule.currentModifiers(modifiers);
 			listening = -1;
@@ -202,7 +202,7 @@ public class MacroScreen extends Screen {
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.render(graphics, mouseX, mouseY, partialTick);
 		graphics.drawCenteredString(font, title, width / 2, 12, 0xFFFFFFFF);
 		graphics.drawCenteredString(font, Component.translatable("cafeteria.macro.help"), width / 2, 24, 0xFFA0A0A0);
@@ -221,6 +221,6 @@ public class MacroScreen extends Screen {
 	@Override
 	public void onClose() {
 		ConfigManager.save();
-		minecraft.setScreen(parent);
+		minecraft.gui.setScreen(parent);
 	}
 }

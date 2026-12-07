@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.module;
 
+import io.github.lhj080902.cafeteria.util.KeyCodes;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -11,7 +12,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,7 +28,7 @@ public class MacroModule extends Module {
 	public static final int MAX_LENGTH = 256;
 
 	/** 조합 키로 보는 수정 키: Ctrl, Shift, Alt. */
-	public static final int MODIFIER_MASK = GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SHIFT | GLFW.GLFW_MOD_ALT;
+	public static final int MODIFIER_MASK = KeyCodes.GLFW_MOD_CONTROL | KeyCodes.GLFW_MOD_SHIFT | KeyCodes.GLFW_MOD_ALT;
 
 	/**
 	 * key 는 GLFW 키 번호(정하지 않았으면 GLFW_KEY_UNKNOWN), mouse 가 참이면 GLFW 마우스 버튼 번호다.
@@ -59,32 +59,32 @@ public class MacroModule extends Module {
 		public Component keyName() {
 			MutableComponent name = Component.empty();
 
-			if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
+			if ((modifiers & KeyCodes.GLFW_MOD_CONTROL) != 0) {
 				name.append("Ctrl + ");
 			}
 
-			if ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
+			if ((modifiers & KeyCodes.GLFW_MOD_SHIFT) != 0) {
 				name.append("Shift + ");
 			}
 
-			if ((modifiers & GLFW.GLFW_MOD_ALT) != 0) {
+			if ((modifiers & KeyCodes.GLFW_MOD_ALT) != 0) {
 				name.append("Alt + ");
 			}
 
-			return name.append((mouse ? InputConstants.Type.MOUSE : InputConstants.Type.KEYSYM).getOrCreate(key).getDisplayName());
+			return name.append((mouse ? InputConstants.Type.MOUSE : InputConstants.Type.KEYBOARD).getOrCreate(key).getDisplayName());
 		}
 	}
 
 	/** 매크로로 쓸 수 있는 마우스 버튼: 가운데(2)와 엄지 버튼 등(3~7). 왼쪽·오른쪽 버튼은 공격·사용과 겹쳐서 쓰지 않는다. */
 	public static boolean isMacroMouseButton(int button) {
-		return button >= GLFW.GLFW_MOUSE_BUTTON_MIDDLE && button <= GLFW.GLFW_MOUSE_BUTTON_LAST;
+		return button >= InputConstants.MOUSE_BUTTON_MIDDLE && button <= GLFW.GLFW_MOUSE_BUTTON_LAST;
 	}
 
 	/** 수정 키(Ctrl·Shift·Alt) 자체인지. 이 키들은 조합의 일부라서 혼자서는 매크로 키가 되지 않는다. */
 	public static boolean isModifierKey(int keyCode) {
-		return keyCode == GLFW.GLFW_KEY_LEFT_CONTROL || keyCode == GLFW.GLFW_KEY_RIGHT_CONTROL
-			|| keyCode == GLFW.GLFW_KEY_LEFT_SHIFT || keyCode == GLFW.GLFW_KEY_RIGHT_SHIFT
-			|| keyCode == GLFW.GLFW_KEY_LEFT_ALT || keyCode == GLFW.GLFW_KEY_RIGHT_ALT;
+		return keyCode == InputConstants.KEY_LCONTROL || keyCode == InputConstants.KEY_RCONTROL
+			|| keyCode == InputConstants.KEY_LSHIFT || keyCode == InputConstants.KEY_RSHIFT
+			|| keyCode == InputConstants.KEY_LALT || keyCode == InputConstants.KEY_RALT;
 	}
 
 	/**
@@ -94,16 +94,16 @@ public class MacroModule extends Module {
 	public static int currentModifiers(int modifiers) {
 		int result = modifiers & MODIFIER_MASK;
 
-		if (Screen.hasControlDown()) {
-			result |= GLFW.GLFW_MOD_CONTROL;
+		if (Minecraft.getInstance().hasControlDown()) {
+			result |= KeyCodes.GLFW_MOD_CONTROL;
 		}
 
-		if (Screen.hasShiftDown()) {
-			result |= GLFW.GLFW_MOD_SHIFT;
+		if (Minecraft.getInstance().hasShiftDown()) {
+			result |= KeyCodes.GLFW_MOD_SHIFT;
 		}
 
-		if (Screen.hasAltDown()) {
-			result |= GLFW.GLFW_MOD_ALT;
+		if (Minecraft.getInstance().hasAltDown()) {
+			result |= KeyCodes.GLFW_MOD_ALT;
 		}
 
 		return result;
@@ -127,7 +127,7 @@ public class MacroModule extends Module {
 
 	@Override
 	public List<ModuleAction> actions() {
-		return List.of(new ModuleAction("macro_edit", () -> Minecraft.getInstance().setScreen(new MacroScreen(Minecraft.getInstance().screen))));
+		return List.of(new ModuleAction("macro_edit", () -> Minecraft.getInstance().gui.setScreen(new MacroScreen(Minecraft.getInstance().gui.screen()))));
 	}
 
 	@Override
@@ -137,7 +137,7 @@ public class MacroModule extends Module {
 
 	/** 키를 눌렀다 (KeyboardHandlerMixin 이 부른다). 게임 중이면 그 키와 Ctrl·Shift·Alt 조합이 정확히 맞는 매크로를 모두 보낸다. */
 	public void onKeyPressed(Minecraft minecraft, int keyCode, int modifiers) {
-		if (!isEnabled() || keyCode == GLFW.GLFW_KEY_UNKNOWN || isModifierKey(keyCode) || minecraft.player == null || minecraft.screen != null) {
+		if (!isEnabled() || keyCode == InputConstants.UNKNOWN.getValue() || isModifierKey(keyCode) || minecraft.player == null || minecraft.gui.screen() != null) {
 			return;
 		}
 
@@ -152,7 +152,7 @@ public class MacroModule extends Module {
 
 	/** 마우스 버튼을 눌렀다 (MouseHandlerMixin 이 부른다). 게임 중이면 그 버튼과 Ctrl·Shift·Alt 조합이 맞는 매크로를 모두 보낸다. */
 	public void onMousePressed(Minecraft minecraft, int button, int modifiers) {
-		if (!isEnabled() || !isMacroMouseButton(button) || minecraft.player == null || minecraft.screen != null) {
+		if (!isEnabled() || !isMacroMouseButton(button) || minecraft.player == null || minecraft.gui.screen() != null) {
 			return;
 		}
 
@@ -226,7 +226,7 @@ public class MacroModule extends Module {
 			JsonElement text = entry.get("text");
 			JsonElement mods = entry.get("modifiers");
 			int modifiers = mods != null && mods.isJsonPrimitive() && mods.getAsJsonPrimitive().isNumber() ? mods.getAsInt() : 0;
-			int code = key != null && key.isJsonPrimitive() && key.getAsJsonPrimitive().isNumber() ? key.getAsInt() : GLFW.GLFW_KEY_UNKNOWN;
+			int code = key != null && key.isJsonPrimitive() && key.getAsJsonPrimitive().isNumber() ? key.getAsInt() : InputConstants.UNKNOWN.getValue();
 			JsonElement mouse = entry.get("mouse");
 			boolean isMouse = mouse != null && mouse.isJsonPrimitive() && mouse.getAsJsonPrimitive().isBoolean() && mouse.getAsBoolean();
 			String value = text != null && text.isJsonPrimitive() ? text.getAsString() : "";

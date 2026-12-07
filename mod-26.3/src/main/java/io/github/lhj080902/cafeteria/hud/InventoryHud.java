@@ -2,7 +2,7 @@ package io.github.lhj080902.cafeteria.hud;
 
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -68,7 +68,7 @@ public class InventoryHud extends HudElement {
 	}
 
 	@Override
-	protected void draw(GuiGraphics graphics, Minecraft minecraft) {
+	protected void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		List<ItemStack> items = items(minecraft);
 
 		for (int index = 0; index < COLUMNS * ROWS; index++) {

@@ -5,7 +5,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.module.Module;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ConfirmScreen;
@@ -135,7 +135,7 @@ public class CafeteriaScreen extends Screen {
 
 	/** 모든 HUD 위치를 기본으로 되돌릴지 한 번 더 묻는다. 크기는 그대로 둔다. */
 	private void confirmResetAll() {
-		minecraft.setScreen(new ConfirmScreen(confirmed -> {
+		minecraft.gui.setScreen(new ConfirmScreen(confirmed -> {
 			if (confirmed) {
 				Modules.HUD.forEach(HudElement::resetPosition);
 				// 채팅 검색칸도 배치 화면에서 옮기므로 함께 되돌린다.
@@ -143,7 +143,7 @@ public class CafeteriaScreen extends Screen {
 				ConfigManager.save();
 			}
 
-			minecraft.setScreen(this);
+			minecraft.gui.setScreen(this);
 		}, Component.translatable("cafeteria.screen.reset_all.title"), Component.translatable("cafeteria.screen.reset_all.message"),
 			Component.translatable("cafeteria.screen.reset_all.confirm"), CommonComponents.GUI_CANCEL));
 	}
@@ -294,14 +294,14 @@ public class CafeteriaScreen extends Screen {
 	}
 
 	@Override
-	public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+	public void renderBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.renderBackground(graphics, mouseX, mouseY, partialTick);
 		graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xE6141414);
 		graphics.fill(panelX, panelY, panelX + panelWidth, panelY + 2, ACCENT);
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.render(graphics, mouseX, mouseY, partialTick);
 		graphics.drawString(font, title, panelX + PADDING, panelY + 12, 0xFFFFFFFF);
 		renderTabs(graphics, mouseX, mouseY);
@@ -334,7 +334,7 @@ public class CafeteriaScreen extends Screen {
 	}
 
 	/** 제목 아래의 탭 줄. 고른 탭은 강조색 밑줄과 흰 글자, 마우스를 올린 탭은 밝은 바탕. */
-	private void renderTabs(GuiGraphics graphics, int mouseX, int mouseY) {
+	private void renderTabs(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		int y = panelY + TAB_TOP;
 		graphics.fill(panelX + PADDING, y + TAB_HEIGHT, panelX + panelWidth - PADDING, y + TAB_HEIGHT + 1, 0xFF333333);
 
@@ -357,7 +357,7 @@ public class CafeteriaScreen extends Screen {
 	}
 
 	/** 목록이 화면보다 길 때 오른쪽에 현재 위치를 보여 주는 막대. */
-	private void renderScrollBar(GuiGraphics graphics) {
+	private void renderScrollBar(GuiGraphicsExtractor graphics) {
 		double max = maxScroll();
 
 		if (max <= 0) {
@@ -372,7 +372,7 @@ public class CafeteriaScreen extends Screen {
 		graphics.fill(x, barY, x + 2, barY + barHeight, ACCENT);
 	}
 
-	private void renderCard(GuiGraphics graphics, Module module, int x, int y, boolean hovered) {
+	private void renderCard(GuiGraphicsExtractor graphics, Module module, int x, int y, boolean hovered) {
 		graphics.fill(x, y, x + cardWidth, y + CARD_HEIGHT, hovered ? 0xFF3A3A3A : 0xFF2A2A2A);
 		boolean locked = module.isLocked();
 		// 잠긴 모듈은 저장된 켜짐 값과 상관없이 꺼진 모양으로 그린다.
@@ -466,7 +466,7 @@ public class CafeteriaScreen extends Screen {
 				module.toggle();
 				ConfigManager.save();
 			} else if (hasDetails(module)) {
-				minecraft.setScreen(new ModuleSettingsScreen(this, module));
+				minecraft.gui.setScreen(new ModuleSettingsScreen(this, module));
 			}
 
 			return true;
@@ -491,7 +491,7 @@ public class CafeteriaScreen extends Screen {
 		// 메뉴를 연 키를 다시 누르면 배치 화면까지 모두 닫는다.
 		if (CafeteriaClient.menuKey != null && CafeteriaClient.menuKey.matches(keyCode, scanCode)) {
 			ConfigManager.save();
-			minecraft.setScreen(null);
+			minecraft.gui.setScreen(null);
 			return true;
 		}
 
@@ -501,7 +501,7 @@ public class CafeteriaScreen extends Screen {
 	@Override
 	public void onClose() {
 		ConfigManager.save();
-		minecraft.setScreen(parent);
+		minecraft.gui.setScreen(parent);
 	}
 
 	@Override

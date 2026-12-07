@@ -6,7 +6,7 @@ import io.github.lhj080902.cafeteria.module.KoreanChatModule;
 import io.github.lhj080902.cafeteria.util.SoupCompat;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -29,17 +29,17 @@ public abstract class KeyboardHandlerFirstMixin {
 
 	@Inject(method = "keyPress", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$hangulKeyFirst(long window, int keyCode, int scanCode, int action, int modifiers, CallbackInfo ci) {
-		if (window != Minecraft.getInstance().getWindow().getWindow()) {
+		if (window != Minecraft.getInstance().getWindow().handle()) {
 			return;
 		}
 
 		boolean toggleKey = Modules.KOREAN_CHAT.isEnabled() && KoreanChatModule.isToggleKey(keyCode, scanCode, modifiers);
 
-		if (toggleKey && action == GLFW.GLFW_PRESS) {
+		if (toggleKey && action == InputConstants.PRESS) {
 			Modules.KOREAN_CHAT.toggleKorean();
 		}
 
-		if (keyCode != GLFW.GLFW_KEY_UNKNOWN) {
+		if (keyCode != InputConstants.UNKNOWN.getValue()) {
 			return;
 		}
 

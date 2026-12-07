@@ -4,7 +4,7 @@ import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import io.github.lhj080902.cafeteria.module.setting.ModeSetting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -105,7 +105,7 @@ public class ArmorHud extends HudElement {
 	}
 
 	@Override
-	protected void draw(GuiGraphics graphics, Minecraft minecraft) {
+	protected void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		List<ItemStack> items = items(minecraft);
 
 		if (background.get() && !items.isEmpty()) {

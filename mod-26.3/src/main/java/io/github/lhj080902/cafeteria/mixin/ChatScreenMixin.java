@@ -1,10 +1,11 @@
 package io.github.lhj080902.cafeteria.mixin;
 
+import net.minecraft.client.Minecraft;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.lhj080902.cafeteria.Modules;
-import net.minecraft.client.GuiMessageTag;
+import net.minecraft.client.multiplayer.chat.GuiMessageTag;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -20,7 +21,7 @@ public abstract class ChatScreenMixin {
 	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$copyMessage(double mouseX, double mouseY, int button, CallbackInfoReturnable<Boolean> cir) {
 		// 채팅 검색칸이 가린 줄은 복사하지 않는다 (그 클릭은 검색칸 몫이다).
-		if (button == 0 && Screen.hasControlDown() && !Modules.CHAT_SEARCH.covers(mouseX, mouseY) && Modules.CHAT_COPY.copyAt(mouseX, mouseY)) {
+		if (button == 0 && Minecraft.getInstance().hasControlDown() && !Modules.CHAT_SEARCH.covers(mouseX, mouseY) && Modules.CHAT_COPY.copyAt(mouseX, mouseY)) {
 			cir.setReturnValue(true);
 		}
 	}

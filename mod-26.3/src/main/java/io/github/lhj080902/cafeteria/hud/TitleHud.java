@@ -2,7 +2,7 @@ package io.github.lhj080902.cafeteria.hud;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
 /** 화면 가운데에 크게 뜨는 타이틀과 부제목. 둘을 한 덩어리로 옮기고 크기를 바꾼다. */
@@ -10,7 +10,7 @@ public class TitleHud extends VanillaHudElement {
 	/** 바닐라가 타이틀과 부제목에 거는 배율. */
 	private static final int TITLE_SCALE = 4;
 	private static final int SUBTITLE_SCALE = 2;
-	/** 바닐라(GuiGraphics.drawStringWithBackdrop)가 글자 둘레로 넓혀 까는 배경의 폭 (배율을 걸기 전 기준). */
+	/** 바닐라(GuiGraphicsExtractor.drawStringWithBackdrop)가 글자 둘레로 넓혀 까는 배경의 폭 (배율을 걸기 전 기준). */
 	private static final int BACKDROP_MARGIN = 2;
 
 	public TitleHud() {
@@ -18,7 +18,7 @@ public class TitleHud extends VanillaHudElement {
 	}
 
 	/** 믹스인이 바닐라가 타이틀을 그리기 직전에 부른다. 돌려주는 값의 뜻은 {@link VanillaHudElement#begin} 과 같다. */
-	public boolean begin(GuiGraphics graphics, Component title, Component subtitle) {
+	public boolean begin(GuiGraphicsExtractor graphics, Component title, Component subtitle) {
 		int screenWidth = graphics.guiWidth();
 		int screenHeight = graphics.guiHeight();
 		return begin(graphics, () -> {
@@ -71,7 +71,7 @@ public class TitleHud extends VanillaHudElement {
 	}
 
 	@Override
-	protected void drawSample(GuiGraphics graphics, Minecraft minecraft) {
+	protected void drawSample(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		Font font = minecraft.font;
 		Component title = sampleTitle();
 		Component subtitle = sampleSubtitle();

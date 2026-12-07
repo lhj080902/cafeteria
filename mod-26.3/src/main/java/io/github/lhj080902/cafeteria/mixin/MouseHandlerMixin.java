@@ -38,13 +38,13 @@ public abstract class MouseHandlerMixin {
 	/** 마우스 버튼에 연결한 Cafeteria 키와 CPS 측정. CPS 는 화면(GUI)이 열려 있지 않을 때의 누름만 센다. */
 	@Inject(method = "onPress", at = @At("HEAD"))
 	private void cafeteria$trackButton(long window, int button, int action, int modifiers, CallbackInfo ci) {
-		if (window != minecraft.getWindow().getWindow()) {
+		if (window != minecraft.getWindow().handle()) {
 			return;
 		}
 
 		KeyState.onMouseButtonEvent(button, action);
 
-		if (action == 1 && minecraft.screen == null) {
+		if (action == 1 && minecraft.gui.screen() == null) {
 			ClickTracker.record(button);
 		}
 
@@ -57,7 +57,7 @@ public abstract class MouseHandlerMixin {
 	/** 줌 중에는 휠이 핫바 대신 줌 배율을 바꾼다. */
 	@Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
 	private void cafeteria$zoomScroll(long window, double horizontal, double vertical, CallbackInfo ci) {
-		if (window == minecraft.getWindow().getWindow() && minecraft.screen == null && minecraft.getOverlay() == null && Modules.ZOOM.onScroll(vertical)) {
+		if (window == minecraft.getWindow().handle() && minecraft.gui.screen() == null && minecraft.gui.overlay() == null && Modules.ZOOM.onScroll(vertical)) {
 			ci.cancel();
 		}
 	}

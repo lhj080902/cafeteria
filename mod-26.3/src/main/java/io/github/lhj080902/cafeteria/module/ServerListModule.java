@@ -33,7 +33,7 @@ public class ServerListModule extends Module {
 			return;
 		}
 
-		Button list = Button.builder(Component.translatable("cafeteria.server_list.button"), button -> minecraft.setScreen(new JoinMultiplayerScreen(screen)))
+		Button list = Button.builder(Component.translatable("cafeteria.server_list.button"), button -> minecraft.gui.setScreen(new JoinMultiplayerScreen(screen)))
 			.bounds(6, 6, 100, 20).build();
 
 		for (AbstractWidget widget : buttons) {

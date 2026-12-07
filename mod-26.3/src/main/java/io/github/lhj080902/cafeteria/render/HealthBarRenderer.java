@@ -8,11 +8,11 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityAttachment;
@@ -70,9 +70,9 @@ public final class HealthBarRenderer {
 	private static final int TEXT_COLOR = 0xFFFFFFFF;
 	private static final int BAR_BACKGROUND = 0xFF2B2B2B;
 	private static final int ABSORPTION_COLOR = 0xFFFFD24A;
-	private static final ResourceLocation HEART_CONTAINER = ResourceLocation.withDefaultNamespace("hud/heart/container");
-	private static final ResourceLocation HEART_FULL = ResourceLocation.withDefaultNamespace("hud/heart/full");
-	private static final ResourceLocation ARMOR_FULL = ResourceLocation.withDefaultNamespace("hud/armor_full");
+	private static final Identifier HEART_CONTAINER = Identifier.withDefaultNamespace("hud/heart/container");
+	private static final Identifier HEART_FULL = Identifier.withDefaultNamespace("hud/heart/full");
+	private static final Identifier ARMOR_FULL = Identifier.withDefaultNamespace("hud/armor_full");
 
 	/** 마지막으로 월드를 그린 프레임의 행렬과 카메라 위치. 카메라 위치가 null 이면 아직 받은 적이 없다. */
 	private static final Matrix4f POSITION_MATRIX = new Matrix4f();
@@ -115,14 +115,14 @@ public final class HealthBarRenderer {
 	/** 체력바를 띄울 대상을 고른다. 블록 광선을 쏘는 시야 판정이 들어 있어서 프레임마다가 아니라 틱마다 한 번만 한다. */
 	public static void updateTargets(Minecraft minecraft) {
 		ClientLevel level = minecraft.level;
-		Camera camera = minecraft.gameRenderer.getMainCamera();
+		Camera camera = minecraft.gameRenderer.mainCamera();
 
 		if (level == null || minecraft.player == null || !camera.isInitialized()) {
 			forgetTargets();
 			return;
 		}
 
-		Vec3 eye = camera.getPosition();
+		Vec3 eye = camera.position();
 		double range = Modules.HEALTH_BAR.distance.get();
 		List<Integer> visible = new ArrayList<>();
 
@@ -195,7 +195,7 @@ public final class HealthBarRenderer {
 	}
 
 	/** HUD 단계에서 프레임마다 불린다. F1 로 HUD 를 숨기면 불리지 않는다. */
-	public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
+	public static void render(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
 		lastDrawn = List.of();
@@ -258,7 +258,7 @@ public final class HealthBarRenderer {
 	}
 
 	/** 기준점을 위쪽 가운데로 해서 이름 줄과 체력 줄을 깊이 z 에 그리고, 그린 자리를 돌려준다. */
-	private static Drawn draw(GuiGraphics graphics, Font font, Projected point, float z) {
+	private static Drawn draw(GuiGraphicsExtractor graphics, Font font, Projected point, float z) {
 		HealthBarModule module = Modules.HEALTH_BAR;
 		LivingEntity entity = point.entity();
 		float maxHealth = entity.getMaxHealth();

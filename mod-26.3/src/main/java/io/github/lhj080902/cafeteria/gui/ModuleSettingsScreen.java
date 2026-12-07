@@ -14,7 +14,7 @@ import io.github.lhj080902.cafeteria.module.setting.TextSetting;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -27,7 +27,6 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.HashMap;
 import java.util.List;
@@ -109,7 +108,7 @@ public class ModuleSettingsScreen extends Screen {
 			addRenderableWidget(Button.builder(action.label(), button -> {
 				action.run().run();
 				// 동작이 설정값을 바꿨을 수 있으므로(예: 시계 기본 형식) 위젯을 다시 만든다. 다른 화면으로 넘어갔으면 그대로 둔다.
-				if (minecraft.screen == this) {
+				if (minecraft.gui.screen() == this) {
 					rebuildWidgets();
 				}
 			}).bounds(actionX, actionY, actionWidth, 20).build());
@@ -194,7 +193,7 @@ public class ModuleSettingsScreen extends Screen {
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		if (listening && module.keyMapping() != null) {
-			setKey(module.keyMapping(), keyCode == GLFW.GLFW_KEY_ESCAPE ? InputConstants.UNKNOWN : InputConstants.getKey(keyCode, scanCode));
+			setKey(module.keyMapping(), keyCode == InputConstants.KEY_ESCAPE ? InputConstants.UNKNOWN : InputConstants.getKey(keyCode, scanCode));
 			return true;
 		}
 
@@ -263,7 +262,7 @@ public class ModuleSettingsScreen extends Screen {
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.render(graphics, mouseX, mouseY, partialTick);
 		graphics.drawCenteredString(font, title, width / 2, 18, 0xFFFFFFFF);
 		graphics.drawCenteredString(font, module.description(), width / 2, 32, 0xFFA0A0A0);
@@ -288,7 +287,7 @@ public class ModuleSettingsScreen extends Screen {
 	@Override
 	public void onClose() {
 		ConfigManager.save();
-		minecraft.setScreen(parent);
+		minecraft.gui.setScreen(parent);
 	}
 
 	@Override
@@ -328,11 +327,11 @@ public class ModuleSettingsScreen extends Screen {
 		@Override
 		public void onPress() {
 			net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
-			minecraft.setScreen(new ColorPickerScreen(minecraft.screen, setting));
+			minecraft.gui.setScreen(new ColorPickerScreen(minecraft.gui.screen(), setting));
 		}
 
 		@Override
-		protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 			super.renderWidget(graphics, mouseX, mouseY, partialTick);
 			int x = getX() + getWidth() - 16;
 			int y = getY() + 5;

@@ -4,7 +4,7 @@ import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.Modules;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -21,13 +21,13 @@ public abstract class KeyboardHandlerMixin {
 	/** 키 입력을 바닐라 키 설정과 따로 세어서, 다른 키 설정과 겹쳐도 Cafeteria 키가 동작하게 한다. */
 	@Inject(method = "keyPress", at = @At("HEAD"))
 	private void cafeteria$trackKey(long window, int keyCode, int scanCode, int action, int modifiers, CallbackInfo ci) {
-		if (window == minecraft.getWindow().getWindow()) {
+		if (window == minecraft.getWindow().handle()) {
 			KeyState.onKeyEvent(keyCode, scanCode, action);
 
 			// 한/영 전환은 다른 모드보다 먼저 받아야 해서 KeyboardHandlerFirstMixin 이 한다.
 
 			// 매크로: 게임 중(열린 화면이 없을 때) 누른 키에 묶인 채팅·명령어를 보낸다. 누르고 있을 때의 반복은 보내지 않는다.
-			if (action == GLFW.GLFW_PRESS) {
+			if (action == InputConstants.PRESS) {
 				Modules.MACRO.onKeyPressed(minecraft, keyCode, modifiers);
 			}
 		}

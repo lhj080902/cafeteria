@@ -6,7 +6,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** 이동 키(WASD)와 마우스 버튼, 스페이스바가 눌렸는지 보여 주는 키스트로크 HUD. */
 public class KeystrokesHud extends HudElement {
@@ -46,7 +46,7 @@ public class KeystrokesHud extends HudElement {
 	}
 
 	@Override
-	protected void draw(GuiGraphics graphics, Minecraft minecraft) {
+	protected void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		Options options = minecraft.options;
 		Font font = minecraft.font;
 		int row = KEY + GAP;
@@ -69,7 +69,7 @@ public class KeystrokesHud extends HudElement {
 		}
 	}
 
-	private void key(GuiGraphics graphics, Font font, int x, int y, int width, int height, String label, boolean down) {
+	private void key(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int height, String label, boolean down) {
 		graphics.fill(x, y, x + width, y + height, background(down));
 		graphics.drawString(font, label, x + (width - font.width(label)) / 2 + 1, y + (height - font.lineHeight) / 2 + 1, foreground(down), false);
 	}

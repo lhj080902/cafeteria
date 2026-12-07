@@ -1,10 +1,9 @@
 package io.github.lhj080902.cafeteria;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -28,20 +27,20 @@ public final class KeyState {
 	public static boolean isHeld(KeyMapping mapping) {
 		Minecraft minecraft = Minecraft.getInstance();
 
-		if (mapping == null || minecraft.screen != null || minecraft.getOverlay() != null || !minecraft.isWindowActive()) {
+		if (mapping == null || minecraft.gui.screen() != null || minecraft.gui.overlay() != null || !minecraft.isWindowActive()) {
 			return false;
 		}
 
-		InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
-		long window = minecraft.getWindow().getWindow();
+		InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
+		long window = minecraft.getWindow().handle();
 
 		if (key.getValue() < 0) {
 			return false;
 		}
 
 		return switch (key.getType()) {
-			case KEYSYM -> InputConstants.isKeyDown(window, key.getValue());
-			case MOUSE -> GLFW.glfwGetMouseButton(window, key.getValue()) == GLFW.GLFW_PRESS;
+			case KEYBOARD -> InputConstants.isKeyDown(window, key.getValue());
+			case MOUSE -> GLFW.glfwGetMouseButton(window, key.getValue()) == InputConstants.PRESS;
 			// 스캔 코드로만 지정된 키는 직접 읽을 방법이 없어 바닐라 상태를 따른다.
 			case SCANCODE -> mapping.isDown();
 		};
@@ -73,14 +72,14 @@ public final class KeyState {
 
 	/** 키보드 입력 이벤트. action 은 GLFW 의 PRESS / RELEASE / REPEAT. */
 	public static void onKeyEvent(int keyCode, int scanCode, int action) {
-		if (action == GLFW.GLFW_PRESS) {
-			countClicks(InputConstants.Type.KEYSYM, keyCode, scanCode);
+		if (action == InputConstants.PRESS) {
+			countClicks(InputConstants.Type.KEYBOARD, keyCode, scanCode);
 		}
 	}
 
 	/** 마우스 버튼 입력 이벤트. */
 	public static void onMouseButtonEvent(int button, int action) {
-		if (action == GLFW.GLFW_PRESS) {
+		if (action == InputConstants.PRESS) {
 			countClicks(InputConstants.Type.MOUSE, button, -1);
 		}
 	}
@@ -89,15 +88,15 @@ public final class KeyState {
 		Minecraft minecraft = Minecraft.getInstance();
 
 		// 채팅이나 메뉴가 열려 있을 때 누른 키는 글자 입력이므로 세지 않는다.
-		if (minecraft.screen != null || minecraft.getOverlay() != null) {
+		if (minecraft.gui.screen() != null || minecraft.gui.overlay() != null) {
 			return;
 		}
 
 		for (Map.Entry<KeyMapping, Integer> entry : CLICKS.entrySet()) {
-			InputConstants.Key bound = KeyBindingHelper.getBoundKeyOf(entry.getKey());
+			InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(entry.getKey());
 			boolean matches = switch (bound.getType()) {
-				case KEYSYM -> type == InputConstants.Type.KEYSYM && bound.getValue() == code;
-				case SCANCODE -> type == InputConstants.Type.KEYSYM && bound.getValue() == scanCode;
+				case KEYBOARD -> type == InputConstants.Type.KEYBOARD && bound.getValue() == code;
+				case SCANCODE -> type == InputConstants.Type.KEYBOARD && bound.getValue() == scanCode;
 				case MOUSE -> type == InputConstants.Type.MOUSE && bound.getValue() == code;
 			};
 

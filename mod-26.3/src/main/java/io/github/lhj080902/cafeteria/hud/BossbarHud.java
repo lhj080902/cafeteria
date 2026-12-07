@@ -2,7 +2,7 @@ package io.github.lhj080902.cafeteria.hud;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.BossEvent;
 
@@ -22,7 +22,7 @@ public class BossbarHud extends VanillaHudElement {
 	}
 
 	/** 믹스인이 바닐라가 보스바를 그리기 직전에 부른다. 돌려주는 값의 뜻은 {@link VanillaHudElement#begin} 과 같다. */
-	public boolean begin(GuiGraphics graphics, Collection<? extends BossEvent> events) {
+	public boolean begin(GuiGraphicsExtractor graphics, Collection<? extends BossEvent> events) {
 		int screenWidth = graphics.guiWidth();
 		int screenHeight = graphics.guiHeight();
 		return begin(graphics, () -> box(Minecraft.getInstance().font, events, screenWidth, screenHeight));
@@ -68,7 +68,7 @@ public class BossbarHud extends VanillaHudElement {
 	}
 
 	@Override
-	protected void drawSample(GuiGraphics graphics, Minecraft minecraft) {
+	protected void drawSample(GuiGraphicsExtractor graphics, Minecraft minecraft) {
 		Component name = sampleName();
 		int center = graphics.guiWidth() / 2;
 		int barX = center - BAR_WIDTH / 2;

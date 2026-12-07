@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.module;
 
+import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -44,7 +45,7 @@ public class ContainerPreviewModule extends Module {
 			return Optional.empty();
 		}
 
-		if (!RenderSystem.isOnRenderThread() || !Screen.hasShiftDown()) {
+		if (!RenderSystem.isOnRenderThread() || !Minecraft.getInstance().hasShiftDown()) {
 			return Optional.empty();
 		}
 

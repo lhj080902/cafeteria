@@ -1,7 +1,7 @@
 package io.github.lhj080902.cafeteria.gui;
 
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
@@ -73,7 +73,7 @@ public record ContainerPreviewTooltip(List<ItemStack> slots, int rows) implement
 		}
 
 		@Override
-		public void renderImage(Font font, int x, int y, int width, int height, GuiGraphics graphics) {
+		public void renderImage(Font font, int x, int y, int width, int height, GuiGraphicsExtractor graphics) {
 			lastX = x;
 			lastY = y;
 

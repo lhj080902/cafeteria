@@ -1,6 +1,6 @@
 package io.github.lhj080902.cafeteria.util;
 
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 
 import javax.imageio.ImageIO;

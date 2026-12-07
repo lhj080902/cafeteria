@@ -444,7 +444,7 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 
 		// 다른 다시 읽기가 돌고 있으면 그것이 끝난 다음 틱에 한다. 지금 부르면 바닐라가 우리 것을 그 뒤로 밀어 두는데,
 		// 밀린 다시 읽기는 아무 프레임에서나 시작돼서, 월드를 여는 도중이면 끝나지 못한다. 틱의 끝에서 직접 시작해야 평소의 게임 루프 안에서 돈다.
-		if (this.minecraft.getOverlay() != null) {
+		if (this.minecraft.gui.overlay() != null) {
 			return;
 		}
 

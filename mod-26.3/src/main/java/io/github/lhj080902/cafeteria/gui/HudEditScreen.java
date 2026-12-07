@@ -1,16 +1,17 @@
 package io.github.lhj080902.cafeteria.gui;
 
+import net.minecraft.client.Minecraft;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -117,7 +118,7 @@ public class HudEditScreen extends Screen {
 		// 버튼은 화면 아래(핫바·체력)를 가리지 않도록 위쪽 안내문 바로 아래에 둔다.
 		// [설정]·[완료]는 가운데에. 요소 하나의 위치 초기화는 그 요소를 우클릭해서 여는 설정 화면 안에 있다 (R 키로도 된다).
 		int y = BUTTONS_TOP;
-		settingsButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.settings"), button -> minecraft.setScreen(new CafeteriaScreen(this)))
+		settingsButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.settings"), button -> minecraft.gui.setScreen(new CafeteriaScreen(this)))
 			.bounds(width / 2 - 84, y, 100, 20).build());
 		doneButton = addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
 			.bounds(width / 2 + 20, y, 64, 20).build());
@@ -166,7 +167,7 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+	public void renderBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		// 게임 화면 위에 놓일 위치를 그대로 볼 수 있도록 배경을 흐리거나 어둡게 하지 않는다.
 		if (minecraft.level == null) {
 			super.renderBackground(graphics, mouseX, mouseY, partialTick);
@@ -174,7 +175,7 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		// 끌거나 크기를 바꾸거나 박스로 고르는 동안에는 버튼을 숨겨서 아래 요소가 보이게 한다.
 		boolean busy = dragging != null || resizing != null || boxSelecting;
 		// 버튼은 아래에서 요소 사이에 직접 그린다. Screen.render 가 배경과 함께 먼저 그리지 않도록 그동안만 숨긴다.
@@ -238,13 +239,13 @@ public class HudEditScreen extends Screen {
 	}
 
 	/** 요소와 그 테두리 (선택: 강조색, 마우스를 올림: 흰색, 그 밖: 반투명 흰색). */
-	private void renderElement(GuiGraphics graphics, HudElement element, int mouseX, int mouseY, boolean busy) {
+	private void renderElement(GuiGraphicsExtractor graphics, HudElement element, int mouseX, int mouseY, boolean busy) {
 		element.render(graphics, minecraft);
 		int color = selection.contains(element) ? CafeteriaScreen.ACCENT : reachable(element, mouseX, mouseY) && !busy ? 0xFFFFFFFF : 0x80FFFFFF;
 		graphics.renderOutline(element.x(minecraft, width) - 1, element.y(minecraft, height) - 1, element.width(minecraft) + 2, element.height(minecraft) + 2, color);
 	}
 
-	private void renderHandles(GuiGraphics graphics, HudElement element, Handle hovered) {
+	private void renderHandles(GuiGraphicsExtractor graphics, HudElement element, Handle hovered) {
 		for (int[] corner : corners(element)) {
 			int left = handleLeft(element, corner[0]);
 			int top = handleTop(element, corner[1]);
@@ -255,7 +256,7 @@ public class HudEditScreen extends Screen {
 		}
 	}
 
-	private void renderHint(GuiGraphics graphics) {
+	private void renderHint(GuiGraphicsExtractor graphics) {
 		List<Component> lines = List.of(
 			Component.translatable("cafeteria.hud_edit.hint"),
 			Component.translatable("cafeteria.hud_edit.hint2"),
@@ -277,7 +278,7 @@ public class HudEditScreen extends Screen {
 	 * 선택 정보를 선택한 요소(여러 개면 전체를 감싸는 영역) 바로 위에 보여 준다. 자리가 없으면 아래에 보여 준다.
 	 * 하나를 골랐으면 이름·좌표·크기, 여러 개면 개수.
 	 */
-	private void renderSelectionInfo(GuiGraphics graphics) {
+	private void renderSelectionInfo(GuiGraphicsExtractor graphics) {
 		// 크기를 바꾸는 동안에는 여러 개를 선택했더라도 잡은 요소의 크기를 보여 준다.
 		Set<HudElement> shown = resizing != null ? Set.of(resizing) : selection;
 		int left = Integer.MAX_VALUE;
@@ -488,13 +489,13 @@ public class HudEditScreen extends Screen {
 			if (element == null || !element.movable()) {
 				// 옮길 수 없는 요소(채팅)는 끌 수 없다. 그 위에서 끌면 빈 곳처럼 박스 선택이 되고, 끌지 않고 떼면 그 요소만 선택한다.
 				startBoxSelection(mouseX, mouseY);
-				clickSelect = element != null && !hasControlDown() ? element : null;
+				clickSelect = element != null && !Minecraft.getInstance().hasControlDown() ? element : null;
 				return true;
 			}
 
 			collapseOnRelease = false;
 
-			if (hasControlDown()) {
+			if (Minecraft.getInstance().hasControlDown()) {
 				// Ctrl+클릭: 선택에 넣거나 뺀다. 뺀 요소는 끌지 않는다.
 				if (selection.remove(element)) {
 					return true;
@@ -515,7 +516,7 @@ public class HudEditScreen extends Screen {
 
 		if (button == 1 && element != null) {
 			selectOnly(element);
-			minecraft.setScreen(new ModuleSettingsScreen(this, element.settingsModule()));
+			minecraft.gui.setScreen(new ModuleSettingsScreen(this, element.settingsModule()));
 			return true;
 		}
 
@@ -557,7 +558,7 @@ public class HudEditScreen extends Screen {
 	}
 
 	private void startBoxSelection(double mouseX, double mouseY) {
-		if (!hasControlDown()) {
+		if (!Minecraft.getInstance().hasControlDown()) {
 			selection.clear();
 		}
 
@@ -645,7 +646,7 @@ public class HudEditScreen extends Screen {
 		guideX = NO_GUIDE;
 		guideY = NO_GUIDE;
 
-		if (hasShiftDown()) {
+		if (Minecraft.getInstance().hasShiftDown()) {
 			x = snap(x, dragging.width(minecraft), true);
 			y = snap(y, dragging.height(minecraft), false);
 		}
@@ -809,14 +810,14 @@ public class HudEditScreen extends Screen {
 		}
 
 		if (!selection.isEmpty() && dragging == null && resizing == null) {
-			if (keyCode == GLFW.GLFW_KEY_R) {
+			if (keyCode == InputConstants.KEY_R) {
 				resetPositions();
 				return true;
 			}
 
 			// Delete: 선택한 요소를 끈다 (지우는 것이 아니라 꺼짐으로 바꾼다. 설정의 HUD 탭에서 다시 켤 수 있다).
 			// 채팅창은 끄면 배율만 100% 로 돌아가고 채팅은 그대로라 뜻이 없어서 끄지 않는다. 채팅 검색칸은 기능이라 설정에서 끈다.
-			if (keyCode == GLFW.GLFW_KEY_DELETE) {
+			if (keyCode == InputConstants.KEY_DELETE) {
 				for (HudElement element : List.copyOf(selection)) {
 					if (element.removable()) {
 						element.setEnabled(false);
@@ -828,9 +829,9 @@ public class HudEditScreen extends Screen {
 				return true;
 			}
 
-			int step = hasShiftDown() ? 10 : 1;
-			int deltaX = keyCode == GLFW.GLFW_KEY_LEFT ? -step : keyCode == GLFW.GLFW_KEY_RIGHT ? step : 0;
-			int deltaY = keyCode == GLFW.GLFW_KEY_UP ? -step : keyCode == GLFW.GLFW_KEY_DOWN ? step : 0;
+			int step = Minecraft.getInstance().hasShiftDown() ? 10 : 1;
+			int deltaX = keyCode == InputConstants.KEY_LEFT ? -step : keyCode == InputConstants.KEY_RIGHT ? step : 0;
+			int deltaY = keyCode == InputConstants.KEY_UP ? -step : keyCode == InputConstants.KEY_DOWN ? step : 0;
 
 			if (deltaX != 0 || deltaY != 0) {
 				moveFrom(positions(), deltaX, deltaY);
@@ -844,7 +845,7 @@ public class HudEditScreen extends Screen {
 	@Override
 	public void onClose() {
 		ConfigManager.save();
-		minecraft.setScreen(parent);
+		minecraft.gui.setScreen(parent);
 	}
 
 	@Override

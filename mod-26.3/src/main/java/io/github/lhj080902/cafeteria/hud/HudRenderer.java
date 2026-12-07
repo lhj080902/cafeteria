@@ -3,7 +3,7 @@ package io.github.lhj080902.cafeteria.hud;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public final class HudRenderer {
 	/** HUD 를 그린 횟수. 바닐라 요소(타이틀 등)가 "방금 프레임에 그려졌는지"를 가리는 기준으로 쓴다. */
@@ -17,12 +17,12 @@ public final class HudRenderer {
 		return frame;
 	}
 
-	public static void render(GuiGraphics graphics) {
+	public static void render(GuiGraphicsExtractor graphics) {
 		frame++;
 		Minecraft minecraft = Minecraft.getInstance();
 
 		// F1(HUD 숨김), F3 디버그 화면, HUD 위치 편집 화면에서는 그리지 않는다.
-		if (minecraft.player == null || minecraft.options.hideGui || minecraft.getDebugOverlay().showDebugScreen() || minecraft.screen instanceof HudEditScreen) {
+		if (minecraft.player == null || minecraft.gui.hud.isHidden() || minecraft.getDebugOverlay().showDebugScreen() || minecraft.gui.screen() instanceof HudEditScreen) {
 			return;
 		}
 

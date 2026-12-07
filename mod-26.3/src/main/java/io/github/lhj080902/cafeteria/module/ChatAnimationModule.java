@@ -1,6 +1,6 @@
 package io.github.lhj080902.cafeteria.module;
 
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 
 /**
  * 채팅 애니메이션. 새 채팅이 올라오면 채팅창이 한 줄 아래에서 부드럽게 밀려 올라온다 (ChatComponentMixin).
