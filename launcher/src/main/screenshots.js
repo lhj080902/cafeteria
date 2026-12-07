@@ -173,6 +173,34 @@ async function listFolders(profiles, thumbnail) {
   return folders;
 }
 
+const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
+
+/**
+ * 스크린샷 파일을 크게 보기용 data: 주소로 읽는다. 읽는 사이에 지워지거나 읽을 수 없게 돼도
+ * 파일 시스템 오류의 메시지(PC 경로가 든다) 대신 코드만 남긴 SCREENSHOT_READ_FAILED 를 던진다.
+ */
+async function readPreview(file, maxBytes) {
+  let data;
+
+  try {
+    const info = await fsp.stat(file);
+
+    if (info.size > maxBytes) {
+      throw new LauncherError('SCREENSHOT_TOO_LARGE', '파일이 너무 커서 크게 보여 줄 수 없습니다. 스크린샷 폴더에서 열어 주세요.');
+    }
+
+    data = await fsp.readFile(file);
+  } catch (error) {
+    if (error instanceof LauncherError) {
+      throw error;
+    }
+
+    throw new LauncherError('SCREENSHOT_READ_FAILED', '스크린샷을 읽지 못했습니다.', { cause: error.code || error.name });
+  }
+
+  return `data:${IMAGE_TYPES[path.extname(file).toLowerCase()]};base64,${data.toString('base64')}`;
+}
+
 /**
  * 스크린샷 요청이 가리키는 screenshots 폴더. 없는 id 나 id 가 아닌 값(보내지 않은 것 포함)은 NO_PROFILE,
  * 폴더를 읽을 수 없는 프로필이면 PROFILE_UNAVAILABLE.
@@ -183,4 +211,4 @@ function profileScreenshotsDir(store, profileId) {
   return screenshotsDir(assertAvailable(profileOrThrow(store, profileId)).dir);
 }
 
-module.exports = { profileScreenshotsDir, SCREENSHOT_EXTENSIONS, SCREENSHOT_PAGE_SIZE, screenshotsDir, resolveScreenshot, listScreenshots, listFolders };
+module.exports = { readPreview, profileScreenshotsDir, SCREENSHOT_EXTENSIONS, SCREENSHOT_PAGE_SIZE, screenshotsDir, resolveScreenshot, listScreenshots, listFolders };

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const { SCREENSHOT_PAGE_SIZE, listFolders, profileScreenshotsDir, listScreenshots, resolveScreenshot, screenshotsDir } = require('../../src/main/screenshots');
+const { SCREENSHOT_PAGE_SIZE, listFolders, profileScreenshotsDir, readPreview, listScreenshots, resolveScreenshot, screenshotsDir } = require('../../src/main/screenshots');
 const { ProfileStore } = require('../../src/main/profiles');
 const { tempDir } = require('./helpers');
 
@@ -254,4 +254,21 @@ test('프로필 id 가 없거나 모르는 값이면 스크린샷 폴더를 정�
 
   await store.remove(first.id);
   assert.throws(() => profileScreenshotsDir(store, first.id), { code: 'NO_PROFILE' });
+});
+
+test('크게 보기용으로 읽는 사이에 파일이 사라지면 경로 없는 SCREENSHOT_READ_FAILED', async (t) => {
+  const base = tempDir(t, 'cafeteria 한글 폴더-');
+  const directory = shotsFolder(t, { 'gone.png': 1000, 'ok.png': 1000, 'big.png': 1000 }, base);
+  const resolved = resolveScreenshot(directory, 'gone.png');
+  fs.rmSync(resolved);
+
+  await assert.rejects(readPreview(resolved, 1024), (error) => {
+    assert.equal(error.code, 'SCREENSHOT_READ_FAILED');
+    assert.equal(JSON.stringify([error.message, error.details]).includes(base), false, '메시지와 details 에 경로가 없다');
+    assert.equal(error.message.includes('ENOENT'), false);
+    return true;
+  });
+
+  assert.match(await readPreview(resolveScreenshot(directory, 'ok.png'), 1024), /^data:image\/png;base64,/);
+  await assert.rejects(readPreview(resolveScreenshot(directory, 'big.png'), 3), { code: 'SCREENSHOT_TOO_LARGE' });
 });

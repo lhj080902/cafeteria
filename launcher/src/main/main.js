@@ -50,7 +50,6 @@ const DRAG_ICON_WIDTH = 96;
 /** 크게 보기로 보내는 스크린샷 파일의 최대 크기. 이보다 크면 보여 주지 않는다. */
 const MAX_PREVIEW_BYTES = 64 * 1024 * 1024;
 /** 화면에 보낼 그림의 형식 (확장자 → MIME). */
-const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
 /** 페이지 창의 처음 크기와 가장 작은 크기. */
 const PAGE_WINDOW_SIZES = {
   screenshots: { width: 960, height: 680, minWidth: 640, minHeight: 440 },
@@ -1072,14 +1071,7 @@ function registerHandlers() {
   handle('screenshots:view', async (request) => {
     const { profileId, name } = fields(request);
     const file = screenshots.resolveScreenshot(screenshotsDirFor(profileId), name);
-    const info = await fsp.stat(file);
-
-    if (info.size > MAX_PREVIEW_BYTES) {
-      throw new LauncherError('SCREENSHOT_TOO_LARGE', '파일이 너무 커서 크게 보여 줄 수 없습니다. 스크린샷 폴더에서 열어 주세요.');
-    }
-
-    const data = await fsp.readFile(file);
-    return `data:${IMAGE_TYPES[path.extname(file).toLowerCase()]};base64,${data.toString('base64')}`;
+    return screenshots.readPreview(file, MAX_PREVIEW_BYTES);
   });
 
   // 스크린샷 지우기: 바로 지우지 않고 휴지통으로 옮긴다 (실수로 지워도 되살릴 수 있게). 이름 검사는 다른 요청과 같다.
