@@ -655,7 +655,8 @@ public class HudEditScreen extends Screen {
 		guideX = NO_GUIDE;
 		guideY = NO_GUIDE;
 
-		if (event.hasShiftDown()) {
+		// 26.3 의 끌기 이벤트는 누른 때의 조합 키를 싣고 있어서, 끄는 도중에 Shift 를 바꿔도 따라가도록 지금 상태를 직접 본다.
+		if (minecraft.hasShiftDown()) {
 			x = snap(x, dragging.width(minecraft), true);
 			y = snap(y, dragging.height(minecraft), false);
 		}
