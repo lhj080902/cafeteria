@@ -15,16 +15,18 @@ const PROFILE_FILE = 'cafeteria-profile.json';
 const FASTPACK = 'config/fastpack-lastpack.properties';
 const SHARED_DIRS = ['assets', 'libraries', 'runtime', 'versions'];
 
-/** 경로에 한글과 띄어쓰기가 든 임시 기본 게임 폴더(.cafeteria)와, 그 profiles/ 를 쓰는 저장소. */
-function setup(t) {
+/** 경로에 한글과 띄어쓰기가 든 임시 기본 게임 폴더(.cafeteria)와, 그 profiles/ 를 쓰는 저장소 (storeOptions 는 저장소에 더 줄 것). */
+function setup(t, storeOptions = {}) {
   const base = tempDir(t, 'cafeteria 한글 폴더-');
   const gameRoot = path.join(base, '.cafeteria');
   const root = path.join(gameRoot, 'profiles');
   const logs = [];
+  const sleeps = [];
   const log = { info: (line) => logs.push(line), warn: (line) => logs.push(line), error: (line) => logs.push(line) };
   const open = () => new ProfileStore({
     root,
     trash: async () => { throw new Error('옮기기는 아무것도 휴지통으로 보내지 않는다'); },
+    ...storeOptions,
   }).load();
   const migrate = async ({ store, ...options } = {}) => migrateIfNeeded({
     store: store || await open(),
@@ -32,10 +34,12 @@ function setup(t) {
     legacyGameDir: '',
     legacyJavaPath: JAVA,
     isLegacyRunning: async () => false,
+    // 다시 해 보기 전에 기다리는 시간은 적어 두기만 하고 실제로 기다리지 않는다.
+    sleep: async (ms) => { sleeps.push(ms); },
     log,
     ...options,
   });
-  return { base, gameRoot, root, logs, open, migrate };
+  return { base, gameRoot, root, logs, sleeps, open, migrate };
 }
 
 function write(file, content) {
@@ -117,13 +121,16 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-/** 다 옮긴 모습: 루트에는 같이 쓰는 것만, 게임 파일은 모두 같은 내용으로 profiles/1.21.4-fabric 에, 프로필은 그것 하나. */
-async function assertMigrated(env, before, store, profileId) {
+/**
+ * 다 옮긴 모습: 루트에는 같이 쓰는 것만, 게임 파일은 모두 같은 내용으로 profiles/1.21.4-fabric 에, 프로필은 그것 하나.
+ * extraRoot 는 profiles/ 에 더 있어야 하는 이름, conflicts 는 프로필 폴더에서 따로 살펴볼(.conflict-…) 이름.
+ */
+async function assertMigrated(env, before, store, profileId, { extraRoot = [], conflicts = [] } = {}) {
   const final = path.join(env.root, '1.21.4-fabric');
   assert.deepEqual(fs.readdirSync(env.gameRoot).sort(), ['assets', 'libraries', 'profiles', 'runtime', 'versions']);
-  assert.deepEqual(fs.readdirSync(env.root).sort(), ['1.21.4-fabric', 'profiles.json']);
+  assert.deepEqual(fs.readdirSync(env.root).sort(), ['1.21.4-fabric', 'profiles.json', ...extraRoot].sort());
   assert.deepEqual(snapshot(env.gameRoot, ['profiles']), pick(before, isShared));
-  assert.deepEqual(omit(snapshot(final, [PROFILE_FILE]), [FASTPACK]), omit(pick(before, (relative) => !isShared(relative)), [FASTPACK]));
+  assert.deepEqual(omit(snapshot(final, [PROFILE_FILE, ...conflicts]), [FASTPACK]), omit(pick(before, (relative) => !isShared(relative)), [FASTPACK]));
   assert.equal(fs.readFileSync(path.join(final, FASTPACK), 'utf8'), fastPackRecord(path.join(final, 'downloads', 'abc')));
 
   const expected = [{ id: profileId, name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric', javaPath: JAVA, dir: final, external: false }];
@@ -163,6 +170,36 @@ async function crashAt(env, store, n, when) {
 function failing(code) {
   return Object.assign(new Error('다른 프로그램이 잡고 있음'), { code });
 }
+
+/** rules 의 [조건(from, to), 오류 코드] 가운데 맞는 것이 있으면 매번 그 코드로 실패하는 rename (다시 해 봐도 풀리지 않는 잠금). */
+function failingRename(...rules) {
+  return async (from, to) => {
+    const rule = rules.find(([matches]) => matches(from, to));
+
+    if (rule) {
+      throw failing(rule[1]);
+    }
+
+    return fsp.rename(from, to);
+  };
+}
+
+/** 옮기던 폴더로 name 을 옮기는 rename 인가. */
+const intoStaging = (name) => (from, to) => path.basename(to) === name && path.basename(path.dirname(to)).startsWith('.migrating-');
+
+/** 되돌리며 옛 폴더로 name 을 옮기는 rename 인가. */
+const backTo = (gameRoot, name) => (from, to) => to === path.join(gameRoot, name);
+
+/**
+ * 옮기기가 갈라진 채 끝나게 한다: config, mods 를 옮긴 뒤 options.txt 가 끝내 실패하고, 거꾸로 되돌리는 첫 항목 mods 도
+ * 끝내 실패해서 거기서 멈춘다. config 와 mods 는 옮기던 폴더에, 나머지는 옛 폴더에 남는다.
+ */
+function splitMigration(env, store) {
+  return env.migrate({ store, rename: failingRename([intoStaging('options.txt'), 'EBUSY'], [backTo(env.gameRoot, 'mods'), 'EPERM']) });
+}
+
+/** .conflict 이름의 시각을 2026-12-07 12:34:56 (이 PC 의 시간대)으로 고정하는 저장소 시계. */
+const FIXED_CLOCK = { now: () => new Date(2026, 11, 7, 12, 34, 56).getTime() };
 
 test('기본 위치면 같이 쓰는 다섯 개를 빼고 모두 profiles/1.21.4-fabric 으로 옮긴다', async (t) => {
   const env = setup(t);
@@ -389,61 +426,41 @@ test('rename 이 세 번째 항목에서 실패하면 모두 되돌린다', asyn
   makeLegacy(env.gameRoot);
   const before = snapshot(env.gameRoot);
   const store = await env.open();
-  let calls = 0;
 
-  const outcome = await env.migrate({
-    store,
-    rename: async (from, to) => {
-      calls += 1;
-
-      if (calls === 3) {
-        throw failing('EBUSY');
-      }
-
-      return fsp.rename(from, to);
-    },
-  });
+  // 세 번째 항목(options.txt)의 잠금이 풀리지 않는다: 몇 번 다시 해 봐도 실패하면 되돌린다.
+  const outcome = await env.migrate({ store, rename: failingRename([intoStaging('options.txt'), 'EBUSY']) });
 
   const [profile] = store.list();
   assert.deepEqual(outcome, { result: 'rolled-back', profileId: profile.id });
+  assert.ok(env.sleeps.length >= 2 && env.sleeps.reduce((sum, ms) => sum + ms, 0) < 3000, String(env.sleeps));
   assert.deepEqual(omit(snapshot(env.gameRoot, ['profiles']), [PROFILE_FILE]), before);
   assert.deepEqual([profile.dir, profile.external], [env.gameRoot, true]);
-  assert.equal(store.migration().state, 'pending');
+  assert.deepEqual(store.migration(), { state: 'pending' });
   assert.deepEqual(fs.readdirSync(env.root), ['profiles.json']);
   assert.ok(env.logs.some((line) => line.includes('options.txt') && line.includes('EBUSY')), env.logs.join('\n'));
 
   const again = await env.open();
   assert.deepEqual([again.get(profile.id).dir, again.get(profile.id).external], [env.gameRoot, true]);
-  assert.equal(again.migration().state, 'pending');
+  assert.deepEqual(again.migration(), { state: 'pending' });
 
   // 다음 실행에서 다시 시도한다.
   assert.deepEqual(await env.migrate({ store: again }), { result: 'resumed', profileId: profile.id });
   await assertMigrated(env, before, again, profile.id);
 });
 
-test('되돌리기도 실패하면 .migration.json 이 각 항목의 자리를 그대로 적고, 아무것도 지우지 않고, 다음 실행에서 이어서 옮긴다', async (t) => {
+test('되돌리기도 실패하면 incomplete 로 알리고, .migration.json 이 각 항목의 자리를 그대로 적고, 아무것도 지우지 않고, 다음 실행에서 이어서 옮긴다', async (t) => {
   const env = setup(t);
   makeLegacy(env.gameRoot);
   const before = snapshot(env.gameRoot);
   const store = await env.open();
-  let calls = 0;
 
-  // 1 config, 2 mods 를 옮긴 뒤 3 options.txt 에서 실패 → 4 mods 되돌리기도 실패하면 거기서 멈춘다 (config 도 옮긴 자리에 남는다).
-  const outcome = await env.migrate({
-    store,
-    rename: async (from, to) => {
-      calls += 1;
+  const outcome = await splitMigration(env, store);
 
-      if (calls === 3 || calls === 4) {
-        throw failing(calls === 3 ? 'EBUSY' : 'EPERM');
-      }
-
-      return fsp.rename(from, to);
-    },
-  });
-
+  // 갈라진 채 남은 프로필로 게임을 켜면 안 된다: 결과와 저장소의 옮기기 상태 모두에 적는다.
   const [profile] = store.list();
-  assert.deepEqual(outcome, { result: 'rolled-back', profileId: profile.id });
+  assert.deepEqual(outcome, { result: 'rolled-back', profileId: profile.id, incomplete: true });
+  assert.deepEqual(store.migration(), { state: 'pending', incomplete: true });
+  assert.deepEqual((await env.open()).migration(), { state: 'pending', incomplete: true });
   const journal = readJson(path.join(env.root, '.migration.json'));
   assert.deepEqual(journal.entries.filter((entry) => entry.moved).map((entry) => entry.name), ['config', 'mods']);
 
@@ -455,41 +472,143 @@ test('되돌리기도 실패하면 .migration.json 이 각 항목의 자리를 �
   const everywhere = { ...omit(snapshot(env.gameRoot, ['profiles']), [PROFILE_FILE]), ...snapshot(journal.staging) };
   assert.deepEqual(everywhere, before);
   assert.deepEqual([profile.dir, profile.external], [env.gameRoot, true]);
-  assert.equal(store.migration().state, 'pending');
   assert.ok(env.logs.some((line) => line.includes('mods') && line.includes('EPERM')), env.logs.join('\n'));
+
+  // 다음 실행이 다시 실패해도 깔끔하게 모두 되돌리면 incomplete 를 지운다.
+  const retry = await env.open();
+  const retried = await env.migrate({ store: retry, rename: failingRename([intoStaging('options.txt'), 'EBUSY']) });
+  assert.deepEqual(retried, { result: 'rolled-back', profileId: profile.id });
+  assert.deepEqual(retry.migration(), { state: 'pending' });
+  assert.deepEqual(omit(snapshot(env.gameRoot, ['profiles']), [PROFILE_FILE]), before);
 
   const again = await env.open();
   assert.deepEqual(await env.migrate({ store: again }), { result: 'resumed', profileId: profile.id });
   await assertMigrated(env, before, again, profile.id);
 });
 
-test('되돌리지 못한 항목을 게임이 옛 폴더에 다시 만들었으면 어느 쪽도 건드리지 않는다', async (t) => {
+test('잠금 때문에 rename 이 한 번 실패해도 조금 기다렸다가 다시 해서 되돌리지 않고 옮긴다', async (t) => {
+  for (const code of ['EPERM', 'EBUSY', 'EACCES']) {
+    const env = setup(t);
+    makeLegacy(env.gameRoot);
+    const before = snapshot(env.gameRoot);
+    const store = await env.open();
+    let failed = false;
+
+    const outcome = await env.migrate({
+      store,
+      rename: async (from, to) => {
+        if (!failed && path.basename(to) === 'options.txt') {
+          failed = true;
+          throw failing(code);
+        }
+
+        return fsp.rename(from, to);
+      },
+    });
+
+    assert.deepEqual(outcome, { result: 'moved', profileId: store.list()[0].id }, code);
+    assert.equal(env.sleeps.length, 1, code);
+    await assertMigrated(env, before, store, outcome.profileId);
+  }
+});
+
+test('잠금 오류가 아니면 다시 해 보지 않고 바로 되돌린다', async (t) => {
   const env = setup(t);
   makeLegacy(env.gameRoot);
-  let calls = 0;
-  await env.migrate({
-    rename: async (from, to) => {
-      calls += 1;
+  const before = snapshot(env.gameRoot);
+  let attempts = 0;
 
-      if (calls === 3 || calls === 4) {
-        throw failing('EPERM');
+  const outcome = await env.migrate({
+    rename: async (from, to) => {
+      if (path.basename(to) === 'options.txt') {
+        attempts += 1;
+        throw failing('EXDEV');
       }
 
       return fsp.rename(from, to);
     },
   });
-  const { staging } = readJson(path.join(env.root, '.migration.json'));
-  write(path.join(env.gameRoot, 'config', 'cafeteria.json'), '{"새로":true}');
-  let renames = 0;
-
-  const outcome = await env.migrate({ rename: async (from, to) => { renames += 1; return fsp.rename(from, to); } });
 
   assert.equal(outcome.result, 'rolled-back');
-  assert.equal(renames, 0);
-  assert.equal(fs.readFileSync(path.join(staging, 'config', 'cafeteria.json'), 'utf8'), '{"zoom":true}');
-  assert.equal(fs.readFileSync(path.join(env.gameRoot, 'config', 'cafeteria.json'), 'utf8'), '{"새로":true}');
-  assert.ok(fs.existsSync(path.join(env.gameRoot, 'saves', 'w', 'level.dat')));
-  assert.ok(env.logs.some((line) => line.includes('config')), env.logs.join('\n'));
+  assert.equal(outcome.incomplete, undefined);
+  assert.equal(attempts, 1);
+  assert.deepEqual(env.sleeps, []);
+  assert.deepEqual(omit(snapshot(env.gameRoot, ['profiles']), [PROFILE_FILE]), before);
+});
+
+test('되돌리지 못한 항목을 게임이 옛 폴더에 다시 만들었으면 원래 것은 제 이름으로, 새로 생긴 것은 .conflict 이름으로 함께 옮긴다', async (t) => {
+  const env = setup(t, FIXED_CLOCK);
+  makeLegacy(env.gameRoot);
+  const before = snapshot(env.gameRoot);
+  const split = await splitMigration(env);
+  assert.equal(split.incomplete, true);
+  // 그래도 옛 폴더로 게임을 켰다: 런처가 mods 에 모드를 넣고 게임이 config 를 새로 썼다.
+  write(path.join(env.gameRoot, 'config', 'cafeteria.json'), '{"새로":true}');
+  write(path.join(env.gameRoot, 'mods', 'cafeteria.jar'), 'new jar');
+  // 같은 이름의 .conflict 가 이미 있으면 -2 를 붙인다 (그것도 그대로 옮긴다).
+  write(path.join(env.gameRoot, 'mods.conflict-20261207-123456', 'old.txt'), 'older');
+  const store = await env.open();
+
+  const outcome = await env.migrate({ store });
+
+  const conflicts = ['config.conflict-20261207-123456', 'mods.conflict-20261207-123456-2'];
+  assert.deepEqual(outcome, { result: 'resumed', profileId: split.profileId, conflicts });
+  await assertMigrated(env, before, store, split.profileId, { conflicts: [...conflicts, 'mods.conflict-20261207-123456'] });
+  const final = path.join(env.root, '1.21.4-fabric');
+  assert.deepEqual(snapshot(path.join(final, conflicts[0])), { 'cafeteria.json': sha1('{"새로":true}') });
+  assert.deepEqual(snapshot(path.join(final, conflicts[1])), { 'cafeteria.jar': sha1('new jar') });
+  assert.deepEqual(snapshot(path.join(final, 'mods.conflict-20261207-123456')), { 'old.txt': sha1('older') });
+  assert.ok(env.logs.some((line) => line.includes(conflicts[0])), env.logs.join('\n'));
+  assert.ok(env.logs.some((line) => line.includes(conflicts[1])), env.logs.join('\n'));
+});
+
+test('.conflict 이름으로 옮겨 두다가 꺼져도 다음 실행에서 이어서 옮긴다', async (t) => {
+  for (const when of ['before', 'after']) {
+    const env = setup(t, FIXED_CLOCK);
+    makeLegacy(env.gameRoot);
+    const before = snapshot(env.gameRoot);
+    const split = await splitMigration(env);
+    write(path.join(env.gameRoot, 'config', 'cafeteria.json'), '{"새로":true}');
+
+    // 옮겨 두기가 이번 실행의 첫 rename 이다. 기록은 옮겨 두기 전에 그 자리를 적는다.
+    await crashAt(env, await env.open(), 1, when);
+    const journal = readJson(path.join(env.root, '.migration.json'));
+    assert.deepEqual(journal.entries[0], { name: 'config.conflict-20261207-123456', from: 'config', moved: false }, when);
+
+    const store = await env.open();
+    const outcome = await env.migrate({ store });
+
+    assert.deepEqual(outcome, { result: 'resumed', profileId: split.profileId, conflicts: ['config.conflict-20261207-123456'] }, when);
+    await assertMigrated(env, before, store, split.profileId, { conflicts: ['config.conflict-20261207-123456'] });
+    assert.deepEqual(snapshot(path.join(env.root, '1.21.4-fabric', 'config.conflict-20261207-123456')), { 'cafeteria.json': sha1('{"새로":true}') });
+  }
+});
+
+test('옮겨 둔 뒤 되돌리면 원래 것은 옛 폴더의 제자리로, 옮겨 둔 것은 .conflict 이름으로 돌아가고 기록이 그 자리를 적는다', async (t) => {
+  const env = setup(t, FIXED_CLOCK);
+  makeLegacy(env.gameRoot);
+  await splitMigration(env);
+  write(path.join(env.gameRoot, 'config', 'cafeteria.json'), '{"새로":true}');
+  write(path.join(env.gameRoot, 'mods', 'cafeteria.jar'), 'new jar');
+  const [configAside, modsAside] = ['config.conflict-20261207-123456', 'mods.conflict-20261207-123456'];
+
+  // options.txt 가 끝내 실패하고, 되돌리기의 마지막 항목(맨 먼저 옮겨 둔 config 의 것)도 끝내 실패한다.
+  const outcome = await env.migrate({
+    rename: failingRename([intoStaging('options.txt'), 'EBUSY'], [backTo(env.gameRoot, configAside), 'EPERM']),
+  });
+
+  assert.equal(outcome.incomplete, true);
+  const journal = readJson(path.join(env.root, '.migration.json'));
+  assert.deepEqual(journal.entries.slice(0, 4), [
+    { name: configAside, from: 'config', moved: true },
+    { name: modsAside, moved: false },
+    { name: 'config', moved: false },
+    { name: 'mods', moved: false },
+  ]);
+  assert.equal(fs.readFileSync(path.join(env.gameRoot, 'config', 'cafeteria.json'), 'utf8'), '{"zoom":true}');
+  assert.equal(fs.readFileSync(path.join(env.gameRoot, 'mods', 'a.jar'), 'utf8'), 'jar');
+  assert.deepEqual(snapshot(path.join(env.gameRoot, modsAside)), { 'cafeteria.jar': sha1('new jar') });
+  assert.deepEqual(snapshot(path.join(journal.staging, configAside)), { 'cafeteria.json': sha1('{"새로":true}') });
 });
 
 test('옮길 자리에 이미 무엇이 있으면 덮어쓰지 않고 되돌린다', async (t) => {
@@ -586,16 +705,19 @@ test('프로필 정보 파일까지 옮긴 직후 꺼지고 다음 실행의 옮
   const [old] = first.list();
 
   const second = await env.open();
+  let publishAttempts = 0;
   const outcome = await env.migrate({
     store: second,
     rename: async (from, to) => {
       if (path.basename(to) === '1.21.4-fabric') {
+        publishAttempts += 1;
         throw failing('EPERM');
       }
 
       return fsp.rename(from, to);
     },
   });
+  assert.ok(publishAttempts > 1, String(publishAttempts));
 
   const expected = [{ ...summary(old), dir: env.gameRoot, external: true }];
   assert.deepEqual(outcome, { result: 'rolled-back', profileId: old.id });
@@ -610,6 +732,7 @@ test('옮기기 기록이 profiles 밖이나 같이 쓰는 폴더를 가리키�
     (env) => ({ staging: path.join(env.root, 'bait') }),
     () => ({ entries: [{ name: '..', moved: false }] }),
     () => ({ entries: [{ name: 'profiles', moved: false }] }),
+    () => ({ entries: [{ name: 'x.conflict-1', from: '..', moved: true }] }),
     () => ({ profileId: null }),
     () => '{ 깨진',
   ];
@@ -635,6 +758,77 @@ test('옮기기 기록이 profiles 밖이나 같이 쓰는 폴더를 가리키�
     assert.deepEqual(fs.readdirSync(env.root).sort(), ['.migration.json.broken', '1.21.4-fabric', 'bait', 'profiles.json']);
     assert.deepEqual(omit(snapshot(path.join(env.root, '1.21.4-fabric'), [PROFILE_FILE]), [FASTPACK]), omit(pick(before, (relative) => !isShared(relative)), [FASTPACK]));
   }
+});
+
+test('기록이 깨진 채 꺼졌어도 남은 옮기던 폴더에서 이어서 모두 옮긴다', async (t) => {
+  // 두 항목을 옮긴 뒤(리뷰의 재현), 그리고 프로필 정보 파일까지 모두 옮긴 뒤 꺼지고 기록이 0 으로 채워졌다.
+  for (const [n, when, staged] of [[3, 'before', 2], [7, 'after', 7]]) {
+    const env = setup(t);
+    makeLegacy(env.gameRoot);
+    const before = snapshot(env.gameRoot);
+    const first = await env.open();
+    await crashAt(env, first, n, when);
+    const journalFile = path.join(env.root, '.migration.json');
+    const { staging } = readJson(journalFile);
+    assert.equal(fs.readdirSync(staging).length, staged);
+    fs.writeFileSync(journalFile, Buffer.alloc(fs.statSync(journalFile).size));
+    const [old] = first.list();
+
+    const store = await env.open();
+    const outcome = await env.migrate({ store });
+
+    assert.deepEqual(outcome, { result: 'resumed', profileId: old.id }, String(n));
+    await assertMigrated(env, before, store, old.id, { extraRoot: ['.migration.json.broken'] });
+  }
+});
+
+test('기록이 깨진 뒤 이어서 옮기다 실패하면 남은 옮기던 폴더의 항목까지 모두 옛 폴더로 되돌린다', async (t) => {
+  const env = setup(t);
+  makeLegacy(env.gameRoot);
+  const before = snapshot(env.gameRoot);
+  await crashAt(env, await env.open(), 3, 'before');
+  fs.writeFileSync(path.join(env.root, '.migration.json'), '{ 깨진');
+
+  const outcome = await env.migrate({ rename: failingRename([intoStaging('options.txt'), 'EBUSY']) });
+
+  assert.equal(outcome.result, 'rolled-back');
+  assert.equal(outcome.incomplete, undefined);
+  assert.deepEqual(omit(snapshot(env.gameRoot, ['profiles']), [PROFILE_FILE]), before);
+  assert.deepEqual(fs.readdirSync(env.root).sort(), ['.migration.json.broken', 'profiles.json']);
+});
+
+test('옮기기를 끝낸 뒤에 남은 .migrating 폴더는 이어서 옮길 것으로 보지 않는다', async (t) => {
+  const env = setup(t);
+  makeLegacy(env.gameRoot);
+  await env.migrate();
+  write(path.join(env.root, '.migrating-stray001', 'x.txt'), 'x');
+  const before = snapshot(env.gameRoot);
+
+  const outcome = await env.migrate();
+
+  assert.deepEqual(outcome, { result: 'none', profileId: null });
+  assert.deepEqual(snapshot(env.gameRoot), before);
+});
+
+test('기록 없이 옮기던 폴더가 둘 이상 남았으면 아무것도 옮기지 않고 incomplete 로 알린다', async (t) => {
+  const env = setup(t);
+  makeLegacy(env.gameRoot);
+  write(path.join(env.root, '.migrating-aaaa0001', 'mods', 'x.jar'), 'x');
+  write(path.join(env.root, '.migrating-bbbb0002', 'config', 'y.json'), 'y');
+  const before = snapshot(env.gameRoot);
+  const store = await env.open();
+  let renames = 0;
+
+  const outcome = await env.migrate({ store, rename: async (from, to) => { renames += 1; return fsp.rename(from, to); } });
+
+  const [profile] = store.list();
+  assert.deepEqual(outcome, { result: 'rolled-back', profileId: profile.id, incomplete: true });
+  assert.equal(renames, 0);
+  assert.deepEqual([profile.dir, profile.external], [env.gameRoot, true]);
+  assert.deepEqual(store.migration(), { state: 'pending', incomplete: true });
+  assert.deepEqual((await env.open()).migration(), { state: 'pending', incomplete: true });
+  assert.deepEqual(omit(snapshot(env.gameRoot), [PROFILE_FILE, 'profiles/profiles.json']), before);
+  assert.ok(env.logs.some((line) => line.includes('옮기던 폴더')), env.logs.join('\n'));
 });
 
 test('새로 설치(루트에 같이 쓰는 것만 있거나 아무것도 없음)면 빈 1.21.4 Fabric 하나를 만든다', async (t) => {
