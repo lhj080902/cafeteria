@@ -40,7 +40,7 @@ public abstract class MouseHandlerMixin {
 	/** 마우스 버튼에 연결한 Cafeteria 키와 CPS 측정. CPS 는 화면(GUI)이 열려 있지 않을 때의 누름만 센다. 버튼 번호는 SDL 값이다. */
 	@Inject(method = "onButton(JLnet/minecraft/client/input/MouseButtonInfo;I)V", at = @At("HEAD"))
 	private void cafeteria$trackButton(long window, MouseButtonInfo buttonInfo, int action, CallbackInfo ci) {
-		if (window != 0L && window != minecraft.getWindow().handle()) {
+		if (window != minecraft.getWindow().handle()) {
 			return;
 		}
 
@@ -60,7 +60,7 @@ public abstract class MouseHandlerMixin {
 	/** 줌 중에는 휠이 핫바 대신 줌 배율을 바꾼다. */
 	@Inject(method = "onScroll(JDD)V", at = @At("HEAD"), cancellable = true)
 	private void cafeteria$zoomScroll(long window, double horizontal, double vertical, CallbackInfo ci) {
-		if ((window == 0L || window == minecraft.getWindow().handle()) && minecraft.gui.screen() == null && minecraft.gui.overlay() == null && Modules.ZOOM.onScroll(vertical)) {
+		if (window == minecraft.getWindow().handle() && minecraft.gui.screen() == null && minecraft.gui.overlay() == null && Modules.ZOOM.onScroll(vertical)) {
 			ci.cancel();
 		}
 	}

@@ -10,6 +10,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 설정 파일의 GLFW 키 값(1.21.4 형식)과 26.3(SDL) 키 값 사이의 변환.
@@ -89,6 +90,40 @@ class KeyCodesTest {
 	void keyWithoutGlfwName() {
 		assertEquals(-1, KeyCodes.toGlfw(SDLScancode.SDL_SCANCODE_LANG1, false));   // 144
 		assertFalse(KeyCodes.hasGlfw(SDLScancode.SDL_SCANCODE_LANG1, false));
+	}
+
+	/**
+	 * 숫자패드 점과 메뉴 키는 이름이 아니라 실제 키로 잇는다. 26.3 에서 같은 이름의 키(keypad.decimal 220, menu 118)는
+	 * 실제 키보드의 그 키가 아니다. 그 키는 SDL 이 KP_PERIOD(99), APPLICATION(101)으로 보낸다.
+	 */
+	@Test
+	void samePhysicalKey() {
+		// 읽기
+		assertEquals(SDLScancode.SDL_SCANCODE_KP_PERIOD, KeyCodes.fromGlfw(330, false));
+		assertEquals(SDLScancode.SDL_SCANCODE_APPLICATION, KeyCodes.fromGlfw(348, false));
+		// 저장
+		assertEquals(330, KeyCodes.toGlfw(SDLScancode.SDL_SCANCODE_KP_PERIOD, false));
+		assertEquals(348, KeyCodes.toGlfw(SDLScancode.SDL_SCANCODE_APPLICATION, false));
+		assertTrue(KeyCodes.hasGlfw(SDLScancode.SDL_SCANCODE_KP_PERIOD, false));
+		assertTrue(KeyCodes.hasGlfw(SDLScancode.SDL_SCANCODE_APPLICATION, false));
+		// 같은 이름의 26.3 키도 이름대로 저장된다.
+		assertEquals(330, KeyCodes.toGlfw(SDLScancode.SDL_SCANCODE_KP_DECIMAL, false));
+		assertEquals(348, KeyCodes.toGlfw(SDLScancode.SDL_SCANCODE_MENU, false));
+	}
+
+	/**
+	 * 이름 표에 없는 26.3 값을 찾아도 바닐라의 키 목록은 바뀌지 않는다.
+	 * 키보드 1~3 은 SDL 이 보내지 않는 값인데, 바닐라 getOrCreate 로 만들면 그 이름(key.keyboard.1 등)이 숫자 키 1~3 의 이름을 덮어쓴다.
+	 */
+	@Test
+	void lookupsDoNotChangeVanillaKeys() {
+		boolean has = KeyCodes.hasGlfw(1, false);
+		int glfw = KeyCodes.toGlfw(1, false);
+
+		assertEquals(InputConstants.KEY_1, InputConstants.getKey("key.keyboard.1").getValue(), "바닐라의 숫자 1 키");
+		assertEquals(InputConstants.KEY_1, KeyCodes.fromGlfw(49, false), "파일의 숫자 1 키");
+		assertFalse(has);
+		assertEquals(KeyCodes.GLFW_UNKNOWN, glfw);
 	}
 
 	@Test

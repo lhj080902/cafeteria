@@ -23,7 +23,7 @@ public abstract class KeyboardHandlerMixin {
 	/** 키 입력을 바닐라 키 설정과 따로 세어서, 다른 키 설정과 겹쳐도 Cafeteria 키가 동작하게 한다. */
 	@Inject(method = "keyPress(JILnet/minecraft/client/input/KeyEvent;)V", at = @At("HEAD"))
 	private void cafeteria$trackKey(long window, int action, KeyEvent event, CallbackInfo ci) {
-		if (window == 0L || window == minecraft.getWindow().handle()) {
+		if (window == minecraft.getWindow().handle()) {
 			KeyState.onKeyEvent(event.key(), action);
 
 			// 한/영 전환은 다른 모드보다 먼저 받아야 해서 KeyboardHandlerFirstMixin 이 한다.

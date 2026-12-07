@@ -1,6 +1,7 @@
 package io.github.lhj080902.cafeteria.util;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import org.lwjgl.sdl.SDLScancode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -12,7 +13,8 @@ import java.util.Map;
  *
  * <p>설정 파일에는 1.21.4 와 같은 GLFW 코드를 적는다. 그래서 같은 파일을 1.21.4 와 26.3 사이에서 어느 쪽으로 옮겨도 같은 키다.
  * 바꿀 때는 키 이름(key.keyboard.*, key.mouse.*)을 거친다. GLFW 코드와 이름은 아래 표(1.21.4 InputConstants 의 이름 표를
- * 숫자 그대로 옮겨 적은 것)로, 이름과 26.3 값은 26.3 의 InputConstants 로 잇는다.
+ * 숫자 그대로 옮겨 적은 것)로, 이름과 26.3 값은 26.3 의 InputConstants 로 잇는다. 이름은 같은데 실제 키가 다른 키는
+ * SAME_PHYSICAL_KEY 로 따로 잇는다. 이어 놓은 표는 클래스를 불러올 때 한 번 만든다.
  * 조합 키(Shift·Ctrl·Alt)는 메모리에서도 파일과 같은 GLFW 비트(GLFW_MOD_*)로 둔다. 26.3 이벤트의 조합 키는 glfwModifiers 로 바꾼다.
  */
 public final class KeyCodes {
@@ -163,8 +165,20 @@ public final class KeyCodes {
 		Map.entry(7, "key.mouse.8")
 	);
 
-	private static final Map<String, Integer> GLFW_KEYBOARD_BY_NAME = byName(GLFW_KEYBOARD);
-	private static final Map<String, Integer> GLFW_MOUSE_BY_NAME = byName(GLFW_MOUSE);
+	/**
+	 * 이름이 아니라 실제 키로 잇는 키보드 키 (GLFW 코드 → 26.3 값). 이름 표보다 먼저 본다.
+	 * 1.21.4 의 숫자패드 점(keypad.decimal)과 메뉴 키(menu)는 이름대로 이으면 26.3 의 다른 키(SDL KP_DECIMAL 220, MENU 118)가 된다.
+	 * 실제 키보드의 그 두 키는 SDL 이 KP_PERIOD(99), APPLICATION(101)으로 보낸다.
+	 * 알려진 한계: Windows 에서 ISO 키보드의 \| 키는 GLFW 가 world.2(162)로 보냈는데, SDL 은 NONUSBACKSLASH(100)로 보내고
+	 * 26.3 의 world.2 는 NONUSHASH(50)다. 100 은 이미 world.1(161)과 이어져 있어서 162 는 이름대로 둔다.
+	 */
+	private static final Map<Integer, Integer> SAME_PHYSICAL_KEY = Map.of(
+		330, SDLScancode.SDL_SCANCODE_KP_PERIOD,
+		348, SDLScancode.SDL_SCANCODE_APPLICATION
+	);
+
+	private static final Codes KEYBOARD_CODES = Codes.of(GLFW_KEYBOARD, InputConstants.Type.KEYBOARD, SAME_PHYSICAL_KEY);
+	private static final Codes MOUSE_CODES = Codes.of(GLFW_MOUSE, InputConstants.Type.MOUSE, Map.of());
 
 	private KeyCodes() {
 	}
@@ -175,26 +189,24 @@ public final class KeyCodes {
 			return InputConstants.UNKNOWN.getValue();
 		}
 
-		String name = (mouse ? GLFW_MOUSE : GLFW_KEYBOARD).get(glfw);
-		InputConstants.Key key = name == null ? null : find(name, type(mouse));
+		Integer code = codes(mouse).byGlfw().get(glfw);
 
-		if (key == null) {
+		if (code == null) {
 			LOGGER.warn("[매크로] 26.3 에 없는 키라서 키 없음으로 읽습니다: GLFW {}", glfw);
 			return InputConstants.UNKNOWN.getValue();
 		}
 
-		return key.getValue();
+		return code;
 	}
 
 	/** 26.3 값 → 파일에 적을 GLFW 값. 1.21.4 이름 표에 없는 키는 GLFW_UNKNOWN(-1). 키 없음(UNKNOWN)도 -1 이 된다. */
 	public static int toGlfw(int code, boolean mouse) {
-		Integer glfw = (mouse ? GLFW_MOUSE_BY_NAME : GLFW_KEYBOARD_BY_NAME).get(name(code, mouse));
-		return glfw == null ? GLFW_UNKNOWN : glfw;
+		return codes(mouse).byCode().getOrDefault(code, GLFW_UNKNOWN);
 	}
 
 	/** 이 26.3 키가 1.21.4(GLFW) 이름 표에 있는지. 없으면 파일에 적을 수 없다. */
 	public static boolean hasGlfw(int code, boolean mouse) {
-		return (mouse ? GLFW_MOUSE_BY_NAME : GLFW_KEYBOARD_BY_NAME).containsKey(name(code, mouse));
+		return codes(mouse).byCode().containsKey(code);
 	}
 
 	/** 26.3 이벤트의 조합 키(SDL 마스크, 왼쪽·오른쪽 키가 따로 있다) → GLFW 비트. Shift·Ctrl·Alt 만 본다. */
@@ -216,13 +228,8 @@ public final class KeyCodes {
 		return glfw;
 	}
 
-	private static InputConstants.Type type(boolean mouse) {
-		return mouse ? InputConstants.Type.MOUSE : InputConstants.Type.KEYBOARD;
-	}
-
-	/** 26.3 값의 키 이름. */
-	private static String name(int code, boolean mouse) {
-		return type(mouse).getOrCreate(code).getName();
+	private static Codes codes(boolean mouse) {
+		return mouse ? MOUSE_CODES : KEYBOARD_CODES;
 	}
 
 	/** 26.3 에서 이 이름을 가진 키. 26.3 에 없는 이름이거나 종류가 다르면 null. */
@@ -236,9 +243,32 @@ public final class KeyCodes {
 		}
 	}
 
-	private static Map<String, Integer> byName(Map<Integer, String> table) {
-		Map<String, Integer> result = new HashMap<>();
-		table.forEach((code, name) -> result.put(name, code));
-		return Map.copyOf(result);
+	/**
+	 * 한 종류(키보드 또는 마우스)의 표. byGlfw 는 GLFW 코드 → 26.3 값, byCode 는 26.3 값 → GLFW 코드.
+	 * 찾을 때마다 바닐라 getOrCreate 로 이름을 구하면 표에 없는 값마다 바닐라의 키 목록에 키가 새로 생기고,
+	 * 키보드 1~3 은 숫자 키 1~3 의 이름을 덮어쓴다. 그래서 이름 표의 이름만 한 번 찾아 만들어 둔다.
+	 */
+	private record Codes(Map<Integer, Integer> byGlfw, Map<Integer, Integer> byCode) {
+		static Codes of(Map<Integer, String> table, InputConstants.Type type, Map<Integer, Integer> samePhysicalKey) {
+			Map<Integer, Integer> byGlfw = new HashMap<>();
+			Map<Integer, Integer> byCode = new HashMap<>();
+
+			table.forEach((glfw, name) -> {
+				InputConstants.Key key = find(name, type);
+
+				if (key != null) {
+					byGlfw.put(glfw, key.getValue());
+					byCode.put(key.getValue(), glfw);
+				}
+			});
+
+			// 읽을 때는 실제 키가 이름보다 먼저다. 이름으로 이은 26.3 키(예: SDL KP_DECIMAL 220)도 저장하면 그대로 같은 GLFW 코드가 된다.
+			samePhysicalKey.forEach((glfw, code) -> {
+				byGlfw.put(glfw, code);
+				byCode.put(code, glfw);
+			});
+
+			return new Codes(Map.copyOf(byGlfw), Map.copyOf(byCode));
+		}
 	}
 }

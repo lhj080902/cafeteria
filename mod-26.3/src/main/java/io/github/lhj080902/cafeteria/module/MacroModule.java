@@ -50,8 +50,10 @@ public class MacroModule extends Module {
 		}
 
 		public Macro(int key, boolean mouse, int modifiers, String text) {
-			this.key = key;
-			this.mouse = mouse && isMacroMouseButton(key);
+			// 매크로로 쓸 수 없는 마우스 버튼(왼쪽·오른쪽, 못 읽은 버튼)은 키 없음으로 둔다. 그대로 두면 버튼 번호가 키보드 키로 읽힌다.
+			boolean usable = !mouse || isMacroMouseButton(key);
+			this.key = usable ? key : InputConstants.UNKNOWN.getValue();
+			this.mouse = mouse && usable;
 			this.modifiers = modifiers & MODIFIER_MASK;
 			this.text = text;
 		}
@@ -232,14 +234,8 @@ public class MacroModule extends Module {
 			JsonElement mouse = entry.get("mouse");
 			boolean isMouse = mouse != null && mouse.isJsonPrimitive() && mouse.getAsJsonPrimitive().isBoolean() && mouse.getAsBoolean();
 			// 파일의 키는 1.21.4 와 같은 GLFW 값이다. 26.3 값으로 바꾸고, 26.3 에 없는 키는 키 없음이 된다.
+			// 매크로로 쓸 수 없는 마우스 버튼은 Macro 생성자가 키 없음으로 바꾼다.
 			int code = KeyCodes.fromGlfw(glfw, isMouse);
-
-			// 매크로로 쓸 수 없는 마우스 버튼(못 읽은 것 포함)도 키 없음으로 둔다. 그대로 두면 버튼 번호가 키보드 키로 읽힌다.
-			if (isMouse && !isMacroMouseButton(code)) {
-				code = InputConstants.UNKNOWN.getValue();
-				isMouse = false;
-			}
-
 			String value = text != null && text.isJsonPrimitive() ? text.getAsString() : "";
 			macros.add(new Macro(code, isMouse, modifiers, value.length() > MAX_LENGTH ? value.substring(0, MAX_LENGTH) : value));
 		}
