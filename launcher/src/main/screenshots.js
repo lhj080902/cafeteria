@@ -6,7 +6,7 @@ const path = require('node:path');
 const { LauncherError } = require('./errors');
 
 /*
- * "스크린샷" 화면이 쓰는 게임 폴더의 screenshots 폴더 다루기: 목록(최신순, 나눠서), 파일 이름 검사.
+ * "스크린샷" 화면이 쓰는 프로필 폴더의 screenshots 폴더 다루기: 홈의 폴더 목록, 목록(최신순, 나눠서), 파일 이름 검사.
  * 화면은 스크린샷을 파일 이름으로만 가리킨다. 경로는 받지 않고, 받은 이름은 resolveScreenshot 으로 검사한 뒤에만 읽거나 끌어 준다.
  * 썸네일 만들기와 끌어 주기(Electron 의 nativeImage, startDrag)는 main.js 가 맡는다.
  */
@@ -129,4 +129,33 @@ async function listScreenshots(directory, { offset = 0, limit = SCREENSHOT_PAGE_
   return { total: found.length, items: found.slice(start, start + count) };
 }
 
-module.exports = { SCREENSHOT_EXTENSIONS, SCREENSHOT_PAGE_SIZE, screenshotsDir, resolveScreenshot, listScreenshots };
+/**
+ * 스크린샷 창 홈의 폴더 목록: 프로필마다 스크린샷 장 수와 가장 최근 1장의 썸네일. 프로필 순서 그대로.
+ * 폴더를 읽을 수 없는 프로필(unavailable)은 그 폴더를 보지 않고 0장으로 둔다.
+ *
+ * @param {object[]} profiles 프로필 저장소의 기록 (store.list())
+ * @param {(file: string) => Promise<string | null>} thumbnail 스크린샷 파일로 썸네일(data: 주소)을 만든다. 그림으로 읽지 못하면 null
+ * @returns {Promise<{profileId: string, name: string, minecraft: string, loader: string, total: number, thumbnail: string | null,
+ *   unavailable: boolean}[]>}
+ */
+async function listFolders(profiles, thumbnail) {
+  const folders = [];
+
+  for (const profile of profiles) {
+    const unavailable = profile.unavailable === true;
+    const { total, items } = unavailable ? { total: 0, items: [] } : await listScreenshots(screenshotsDir(profile.dir), { limit: 1 });
+    folders.push({
+      profileId: profile.id,
+      name: profile.name,
+      minecraft: profile.minecraft,
+      loader: profile.loader,
+      total,
+      thumbnail: items.length > 0 ? await thumbnail(items[0].file) : null,
+      unavailable,
+    });
+  }
+
+  return folders;
+}
+
+module.exports = { SCREENSHOT_EXTENSIONS, SCREENSHOT_PAGE_SIZE, screenshotsDir, resolveScreenshot, listScreenshots, listFolders };

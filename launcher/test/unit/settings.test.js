@@ -22,26 +22,59 @@ test('처음에는 기본값을 쓴다', async (t) => {
     resolutionWidth: 1280,
     resolutionHeight: 720,
     jvmArgs: '',
-    javaPath: '',
     closeOnLaunch: false,
     autoUpdate: true,
     modUpdateCheck: true,
     launcherPath: '',
-    gameDir: '',
     launchMode: 'direct',
     hasCurseforgeKey: false,
   });
-  assert.deepEqual(store.profileOptions(), { memoryGb: 4, jvmArgs: '', javaPath: '', resolution: null });
+  assert.deepEqual(store.profileOptions(), { memoryGb: 4, jvmArgs: '', resolution: null });
 });
 
 test('바꾼 설정은 파일에 저장되고 다시 읽힌다', async (t) => {
   const file = path.join(tempDir(t), 'settings.json');
   const store = await new SettingsStore(file).load();
-  await store.update({ memoryGb: 8, closeOnLaunch: true, gameDir: '  /games/cafe  ' });
+  await store.update({ memoryGb: 8, closeOnLaunch: true, launcherPath: '  /opt/launcher  ' });
   const reloaded = await new SettingsStore(file).load();
   assert.equal(reloaded.get('memoryGb'), 8);
   assert.equal(reloaded.get('closeOnLaunch'), true);
-  assert.equal(reloaded.get('gameDir'), '/games/cafe');
+  assert.equal(reloaded.get('launcherPath'), '/opt/launcher');
+});
+
+test('publicView 에 gameDir·javaPath 가 없다', async (t) => {
+  const file = path.join(tempDir(t), 'settings.json');
+  fs.writeFileSync(file, JSON.stringify({ gameDir: 'D:\\games\\mc', javaPath: 'C:\\Java\\bin\\javaw.exe', memoryGb: 6 }));
+  const store = await new SettingsStore(file).load();
+
+  // 게임 폴더와 Java 는 이제 프로필마다 따로 있다. 화면용 값, 기본값, 저장 결과 어디에도 넣지 않는다.
+  for (const view of [store.publicView(), store.defaultsView(), await store.update({ memoryGb: 8 })]) {
+    assert.equal('gameDir' in view, false);
+    assert.equal('javaPath' in view, false);
+  }
+
+  assert.deepEqual(store.profileOptions(), { memoryGb: 8, jvmArgs: '', resolution: null });
+
+  // 화면이 보내도 바꾸지 않는다.
+  await store.update({ gameDir: 'E:\\other', javaPath: 'E:\\java.exe' });
+  assert.equal(store.get('gameDir'), 'D:\\games\\mc');
+  assert.equal(store.get('javaPath'), 'C:\\Java\\bin\\javaw.exe');
+});
+
+test('저장 파일의 gameDir·javaPath 는 get 으로 읽힌다', async (t) => {
+  const file = path.join(tempDir(t), 'settings.json');
+  fs.writeFileSync(file, JSON.stringify({ gameDir: '  D:\\games\\mc  ', javaPath: ' C:\\Java\\bin\\javaw.exe ' }));
+  const store = await new SettingsStore(file).load();
+
+  // 처음 켤 때 옮기기(profile-migration.js)가 예전 게임 폴더와 Java 를 읽는다.
+  assert.equal(store.get('gameDir'), 'D:\\games\\mc');
+  assert.equal(store.get('javaPath'), 'C:\\Java\\bin\\javaw.exe');
+
+  // 다른 설정을 저장해도 파일에서 지워지지 않는다.
+  await store.update({ memoryGb: 8 });
+  const reloaded = await new SettingsStore(file).load();
+  assert.equal(reloaded.get('gameDir'), 'D:\\games\\mc');
+  assert.equal(reloaded.get('javaPath'), 'C:\\Java\\bin\\javaw.exe');
 });
 
 test('잘못된 값은 무시하거나 허용 범위로 보정한다', async (t) => {
@@ -104,19 +137,17 @@ test('빈 키를 저장하면 키가 지워진다', async (t) => {
   assert.equal((await store.setCurseforgeKey('   ')).hasCurseforgeKey, false);
 });
 
-test('창 크기·JVM 인수·Java 경로 설정은 보정된 뒤 프로필 옵션으로 넘어간다', async (t) => {
+test('창 크기·JVM 인수 설정은 보정된 뒤 프로필 옵션으로 넘어간다', async (t) => {
   const store = await new SettingsStore(path.join(tempDir(t), 'settings.json')).load();
   await store.update({
     resolutionEnabled: true,
     resolutionWidth: 99999,
     resolutionHeight: 10,
     jvmArgs: '  -XX:+AlwaysPreTouch\n\t-Dfoo=bar  ',
-    javaPath: ' C:\\Java\\bin\\javaw.exe ',
   });
   assert.deepEqual(store.profileOptions(), {
     memoryGb: 4,
     jvmArgs: '-XX:+AlwaysPreTouch -Dfoo=bar',
-    javaPath: 'C:\\Java\\bin\\javaw.exe',
     resolution: { width: 7680, height: 360 },
   });
 
@@ -125,9 +156,9 @@ test('창 크기·JVM 인수·Java 경로 설정은 보정된 뒤 프로필 옵�
   assert.equal(store.get('jvmArgs').length, 1000);
 });
 
-test('defaultsView 는 기본값에 지금 게임 폴더와 키 유무만 얹고 키 값은 담지 않는다', async (t) => {
+test('defaultsView 는 기본값에 키 유무만 얹고 키 값은 담지 않는다', async (t) => {
   const store = await new SettingsStore(path.join(tempDir(t), 'settings.json'), fakeVault).load();
-  await store.update({ memoryGb: 12, closeOnLaunch: true, gameDir: '/games/cafe', launcherPath: '/opt/launcher', jvmArgs: '-Dx=1' });
+  await store.update({ memoryGb: 12, closeOnLaunch: true, launcherPath: '/opt/launcher', jvmArgs: '-Dx=1' });
   await store.setCurseforgeKey('secret');
 
   const view = store.defaultsView();
@@ -135,7 +166,6 @@ test('defaultsView 는 기본값에 지금 게임 폴더와 키 유무만 얹고
   assert.equal(view.closeOnLaunch, false);
   assert.equal(view.launcherPath, '');
   assert.equal(view.jvmArgs, '');
-  assert.equal(view.gameDir, '/games/cafe');
   assert.equal(view.hasCurseforgeKey, true);
   assert.equal('curseforgeKey' in view, false);
   assert.equal(JSON.stringify(view).includes('secret'), false);

@@ -7,7 +7,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('node:test');
 const { ProfileStore } = require('../../src/main/profiles');
-const { migrateIfNeeded, rewriteFastPackPaths } = require('../../src/main/profile-migration');
+const { hasUnfinishedMigration, migrateIfNeeded, rewriteFastPackPaths } = require('../../src/main/profile-migration');
 const { tempDir } = require('./helpers');
 
 const JAVA = 'C:\\Java 21\\bin\\javaw.exe';
@@ -865,4 +865,40 @@ test('프로필이 이미 있으면 루트에 mods 가 있어도 옮기지 않�
   assert.deepEqual(store.list().map((profile) => profile.id), [existing.id]);
   assert.deepEqual(snapshot(env.gameRoot, ['profiles']), { 'mods/a.jar': sha1('jar') });
   assert.deepEqual(fs.readdirSync(env.root).sort(), ['26.3-fabric', 'profiles.json']);
+});
+
+test('hasUnfinishedMigration: 옮기기 기록이나 옮기던 폴더가 남아 있으면 true', async (t) => {
+  const env = setup(t);
+  assert.equal(await hasUnfinishedMigration(env.gameRoot), false, 'profiles 폴더가 없으면 끝나지 않은 것이 없다');
+
+  fs.mkdirSync(env.root, { recursive: true });
+  write(path.join(env.root, 'profiles.json'), '{}');
+  fs.mkdirSync(path.join(env.root, '1.21.4-fabric'));
+  assert.equal(await hasUnfinishedMigration(env.gameRoot), false);
+
+  write(path.join(env.root, '.migration.json'), '{}');
+  assert.equal(await hasUnfinishedMigration(env.gameRoot), true, '기록이 남아 있다');
+  fs.rmSync(path.join(env.root, '.migration.json'));
+
+  fs.mkdirSync(path.join(env.root, '.migrating-ab12cd34'));
+  assert.equal(await hasUnfinishedMigration(env.gameRoot), true, '옮기던 폴더가 남아 있다');
+});
+
+test('hasUnfinishedMigration: 갈라진 채 남은 옮기기는 true, 이어서 끝내거나 모두 되돌리면 false', async (t) => {
+  const env = setup(t);
+  makeLegacy(env.gameRoot);
+
+  const split = await splitMigration(env, await env.open());
+  assert.equal(split.incomplete, true);
+  assert.equal(await hasUnfinishedMigration(env.gameRoot), true);
+
+  // 다음 실행이 다시 실패해도 깔끔하게 모두 되돌리면 남는 것이 없다 (옛 폴더로 게임을 켜도 된다).
+  const retried = await env.migrate({ rename: failingRename([intoStaging('options.txt'), 'EBUSY']) });
+  assert.equal(retried.result, 'rolled-back');
+  assert.equal(retried.incomplete, undefined);
+  assert.equal(await hasUnfinishedMigration(env.gameRoot), false);
+
+  // 그다음 실행에서 끝까지 옮긴다.
+  assert.equal((await env.migrate()).result, 'resumed');
+  assert.equal(await hasUnfinishedMigration(env.gameRoot), false);
 });

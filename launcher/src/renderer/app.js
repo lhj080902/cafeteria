@@ -2624,7 +2624,7 @@ function bindSettingsEvents() {
     }
 
     try {
-      const removed = await unwrap(api.removeProfile());
+      const removed = await unwrap(api.removeLauncherProfile());
       toast(removed ? 'Cafeteria 프로필을 제거했습니다.' : '제거할 Cafeteria 프로필이 없습니다.', removed ? 'success' : 'info');
     } catch (error) {
       showError(error);

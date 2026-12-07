@@ -7,10 +7,10 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { AccountManager } = require('./account');
 const { SETTINGS_EXTENSION, exportFlow, importFlow } = require('./client-settings');
-const { DEFAULT_MINECRAFT: MINECRAFT_VERSION, EXTERNAL_HOSTS, LOADER_VERSION, RELEASES_URL, USER_AGENT } = require('./constants');
+const { EXTERNAL_HOSTS, LOADER_VERSION, RELEASES_URL, SUPPORTED_MINECRAFT, USER_AGENT } = require('./constants');
 const { LauncherError } = require('./errors');
 const { quickStatus } = require('./game-files');
-const { createGameRunningCheck } = require('./game-running');
+const { createGameRunningCheck, profileRunning } = require('./game-running');
 const http = require('./http');
 const importer = require('./importer');
 const { createInFlight } = require('./in-flight');
@@ -24,6 +24,10 @@ const paths = require('./paths');
 const { playDirect, repairDirect } = require('./play-direct');
 const { PROFILE_EXTENSION } = require('./profile');
 const profileFlow = require('./profile-flow');
+const { hasUnfinishedMigration, migrateIfNeeded } = require('./profile-migration');
+const { availableParts, importSettings } = require('./profile-settings-import');
+const { assertAvailable, profileHasCafeteria, profileOrThrow, profileView } = require('./profile-view');
+const { ProfileStore } = require('./profiles');
 const { loadPatchNotes } = require('./patch-notes');
 const { createPageWindows, pageName, sectionName } = require('./page-windows');
 const screenshots = require('./screenshots');
@@ -31,9 +35,12 @@ const { SkinService } = require('./skins');
 const { SettingsStore } = require('./settings');
 const { createUnsavedSettings } = require('./unsaved-settings');
 const { UpdateManager, createAttemptStore } = require('./updater');
+const { hasCafeteria, pinsFor } = require('./versions');
 const curseforge = require('./sources/curseforge');
 const modrinth = require('./sources/modrinth');
 
+/** 새 프로필 창에서 고를 수 있는 버전 (화면 순서)과 그 버전에 Cafeteria 모드가 있는지. */
+const VERSION_CHOICES = SUPPORTED_MINECRAFT.map((minecraft) => ({ minecraft, cafeteria: hasCafeteria(minecraft) }));
 const SEARCH_PAGE_SIZE = 20;
 const MAX_DROPPED_FILES = 200;
 /** 스크린샷 썸네일의 최대 크기. */
@@ -79,6 +86,19 @@ const pageWindows = createPageWindows({
 const requestWindow = new AsyncLocalStorage();
 /** @type {SettingsStore} */
 let settings;
+/**
+ * 프로필 저장소 (profiles.js). 프로필마다 게임 폴더가 따로 있고, 모드·설정·스크린샷은 고른 프로필(또는 요청의 프로필)의 폴더를 쓴다.
+ * @type {ProfileStore}
+ */
+let store;
+/**
+ * 시작할 때 프로필을 준비하지 못했으면(목록을 읽지 못함, 옮기다 오류가 나 프로필이 없음) 그 오류 코드. 그동안은 프로필을 쓰는 일을 거절한다
+ * (읽지 못한 목록 위에 새 목록을 쓰지 않는다). 다시 켜면 다시 읽는다.
+ * @type {string | null}
+ */
+let profilesBroken = null;
+/** 시작할 때 사용자에게 알릴 것 (프로필 준비, 옛 게임 폴더 옮기기). 런처 창이 뜬 뒤 한 번 보여 준다. */
+const startupNotices = [];
 /** @type {AccountManager} */
 let account;
 let skins;
@@ -88,8 +108,8 @@ let playing = false;
 /** 로그인 창이 열려 있는 동안 true. 동시에 두 개를 띄우지 않는다. */
 let loggingIn = false;
 /**
- * 바로 실행으로 띄운 게임 프로세스. 없으면 null.
- * @type {import('node:child_process').ChildProcess | null}
+ * 바로 실행으로 띄운 게임 프로세스와 그 프로필(id, 폴더). 없으면 null.
+ * @type {{child: import('node:child_process').ChildProcess, profileId: string, dir: string} | null}
  */
 let game = null;
 /**
@@ -125,16 +145,99 @@ const unsavedSettings = createUnsavedSettings(() => {
   }
 });
 
-function gameDir() {
-  return settings.get('gameDir') || paths.defaultGameDir();
+/** 프로필 저장소. 시작할 때 프로필을 준비하지 못했으면 PROFILES_UNAVAILABLE. */
+function readyStore() {
+  if (profilesBroken) {
+    throw new LauncherError('PROFILES_UNAVAILABLE', '프로필을 준비하지 못했습니다. 런처를 다시 켜 주세요.');
+  }
+
+  return store;
 }
 
-function modManager() {
-  return new ModManager(gameDir());
+/** 고른 프로필 (저장소의 기록). 없으면 NO_PROFILE. */
+function selectedProfile() {
+  return readyStore().selected();
 }
 
-function screenshotsDir() {
-  return screenshots.screenshotsDir(gameDir());
+/** 고른 프로필. 없거나 프로필을 준비하지 못했으면 던지지 않고 null. */
+function selectedOrNull() {
+  try {
+    return selectedProfile();
+  } catch {
+    return null;
+  }
+}
+
+/** 화면이 보낸 id 의 프로필. 지워졌거나 id 가 아니면 NO_PROFILE. */
+function requestedProfile(id) {
+  return profileOrThrow(readyStore(), id);
+}
+
+/** 모드를 받거나 켜는 일(추가, 켜기·끄기, 검색, 설치, 업데이트, 모드 묶음)에 쓸 고른 프로필. 바닐라 프로필은 모드를 쓰지 않으므로 거절한다. */
+function moddedProfile() {
+  const profile = assertAvailable(selectedProfile());
+
+  if (profile.loader === 'vanilla') {
+    throw new LauncherError('VANILLA_PROFILE', '바닐라 프로필은 모드를 쓰지 않습니다. 프로필의 로더를 Fabric 으로 바꾼 뒤 다시 시도해 주세요.');
+  }
+
+  return profile;
+}
+
+/** Cafeteria 설정을 파일로 주고받을 고른 프로필. Cafeteria 모드가 없는 프로필(바닐라, 준비 중인 버전)이면 거절한다. */
+function cafeteriaProfile() {
+  const profile = assertAvailable(selectedProfile());
+
+  if (!profileHasCafeteria(profile)) {
+    throw new LauncherError('NO_CAFETERIA', '이 프로필에는 Cafeteria 모드가 없어서 Cafeteria 설정을 주고받을 수 없습니다.');
+  }
+
+  return profile;
+}
+
+/** 그 프로필의 모드 관리자. Cafeteria 모드가 들어가지 않는 프로필이면 Cafeteria 모드 파일을 기본 모드로 치지 않는다. */
+function modManagerFor(profile) {
+  return new ModManager(profile.dir, { cafeteria: profileHasCafeteria(profile) });
+}
+
+/** 설치·실행 함수(installer.js, play-direct.js)에 넘기는 프로필. */
+function launchProfile({ dir, minecraft, loader, javaPath }) {
+  return { dir, minecraft, loader, javaPath };
+}
+
+/** 그 프로필의 게임이 켜져 있는지: 런처가 띄운 게임이 그 폴더를 쓰거나, 그 폴더의 게임 실행 표지가 새것. */
+function isProfileRunning(profile) {
+  return profileRunning({ dir: profile.dir, childDir: game ? game.dir : null });
+}
+
+/**
+ * 스크린샷 요청이 가리키는 screenshots 폴더. 지운 프로필의 id 면 NO_PROFILE.
+ * profileId 를 보내지 않은 요청(프로필 폴더를 고르기 전의 스크린샷 창)은 고른 프로필의 폴더를 쓴다.
+ */
+function screenshotsDirFor(profileId) {
+  const profile = profileId === undefined ? selectedProfile() : requestedProfile(profileId);
+  return screenshots.screenshotsDir(assertAvailable(profile).dir);
+}
+
+/** 화면이 보낸 요청 객체. 객체가 아니면 빈 객체. */
+function fields(request) {
+  return request && typeof request === 'object' ? request : {};
+}
+
+/**
+ * 파일을 읽고 쓰는 일을 한다. 파일 시스템 오류의 메시지에는 PC 의 경로가 들어 있으므로, 코드만 남기고 한국어 메시지로 바꾼다
+ * (LauncherError 는 그대로 둔다).
+ */
+async function withoutPaths(code, message, task) {
+  try {
+    return await task();
+  } catch (error) {
+    if (error instanceof LauncherError) {
+      throw error;
+    }
+
+    throw new LauncherError(code, message, { cause: error.code || error.name });
+  }
 }
 
 /**
@@ -184,12 +287,12 @@ function launchMode() {
   return directSupported && settings.get('launchMode') === 'direct' ? 'direct' : 'official';
 }
 
-/** 바로 실행한 게임 프로세스를 지켜보고, 시작과 종료를 화면에 알린다. */
-function trackGame(child) {
-  game = child;
+/** 바로 실행한 게임 프로세스와 그 프로필을 지켜보고, 시작과 종료를 화면에 알린다. */
+function trackGame(child, profile) {
+  game = { child, profileId: profile.id, dir: profile.dir };
   send('game', { running: true, exitCode: null });
   child.once('exit', (code) => {
-    if (game === child) {
+    if (game && game.child === child) {
       game = null;
       send('game', { running: false, exitCode: code });
       // 런처를 켜 둔 채 게임을 하다 껐으면 이제 한가하다. 받아 둔 런처 업데이트를 설치해도 되는지 다시 판단한다.
@@ -199,21 +302,27 @@ function trackGame(child) {
 }
 
 /**
- * 게임이 켜져 있는지. 바로 실행한 게임뿐 아니라 런처가 띄우지 않은 게임(공식 런처로 켠 게임, 런처를 닫았다 다시 연 뒤에도
- * 켜져 있는 게임)도 게임 폴더의 표지 파일로 알아본다. Promise 로 답하므로 직접 부를 때는 await 한다.
- * 게임이 쓰는 파일을 바꾸는 흐름(game-running.js 의 assertGameNotRunning)에 넘긴다.
+ * 어느 프로필이든 게임이 켜져 있는지. 바로 실행한 게임뿐 아니라 런처가 띄우지 않은 게임(공식 런처로 켠 게임, 런처를 닫았다 다시 연 뒤에도
+ * 켜져 있는 게임)도 프로필 폴더마다 표지 파일로 알아본다. Promise 로 답하므로 직접 부를 때는 await 한다.
+ * 모든 프로필이 같이 쓰는 파일(게임 파일)을 바꾸는 흐름에 쓴다. 한 프로필의 파일만 바꾸는 흐름은 그 프로필만 본다 (isProfileRunning).
  */
-const isGameRunning = createGameRunningCheck({ gameDir, child: () => game });
+const isGameRunning = createGameRunningCheck({
+  gameDirs: () => store.list().filter((profile) => !profile.unavailable).map((profile) => profile.dir),
+  child: () => (game ? game.child : null),
+});
 
 /**
- * 모드 프로필 가져오기 흐름. 사용자가 가져오기 창에서 요약을 보고 있는 프로필의 경로와 지문을 기억한다 (화면에는 넘기지 않는다).
+ * 모드 묶음 가져오기 흐름. 사용자가 가져오기 창에서 요약을 보고 있는 파일의 경로와 지문을 기억한다 (화면에는 넘기지 않는다).
+ * 고른 프로필에 적용한다 (바닐라 프로필이면 거절). 요약을 보는 동안 다른 프로필을 고르면 그 가져오기는 그만둔다 (selectionChanged).
  * 요약을 보고 있는 동안에는 런처가 업데이트를 설치하려고 스스로 다시 시작하지 않는다 (createUpdateManager 의 isBusy).
  */
 const profileImport = profileFlow.createProfileImport({
-  modManager,
-  gameDir,
+  modManager: () => modManagerFor(moddedProfile()),
+  gameDir: () => moddedProfile().dir,
+  minecraft: () => moddedProfile().minecraft,
+  cafeteria: () => profileHasCafeteria(moddedProfile()),
   identifyFiles: modrinth.identifyFiles,
-  isGameRunning,
+  isGameRunning: () => isProfileRunning(moddedProfile()),
   exclusive,
   onProgress: (progress) => sendProgress('profile', progress),
 });
@@ -262,20 +371,47 @@ function setModUpdates(next) {
   send('mod-updates', publicModUpdates());
 }
 
-/** 설치된 모드의 새 버전이 있는지 확인하고 결과를 화면에 알린다. */
-function refreshModUpdates() {
-  if (!modUpdateCheck) {
-    modUpdateCheck = checkModUpdates({ modManager: modManager(), curseforgeKey: settings.curseforgeKey() })
+/** 보관해 둔 모드 업데이트 목록을 비운다 (모드 파일이 여럿 바뀌었거나 다른 프로필을 골랐을 때). */
+function clearModUpdates() {
+  setModUpdates({ updates: [], checked: 0, unknown: [], notes: [], checkedAt: null });
+}
+
+/**
+ * 고른 프로필에 설치된 모드의 새 버전이 있는지 그 프로필의 버전으로 확인하고 결과를 화면에 알린다. 바닐라 프로필이면 거절한다.
+ * 확인하는 동안 다른 프로필을 고르거나 로더를 바꿨으면 그 결과는 버린다 (지금 고른 프로필의 모드가 아니다).
+ */
+async function refreshModUpdates() {
+  const profile = moddedProfile();
+
+  if (!modUpdateCheck || modUpdateCheck.profileId !== profile.id) {
+    const check = checkModUpdates({ modManager: modManagerFor(profile), curseforgeKey: settings.curseforgeKey(), minecraft: profile.minecraft })
       .then((result) => {
-        setModUpdates({ ...result, checkedAt: Date.now() });
+        const current = selectedOrNull();
+
+        if (current && current.id === profile.id && current.loader === profile.loader) {
+          setModUpdates({ ...result, checkedAt: Date.now() });
+        }
+
         return publicModUpdates();
       })
       .finally(() => {
-        modUpdateCheck = null;
+        if (modUpdateCheck && modUpdateCheck.promise === check) {
+          modUpdateCheck = null;
+        }
       });
+    modUpdateCheck = { profileId: profile.id, promise: check };
   }
 
-  return modUpdateCheck;
+  return modUpdateCheck.promise;
+}
+
+/** 모드 업데이트 확인 설정이 켜져 있고 고른 프로필이 모드를 쓰면(바닐라가 아니면) 조용히 확인해 둔다. 인터넷이 없으면 로그만 남긴다. */
+function refreshModUpdatesInBackground() {
+  const profile = selectedOrNull();
+
+  if (settings.get('modUpdateCheck') && profile && !profile.unavailable && profile.loader !== 'vanilla') {
+    refreshModUpdates().catch((error) => console.error('[mods:checkUpdates]', error.message));
+  }
 }
 
 /** 모드 파일이 바뀌었을 때(삭제, 켜기/끄기, 교체) 보관해 둔 업데이트 목록을 그에 맞춘다. */
@@ -286,7 +422,8 @@ function forgetModUpdate(fileName, renamedTo = null) {
   setModUpdates({ ...modUpdates, updates });
 }
 
-async function updateOneMod(fileName) {
+/** 고른 프로필(profile)의 모드 하나를 보관해 둔 업데이트 정보대로 바꾼다. 새로 필요한 모드는 그 프로필의 버전으로 받는다. */
+async function updateOneMod(profile, fileName) {
   const update = modUpdates.updates.find((candidate) => candidate.fileName === fileName);
 
   if (!update) {
@@ -294,9 +431,9 @@ async function updateOneMod(fileName) {
   }
 
   const result = await applyModUpdate({
-    modManager: modManager(),
+    modManager: modManagerFor(profile),
     update,
-    resolveFile: sourceApi(update.source).resolveFile,
+    resolveFile: sourceApi(update.source, profile.minecraft).resolveFile,
     onProgress: (progress) => sendProgress(`update:${fileName}`, progress),
   });
   forgetModUpdate(fileName);
@@ -348,15 +485,14 @@ function createWindow() {
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.once('ready-to-show', () => {
     window.show();
+    showStartupNotices();
 
     if (settings.get('autoUpdate')) {
       updates.check(false);
     }
 
     // 모드의 새 버전은 확인만 해 두고 "내 모드"에 표시한다. 인터넷이 없으면 조용히 넘어간다.
-    if (settings.get('modUpdateCheck')) {
-      refreshModUpdates().catch((error) => console.error('[mods:checkUpdates]', error.message));
-    }
+    refreshModUpdatesInBackground();
   });
   // 런처 창을 닫으면 페이지 창도 닫는다. 설정 창은 저장하지 않은 변경 사항을 먼저 저장하고 닫힌다. 마지막 창이 닫히면 앱이 끝난다.
   window.on('close', () => pageWindows.closeAll());
@@ -470,30 +606,54 @@ function handle(channel, handler) {
   });
 }
 
+/**
+ * 고른 프로필의 설치 상태 (홈 화면 표시용). 프로필이 없거나 그 폴더를 읽을 수 없으면 공식 런처가 있는지만 알려 준다.
+ * 바로 실행은 공식 런처 프로필이 필요 없다. 그 프로필의 Cafeteria 모드(들어가는 프로필만)와 그 버전의 게임 파일이 있으면 설치된 것으로 본다.
+ */
+async function installStatus(minecraftDir, profile, mode) {
+  if (!profile || profile.unavailable) {
+    return { officialLauncherFound: (await installer.findProfileFiles(minecraftDir)).length > 0, installed: false, modInstalled: false };
+  }
+
+  const status = await installer.checkStatus({ minecraftDir, profile: launchProfile(profile), resourcesDir });
+
+  if (mode === 'direct') {
+    status.installed = status.modInstalled && (await quickStatus(paths.dataDir(), pinsFor(profile.minecraft, profile.loader)));
+  }
+
+  return status;
+}
+
+/** 화면에 넘기는 프로필 목록 (저장소 순서). 폴더 경로는 넣지 않는다. */
+function profileViews() {
+  const childDir = game ? game.dir : null;
+  return Promise.all(readyStore().list().map((profile) => profileView(profile, { childDir })));
+}
+
 async function currentState() {
   const minecraftDir = paths.minecraftDir();
-  const status = await installer.checkStatus({ minecraftDir, gameDir: gameDir(), resourcesDir });
   const mode = launchMode();
-
-  // 바로 실행은 공식 런처 프로필이 필요 없다. Cafeteria 모드와 게임 파일이 있으면 설치된 것으로 본다.
-  if (mode === 'direct') {
-    status.installed = status.modInstalled && (await quickStatus(paths.dataDir()));
-  }
+  const profile = selectedOrNull();
+  const usable = profile && !profile.unavailable ? profile : null;
 
   return {
     appVersion: app.getVersion(),
-    minecraftVersion: MINECRAFT_VERSION,
-    loaderVersion: LOADER_VERSION,
+    // 버전과 로더는 고른 프로필을 따른다 (바닐라면 로더 버전 없음).
+    minecraftVersion: usable ? usable.minecraft : null,
+    loaderVersion: usable && usable.loader === 'fabric' ? LOADER_VERSION : null,
     platform: process.platform,
     minecraftDir,
-    gameDir: gameDir(),
-    status,
+    gameDir: profile ? profile.dir : null,
+    status: await installStatus(minecraftDir, usable, mode),
     settings: settings.publicView(),
     update: updates.state,
     releasesUrl: RELEASES_URL,
     account: account.publicView(),
     game: { running: Boolean(game) },
     launch: { mode, directSupported },
+    profile: profile ? await profileView(profile, { childDir: game ? game.dir : null }) : null,
+    profiles: profilesBroken ? [] : await profileViews(),
+    versions: VERSION_CHOICES,
   };
 }
 
@@ -512,37 +672,68 @@ async function exclusive(task) {
   }
 }
 
-function install(scope, repair) {
+/**
+ * 공식 런처로 실행하는 프로필을 준비한다 (플레이, 설치 복구). 공식 런처의 "Cafeteria" 항목을 그 프로필(폴더, 버전, 로더, Java)로 다시 쓴다.
+ */
+function install(profile, scope, repair) {
   return installer.ensureInstalled({
     minecraftDir: paths.minecraftDir(),
-    gameDir: gameDir(),
+    profile: launchProfile(profile),
     resourcesDir,
-    profile: settings.profileOptions(),
-    modManager: modManager(),
+    launchOptions: settings.profileOptions(),
+    modManager: modManagerFor(profile),
     repair,
     onProgress: (progress) => sendProgress(scope, progress),
   });
 }
 
 /** 바로 실행에 쓰는 값. 플레이와 설치 복구가 같이 쓴다. */
-function directOptions(scope) {
+function directOptions(profile, scope) {
   return {
-    gameDir: gameDir(),
+    profile: launchProfile(profile),
     dataDir: paths.dataDir(),
     seedDir: paths.minecraftDir(),
     resourcesDir,
-    modManager: modManager(),
+    modManager: modManagerFor(profile),
     onProgress: (progress) => sendProgress(scope, progress),
   };
 }
 
 /**
+ * 옛 게임 폴더를 프로필 폴더로 옮기는 일이 끝나지 않았으면 게임을 켜지 않는다. 그대로 켜면 게임이 빠진 항목을 옛 폴더에 새로 만들어
+ * 데이터가 두 곳으로 갈라진다. 다음에 런처를 켤 때 이어서 옮긴다.
+ * 옮기기를 끝낸(done) 뒤에 남은 기록·옮기던 폴더는 보지 않는다: 옮기기도 그것을 이어서 옮길 것으로 보지 않는다 (지우지 못한 기록만 남은 것).
+ */
+async function assertMigrationFinished() {
+  const migration = store.migration();
+  const unfinished = (migration && migration.incomplete === true)
+    || ((!migration || migration.state !== 'done') && (await hasUnfinishedMigration(paths.defaultGameDir())));
+
+  if (unfinished) {
+    throw new LauncherError(
+      'MIGRATION_UNFINISHED',
+      '옛 게임 폴더를 프로필 폴더로 옮기는 일이 끝나지 않아 게임을 켜지 않았습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.',
+    );
+  }
+}
+
+/** 그 프로필을 마지막으로 플레이한 때를 적는다. 적지 못해도 게임은 이미 켜졌으므로 로그(오류 코드)만 남긴다. */
+async function markPlayed(profile) {
+  try {
+    await store.touchPlayed(profile.id);
+  } catch (error) {
+    console.error('[game:play] 마지막 플레이 시각을 적지 못했습니다', error.code || error.name);
+  }
+}
+
+/**
  * Cafeteria 모드에 같은 기능이 들어 있는 모드가 켜져 있으면 꺼 둔다. 함께 켜지면 기능이 겹치기 때문에 플레이할 때마다 먼저 확인한다.
+ * Cafeteria 모드가 들어가는 프로필에서만 부른다.
  *
  * @returns {Promise<string[]>} 꺼 둔 모드의 이름 (이름이 없는 모드는 파일 이름)
  */
-async function disableSupersededMods() {
-  const manager = modManager();
+async function disableSupersededMods(profile) {
+  const manager = modManagerFor(profile);
   const disabled = await manager.disableSuperseded();
 
   if (disabled.length === 0) {
@@ -571,20 +762,25 @@ function play() {
       throw new LauncherError('SETTINGS_UNSAVED', '설정 창에 저장하지 않은 변경 사항이 있습니다. 저장하거나 되돌린 뒤에 다시 눌러 주세요.');
     }
 
-    const superseded = await disableSupersededMods();
+    // 고른 프로필을 한 번 읽어 끝까지 쓴다. 준비하는 동안 다른 프로필을 고르거나 이 프로필이 지워져도 이 프로필로 켠다.
+    const profile = assertAvailable(selectedProfile());
+    await assertMigrationFinished();
+    // 같은 기능이 든 모드(FastPack 등)는 Cafeteria 모드가 들어가는 프로필에서만 꺼 둔다.
+    const superseded = profileHasCafeteria(profile) ? await disableSupersededMods(profile) : [];
 
     if (launchMode() === 'direct') {
       if (game) {
         throw new LauncherError('ALREADY_RUNNING', '게임이 이미 실행 중입니다.');
       }
 
-      const child = await playDirect({ ...directOptions('play'), account, launcherVersion: app.getVersion(), options: settings.profileOptions() });
-      trackGame(child);
+      const child = await playDirect({ ...directOptions(profile, 'play'), account, launcherVersion: app.getVersion(), options: settings.profileOptions() });
+      trackGame(child, profile);
+      await markPlayed(profile);
 
       if (settings.get('closeOnLaunch')) {
         // 게임이 곧바로 꺼지면(설정 오류 등) 런처를 남겨서 알 수 있게 한다.
         setTimeout(() => {
-          if (game === child) {
+          if (game && game.child === child) {
             app.quit();
           }
         }, 8000);
@@ -595,11 +791,12 @@ function play() {
 
     // 공식 런처가 떠 있는 동안에는 프로필 파일을 바꿔도 반영되지 않을 수 있어서 미리 확인해 둔다.
     const wasRunning = await isOfficialLauncherRunning();
-    await install('play', false);
+    await install(profile, 'play', false);
     const result = await launchOfficialLauncher({ customPath: settings.get('launcherPath') });
 
     if (result.launched) {
       officialLaunched = true;
+      await markPlayed(profile);
     }
 
     if (result.launched && settings.get('closeOnLaunch')) {
@@ -610,9 +807,9 @@ function play() {
   });
 }
 
-/** 직접 고른 jar 파일을 추가한다. 같은 모드의 예전 파일이 교체됐으면 그 파일의 업데이트 정보도 지운다. */
-async function addLocalMods(filePaths) {
-  const result = await modManager().addLocalFiles(filePaths);
+/** 직접 고른 jar 파일을 그 프로필에 추가한다. 같은 모드의 예전 파일이 교체됐으면 그 파일의 업데이트 정보도 지운다. */
+async function addLocalMods(profile, filePaths) {
+  const result = await modManagerFor(profile).addLocalFiles(filePaths);
 
   for (const fileName of [...result.added, ...result.replaced.map((entry) => entry.old)]) {
     forgetModUpdate(fileName);
@@ -621,65 +818,161 @@ async function addLocalMods(filePaths) {
   return result;
 }
 
-function sourceApi(source) {
+/** 모드 사이트에 묻는 함수. 찾기와 파일 고르기 모두 그 Minecraft 버전(고른 프로필의 버전)용만 받는다. */
+function sourceApi(source, minecraft) {
   if (source === 'modrinth') {
-    return { search: (query, page) => modrinth.search(query, page), resolveFile: (id) => modrinth.resolveFile(id) };
+    return {
+      search: (query, page) => modrinth.search(query, { ...page, minecraft }),
+      resolveFile: (id) => modrinth.resolveFile(id, { minecraft }),
+    };
   }
 
   if (source === 'curseforge') {
     const key = settings.curseforgeKey();
-    return { search: (query, page) => curseforge.search(query, page, key), resolveFile: (id) => curseforge.resolveFile(id, key) };
+    return {
+      search: (query, page) => curseforge.search(query, { ...page, minecraft }, key),
+      resolveFile: (id) => curseforge.resolveFile(id, key, { minecraft }),
+    };
   }
 
   throw new LauncherError('BAD_SOURCE', '알 수 없는 모드 사이트입니다.');
+}
+
+/** 프로필이 바뀌었을 때(다른 프로필을 고름, 고른 프로필을 지움, 고른 프로필의 로더를 바꿈) 예전 프로필 기준으로 들고 있던 것을 버린다. */
+async function selectionChanged() {
+  clearModUpdates();
+  await profileImport.cancel();
+}
+
+/**
+ * 시작할 때 프로필 저장소를 열고, 2.0.0 으로 처음 켰으면 옛 게임 폴더를 첫 프로필로 옮긴다. 무엇이 실패해도 런처는 뜬다:
+ * 오류 코드만 로그에 남기고(파일 시스템 오류의 메시지에는 경로가 들어 있다) 사용자에게는 창이 뜬 뒤 한국어로 알린다 (startupNotices).
+ */
+async function openProfiles() {
+  store = new ProfileStore({ root: paths.profilesRoot(), trash: (dir) => shell.trashItem(dir), isProfileRunning });
+
+  try {
+    await store.load();
+  } catch (error) {
+    // 읽지 못한 목록 위에 새 목록을 쓰지 않도록 옮기기도 하지 않고 프로필을 쓰는 일을 모두 멈춘다.
+    profilesBroken = errorCode(error);
+    console.error('[profiles] 프로필 목록을 읽지 못했습니다', profilesBroken);
+    startupNotices.push(`프로필 목록을 읽지 못해 프로필을 쓰는 기능을 멈춰 두었습니다. 런처를 다시 켜 주세요. (오류 코드: ${profilesBroken})`);
+    return;
+  }
+
+  let outcome;
+
+  try {
+    // 게임이 켜져 있는지는 옮기기가 옛 폴더의 게임 실행 표지로 본다 (isLegacyRunning 의 기본값).
+    outcome = await migrateIfNeeded({
+      store,
+      gameRoot: paths.defaultGameDir(),
+      legacyGameDir: settings.get('gameDir'),
+      legacyJavaPath: settings.get('javaPath'),
+    });
+  } catch (error) {
+    const code = errorCode(error);
+    console.error('[profiles] 옛 게임 폴더를 옮기다가 오류가 났습니다', code);
+
+    // 프로필이 하나도 없으면 새 프로필도 만들지 못하게 한다. 프로필이 생기면 다음 실행이 옛 폴더를 옮기지 않는다.
+    if (store.isEmpty()) {
+      profilesBroken = code;
+    }
+
+    startupNotices.push(`옛 게임 폴더를 프로필 폴더로 옮기다가 오류가 나서 멈췄습니다. 다음에 런처를 켤 때 다시 시도합니다. (오류 코드: ${code})`);
+    return;
+  }
+
+  startupNotices.push(...migrationNotices(outcome));
+}
+
+/** 옮기기 결과 가운데 사용자에게 알릴 것 (한국어). 경로는 넣지 않는다 (같이 옮긴 항목은 이름만). */
+function migrationNotices({ result, incomplete, conflicts }) {
+  const notices = [];
+
+  if (incomplete) {
+    notices.push('옛 게임 폴더를 프로필 폴더로 옮기다가 일부를 되돌리지 못했습니다. 데이터가 두 곳에 나뉘어 있어 게임을 켜지 못하게 막아 두었습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.');
+  } else if (result === 'rolled-back') {
+    notices.push('옛 게임 폴더를 프로필 폴더로 옮기지 못해 모두 되돌려 두었습니다. 다음에 런처를 켤 때 다시 옮겨 봅니다.');
+  } else if (result === 'pending') {
+    notices.push('게임이 켜져 있어서 옛 게임 폴더를 프로필 폴더로 옮기지 않았습니다. 게임을 끄고 런처를 다시 켜면 옮깁니다.');
+  }
+
+  if (conflicts && conflicts.length > 0) {
+    notices.push(`옛 게임 폴더를 옮기는 동안 게임이 다시 만든 항목은 덮어쓰지 않고 이름을 바꿔 프로필 폴더에 함께 옮겨 두었습니다. 필요한 내용이 있으면 직접 옮겨 주세요.\n${conflicts.join('\n')}`);
+  }
+
+  return notices;
+}
+
+/** 시작할 때 모아 둔 알림을 런처 창에 한 번 보여 준다. */
+function showStartupNotices() {
+  const message = startupNotices.splice(0).join('\n\n');
+
+  if (message) {
+    dialog.showMessageBox(window, { type: 'warning', title: 'Cafeteria', message }).catch(() => {});
+  }
+}
+
+/** 로그에 남길 오류 코드. 파일 시스템 오류의 메시지는 경로가 들어 있어서 남기지 않는다. */
+function errorCode(error) {
+  return (error && (error.code || error.name)) || 'ERROR';
 }
 
 function registerHandlers() {
   handle('state:get', currentState);
   handle('game:play', play);
 
+  // 설치 복구는 고른 프로필을 복구한다.
   handle('game:repair', () =>
     exclusive(async () => {
+      const profile = assertAvailable(selectedProfile());
+
       if (launchMode() !== 'direct') {
-        return install('repair', true);
+        return install(profile, 'repair', true);
       }
 
-      // 실행 중인 게임이 쓰고 있는 파일을 바꾸지 않는다.
+      // 실행 중인 게임이 쓰고 있는 파일을 바꾸지 않는다. 게임 파일은 모든 프로필이 같이 쓰므로 어느 프로필이든 켜져 있으면 거절한다.
       if (await isGameRunning()) {
         throw new LauncherError('GAME_RUNNING', '게임이 실행 중일 때는 설치를 복구할 수 없습니다. 게임을 끈 뒤 다시 시도해 주세요.');
       }
 
-      return repairDirect(directOptions('repair'));
+      return repairDirect(directOptions(profile, 'repair'));
     }),
   );
   handle('game:removeProfile', () => exclusive(() => installer.removeProfile(paths.minecraftDir())));
 
+  // 게임 폴더·로그 폴더는 고른 프로필의 것.
   handle('game:openFolder', async () => {
-    await fsp.mkdir(gameDir(), { recursive: true });
-    await shell.openPath(gameDir());
-  });
-
-  handle('game:openLogs', async () => {
-    const directory = path.join(gameDir(), 'logs');
+    const directory = assertAvailable(selectedProfile()).dir;
     await fsp.mkdir(directory, { recursive: true });
     await shell.openPath(directory);
   });
 
+  handle('game:openLogs', async () => {
+    const directory = path.join(assertAvailable(selectedProfile()).dir, 'logs');
+    await fsp.mkdir(directory, { recursive: true });
+    await shell.openPath(directory);
+  });
+
+  // 모드는 고른 프로필의 mods 폴더. 보기·지우기·폴더 열기는 바닐라 프로필에서도 되고, 받거나 켜는 일은 바닐라면 거절한다 (moddedProfile).
   handle('mods:list', async () => {
-    const manager = modManager();
+    const manager = modManagerFor(assertAvailable(selectedProfile()));
     const mods = await manager.list();
     identifyModsInBackground(manager);
     return mods;
   });
 
   handle('mods:addDialog', async () => {
+    const profile = moddedProfile();
     const result = await dialog.showOpenDialog(senderWindow(), {
       title: '추가할 모드 파일 선택',
       filters: [{ name: 'Minecraft 모드 (*.jar)', extensions: ['jar'] }],
       properties: ['openFile', 'multiSelections'],
     });
 
-    return result.canceled ? { added: [], rejected: [], replaced: [] } : addLocalMods(result.filePaths);
+    return result.canceled ? { added: [], rejected: [], replaced: [] } : addLocalMods(profile, result.filePaths);
   });
 
   handle('mods:addPaths', (filePaths) => {
@@ -687,24 +980,25 @@ function registerHandlers() {
       throw new LauncherError('BAD_REQUEST', '추가할 파일 목록이 올바르지 않습니다.');
     }
 
-    return addLocalMods(filePaths);
+    return addLocalMods(moddedProfile(), filePaths);
   });
 
   handle('mods:setEnabled', async (fileName, enabled) => {
-    const renamed = await modManager().setEnabled(fileName, Boolean(enabled));
+    const renamed = await modManagerFor(moddedProfile()).setEnabled(fileName, Boolean(enabled));
     forgetModUpdate(fileName, renamed);
     return renamed;
   });
   handle('mods:remove', async (fileName) => {
-    await modManager().remove(fileName);
+    await modManagerFor(assertAvailable(selectedProfile())).remove(fileName);
     forgetModUpdate(fileName);
   });
 
   handle('mods:getUpdates', publicModUpdates);
   handle('mods:checkUpdates', refreshModUpdates);
-  handle('mods:update', (fileName) => exclusive(() => updateOneMod(fileName)));
+  handle('mods:update', (fileName) => exclusive(() => updateOneMod(moddedProfile(), fileName)));
   handle('mods:updateAll', () =>
     exclusive(async () => {
+      const profile = moddedProfile();
       const updated = [];
       const failed = [];
       const warnings = [];
@@ -712,7 +1006,7 @@ function registerHandlers() {
       // 하나가 실패해도 나머지는 계속 진행하고, 무엇이 실패했는지 알려 준다.
       for (const update of [...modUpdates.updates]) {
         try {
-          const result = await updateOneMod(update.fileName);
+          const result = await updateOneMod(profile, update.fileName);
           updated.push(`${result.name} ${result.version}`.trim());
           warnings.push(...result.warnings);
         } catch (error) {
@@ -725,16 +1019,18 @@ function registerHandlers() {
   );
 
   handle('mods:openFolder', async () => {
-    const directory = modManager().modsDir;
+    const directory = modManagerFor(assertAvailable(selectedProfile())).modsDir;
     await fsp.mkdir(directory, { recursive: true });
     await shell.openPath(directory);
   });
 
+  // 모드 찾기·설치는 고른 프로필의 버전용 파일만 묻는다.
   handle('browse:search', async (source, query, page) => {
-    const api = sourceApi(source);
+    const profile = moddedProfile();
+    const api = sourceApi(source, profile.minecraft);
     const offset = Math.max(0, Math.floor(Number(page) || 0)) * SEARCH_PAGE_SIZE;
     const result = await api.search(String(query || '').trim().slice(0, 100), { offset, limit: SEARCH_PAGE_SIZE });
-    const installed = await modManager().installedProjects(source);
+    const installed = await modManagerFor(profile).installedProjects(source);
 
     return {
       total: result.total,
@@ -744,7 +1040,8 @@ function registerHandlers() {
   });
 
   handle('browse:install', (source, projectId) => {
-    const api = sourceApi(source);
+    const profile = moddedProfile();
+    const api = sourceApi(source, profile.minecraft);
 
     if (typeof projectId !== 'string' || !/^[\w-]{1,64}$/.test(projectId)) {
       throw new LauncherError('BAD_REQUEST', '모드 정보가 올바르지 않습니다.');
@@ -754,15 +1051,19 @@ function registerHandlers() {
       source,
       projectId,
       resolveFile: api.resolveFile,
-      modManager: modManager(),
+      modManager: modManagerFor(profile),
       onProgress: (progress) => sendProgress(`install:${source}:${projectId}`, progress),
     });
   });
 
-  // 스크린샷: 화면은 파일 이름만 보내고, 여기서 이름을 검사한 뒤에만 읽거나 끌어 준다 (screenshots.js 의 resolveScreenshot).
+  // 스크린샷 창의 홈: 프로필마다 스크린샷 장 수와 가장 최근 1장의 썸네일 (프로필 순서).
+  handle('screenshots:folders', () => screenshots.listFolders(readyStore().list(), screenshotThumbnail));
+
+  // 스크린샷: 화면은 프로필 id 와 파일 이름만 보낸다. 여기서 id 로 프로필을 찾고(지운 프로필이면 NO_PROFILE) 이름을 검사한 뒤에만
+  // 읽거나 끌어 준다 (screenshots.js 의 resolveScreenshot). 프로필 id 가 없는 요청은 고른 프로필의 스크린샷 (screenshotsDirFor).
   handle('screenshots:list', async (request) => {
-    const { offset, order } = request && typeof request === 'object' ? request : {};
-    const { total, items } = await screenshots.listScreenshots(screenshotsDir(), { offset, order: order === 'oldest' ? 'oldest' : 'newest' });
+    const { profileId, offset, order } = fields(request);
+    const { total, items } = await screenshots.listScreenshots(screenshotsDirFor(profileId), { offset, order: order === 'oldest' ? 'oldest' : 'newest' });
     const shown = [];
 
     for (const { name, file, size, modified } of items) {
@@ -772,8 +1073,9 @@ function registerHandlers() {
     return { total, pageSize: screenshots.SCREENSHOT_PAGE_SIZE, items: shown };
   });
 
-  handle('screenshots:view', async (name) => {
-    const file = screenshots.resolveScreenshot(screenshotsDir(), name);
+  handle('screenshots:view', async (request) => {
+    const { profileId, name } = fields(request);
+    const file = screenshots.resolveScreenshot(screenshotsDirFor(profileId), name);
     const info = await fsp.stat(file);
 
     if (info.size > MAX_PREVIEW_BYTES) {
@@ -785,8 +1087,9 @@ function registerHandlers() {
   });
 
   // 스크린샷 지우기: 바로 지우지 않고 휴지통으로 옮긴다 (실수로 지워도 되살릴 수 있게). 이름 검사는 다른 요청과 같다.
-  handle('screenshots:delete', async (name) => {
-    const file = screenshots.resolveScreenshot(screenshotsDir(), name);
+  handle('screenshots:delete', async (request) => {
+    const { profileId, name } = fields(request);
+    const file = screenshots.resolveScreenshot(screenshotsDirFor(profileId), name);
 
     try {
       await shell.trashItem(file);
@@ -795,13 +1098,16 @@ function registerHandlers() {
     }
   });
 
-  handle('screenshots:openFolder', async () => {
-    const directory = screenshotsDir();
+  // profileId 가 null 이면(스크린샷 창의 홈) 프로필 폴더들이 든 profiles 폴더를 연다.
+  handle('screenshots:openFolder', async (request) => {
+    const { profileId } = fields(request);
+    const directory = profileId === null ? paths.profilesRoot() : screenshotsDirFor(profileId);
     await fsp.mkdir(directory, { recursive: true });
     await shell.openPath(directory);
   });
 
-  handle('import:find', () => importer.findSources({ gameDir: gameDir() }));
+  // 다른 클라이언트(기본 마인크래프트, 루나)의 설정은 고른 프로필로 가져온다.
+  handle('import:find', () => importer.findSources({ gameDir: assertAvailable(selectedProfile()).dir }));
 
   handle('import:chooseFolder', async () => {
     const result = await dialog.showOpenDialog(senderWindow(), {
@@ -813,13 +1119,14 @@ function registerHandlers() {
   });
 
   handle('import:run', (sourceDirectory, itemIds, overwrite) =>
-    importer.importItems({ sourceDirectory, itemIds, gameDir: gameDir(), overwrite: Boolean(overwrite) }),
+    importer.importItems({ sourceDirectory, itemIds, gameDir: assertAvailable(selectedProfile()).dir, overwrite: Boolean(overwrite) }),
   );
 
   // 순서와 검사는 client-settings.js 의 exportFlow, importFlow 에 있다. 여기서는 대화상자만 댄다.
+  // 고른 프로필의 Cafeteria 설정을 쓴다. Cafeteria 모드가 없는 프로필이면 거절한다 (cafeteriaProfile).
   handle('clientSettings:export', () =>
     exportFlow({
-      gameDir: gameDir(),
+      gameDir: cafeteriaProfile().dir,
       appVersion: app.getVersion(),
       chooseFile: async () => {
         const result = await dialog.showSaveDialog(senderWindow(), {
@@ -833,10 +1140,13 @@ function registerHandlers() {
     }),
   );
 
-  handle('clientSettings:import', () =>
-    importFlow({
-      gameDir: gameDir(),
-      isGameRunning,
+  handle('clientSettings:import', () => {
+    const profile = cafeteriaProfile();
+
+    // 그 프로필의 게임이 켜져 있으면 거절한다 (게임을 끌 때 설정 파일을 다시 써서 가져온 것이 사라진다).
+    return importFlow({
+      gameDir: profile.dir,
+      isGameRunning: () => isProfileRunning(profile),
       chooseFile: async () => {
         const result = await dialog.showOpenDialog(senderWindow(), {
           title: '가져올 Cafeteria 설정 파일 선택',
@@ -861,63 +1171,71 @@ function registerHandlers() {
 
         return answer.response === 0;
       },
-    }),
-  );
+    });
+  });
 
-  // 순서와 검사는 profile-flow.js 에 있다. 여기서는 대화상자를 대고, 적용한 뒤 화면에 알린다.
-  handle('profile:export', (name, includeSettings) =>
-    profileFlow.exportFlow({
+  // 모드 묶음(.cafeteria-profile) 내보내기·가져오기. 순서와 검사는 profile-flow.js 에 있다. 여기서는 대화상자를 대고, 적용한 뒤 화면에 알린다.
+  // 고른 프로필의 모드와 버전을 쓴다. 바닐라 프로필이면 대화상자를 띄우기 전에 거절한다 (moddedProfile).
+  handle('profile:export', (name, includeSettings) => {
+    const profile = moddedProfile();
+
+    return profileFlow.exportFlow({
       name,
       includeSettings,
       exclusive,
-      modManager: modManager(),
-      gameDir: gameDir(),
+      modManager: modManagerFor(profile),
+      gameDir: profile.dir,
       appVersion: app.getVersion(),
       identifyFiles: modrinth.identifyFiles,
+      minecraft: profile.minecraft,
+      cafeteria: profileHasCafeteria(profile),
       chooseFile: async (suggestedName) => {
         const result = await dialog.showSaveDialog(senderWindow(), {
-          title: '모드 프로필 내보내기',
+          title: '모드 묶음 내보내기',
           defaultPath: suggestedName,
-          filters: [{ name: 'Cafeteria 프로필', extensions: [PROFILE_EXTENSION] }],
+          filters: [{ name: 'Cafeteria 모드 묶음', extensions: [PROFILE_EXTENSION] }],
         });
 
         return result.canceled ? null : result.filePath;
       },
-    }),
-  );
+    });
+  });
 
-  // 받은 파일의 확장자가 바뀌어(브라우저·메신저가 이름을 고침) 프로필 필터에 안 보이는 경우가 있어서 "모든 파일"도 고를 수 있게 한다.
+  // 받은 파일의 확장자가 바뀌어(브라우저·메신저가 이름을 고침) 모드 묶음 필터에 안 보이는 경우가 있어서 "모든 파일"도 고를 수 있게 한다.
   // 어떤 파일을 골라도 inspectProfile 이 내용을 검사한다.
-  handle('profile:choose', () =>
-    profileImport.choose(async () => {
+  handle('profile:choose', () => {
+    moddedProfile();
+
+    return profileImport.choose(async () => {
       const result = await dialog.showOpenDialog(senderWindow(), {
-        title: '가져올 프로필 파일 선택',
+        title: '가져올 모드 묶음 파일 선택',
         filters: [
-          { name: 'Cafeteria 프로필', extensions: [PROFILE_EXTENSION] },
+          { name: 'Cafeteria 모드 묶음', extensions: [PROFILE_EXTENSION] },
           { name: '모든 파일 (*.*)', extensions: ['*'] },
         ],
         properties: ['openFile'],
       });
 
       return result.canceled ? null : result.filePaths[0];
-    }),
-  );
+    });
+  });
 
-  // 창에 끌어다 놓은 프로필. 화면은 파일 내용만 보내고(경로는 보내지 않는다), 그 뒤는 대화상자로 고른 것과 같다.
-  handle('profile:chooseData', (data) => profileImport.chooseData(data));
+  // 창에 끌어다 놓은 모드 묶음. 화면은 파일 내용만 보내고(경로는 보내지 않는다), 그 뒤는 대화상자로 고른 것과 같다.
+  handle('profile:chooseData', (data) => {
+    moddedProfile();
+    return profileImport.chooseData(data);
+  });
 
-  // 프로필을 적용하는 동안 다른 모드 작업(켜기·끄기, 삭제, 추가, 설치)이 끼어들면 안 된다. exclusive 는 플레이, 복구, 모드 업데이트만 막는다.
+  // 모드 묶음을 적용하는 동안 다른 모드 작업(켜기·끄기, 삭제, 추가, 설치)이 끼어들면 안 된다. exclusive 는 플레이, 복구, 모드 업데이트만 막는다.
   // 나머지는 화면이 막는다: 적용하는 동안 가져오기 창이 showModal() 로 떠 있어서 그 뒤의 화면을 누를 수 없다.
+  // 그 프로필의 게임이 켜져 있으면 거절한다 (profileImport 의 isGameRunning).
   handle('profile:apply', async (disableOthers, applySettings) => {
+    moddedProfile();
     const result = await profileImport.apply(disableOthers, applySettings);
 
     // 모드 파일이 여럿 바뀌었다. 보관해 둔 업데이트 목록은 예전 파일 기준이므로 버리고, 런처를 켤 때처럼 다시 확인해 둔다.
-    setModUpdates({ updates: [], checked: 0, unknown: [], notes: [], checkedAt: null });
-
-    if (settings.get('modUpdateCheck')) {
-      refreshModUpdates().catch((error) => console.error('[mods:checkUpdates]', error.message));
-    }
-
+    clearModUpdates();
+    refreshModUpdatesInBackground();
     send('mods-updated');
     return result;
   });
@@ -956,16 +1274,11 @@ function registerHandlers() {
 
   handle('app:patchNotes', () => loadPatchNotes());
 
-  // 게임 폴더가 바뀌면 모드 목록도 달라지므로, 예전 폴더 기준의 업데이트 목록은 버린다.
+  // 게임 폴더와 Java 경로는 프로필마다 정하므로 설정 저장으로는 바뀌지 않는다 (settings.js 의 update).
   handle('settings:update', async (partial) => {
-    const before = settings.get('gameDir');
     const view = await settings.update(partial);
 
-    if (view.gameDir !== before) {
-      setModUpdates({ updates: [], checked: 0, unknown: [], notes: [], checkedAt: null });
-    }
-
-    // 설정 창에서 저장하면 런처 창(플레이 방식, 모드 목록)과 스크린샷 창(게임 폴더)이 따라 바뀐다.
+    // 설정 창에서 저장하면 런처 창(플레이 방식, 모드 목록)과 스크린샷 창이 따라 바뀐다.
     send('settings-saved', { settings: view, curseforge: false });
     return view;
   });
@@ -977,16 +1290,6 @@ function registerHandlers() {
     }
   });
 
-  // 고르기만 하고 저장하지 않는다. 저장은 화면의 저장 버튼(settings:update)이 한다.
-  handle('settings:chooseJava', async () => {
-    const result = await dialog.showOpenDialog(senderWindow(), {
-      title: 'Java 실행 파일 선택 (javaw.exe 또는 java)',
-      filters: process.platform === 'win32' ? [{ name: 'Java 실행 파일 (javaw.exe, java.exe)', extensions: ['exe'] }] : [],
-      properties: ['openFile'],
-    });
-
-    return result.canceled ? null : result.filePaths[0];
-  });
   handle('settings:setCurseforgeKey', async (key) => {
     const view = await settings.setCurseforgeKey(key);
     send('settings-saved', { settings: view, curseforge: true });
@@ -1003,14 +1306,136 @@ function registerHandlers() {
     return result.canceled ? null : result.filePaths[0];
   });
 
-  handle('settings:chooseGameDir', async () => {
+  // 프로필. 화면은 프로필을 id 로만 가리킨다: 메인이 id 로 저장소에서 찾고(requestedProfile) 폴더 경로는 화면에서 받지 않는다.
+  // 프로필이 바뀌면 런처 창과 스크린샷 창에 profiles-changed 를 알린다 (화면은 목록을 다시 묻는다).
+  // 저장소의 파일 시스템 오류는 경로가 든 메시지 대신 코드만 남긴다 (withoutPaths).
+  const saveProfile = (task) => withoutPaths('PROFILE_SAVE_FAILED', '프로필을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', task);
+  const viewOf = (profile) => profileView(profile, { childDir: game ? game.dir : null });
+
+  handle('profiles:list', async () => {
+    const profiles = await profileViews();
+    const selected = selectedOrNull();
+    return { profiles, selected: selected ? selected.id : null, versions: VERSION_CHOICES };
+  });
+
+  handle('profiles:create', async (request) => {
+    const { name, minecraft, loader } = fields(request);
+    const profile = await saveProfile(() => readyStore().create({ name, minecraft, loader }));
+    send('profiles-changed');
+    return viewOf(profile);
+  });
+
+  // 이름과 로더만 바꾼다 (버전은 바꿀 수 없다). Java 경로는 화면에서 받지 않는다: profiles:chooseJava 에서 메인이 대화상자로 고른다.
+  // 로더를 오갈 때 조작키를 지키는 일은 실행할 때 한다 (installer.js·play-direct.js 의 prepareLoaderSwitch).
+  handle('profiles:update', async (id, changes) => {
+    const before = requestedProfile(id);
+    const { name, loader } = fields(changes);
+    const profile = await saveProfile(() => readyStore().update(before.id, { name, loader }));
+    const selected = selectedOrNull();
+
+    // 고른 프로필의 로더가 바뀌면 모드를 쓰는지가 달라진다. 예전 로더 기준으로 들고 있던 것을 버린다.
+    if (profile.loader !== before.loader && selected && selected.id === profile.id) {
+      await selectionChanged();
+    }
+
+    send('profiles-changed');
+    return viewOf(profile);
+  });
+
+  handle('profiles:chooseJava', async (id) => {
+    const target = assertAvailable(requestedProfile(id));
     const result = await dialog.showOpenDialog(senderWindow(), {
-      title: '게임 폴더 선택 (모드와 설정이 저장될 곳)',
-      properties: ['openDirectory', 'createDirectory'],
+      title: 'Java 실행 파일 선택 (javaw.exe 또는 java)',
+      filters: process.platform === 'win32' ? [{ name: 'Java 실행 파일 (javaw.exe, java.exe)', extensions: ['exe'] }] : [],
+      properties: ['openFile'],
     });
 
-    return result.canceled ? null : result.filePaths[0];
+    if (result.canceled) {
+      return null;
+    }
+
+    const profile = await saveProfile(() => readyStore().update(target.id, { javaPath: result.filePaths[0] }));
+    send('profiles-changed');
+    return viewOf(profile);
   });
+
+  // Java 경로를 비운다 (그 버전의 Java 를 런처가 알아서 쓴다).
+  handle('profiles:clearJava', async (id) => {
+    const target = requestedProfile(id);
+    const profile = await saveProfile(() => readyStore().update(target.id, { javaPath: '' }));
+    send('profiles-changed');
+    return viewOf(profile);
+  });
+
+  handle('profiles:select', async (id) => {
+    const target = requestedProfile(id);
+    const before = selectedOrNull();
+    await saveProfile(() => readyStore().select(target.id));
+
+    if (!before || before.id !== target.id) {
+      await selectionChanged();
+    }
+
+    send('profiles-changed');
+    return currentState();
+  });
+
+  // 화면이 확인을 받은 뒤 부른다. 그 프로필의 게임이 켜져 있으면 저장소가 거절한다 (isProfileRunning). 다른 작업(플레이 준비, 모드 묶음 적용,
+  // 설정 가져오기)이 그 폴더를 쓰는 동안 지우지 않도록 exclusive 로 돌린다. 고른 프로필을 지우면 저장소가 첫 프로필을 고른다.
+  handle('profiles:remove', (id) =>
+    exclusive(async () => {
+      const target = requestedProfile(id);
+      const before = selectedOrNull();
+      await withoutPaths('PROFILE_REMOVE_FAILED', '프로필을 지우지 못했습니다. 그 폴더의 파일을 쓰는 프로그램을 닫고 다시 시도해 주세요.', () =>
+        readyStore().remove(target.id),
+      );
+      const selected = selectedOrNull();
+
+      if (before && (!selected || selected.id !== before.id)) {
+        await selectionChanged();
+      }
+
+      send('profiles-changed');
+      return { profiles: await profileViews(), selected: selected ? selected.id : null };
+    }),
+  );
+
+  handle('profiles:openFolder', async (id) => {
+    const directory = assertAvailable(requestedProfile(id)).dir;
+
+    await withoutPaths('FOLDER_OPEN_FAILED', '프로필 폴더를 열지 못했습니다.', async () => {
+      await fsp.mkdir(directory, { recursive: true });
+      await shell.openPath(directory);
+    });
+  });
+
+  // 프로필 → 프로필 클라이언트 설정 가져오기 (profile-settings-import.js). 원본 후보는 받는 쪽과 폴더를 읽을 수 없는 프로필을 뺀 것이고,
+  // 각자 가진 설정(parts)과 마지막 플레이 시각(화면이 기본 원본을 고를 때 쓴다)을 함께 준다.
+  handle('profiles:settingsSources', async (targetId) => {
+    const target = assertAvailable(requestedProfile(targetId));
+    const sources = [];
+
+    for (const profile of readyStore().list()) {
+      if (profile.id !== target.id && !profile.unavailable) {
+        const { id, name, minecraft, loader, lastPlayedAt } = profile;
+        sources.push({ id, name, minecraft, loader, lastPlayedAt, parts: await availableParts(profile.dir) });
+      }
+    }
+
+    return { sources };
+  });
+
+  // 받는 쪽 게임이 켜져 있으면 거절한다 (받는 쪽 프로필만 본다. 원본 쪽은 켜져 있어도 마지막으로 저장된 것을 읽는다).
+  handle('profiles:importSettings', (request) =>
+    exclusive(async () => {
+      const { targetId, sourceId, parts } = fields(request);
+      const target = requestedProfile(targetId);
+      const source = requestedProfile(sourceId);
+      const result = await importSettings({ source, target, parts, isTargetRunning: () => isProfileRunning(target) });
+      send('profiles-changed');
+      return result;
+    }),
+  );
 
   handle('skins:get', () => skins.getSkins());
   // 고른 파일의 경로와 내용은 메인만 기억한다. 화면에는 이름과 미리보기만 보낸다.
@@ -1063,13 +1488,14 @@ function registerHandlers() {
   });
 
   // 스크린샷을 창 밖(탐색기, 메신저 등)으로 끌어 놓기. startDrag 는 끌기가 시작된 그때 불러야 해서 handle 이 아니라 on 으로 받는다 (답이 없다).
-  ipcMain.on('screenshots:drag', (event, name) => {
+  ipcMain.on('screenshots:drag', (event, request) => {
     if (!pageWindows.allows(event.sender, 'screenshots:drag')) {
       return;
     }
 
     try {
-      const file = screenshots.resolveScreenshot(screenshotsDir(), name);
+      const { profileId, name } = fields(request);
+      const file = screenshots.resolveScreenshot(screenshotsDirFor(profileId), name);
       const picture = nativeImage.createFromPath(file);
       const icon = picture.isEmpty() ? nativeImage.createFromPath(path.join(resourcesDir, 'icon.png')) : picture.resize({ width: DRAG_ICON_WIDTH });
       event.sender.startDrag({ file, icon });
@@ -1105,6 +1531,8 @@ if (!app.requestSingleInstanceLock()) {
       decrypt: (data) => safeStorage.decryptString(data),
     };
     settings = await new SettingsStore(path.join(app.getPath('userData'), 'settings.json'), vault).load();
+    // 프로필 저장소와 처음 켤 때의 옮기기. 옮기기는 설정에 남은 옛 게임 폴더·Java 경로를 읽으므로 설정 다음에 한다.
+    await openProfiles();
     account = await new AccountManager({ file: path.join(app.getPath('userData'), 'account.json'), vault }).load();
     // 스킨 탭을 열 때마다 공식 런처에 등록한 스킨을 가져온다 (공식 런처 폴더는 읽기만 한다).
     skins = new SkinService({ account, dir: path.join(app.getPath('userData'), 'skins'), officialDir: () => paths.minecraftDir() });

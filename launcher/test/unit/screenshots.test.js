@@ -4,12 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const { SCREENSHOT_PAGE_SIZE, listScreenshots, resolveScreenshot, screenshotsDir } = require('../../src/main/screenshots');
+const { SCREENSHOT_PAGE_SIZE, listFolders, listScreenshots, resolveScreenshot, screenshotsDir } = require('../../src/main/screenshots');
 const { tempDir } = require('./helpers');
 
-/** 게임 폴더에 screenshots 폴더를 만들고 이름 → 고친 시각(초)대로 파일을 둔다. */
-function shotsFolder(t, files) {
-  const directory = screenshotsDir(tempDir(t));
+/** 게임 폴더(gameDir, 없으면 새 임시 폴더)에 screenshots 폴더를 만들고 이름 → 고친 시각(초)대로 파일을 둔다. */
+function shotsFolder(t, files, gameDir = tempDir(t)) {
+  const directory = screenshotsDir(gameDir);
   fs.mkdirSync(directory, { recursive: true });
 
   for (const [name, seconds] of Object.entries(files)) {
@@ -20,6 +20,61 @@ function shotsFolder(t, files) {
 
   return directory;
 }
+
+/** 스크린샷 창 홈의 폴더 칸에 쓰는 프로필 기록. */
+function profile(id, name, minecraft, loader, dir, extra = {}) {
+  return { id, name, minecraft, loader, javaPath: '', createdAt: 1, lastPlayedAt: null, folder: path.basename(dir), dir, external: false, ...extra };
+}
+
+test('listFolders 는 프로필 순서대로 장 수와 가장 최근 1장을 준다', async (t) => {
+  const base = tempDir(t, 'cafeteria 한글 폴더-');
+  const server = path.join(base, '26.3-fabric');
+  const main = path.join(base, '1.21.4-fabric');
+  shotsFolder(t, { 'old.png': 1000, 'new.png': 3000, '중간.jpg': 2000, 'notes.txt': 9000 }, server);
+  shotsFolder(t, { 'only.png': 500 }, main);
+  const asked = [];
+
+  const folders = await listFolders(
+    [profile('p-b', '26.3 서버용', '26.3', 'fabric', server), profile('p-a', '1.21.4 Fabric', '1.21.4', 'fabric', main)],
+    async (file) => {
+      asked.push(file);
+      return `thumb:${path.basename(file)}`;
+    },
+  );
+
+  assert.deepEqual(folders, [
+    { profileId: 'p-b', name: '26.3 서버용', minecraft: '26.3', loader: 'fabric', total: 3, thumbnail: 'thumb:new.png', unavailable: false },
+    { profileId: 'p-a', name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric', total: 1, thumbnail: 'thumb:only.png', unavailable: false },
+  ]);
+  // 썸네일은 프로필마다 가장 최근 1장만 만든다.
+  assert.deepEqual(asked, [path.join(screenshotsDir(server), 'new.png'), path.join(screenshotsDir(main), 'only.png')]);
+});
+
+test('스크린샷 폴더가 없는 프로필은 0장', async (t) => {
+  const base = tempDir(t);
+  const vanilla = path.join(base, '1.20.1-vanilla');
+  fs.mkdirSync(vanilla);
+  const missing = path.join(base, '없는 드라이브', 'mc');
+  const noThumbnail = async () => assert.fail('썸네일을 만들 스크린샷이 없다');
+
+  assert.deepEqual(await listFolders([profile('p-c', '1.20.1 바닐라', '1.20.1', 'vanilla', vanilla)], noThumbnail), [
+    { profileId: 'p-c', name: '1.20.1 바닐라', minecraft: '1.20.1', loader: 'vanilla', total: 0, thumbnail: null, unavailable: false },
+  ]);
+
+  // 폴더를 읽을 수 없는 프로필도 0장이고, 그 폴더는 보지 않는다.
+  const unavailable = profile('p-u', '연결 끊긴 폴더', '', '', missing, { external: true, unavailable: true });
+  assert.deepEqual(await listFolders([unavailable], noThumbnail), [
+    { profileId: 'p-u', name: '연결 끊긴 폴더', minecraft: '', loader: '', total: 0, thumbnail: null, unavailable: true },
+  ]);
+  assert.equal(fs.existsSync(missing), false);
+
+  // 그림으로 읽지 못해 썸네일이 null 이면 장 수만 준다.
+  const broken = path.join(base, '1.21.4-fabric');
+  shotsFolder(t, { 'broken.png': 1000 }, broken);
+  assert.deepEqual(await listFolders([profile('p-d', '깨진 그림', '1.21.4', 'fabric', broken)], async () => null), [
+    { profileId: 'p-d', name: '깨진 그림', minecraft: '1.21.4', loader: 'fabric', total: 1, thumbnail: null, unavailable: false },
+  ]);
+});
 
 test('스크린샷 폴더는 게임 폴더 안의 screenshots 다', () => {
   assert.equal(screenshotsDir(path.join('게임', '.cafeteria')), path.join('게임', '.cafeteria', 'screenshots'));

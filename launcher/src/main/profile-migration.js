@@ -257,6 +257,32 @@ async function migrateIfNeeded({
   return move(ctx, profile, null, 'moved');
 }
 
+/**
+ * 옮기기가 끝나지 않고 남았는지: profiles/.migration.json 이나 profiles/.migrating-* 폴더가 있으면 true.
+ * 그동안 게임을 켜면 게임이 빠진 항목을 옛 폴더에 새로 만들어 데이터가 갈라지므로, 플레이를 막는 데 쓴다.
+ * profiles 폴더를 읽을 수 없으면 끝났다고 칠 수 없어서 true.
+ *
+ * @param {string} gameRoot 기본 게임 폴더 (paths.defaultGameDir())
+ * @returns {Promise<boolean>}
+ */
+async function hasUnfinishedMigration(gameRoot) {
+  const root = path.join(gameRoot, 'profiles');
+
+  if (await present(path.join(root, JOURNAL_FILE))) {
+    return true;
+  }
+
+  let entries;
+
+  try {
+    entries = await fsp.readdir(root, { withFileTypes: true });
+  } catch (error) {
+    return error.code !== 'ENOENT' && error.code !== 'ENOTDIR';
+  }
+
+  return entries.some((entry) => entry.isDirectory() && entry.name.startsWith(STAGING_PREFIX));
+}
+
 /** 옛 폴더를 쓰는 external 프로필. */
 function legacyProfile(store, gameRoot) {
   return store.list().find((profile) => profile.external && samePath(profile.dir, gameRoot)) || null;
@@ -706,4 +732,4 @@ async function rewriteFastPackPaths(file, fromDownloads, toDownloads) {
   }
 }
 
-module.exports = { SHARED_ENTRIES, migrateIfNeeded, rewriteFastPackPaths };
+module.exports = { SHARED_ENTRIES, migrateIfNeeded, hasUnfinishedMigration, rewriteFastPackPaths };

@@ -116,10 +116,16 @@ test('페이지 창은 자기 목록의 요청과 창 버튼만 보낼 수 있�
   assert.equal(pages.allows(settings.webContents, 'settings:update'), true);
   assert.equal(pages.allows(settings.webContents, 'window:close'), true);
   assert.equal(pages.allows(screenshots.webContents, 'screenshots:drag'), true);
+  assert.equal(pages.allows(screenshots.webContents, 'screenshots:folders'), true, '스크린샷 창의 홈은 프로필 폴더 목록을 받는다');
   assert.equal(pages.allows(patchnotes.webContents, 'app:patchNotes'), true);
 
-  // 로그인, 플레이, 모드, 스킨, 프로필, 다른 창 열기는 어느 페이지 창도 보낼 수 없다.
-  for (const channel of ['account:login', 'game:play', 'mods:addPaths', 'browse:install', 'skins:apply', 'profile:apply', 'update:install', 'page:open']) {
+  // 로그인, 플레이, 모드, 스킨, 모드 묶음, 프로필 바꾸기, 다른 창 열기는 어느 페이지 창도 보낼 수 없다.
+  const launcherOnly = [
+    'account:login', 'game:play', 'mods:addPaths', 'browse:install', 'skins:apply', 'profile:apply', 'update:install', 'page:open',
+    'profiles:create', 'profiles:update', 'profiles:chooseJava', 'profiles:select', 'profiles:remove', 'profiles:importSettings',
+  ];
+
+  for (const channel of launcherOnly) {
     for (const win of [settings, screenshots, patchnotes]) {
       assert.equal(pages.allows(win.webContents, channel), false, channel);
     }
@@ -145,6 +151,7 @@ test('알림은 그 알림을 쓰는 페이지 창에만 간다', () => {
   assert.deepEqual(pages.recipients('update'), [settings]);
   assert.deepEqual(pages.recipients('progress'), [settings]);
   assert.deepEqual(pages.recipients('settings-saved'), [screenshots]);
+  assert.deepEqual(pages.recipients('profiles-changed'), [screenshots], '프로필이 바뀌면 스크린샷 창이 홈 목록을 다시 읽는다');
   assert.deepEqual(pages.recipients('game'), []);
   assert.deepEqual(pages.recipients('mod-updates'), []);
 });
@@ -165,6 +172,12 @@ test('목록의 요청은 모두 main.js 에 처리기가 있다', () => {
 
   for (const channel of listed) {
     assert.ok(registered.has(channel), `${channel} 처리기가 main.js 에 없다`);
+  }
+
+  // 게임 폴더와 Java 경로는 프로필마다 정한다. 설정 창에서 고르던 요청은 처리기와 함께 없앴다.
+  for (const channel of ['settings:chooseGameDir', 'settings:chooseJava']) {
+    assert.equal(listed.includes(channel), false, `${channel} 은 목록에 없어야 한다`);
+    assert.equal(registered.has(channel), false, `${channel} 처리기는 없어야 한다`);
   }
 
   // 알림 이름도 main.js 가 보내는 것이어야 한다.
