@@ -108,6 +108,26 @@ function missing(fileName) {
 }
 
 /**
+ * 그 버전의 받아 둔 파일이 크기·sha1 까지 표와 맞는지. 그 파일 하나만 읽는다 (홈 화면 상태를 물을 때마다 부른다).
+ * 정식판이 없는 버전이면 false.
+ *
+ * @param {string} dataDir
+ * @param {string} minecraft
+ * @param {{table?: object}} [deps]
+ * @returns {Promise<boolean>}
+ */
+async function isReceived(dataDir, minecraft, deps = {}) {
+  const { table } = { ...DEFAULT_DEPS, ...deps };
+
+  if (!Object.hasOwn(table, minecraft)) {
+    return false;
+  }
+
+  const entry = table[minecraft];
+  return (await readVerified(receivedFile(dataDir, entry.fileName), entry)) !== null;
+}
+
+/**
  * 옵티파인 정식판이 있는 버전마다 받아 둔 파일의 크기·sha1 이 표와 맞는지.
  *
  * @param {string} dataDir
@@ -118,8 +138,8 @@ async function status(dataDir, deps = {}) {
   const { table } = { ...DEFAULT_DEPS, ...deps };
   const result = {};
 
-  for (const [minecraft, entry] of Object.entries(table)) {
-    result[minecraft] = (await readVerified(receivedFile(dataDir, entry.fileName), entry)) !== null;
+  for (const minecraft of Object.keys(table)) {
+    result[minecraft] = await isReceived(dataDir, minecraft, { table });
   }
 
   return result;
@@ -133,7 +153,7 @@ async function assertReceived(dataDir, minecraft, deps = {}) {
   const { table } = { ...DEFAULT_DEPS, ...deps };
   const entry = tableEntry(table, minecraft);
 
-  if (!(await readVerified(receivedFile(dataDir, entry.fileName), entry))) {
+  if (!(await isReceived(dataDir, minecraft, { table }))) {
     throw missing(entry.fileName);
   }
 }
@@ -208,6 +228,23 @@ async function replaceVerified(target, write, verify) {
   }
 }
 
+/**
+ * file 의 임시 파일(<이름>.<pid>.tmp, replaceVerified 가 만드는 것) 가운데 남은 것을 지운다. 지우지 못하면 그대로 둔다.
+ * Patcher 도중 런처가 꺼지면 finally 가 돌지 못해 7MB 쯤이 남는다. 런처는 하나만 켜지고(requestSingleInstanceLock)
+ * 플레이·설치 복구는 한 번에 하나만 돌므로(main.js 의 exclusive) 지금 남아 있는 것은 모두 지난번 것이다.
+ * 결과 jar 가 맞아 Patcher 를 돌리지 않을 때도 지운다 (설치 복구 도중 꺼지면 원래 결과는 그대로 맞고 임시 파일만 남는다).
+ */
+async function removeLeftovers(file) {
+  const directory = path.dirname(file);
+  const prefix = `${path.basename(file)}.`;
+
+  for (const name of await fsp.readdir(directory).catch(() => [])) {
+    if (name.startsWith(prefix) && /^\d+\.tmp$/.test(name.slice(prefix.length))) {
+      await fsp.rm(path.join(directory, name), { force: true }).catch(() => {});
+    }
+  }
+}
+
 /** 옵티파인 jar(확인한 내용) 안의 launchwrapper-of 를 꺼내 제자리에 둔다. 제자리의 것이 이미 크기·sha1 이 맞으면 그대로 둔다. */
 async function placeLaunchwrapper(installerData, file, expected) {
   if (await readVerified(file, expected)) {
@@ -228,17 +265,19 @@ async function placeLaunchwrapper(installerData, file, expected) {
  * 옵티파인 라이브러리 둘을 런처 데이터 폴더의 libraries 에 준비한다. 바로 실행·공식 런처 방식 모두 게임 파일을 준비한 뒤(실행 직전)에 부른다.
  *  1. 받아 둔 옵티파인 jar 의 크기·sha1 확인 (아니면 OPTIFINE_MISSING, 문구에 필요한 파일 이름)
  *  2. launchwrapper-of 를 그 jar 에서 꺼낸다 (sha1 확인)
- *  3. 결과 jar 가 없거나 내용 지문이 다르면 layout.javaPath 로 Patcher 를 돌려 임시 파일에 만들고, 지문이 표와 같을 때만 제자리로 옮긴다
+ *  3. 결과 jar 가 없거나 내용 지문이 다르면(설치 복구면 언제나) layout.javaPath 로 Patcher 를 돌려 임시 파일에 만들고,
+ *     지문이 표와 같을 때만 제자리로 옮긴다. 지난번에 쓰다 만 임시 파일은 먼저 지운다.
  * 2·3 의 실패는 OPTIFINE_PATCH_FAILED.
  *
  * @param {object} options
  * @param {string} options.dataDir 런처 데이터 폴더
  * @param {object} options.pins pinsFor(버전, 'optifine') 의 결과
  * @param {{librariesDir: string, clientJar: string, javaPath: string}} options.layout ensureGameFiles 가 돌려준 위치
+ * @param {boolean} [options.repair] true 면 결과 jar 의 지문이 맞아도 다시 만든다 (설치 복구)
  * @param {(progress: {message: string, fraction: number}) => void} [options.onProgress] fraction 은 0~1
  * @param {{launchwrapper?: object, runPatcher?: (javaPath: string, args: string[]) => Promise<void>}} [options.deps]
  */
-async function ensureOptiFine({ dataDir, pins, layout, onProgress = () => {}, deps = {} }) {
+async function ensureOptiFine({ dataDir, pins, layout, repair = false, onProgress = () => {}, deps = {} }) {
   const { launchwrapper, runPatcher: patcher } = { ...DEFAULT_DEPS, ...deps };
   const { optifine } = pins;
   onProgress({ message: CHECKING_MESSAGE, fraction: 0 });
@@ -252,8 +291,11 @@ async function ensureOptiFine({ dataDir, pins, layout, onProgress = () => {}, de
 
   const [library, wrapper] = optifine.libraries.map((item) => path.join(layout.librariesDir, ...item.path.split('/')));
   await failAs('launchwrapper', () => placeLaunchwrapper(installerData, wrapper, launchwrapper));
+  await removeLeftovers(library);
 
-  if ((await contentDigest(library).catch(() => null)) !== optifine.libraryDigest) {
+  // 지문은 zip 의 머리말(이름·CRC·크기)만 보므로 압축된 내용이 깨진 결과는 알아보지 못한다. 그래서 설치 복구면 늘 다시 만든다.
+  // 새 결과도 지문을 통과해야만 원래 결과를 바꾼다.
+  if (repair || (await contentDigest(library).catch(() => null)) !== optifine.libraryDigest) {
     onProgress({ message: PATCHING_MESSAGE, fraction: 0.1 });
     await failAs('patch', () => replaceVerified(
       library,
@@ -288,4 +330,4 @@ async function copyLibraries({ pins, from, to }) {
   }
 }
 
-module.exports = { contentDigest, installerPath, status, assertReceived, importInstaller, ensureOptiFine, copyLibraries };
+module.exports = { contentDigest, installerPath, isReceived, status, assertReceived, importInstaller, ensureOptiFine, copyLibraries };

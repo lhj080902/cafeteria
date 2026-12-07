@@ -202,6 +202,7 @@ test('옵티파인 프로필은 모드 없이 게임 파일 다음에 옵티파�
   assert.equal(call('optifine').dataDir, 'C:\\data');
   assert.equal(call('optifine').pins, pins);
   assert.equal(call('optifine').layout, layout);
+  assert.equal(call('optifine').repair, false);
   assert.deepEqual(call('libraries'), [{ id: '1.21.4' }, null, pins.optifine]);
   assert.equal(call('args').optifine, pins.optifine);
   assert.equal(call('args').fabric, null);
@@ -232,5 +233,6 @@ test('옵티파인 프로필의 설치 복구는 모드 없이 게임 파일을 
   assert.equal(calls[0][1].repair, true);
   assert.equal(calls[1][1].pins, calls[0][1].pins);
   assert.equal(calls[1][1].layout, layout);
+  assert.equal(calls[1][1].repair, true, '설치 복구면 옵티파인 라이브러리도 다시 만든다');
   assert.equal(fractions[fractions.length - 1], 1);
 });

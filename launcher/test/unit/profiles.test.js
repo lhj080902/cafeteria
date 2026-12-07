@@ -346,6 +346,18 @@ test('옵티파인 정식판이 없는 26.3 으로는 옵티파인 프로필을 
   assert.equal((await store.update(vanilla.id, { loader: 'optifine' })).loader, 'optifine');
 });
 
+test('cafeteria-profile.json 이 깨진 26.3-optifine 폴더는 (26.3 에는 옵티파인이 없어) 되살리지 않고 그대로 둔다', async (t) => {
+  const { root, make } = setup(t);
+  const dir = path.join(root, '26.3-optifine');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'cafeteria-profile.json'), 'not json');
+
+  const store = await make().load();
+  assert.deepEqual(store.list(), []);
+  assert.deepEqual(fs.readdirSync(dir), ['cafeteria-profile.json']);
+  assert.equal(fs.readFileSync(path.join(dir, 'cafeteria-profile.json'), 'utf8'), 'not json');
+});
+
 test('cafeteria-profile.json 이 깨진 1.21.4-optifine 폴더는 옵티파인 프로필로 되살린다', async (t) => {
   const { root, make } = setup(t);
   const dir = path.join(root, '1.21.4-optifine');

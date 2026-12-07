@@ -281,3 +281,66 @@ test('ensureOptiFine: 꺼낸 launchwrapper 의 sha1 이 표와 다르면 실패�
   assert.equal(fs.existsSync(wrapper), false);
   assert.deepEqual(patches, []);
 });
+
+test('isReceived: 그 버전의 받아 둔 파일 하나만 크기·sha1 로 확인한다 (정식판이 없는 버전은 false)', async (t) => {
+  const { dataDir, j3, table } = fixture(t);
+  assert.equal(await optiFine.isReceived(dataDir, '1.21.4', { table }), false);
+
+  await optiFine.importInstaller({ dataDir, file: j3, deps: { table } });
+  assert.equal(await optiFine.isReceived(dataDir, '1.21.4', { table }), true);
+  assert.equal(await optiFine.isReceived(dataDir, '1.20.1', { table }), false);
+  assert.equal(await optiFine.isReceived(dataDir, '26.3', { table }), false);
+  assert.equal(await optiFine.isReceived(dataDir, '26.3'), false);
+
+  // 받아 둔 파일이 바뀌면(같은 크기의 다른 내용) 확인되지 않은 것으로 본다.
+  const stored = path.join(dataDir, 'optifine', 'OptiFine_1.21.4_HD_U_J3.jar');
+  const bytes = fs.readFileSync(stored);
+  bytes[10] ^= 0xff;
+  fs.writeFileSync(stored, bytes);
+  assert.equal(await optiFine.isReceived(dataDir, '1.21.4', { table }), false);
+});
+
+test('ensureOptiFine: 지난번 Patcher 도중 꺼져 남은 <라이브러리>.<pid>.tmp 는 지우고, 다른 파일은 건드리지 않는다', async (t) => {
+  const { dataDir, pins, layout, library, patches, deps } = ensureFixture(t);
+  const leftover = `${library}.4242.tmp`;
+  const unrelated = `${library}.bak`;
+  fs.mkdirSync(path.dirname(library), { recursive: true });
+  fs.writeFileSync(leftover, 'PK 쓰다 만 결과');
+  fs.writeFileSync(unrelated, '사용자가 둔 파일');
+
+  await optiFine.ensureOptiFine({ dataDir, pins, layout, deps });
+  assert.equal(patches.length, 1);
+  assert.deepEqual(fs.readdirSync(path.dirname(library)).sort(), ['OptiFine-1.21.4_HD_U_J3.jar', 'OptiFine-1.21.4_HD_U_J3.jar.bak']);
+
+  // 설치 복구 도중 꺼진 경우: 결과 jar 는 맞고 임시 파일만 남았다. Patcher 를 다시 돌리지 않아도 지운다.
+  fs.writeFileSync(leftover, 'PK 쓰다 만 결과');
+  await optiFine.ensureOptiFine({ dataDir, pins, layout, deps });
+  assert.equal(patches.length, 1);
+  assert.deepEqual(fs.readdirSync(path.dirname(library)).sort(), ['OptiFine-1.21.4_HD_U_J3.jar', 'OptiFine-1.21.4_HD_U_J3.jar.bak']);
+});
+
+test('ensureOptiFine: 설치 복구(repair)면 지문이 맞는 결과가 있어도 Patcher 를 다시 돌리고, 새 결과가 지문을 통과해야만 바꾼다', async (t) => {
+  const { dataDir, pins, layout, library, patches, deps } = ensureFixture(t);
+  await optiFine.ensureOptiFine({ dataDir, pins, layout, deps });
+  const before = fs.readFileSync(library);
+
+  // 지문은 zip 의 머리말(이름·CRC·크기)만 본다. 압축된 내용이 깨져도 지문은 맞을 수 있으므로 복구 때는 늘 다시 만든다.
+  // 이번 결과는 zip 안의 시각만 달라서 지문은 같고 파일은 다르다.
+  let rebuilt = null;
+  deps.runPatcher = async (javaPath, args) => {
+    patches.push({ javaPath, args });
+    rebuilt = writeZip(args[args.length - 1], RESULT_ENTRIES, new Date(2025, 5, 6, 7, 8, 10));
+  };
+  await optiFine.ensureOptiFine({ dataDir, pins, layout, deps, repair: true });
+  assert.equal(patches.length, 2);
+  assert.notDeepEqual(rebuilt, before);
+  assert.deepEqual(fs.readFileSync(library), rebuilt);
+
+  // 복구 때 새 결과가 지문을 통과하지 못하면 원래 결과를 그대로 둔다.
+  deps.runPatcher = async (javaPath, args) => {
+    writeZip(args[args.length - 1], [['notch/a.class', 'hello world']]);
+  };
+  await assert.rejects(optiFine.ensureOptiFine({ dataDir, pins, layout, deps, repair: true }), { code: 'OPTIFINE_PATCH_FAILED' });
+  assert.deepEqual(fs.readFileSync(library), rebuilt);
+  assert.deepEqual(fs.readdirSync(path.dirname(library)), ['OptiFine-1.21.4_HD_U_J3.jar']);
+});

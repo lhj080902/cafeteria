@@ -35,7 +35,10 @@ function folderNameFor(minecraft, loader, taken) {
 /** 폴더 이름(`<버전>-<로더>[-n]`)에서 버전과 로더를 읽는다. 읽을 수 없으면 null. */
 function parseFolderName(name) {
   const match = /^(.+?)-(fabric|vanilla|optifine)(?:-\d+)?$/.exec(name);
-  return match && SUPPORTED_MINECRAFT.includes(match[1]) ? { minecraft: match[1], loader: match[2] } : null;
+  // 옵티파인 정식판이 없는 버전(26.3)의 옵티파인 폴더는 만들 수 없는 프로필이므로 되살리지 않는다.
+  return match && SUPPORTED_MINECRAFT.includes(match[1]) && (match[2] !== 'optifine' || hasOptiFine(match[1]))
+    ? { minecraft: match[1], loader: match[2] }
+    : null;
 }
 
 function normalizeName(value) {

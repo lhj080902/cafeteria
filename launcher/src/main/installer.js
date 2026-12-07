@@ -20,8 +20,8 @@ const { fabricProfileUrl, hasCafeteria, pinsFor, versionId } = require('./versio
 /** 공식 런처 종류별 프로필 파일. Fabric 공식 설치기와 같은 두 파일을 다룬다. */
 const PROFILE_FILES = ['launcher_profiles.json', 'launcher_profiles_microsoft_store.json'];
 
-/** 테스트에서 바꿔 끼우는 것: 옵티파인 프로필의 게임 파일 받기, 옵티파인 준비, 받아 둔 옵티파인 파일 확인. */
-const DEFAULT_DEPS = { ensureGameFiles, ensureOptiFine: optiFine.ensureOptiFine, optiFineStatus: optiFine.status };
+/** 테스트에서 바꿔 끼우는 것: 옵티파인 프로필의 게임 파일 받기, 옵티파인 준비, 받아 둔 옵티파인 파일 확인 (그 버전 하나). */
+const DEFAULT_DEPS = { ensureGameFiles, ensureOptiFine: optiFine.ensureOptiFine, optiFineReceived: optiFine.isReceived };
 
 /** 공식 런처의 기본 JVM 옵션에서 최대 메모리만 설정값으로 바꾸고, 사용자가 적은 추가 인수를 뒤에 붙인다. */
 function javaArgs(memoryGb, extraArgs = '') {
@@ -66,7 +66,7 @@ async function findBundledMod(resourcesDir, minecraft) {
  * dataDir(런처 데이터 폴더)는 옵티파인 프로필에서만 쓴다 (받아 둔 옵티파인 파일).
  */
 async function checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps = {} }) {
-  const { optiFineStatus } = { ...DEFAULT_DEPS, ...deps };
+  const { optiFineReceived } = { ...DEFAULT_DEPS, ...deps };
   const id = versionId(profile.minecraft, profile.loader);
   const profileFiles = await findProfileFiles(minecraftDir);
   let profileInstalled = false;
@@ -88,7 +88,7 @@ async function checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps 
     const bundled = await findBundledMod(resourcesDir, profile.minecraft).catch(() => null);
     modInstalled = bundled ? await exists(path.join(profile.dir, 'mods', path.basename(bundled))) : false;
   } else if (profile.loader === 'optifine') {
-    modInstalled = (await optiFineStatus(dataDir))[profile.minecraft] === true;
+    modInstalled = await optiFineReceived(dataDir, profile.minecraft);
   }
 
   // 바닐라는 공식 런처가 버전 정보를 받으므로 versions 폴더를 보지 않는다. Fabric·옵티파인은 런처가 쓴 버전 정보가 있어야 한다.
@@ -184,6 +184,7 @@ async function installOptiFine({ minecraftDir, dataDir, profile, id, repair, onP
     dataDir,
     pins,
     layout,
+    repair,
     onProgress: (progress) => onProgress({ message: progress.message, fraction: 0.7 + progress.fraction * 0.15 }),
   });
 

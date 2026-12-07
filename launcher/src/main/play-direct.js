@@ -64,7 +64,7 @@ async function playDirect({ account, profile, dataDir, seedDir, resourcesDir, mo
 
   if (optifine) {
     // Patcher 는 받은 Java(layout.javaPath)로 돌린다. 프로필의 Java 경로는 게임을 켤 때만 쓴다.
-    await ensureOptiFine({ dataDir, pins, layout, onProgress: stage(onProgress, filesEnd, 0.97) });
+    await ensureOptiFine({ dataDir, pins, layout, repair: false, onProgress: stage(onProgress, filesEnd, 0.97) });
   }
 
   onProgress({ message: '게임을 시작하는 중...', fraction: 0.97 });
@@ -92,7 +92,7 @@ async function playDirect({ account, profile, dataDir, seedDir, resourcesDir, mo
 
 /**
  * 바로 실행용 설치 복구. 로그인과 실행 없이 모드와 게임 파일을 모두 다시 확인한다 (게임 파일은 해시까지 검사).
- * 옵티파인 프로필은 그다음 옵티파인 라이브러리를 확인한다 (결과 jar 는 내용 지문, launchwrapper 는 sha1).
+ * 옵티파인 프로필은 그다음 옵티파인 라이브러리를 다시 만든다 (Patcher 를 다시 돌려 지문을 통과한 결과로만 바꾼다. launchwrapper 는 sha1 확인).
  *
  * @param {object} params playDirect 와 같은 이름의 값 (account, launcherVersion, options 는 쓰지 않는다)
  * @returns {Promise<void>}
@@ -109,7 +109,7 @@ async function repairDirect({ profile, dataDir, seedDir, resourcesDir, modManage
   const { layout } = await ensureGameFiles({ dataDir, seedDir, pins, repair: true, onProgress: stage(onProgress, 0.1, filesEnd) });
 
   if (pins.optifine) {
-    await ensureOptiFine({ dataDir, pins, layout, onProgress: stage(onProgress, filesEnd, 1) });
+    await ensureOptiFine({ dataDir, pins, layout, repair: true, onProgress: stage(onProgress, filesEnd, 1) });
   }
 }
 

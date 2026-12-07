@@ -361,9 +361,9 @@ function optiFineSetup(t) {
         fs.writeFileSync(file, content);
       }
     },
-    optiFineStatus: async (directory) => {
-      calls.push(['status', directory]);
-      return { '1.20.1': false, '1.21.4': true };
+    optiFineReceived: async (directory, minecraft) => {
+      calls.push(['received', directory, minecraft]);
+      return true;
     },
   };
   const profile = { dir, minecraft: '1.21.4', loader: 'optifine', javaPath: '' };
@@ -386,6 +386,7 @@ test('공식 런처 방식의 옵티파인: 런처 데이터 폴더에서 만든
   assert.equal(prepared.dataDir, dataDir);
   assert.equal(prepared.pins, files.pins);
   assert.equal(prepared.layout, layout);
+  assert.equal(prepared.repair, false);
 
   assert.deepEqual(JSON.parse(fs.readFileSync(installer.versionJsonPath(minecraftDir, OPTIFINE_ID), 'utf8')), {
     id: OPTIFINE_ID,
@@ -407,6 +408,12 @@ test('공식 런처 방식의 옵티파인: 런처 데이터 폴더에서 만든
   assert.equal(fs.existsSync(path.join(dir, 'mods')), false, '모드를 넣지 않는다');
   assert.equal(messages.at(-1).fraction, 1);
   assert.ok(messages.every((progress, index) => index === 0 || progress.fraction >= messages[index - 1].fraction), '진행률은 줄어들지 않는다');
+});
+
+test('공식 런처 방식의 옵티파인 설치 복구는 게임 파일과 옵티파인 라이브러리를 모두 다시 확인한다 (repair 를 넘긴다)', async (t) => {
+  const { calls, options } = optiFineSetup(t);
+  await installer.ensureInstalled({ ...options, repair: true });
+  assert.deepEqual(calls.map(([name, value]) => [name, value.repair]), [['files', true], ['optifine', true]]);
 });
 
 test('공식 런처의 libraries 에 다른 파일이 있으면 런처 데이터 폴더의 것으로 바꾸고 임시 파일을 남기지 않는다', async (t) => {
@@ -431,14 +438,19 @@ test('옵티파인 프로필도 공식 런처가 없으면 게임 파일을 받�
 test('옵티파인 프로필은 받아 둔 옵티파인 파일이 맞고 공식 런처에 버전 정보가 있어야 설치된 것으로 본다', async (t) => {
   const { minecraftDir, resourcesDir, dataDir, calls, deps, profile, options } = optiFineSetup(t);
   assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps }), { officialLauncherFound: true, installed: false, modInstalled: true });
-  assert.deepEqual(calls.filter(([name]) => name === 'status'), [['status', dataDir]]);
+  // 받아 둔 파일은 그 프로필의 버전 것 하나만 확인한다 (상태를 물을 때마다 7MB 쯤을 읽으므로).
+  assert.deepEqual(calls.filter(([name]) => name === 'received'), [['received', dataDir, '1.21.4']]);
 
   await installer.ensureInstalled(options);
   assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps }), { officialLauncherFound: true, installed: true, modInstalled: true });
 
   // 받아 둔 파일이 없어지면 (바로 실행도 modInstalled 를 본다) 설치 전으로 보인다.
-  const missing = { ...deps, optiFineStatus: async () => ({ '1.20.1': true, '1.21.4': false }) };
+  const missing = { ...deps, optiFineReceived: async () => false };
   assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps: missing }), { officialLauncherFound: true, installed: false, modInstalled: false });
+
+  // 공식 런처의 옵티파인 버전 정보가 없어져도 설치 전으로 보인다 (받아 둔 파일은 그대로).
+  fs.rmSync(installer.versionJsonPath(minecraftDir, OPTIFINE_ID));
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps }), { officialLauncherFound: true, installed: false, modInstalled: true });
 });
 
 test('prepareLoaderSwitch: 옵티파인은 바닐라처럼 켜기 전에 조작키를 보관하고, Fabric 으로 켜기 전에 되살린다', async (t) => {
