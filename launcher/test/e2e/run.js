@@ -610,6 +610,8 @@ async function main() {
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
 
     // 화면은 파일 이름으로만 가리킬 수 있다. 폴더 밖이나 그림이 아닌 파일은 거절한다.
+    const viewedProfileId = await shotsWindow.evaluate(() => state.screenshots.profileId);
+
     for (const name of ['../options.txt', '..\\x.png', path.join(screenshotsDir, '2026-01-01_10.00.00.png'), 'notes.txt']) {
       const refused = await shotsWindow.evaluate(([value, id]) => window.cafeteria.viewScreenshot(value, id), [name, viewedProfileId]);
       assert.equal(refused.ok, false, name);
