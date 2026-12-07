@@ -31,8 +31,9 @@ public class MacroModule extends Module {
 	public static final int MODIFIER_MASK = KeyCodes.GLFW_MOD_CONTROL | KeyCodes.GLFW_MOD_SHIFT | KeyCodes.GLFW_MOD_ALT;
 
 	/**
-	 * key 는 GLFW 키 번호(정하지 않았으면 GLFW_KEY_UNKNOWN), mouse 가 참이면 GLFW 마우스 버튼 번호다.
-	 * modifiers 는 함께 누를 Ctrl·Shift·Alt (GLFW_MOD_* 비트).
+	 * key 는 26.3 키 값(SDL 스캔코드, 정하지 않았으면 InputConstants.UNKNOWN), mouse 가 참이면 SDL 마우스 버튼 번호(InputConstants.MOUSE_BUTTON_*)다.
+	 * modifiers 는 함께 누를 Ctrl·Shift·Alt 로, 설정 파일과 같은 GLFW 비트(KeyCodes.GLFW_MOD_*)다.
+	 * 설정 파일에는 key 를 1.21.4 와 같은 GLFW 값으로 적는다 (toJson·fromJson 이 KeyCodes 로 바꾼다).
 	 */
 	public static final class Macro {
 		public int key;
@@ -75,9 +76,9 @@ public class MacroModule extends Module {
 		}
 	}
 
-	/** 매크로로 쓸 수 있는 마우스 버튼: 가운데(2)와 엄지 버튼 등(3~7). 왼쪽·오른쪽 버튼은 공격·사용과 겹쳐서 쓰지 않는다. */
+	/** 매크로로 쓸 수 있는 마우스 버튼: 가운데와 엄지 버튼 등(4~8번). 왼쪽·오른쪽 버튼은 공격·사용과 겹쳐서 쓰지 않는다. */
 	public static boolean isMacroMouseButton(int button) {
-		return button >= InputConstants.MOUSE_BUTTON_MIDDLE && button <= GLFW.GLFW_MOUSE_BUTTON_LAST;
+		return button == InputConstants.MOUSE_BUTTON_MIDDLE || (button >= InputConstants.MOUSE_BUTTON_4 && button <= InputConstants.MOUSE_BUTTON_8);
 	}
 
 	/** 수정 키(Ctrl·Shift·Alt) 자체인지. 이 키들은 조합의 일부라서 혼자서는 매크로 키가 되지 않는다. */
@@ -191,7 +192,8 @@ public class MacroModule extends Module {
 
 		for (Macro macro : macros) {
 			JsonObject entry = new JsonObject();
-			entry.addProperty("key", macro.key);
+			// 파일에는 1.21.4 와 같은 GLFW 값을 적는다. 키 없음과 1.21.4 에 없는 키는 -1 이다.
+			entry.addProperty("key", KeyCodes.toGlfw(macro.key, macro.mouse));
 
 			if (macro.mouse) {
 				entry.addProperty("mouse", true);
@@ -226,9 +228,18 @@ public class MacroModule extends Module {
 			JsonElement text = entry.get("text");
 			JsonElement mods = entry.get("modifiers");
 			int modifiers = mods != null && mods.isJsonPrimitive() && mods.getAsJsonPrimitive().isNumber() ? mods.getAsInt() : 0;
-			int code = key != null && key.isJsonPrimitive() && key.getAsJsonPrimitive().isNumber() ? key.getAsInt() : InputConstants.UNKNOWN.getValue();
+			int glfw = key != null && key.isJsonPrimitive() && key.getAsJsonPrimitive().isNumber() ? key.getAsInt() : KeyCodes.GLFW_UNKNOWN;
 			JsonElement mouse = entry.get("mouse");
 			boolean isMouse = mouse != null && mouse.isJsonPrimitive() && mouse.getAsJsonPrimitive().isBoolean() && mouse.getAsBoolean();
+			// 파일의 키는 1.21.4 와 같은 GLFW 값이다. 26.3 값으로 바꾸고, 26.3 에 없는 키는 키 없음이 된다.
+			int code = KeyCodes.fromGlfw(glfw, isMouse);
+
+			// 매크로로 쓸 수 없는 마우스 버튼(못 읽은 것 포함)도 키 없음으로 둔다. 그대로 두면 버튼 번호가 키보드 키로 읽힌다.
+			if (isMouse && !isMacroMouseButton(code)) {
+				code = InputConstants.UNKNOWN.getValue();
+				isMouse = false;
+			}
+
 			String value = text != null && text.isJsonPrimitive() ? text.getAsString() : "";
 			macros.add(new Macro(code, isMouse, modifiers, value.length() > MAX_LENGTH ? value.substring(0, MAX_LENGTH) : value));
 		}

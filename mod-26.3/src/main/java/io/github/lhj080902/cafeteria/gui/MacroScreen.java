@@ -3,12 +3,15 @@ package io.github.lhj080902.cafeteria.gui;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.module.MacroModule;
+import io.github.lhj080902.cafeteria.util.KeyCodes;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -139,14 +142,16 @@ public class MacroScreen extends Screen {
 	}
 
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+	public boolean keyPressed(KeyEvent event) {
 		followFocus();
 
-		if (listening < 0 && suggestions != null && suggestions.keyPressed(keyCode, scanCode, modifiers)) {
+		if (listening < 0 && suggestions != null && suggestions.keyPressed(event)) {
 			return true;
 		}
 
 		if (listening >= 0 && listening < macros().size()) {
+			int keyCode = event.key();
+
 			// Ctrl·Shift·Alt 만 누른 동안은 조합의 나머지 키를 기다린다.
 			if (MacroModule.isModifierKey(keyCode)) {
 				return true;
@@ -154,23 +159,24 @@ public class MacroScreen extends Screen {
 
 			MacroModule.Macro macro = macros().get(listening);
 			boolean clear = keyCode == InputConstants.KEY_ESCAPE;
-			macro.key = clear ? InputConstants.UNKNOWN.getValue() : keyCode;
+			// 설정 파일(GLFW 값)에 적을 수 없는 키(예: 한/영 LANG1)는 1.21.4 에서 이름 없는 키가 왔을 때처럼 키 없음이 된다.
+			macro.key = clear || !KeyCodes.hasGlfw(keyCode, false) ? InputConstants.UNKNOWN.getValue() : keyCode;
 			macro.mouse = false;
-			macro.modifiers = clear ? 0 : MacroModule.currentModifiers(modifiers);
+			macro.modifiers = clear ? 0 : MacroModule.currentModifiers(KeyCodes.glfwModifiers(event.modifiers()));
 			listening = -1;
 			rebuildWidgets();
 			return true;
 		}
 
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		return super.keyPressed(event);
 	}
 
 	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		// 키를 기다리는 중에 가운데·엄지 버튼을 누르면 그 버튼으로 정한다 (왼쪽·오른쪽은 평소처럼 화면의 버튼을 누른다).
-		if (listening >= 0 && listening < macros().size() && MacroModule.isMacroMouseButton(button)) {
+		if (listening >= 0 && listening < macros().size() && MacroModule.isMacroMouseButton(event.button())) {
 			MacroModule.Macro macro = macros().get(listening);
-			macro.key = button;
+			macro.key = event.button();
 			macro.mouse = true;
 			macro.modifiers = MacroModule.currentModifiers(0);
 			listening = -1;
@@ -178,11 +184,11 @@ public class MacroScreen extends Screen {
 			return true;
 		}
 
-		if (suggestions != null && suggestions.mouseClicked(mouseX, mouseY, button)) {
+		if (suggestions != null && suggestions.mouseClicked(event)) {
 			return true;
 		}
 
-		return super.mouseClicked(mouseX, mouseY, button);
+		return super.mouseClicked(event, doubleClick);
 	}
 
 	@Override
@@ -202,19 +208,19 @@ public class MacroScreen extends Screen {
 	}
 
 	@Override
-	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.render(graphics, mouseX, mouseY, partialTick);
-		graphics.drawCenteredString(font, title, width / 2, 12, 0xFFFFFFFF);
-		graphics.drawCenteredString(font, Component.translatable("cafeteria.macro.help"), width / 2, 24, 0xFFA0A0A0);
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		graphics.centeredText(font, title, width / 2, 12, 0xFFFFFFFF);
+		graphics.centeredText(font, Component.translatable("cafeteria.macro.help"), width / 2, 24, 0xFFA0A0A0);
 
 		if (macros().isEmpty()) {
-			graphics.drawCenteredString(font, Component.translatable("cafeteria.macro.empty"), width / 2, TOP + 6, 0xFF808080);
+			graphics.centeredText(font, Component.translatable("cafeteria.macro.empty"), width / 2, TOP + 6, 0xFF808080);
 		}
 
 		followFocus();
 
 		if (suggestions != null) {
-			suggestions.render(graphics, mouseX, mouseY);
+			suggestions.extractRenderState(graphics, mouseX, mouseY);
 		}
 	}
 

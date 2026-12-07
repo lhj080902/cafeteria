@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import org.lwjgl.sdl.SDLMouse;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -32,17 +33,15 @@ public final class KeyState {
 		}
 
 		InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
-		long window = minecraft.getWindow().handle();
 
-		if (key.getValue() < 0) {
+		if (key.equals(InputConstants.UNKNOWN)) {
 			return false;
 		}
 
 		return switch (key.getType()) {
-			case KEYBOARD -> InputConstants.isKeyDown(window, key.getValue());
-			case MOUSE -> GLFW.glfwGetMouseButton(window, key.getValue()) == InputConstants.PRESS;
-			// 스캔 코드로만 지정된 키는 직접 읽을 방법이 없어 바닐라 상태를 따른다.
-			case SCANCODE -> mapping.isDown();
+			case KEYBOARD -> InputConstants.isKeyDown(key.getValue());
+			// SDL 버튼 상태 비트: 버튼 n 은 1 << (n - 1)
+			case MOUSE -> (SDLMouse.SDL_GetMouseState(null, null) & (1 << (key.getValue() - 1))) != 0;
 		};
 	}
 
@@ -70,21 +69,21 @@ public final class KeyState {
 		}
 	}
 
-	/** 키보드 입력 이벤트. action 은 GLFW 의 PRESS / RELEASE / REPEAT. */
-	public static void onKeyEvent(int keyCode, int scanCode, int action) {
+	/** 키보드 입력 이벤트. key 는 26.3 키 값(KeyEvent.key(), SDL 스캔코드), action 은 InputConstants 의 PRESS / RELEASE / REPEAT. */
+	public static void onKeyEvent(int key, int action) {
 		if (action == InputConstants.PRESS) {
-			countClicks(InputConstants.Type.KEYBOARD, keyCode, scanCode);
+			countClicks(InputConstants.Type.KEYBOARD, key);
 		}
 	}
 
-	/** 마우스 버튼 입력 이벤트. */
+	/** 마우스 버튼 입력 이벤트. button 은 SDL 버튼 번호(InputConstants.MOUSE_BUTTON_*). */
 	public static void onMouseButtonEvent(int button, int action) {
 		if (action == InputConstants.PRESS) {
-			countClicks(InputConstants.Type.MOUSE, button, -1);
+			countClicks(InputConstants.Type.MOUSE, button);
 		}
 	}
 
-	private static void countClicks(InputConstants.Type type, int code, int scanCode) {
+	private static void countClicks(InputConstants.Type type, int code) {
 		Minecraft minecraft = Minecraft.getInstance();
 
 		// 채팅이나 메뉴가 열려 있을 때 누른 키는 글자 입력이므로 세지 않는다.
@@ -96,11 +95,10 @@ public final class KeyState {
 			InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(entry.getKey());
 			boolean matches = switch (bound.getType()) {
 				case KEYBOARD -> type == InputConstants.Type.KEYBOARD && bound.getValue() == code;
-				case SCANCODE -> type == InputConstants.Type.KEYBOARD && bound.getValue() == scanCode;
 				case MOUSE -> type == InputConstants.Type.MOUSE && bound.getValue() == code;
 			};
 
-			if (matches && bound.getValue() >= 0) {
+			if (matches && !bound.equals(InputConstants.UNKNOWN)) {
 				entry.setValue(entry.getValue() + 1);
 			}
 		}

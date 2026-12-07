@@ -27,6 +27,16 @@ dependencies {
 
 	// 배포 환경 테스트(runProductionClientGameTest)에 같이 넣을 모드
 	productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// 게임 없이 도는 단위 테스트 (./gradlew test, 예: KeyCodesTest)
+	testImplementation platform("org.junit:junit-bom:5.13.4")
+	testImplementation "org.junit.jupiter:junit-jupiter"
+	// Gradle 9 는 이것이 없으면 테스트를 띄우지 못한다.
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+	useJUnitPlatform()
 }
 
 // 배포용 jar 를 실제 마인크래프트 + Fabric Loader(유저가 쓰는 환경과 같은 구성)에 올려서 같은 테스트를 돌린다.
