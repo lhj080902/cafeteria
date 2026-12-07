@@ -6,13 +6,17 @@ import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import net.minecraft.util.Util;
-import org.lwjgl.glfw.GLFWNativeWin32;
+import org.lwjgl.sdl.SDLProperties;
+import org.lwjgl.sdl.SDLVideo;
 
 /**
  * 윈도우 한글 입력기(IME) 끄기. 한글 채팅을 켜 두면 게임 창에서 윈도우 입력기를 끈다 (Korean Chat Patch 와 같은 방식).
  * 윈도우 입력기가 한글 상태이면 글자를 조합하는 동안 키 입력을 가로채서 WASD 가 먹지 않거나 채팅이 이상해지는데,
- * 입력기를 끄면 한/영 키(오른쪽 Alt)가 게임으로 그대로 들어오고 한글 조합은 Cafeteria 가 한다. 한글 채팅을 끄면 되돌린다.
+ * 입력기를 끄면 한/영 키(오른쪽 Alt 또는 LANG1)가 게임으로 그대로 들어오고 한글 조합은 Cafeteria 가 한다. 한글 채팅을 끄면 되돌린다.
  * 입력칸을 직접 만든 모드 화면에서는 입력기를 되돌려 거기에 맡기고, 그동안 입력기의 한/영 상태를 읽고 바꾼다 (KoreanChatModule.tick).
+ * 26.3 의 게임 창은 SDL 창이라서, 윈도우 창 핸들(HWND)은 SDL 창의 속성에서 얻는다.
+ * SDL 은 글자 입력을 시작할 때와 창 초점이 돌아올 때 입력기를 다시 붙인다. 그래서 기억해 둔 값을 믿지 않고, 부를 때마다
+ * 창에 지금 입력기가 붙어 있는지 보고 원하는 상태와 다를 때만 다시 건다 (매 틱, 그리고 글자 입력을 시작한 직후 TextInputManagerMixin).
  * 윈도우가 아니거나 호출에 실패하면 아무것도 하지 않는다.
  */
 public final class ImeControl {
@@ -44,8 +48,10 @@ public final class ImeControl {
 
 	private static Imm32 imm32;
 	private static boolean failed;
-	/** 지금 입력기를 꺼 둔 상태인지 (같은 호출을 되풀이하지 않게). null 이면 아직 손대지 않았다. */
-	private static Boolean disabled;
+	/** 마지막으로 원한 상태: 참이면 입력기를 끄고, 거짓이면 되돌린다. null 이면 아직 정하지 않았다. */
+	private static Boolean wanted;
+	/** reapply 가 불린 횟수 (게임 테스트용, 윈도우가 아니어도 센다). */
+	private static int reapplyRequests;
 	/** 한/영 상태를 읽고 바꾸는 호출이 실패했는지 (입력기 켜고 끄기와 따로 본다). */
 	private static boolean conversionFailed;
 	private static boolean loggedNoContext;
@@ -53,26 +59,67 @@ public final class ImeControl {
 	private ImeControl() {
 	}
 
-	/** disable 이 참이면 게임 창의 윈도우 입력기를 끄고, 거짓이면 되돌린다. */
-	public static void setDisabled(long glfwWindow, boolean disable) {
-		if (failed || Util.getPlatform() != Util.OS.WINDOWS || (disabled != null && disabled == disable)) {
+	/**
+	 * disable 이 참이면 게임 창의 윈도우 입력기를 끄고, 거짓이면 되돌린다. window 는 SDL 창(Window.handle())이다.
+	 * KoreanChatModule.tick 이 매 틱 부른다. 기억해 둔 값으로 건너뛰지 않고 부를 때마다 창의 지금 상태를 본다.
+	 * 로그는 원하는 상태가 바뀔 때만 남긴다.
+	 */
+	public static void setDisabled(long window, boolean disable) {
+		boolean changed = wanted == null || wanted != disable;
+		wanted = disable;
+		apply(window, disable, changed);
+	}
+
+	/** 마지막으로 원한 상태를 바로 다시 건다. SDL 이 글자 입력을 시작하면서 입력기를 다시 붙인 직후에 부른다 (TextInputManagerMixin). */
+	public static void reapply(long window) {
+		reapplyRequests++;
+
+		if (wanted != null) {
+			apply(window, wanted, false);
+		}
+	}
+
+	/** reapply 가 불린 횟수. */
+	public static int reapplyRequests() {
+		return reapplyRequests;
+	}
+
+	/** 창에 지금 입력기가 붙어 있는지 보고, 원하는 상태와 다를 때만 다시 건다. */
+	private static void apply(long window, boolean disable, boolean log) {
+		if (failed || Util.getPlatform() != Util.OS.WINDOWS) {
 			return;
 		}
 
 		try {
-			if (imm32 == null) {
-				imm32 = Native.load("imm32", Imm32.class);
-			}
-
-			long hwnd = GLFWNativeWin32.glfwGetWin32Window(glfwWindow);
+			long hwnd = hwnd(window);
 
 			if (hwnd == 0L) {
 				return;
 			}
 
-			boolean done = imm32.ImmAssociateContextEx(new Pointer(hwnd), null, disable ? 0 : IACE_DEFAULT);
-			disabled = disable;
-			CafeteriaClient.LOGGER.info("[한글 채팅] 윈도우 입력기를 {}{}", disable ? "껐습니다" : "되돌렸습니다", done ? "" : " (윈도우가 거절함)");
+			Imm32 imm = imm32();
+			Pointer handle = new Pointer(hwnd);
+			// 입력기 문맥을 받을 수 있으면 창에 입력기가 붙어 있는 것이다. 받은 문맥은 바로 돌려준다.
+			Pointer context = imm.ImmGetContext(handle);
+			boolean attached = context != null;
+
+			if (attached) {
+				imm.ImmReleaseContext(handle, context);
+			}
+
+			if (attached != disable) {
+				if (log) {
+					CafeteriaClient.LOGGER.info("[한글 채팅] 윈도우 입력기가 이미 {}", disable ? "꺼져 있습니다" : "켜져 있습니다");
+				}
+
+				return;
+			}
+
+			boolean done = imm.ImmAssociateContextEx(handle, null, disable ? 0 : IACE_DEFAULT);
+
+			if (log) {
+				CafeteriaClient.LOGGER.info("[한글 채팅] 윈도우 입력기를 {}{}", disable ? "껐습니다" : "되돌렸습니다", done ? "" : " (윈도우가 거절함)");
+			}
 		} catch (Throwable e) {
 			failed = true;
 			CafeteriaClient.LOGGER.warn("[한글 채팅] 윈도우 입력기를 바꾸지 못했습니다: {}", e.toString());
@@ -80,8 +127,8 @@ public final class ImeControl {
 	}
 
 	/** 게임 창의 윈도우 입력기가 한글 상태인지. 윈도우가 아니거나 입력기가 꺼져 있거나 읽지 못하면 null. */
-	public static Boolean isKorean(long glfwWindow) {
-		return withContext(glfwWindow, (imm, context) -> {
+	public static Boolean isKorean(long window) {
+		return withContext(window, (imm, context) -> {
 			IntByReference conversion = new IntByReference();
 			IntByReference sentence = new IntByReference();
 
@@ -94,8 +141,8 @@ public final class ImeControl {
 	}
 
 	/** 게임 창의 윈도우 입력기를 한글(참) 또는 영문(거짓) 상태로 바꾼다. */
-	public static void setKorean(long glfwWindow, boolean korean) {
-		withContext(glfwWindow, (imm, context) -> {
+	public static void setKorean(long window, boolean korean) {
+		withContext(window, (imm, context) -> {
 			IntByReference conversion = new IntByReference();
 			IntByReference sentence = new IntByReference();
 
@@ -113,24 +160,21 @@ public final class ImeControl {
 	}
 
 	/** 게임 창의 입력기 문맥을 빌려 action 을 부르고 돌려준다. */
-	private static <T> T withContext(long glfwWindow, ContextAction<T> action) {
+	private static <T> T withContext(long window, ContextAction<T> action) {
 		if (failed || conversionFailed || Util.getPlatform() != Util.OS.WINDOWS) {
 			return null;
 		}
 
 		try {
-			if (imm32 == null) {
-				imm32 = Native.load("imm32", Imm32.class);
-			}
-
-			long hwnd = GLFWNativeWin32.glfwGetWin32Window(glfwWindow);
+			long hwnd = hwnd(window);
 
 			if (hwnd == 0L) {
 				return null;
 			}
 
-			Pointer window = new Pointer(hwnd);
-			Pointer context = imm32.ImmGetContext(window);
+			Imm32 imm = imm32();
+			Pointer handle = new Pointer(hwnd);
+			Pointer context = imm.ImmGetContext(handle);
 
 			if (context == null) {
 				if (!loggedNoContext) {
@@ -142,14 +186,34 @@ public final class ImeControl {
 			}
 
 			try {
-				return action.run(imm32, context);
+				return action.run(imm, context);
 			} finally {
-				imm32.ImmReleaseContext(window, context);
+				imm.ImmReleaseContext(handle, context);
 			}
 		} catch (Throwable e) {
 			conversionFailed = true;
 			CafeteriaClient.LOGGER.warn("[한글 채팅] 윈도우 입력기의 한/영 상태를 다루지 못했습니다: {}", e.toString());
 			return null;
 		}
+	}
+
+	private static Imm32 imm32() {
+		if (imm32 == null) {
+			imm32 = Native.load("imm32", Imm32.class);
+		}
+
+		return imm32;
+	}
+
+	/**
+	 * SDL 창의 윈도우 창 핸들(HWND). 얻지 못하면 0.
+	 * 창이 0 이면 SDL 을 부르지 않는다 (LWJGL 이 null 창을 예외로 거절해서, 입력기 다루기가 통째로 꺼지지 않게).
+	 */
+	private static long hwnd(long window) {
+		if (window == 0L) {
+			return 0L;
+		}
+
+		return SDLProperties.SDL_GetPointerProperty(SDLVideo.SDL_GetWindowProperties(window), SDLVideo.SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0L);
 	}
 }

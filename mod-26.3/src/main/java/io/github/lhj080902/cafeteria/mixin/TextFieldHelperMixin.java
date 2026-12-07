@@ -7,6 +7,7 @@ import io.github.lhj080902.cafeteria.util.HangulTextField;
 import java.util.function.Supplier;
 import net.minecraft.client.gui.font.TextFieldHelper;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -17,9 +18,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * 한글 채팅: 표지판과 책(본문, 제목)의 입력에서 영문 자판 글자를 두벌식 한글로 조합한다. 채팅창 쪽(EditBoxMixin)과 같은 방식.
- * 한글 채팅이 켜져 있으면 윈도우 입력기를 꺼 두므로, 여기서 조합하지 않으면 표지판·책에는 한글을 칠 수 없다.
- * 다른 모드와 겹쳐 적용하지 못하면 표지판·책의 한글 입력만 동작하지 않는다.
+ * 한글 채팅: 표지판의 입력에서 영문 자판 글자를 두벌식 한글로 조합한다. 채팅창 쪽(EditBoxMixin)과 같은 방식.
+ * 한글 채팅이 켜져 있으면 윈도우 입력기를 꺼 두므로, 여기서 조합하지 않으면 표지판에는 한글을 칠 수 없다.
+ * 26.3 의 책은 TextFieldHelper 를 쓰지 않는다: 본문은 MultiLineEditBox(MultiLineEditBoxMixin, MultilineTextFieldMixin), 제목은 EditBox(EditBoxMixin).
+ * 다른 모드와 겹쳐 적용하지 못하면 표지판의 한글 입력만 동작하지 않는다.
  */
 @Mixin(TextFieldHelper.class)
 public abstract class TextFieldHelperMixin implements HangulTextField {
@@ -78,16 +80,16 @@ public abstract class TextFieldHelperMixin implements HangulTextField {
 		return true;
 	}
 
-	/** 표지판과 책 제목은 charTyped 로 글자가 들어온다. */
-	@Inject(method = "charTyped", at = @At("HEAD"), cancellable = true, require = 0)
-	private void cafeteria$composeHangul(char character, CallbackInfoReturnable<Boolean> cir) {
-		if (cafeteria$typeHangul(character)) {
+	/** 표지판은 charTyped 로 글자가 들어온다. */
+	@Inject(method = "charTyped(Lnet/minecraft/client/input/CharacterEvent;)Z", at = @At("HEAD"), cancellable = true, require = 0)
+	private void cafeteria$composeHangul(CharacterEvent event, CallbackInfoReturnable<Boolean> cir) {
+		if (cafeteria$typeHangul(HangulComposer.key(event.codepoint()))) {
 			cir.setReturnValue(true);
 		}
 	}
 
-	/** 지우기(Backspace)는 표지판·책 모두 결국 커서 앞 한 글자 지우기로 온다. 조합 중이면 한 단계만 되돌린다. Ctrl+지우기(단어 지우기)는 그대로 둔다. */
-	@Inject(method = "removeCharsFromCursor", at = @At("HEAD"), cancellable = true, require = 0)
+	/** 표지판의 지우기(Backspace)는 결국 커서 앞 한 글자 지우기로 온다. 조합 중이면 한 단계만 되돌린다. Ctrl+지우기(단어 지우기)는 그대로 둔다. */
+	@Inject(method = "removeCharsFromCursor(I)V", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$hangulBackspace(int count, CallbackInfo ci) {
 		if (cafeteria$applying || count != -1 || Minecraft.getInstance().hasControlDown() || !Modules.KOREAN_CHAT.isEnabled() || !cafeteria$inSync()) {
 			return;
@@ -123,7 +125,7 @@ public abstract class TextFieldHelperMixin implements HangulTextField {
 			cafeteria$applying = false;
 		}
 
-		// 길이 제한(표지판 폭, 책 쪽 크기)으로 넣지 못했으면 조합을 끝낸다.
+		// 길이 제한(표지판 폭)으로 넣지 못했으면 조합을 끝낸다.
 		if (getMessageFn.get().length() != before.length() - edit.delete() + edit.insert().length()) {
 			cafeteria$composer.reset();
 		}

@@ -3,7 +3,6 @@
 	"package": "io.github.lhj080902.cafeteria.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
-		"BookEditScreenMixin",
 		"BossHealthOverlayMixin",
 		"CameraMixin",
 		"ChatComponentMixin",
@@ -30,6 +29,8 @@
 		"MinecraftInvoker",
 		"MinecraftMixin",
 		"MouseHandlerMixin",
+		"MultiLineEditBoxMixin",
+		"MultilineTextFieldMixin",
 		"OptionsMixin",
 		"PackMixin",
 		"PackRepositoryMixin",
@@ -41,6 +42,7 @@
 		"ScreenshotMixin",
 		"ShulkerBoxBlockMixin",
 		"TextFieldHelperMixin",
+		"TextInputManagerMixin",
 		"WeatherColumnAccessor",
 		"WeatherEffectRendererMixin"
 	],

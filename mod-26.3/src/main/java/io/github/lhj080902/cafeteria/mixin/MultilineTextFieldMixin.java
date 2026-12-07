@@ -1,0 +1,123 @@
+package io.github.lhj080902.cafeteria.mixin;
+
+import net.minecraft.client.Minecraft;
+import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.util.HangulComposer;
+import io.github.lhj080902.cafeteria.util.HangulTextField;
+import net.minecraft.client.gui.components.MultilineTextField;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * 한글 채팅: 여러 줄 입력칸(MultiLineEditBox, 26.3 의 책 본문)의 글자를 두벌식 한글로 조합한다. 글자는 MultiLineEditBoxMixin 이 넘긴다.
+ * 규칙은 표지판(TextFieldHelperMixin)과 같다: 커서 앞의 조합 중인 글자를 지우고 새 글자를 넣는다.
+ * 커서가 움직였거나 내용이 바뀌었으면(클릭, 방향키, 쪽 넘기기 등) 조합을 끝내고 새로 시작한다.
+ * 다른 모드와 겹쳐 적용하지 못하면 책 본문의 한글 입력만 동작하지 않는다.
+ */
+@Mixin(MultilineTextField.class)
+public abstract class MultilineTextFieldMixin implements HangulTextField {
+	@Shadow
+	public abstract String value();
+
+	@Shadow
+	public abstract int cursor();
+
+	@Shadow
+	public abstract boolean hasSelection();
+
+	@Shadow
+	public abstract void insertText(String input);
+
+	@Shadow
+	public abstract void deleteText(int dir);
+
+	@Unique
+	private final HangulComposer cafeteria$composer = new HangulComposer();
+	/** 마지막으로 조합한 뒤의 커서 위치와 내용. 지금과 다르면 조합 중인 글자가 커서 앞에 없는 것이다. */
+	@Unique
+	private int cafeteria$cursor = -1;
+	@Unique
+	private String cafeteria$value;
+	@Unique
+	private int cafeteria$generation;
+	/** 조합 결과를 넣는 중인지 (그 사이의 지우기를 다시 가로채지 않게). */
+	@Unique
+	private boolean cafeteria$applying;
+
+	@Override
+	public boolean cafeteria$typeHangul(char character) {
+		if (!Modules.KOREAN_CHAT.active()) {
+			return false;
+		}
+
+		if (!cafeteria$inSync()) {
+			cafeteria$composer.reset();
+		}
+
+		// 쌍자음은 대소문자가 아니라 Shift 로 정한다 (EditBoxMixin 과 같은 이유: Caps Lock).
+		if (character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z') {
+			character = Minecraft.getInstance().hasShiftDown() ? Character.toUpperCase(character) : Character.toLowerCase(character);
+		}
+
+		HangulComposer.Edit edit = cafeteria$composer.type(character);
+
+		if (edit == null) {
+			cafeteria$composer.reset();
+			return false;
+		}
+
+		cafeteria$apply(edit);
+		return true;
+	}
+
+	/** 지우기(Backspace)는 커서 앞 한 글자 지우기(deleteText(-1))로 온다. 조합 중이면 한 단계만 되돌린다. Ctrl+지우기(단어 지우기)는 그대로 둔다. */
+	@Inject(method = "deleteText(I)V", at = @At("HEAD"), cancellable = true, require = 0)
+	private void cafeteria$hangulBackspace(int dir, CallbackInfo ci) {
+		if (cafeteria$applying || dir != -1 || Minecraft.getInstance().hasControlDown() || !Modules.KOREAN_CHAT.isEnabled() || !cafeteria$inSync()) {
+			return;
+		}
+
+		HangulComposer.Edit edit = cafeteria$composer.backspace();
+
+		if (edit != null) {
+			cafeteria$apply(edit);
+			ci.cancel();
+		}
+	}
+
+	@Unique
+	private boolean cafeteria$inSync() {
+		return cafeteria$composer.isComposing() && cafeteria$generation == Modules.KOREAN_CHAT.generation() && cursor() == cafeteria$cursor && !hasSelection() && value().equals(cafeteria$value);
+	}
+
+	@Unique
+	private void cafeteria$apply(HangulComposer.Edit edit) {
+		String before = value();
+		cafeteria$applying = true;
+
+		try {
+			if (edit.delete() > 0 && !hasSelection()) {
+				deleteText(-edit.delete());
+			}
+
+			if (!edit.insert().isEmpty()) {
+				insertText(edit.insert());
+			}
+		} finally {
+			cafeteria$applying = false;
+		}
+
+		// 길이 제한(책 쪽의 글자 수, 줄 수)으로 넣지 못했으면 조합을 끝낸다.
+		if (value().length() != before.length() - edit.delete() + edit.insert().length()) {
+			cafeteria$composer.reset();
+		}
+
+		cafeteria$generation = Modules.KOREAN_CHAT.generation();
+		cafeteria$cursor = cursor();
+		cafeteria$value = value();
+	}
+}

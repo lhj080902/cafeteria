@@ -43,6 +43,15 @@ public final class HangulComposer {
 		return index >= 0 ? JAMO.charAt(index) : 0;
 	}
 
+	/**
+	 * 입력칸에 들어온 글자(코드 포인트)를 type 에 넘길 글자로 바꾼다. 26.3 의 글자 입력은 코드 포인트 하나로 온다.
+	 * char 하나에 담기지 않는 글자는 0 으로 바꿔서, 한글 자판에 없는 글자처럼 조합을 끝내고 입력칸이 그대로 넣게 한다
+	 * (그냥 char 로 자르면 U+10061 이 'a' 가 되는 것처럼 엉뚱한 자판 글자가 된다).
+	 */
+	public static char key(int codepoint) {
+		return Character.isBmpCodePoint(codepoint) ? (char) codepoint : 0;
+	}
+
 	public boolean isComposing() {
 		return cho != 0 || jung != 0;
 	}
