@@ -17,6 +17,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.gui.Font;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Predicate;
 import io.github.lhj080902.cafeteria.Modules;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.client.gui.components.ChatComponent;
@@ -72,6 +73,12 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	@Shadow
 	@Final
 	private List<GuiMessage> allMessages;
+	/**
+	 * 채팅창에 보일 메시지를 고르는 조건 (26.3: 채팅 설정 "숨김"·"명령어만", 런처·프로필의 채팅 제한).
+	 * 바닐라는 메시지를 받을 때(addMessage)와 표시 줄을 다시 만들 때(refreshTrimmedMessages) 이것으로 거른다.
+	 */
+	@Shadow
+	private Predicate<GuiMessage> visibleMessageFilter;
 
 	/** 글자 배율 (26.3 에서는 private). 아래 getScale 주입을 거친 값이다. */
 	@Shadow
@@ -250,7 +257,10 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 		cafeteria$linesChangedDuringSearch = false;
 	}
 
-	/** 표시 줄을 지금 검색 결과로 다시 만든다. 결과는 바닐라 줄바꿈을 그대로 거치므로 시간·들여쓰기·채팅 복사가 그대로 붙는다. */
+	/**
+	 * 표시 줄을 지금 검색 결과로 다시 만든다. 결과는 바닐라 줄바꿈을 그대로 거치므로 시간·들여쓰기·채팅 복사가 그대로 붙는다.
+	 * 바닐라가 표시 줄을 다시 만들 때처럼 지금 채팅창에 보일 메시지(visibleMessageFilter)만 넣는다.
+	 */
 	@Override
 	public void cafeteria$showSearchResults() {
 		// 지금 검색 기록으로 만들므로 지운 메시지도 이미 빠진다.
@@ -262,7 +272,7 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 			// 줄을 넣을 때 위로 올려 보던 자리만큼 따라 올라가지 않게 맨 아래에서 시작한다.
 			((ChatComponent) (Object) this).resetChatScroll();
 
-			for (GuiMessage message : Modules.CHAT_SEARCH.results()) {
+			for (GuiMessage message : Modules.CHAT_SEARCH.results(visibleMessageFilter)) {
 				addMessageToDisplayQueue(message);
 			}
 		} finally {

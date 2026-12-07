@@ -32,6 +32,7 @@ import java.util.BitSet;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * 채팅 검색. 채팅창을 열면 채팅 위에 검색칸(ChatSearchBar)이 붙고, 검색어를 치면 채팅창이 검색어와 맞는 메시지만 보여 준다.
@@ -92,6 +93,7 @@ public class ChatSearchModule extends Module {
 	/**
 	 * 채팅창에 들어온 메시지(시간을 붙인 뒤)를 기록하고, 채팅창에 보일 메시지를 돌려준다.
 	 * 검색 중이면 검색어와 맞을 때 맞는 부분을 강조한 복사본을, 맞지 않으면 null 을 돌려준다 (채팅창에 넣지 않는다).
+	 * 바닐라는 표시 조건(visibleMessageFilter)을 통과한 메시지만 여기로 보내므로 따로 거르지 않는다.
 	 */
 	public GuiMessage record(GuiMessage message) {
 		if (!isEnabled()) {
@@ -166,16 +168,18 @@ public class ChatSearchModule extends Module {
 
 	/**
 	 * 검색어와 맞는 메시지를 최근 것부터 최대 SHOW_LIMIT 개 골라, 맞는 부분을 강조한 복사본으로 오래된 것부터 돌려준다.
+	 * visible 은 채팅창의 표시 조건(바닐라 ChatComponent.visibleMessageFilter)이다. 지금 채팅창에 보이지 않을 메시지(채팅 설정 "숨김"·"명령어만",
+	 * 채팅 제한)는 결과에서 빼고 세지도 않는다. 그래서 맞는 메시지 수와 보이는 줄이 맞는다.
 	 * 맞는 메시지 수는 SHOW_LIMIT 를 넘는 것까지 센다.
 	 */
-	public List<GuiMessage> results() {
+	public List<GuiMessage> results(Predicate<GuiMessage> visible) {
 		List<GuiMessage> shown = new ArrayList<>();
 		matchCount = 0;
 
 		for (Iterator<Entry> newestFirst = log.descendingIterator(); newestFirst.hasNext(); ) {
 			Entry entry = newestFirst.next();
 
-			if (entry.text().contains(folded)) {
+			if (entry.text().contains(folded) && visible.test(entry.message())) {
 				matchCount++;
 
 				if (shown.size() < SHOW_LIMIT) {
