@@ -2662,6 +2662,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				minecraft.options.hideGui = false;
 				minecraft.options.attackIndicator().set(attackIndicator);
 				minecraft.options.mainHand().set(mainHand);
+				minecraft.options.broadcastOptions();
 				shown.forEach(element -> element.setEnabled(true));
 			});
 			context.waitFor(minecraft -> minecraft.player.getMainArm() == mainHand);
@@ -2703,8 +2704,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			server.runCommand(String.format(Locale.ROOT, "execute in minecraft:overworld run tp @a %.6f %.6f %.6f %.3f %.3f", home[0], home[1], home[2], home[3], home[4]));
 			context.waitFor(minecraft -> minecraft.level != null && minecraft.level.dimension() == Level.OVERWORLD && minecraft.screen == null, 600);
 			clientWorld.waitForChunksRender(true, 600);
-			// 네더에 들어가며 뜬 발전 과제 알림이 다음 검사의 스크린샷에 남지 않게 지운다.
-			context.runOnClient(minecraft -> minecraft.getToastManager().clear());
+			// 네더에 들어가며 뜬 발전 과제 알림(토스트, 채팅 한 줄)이 다음 검사의 스크린샷에 남지 않게 지운다.
+			context.runOnClient(minecraft -> {
+				minecraft.getToastManager().clear();
+				minecraft.gui.getChat().clearMessages(false);
+			});
 		}
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 차원을 옮기면 줄 3 으로 (인벤토리 그대로, 클릭 없음)");
@@ -3018,7 +3022,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 */
 	private static void checkIndicatorPlacement(ClientGameTestContext context, int[] screen, long switched, HumanoidArm arm) {
 		String hand = arm == HumanoidArm.RIGHT ? "오른손잡이" : "왼손잡이";
-		context.runOnClient(minecraft -> minecraft.options.mainHand().set(arm));
+		// 1.21.4 의 주 손 설정은 값을 바꿔도 서버에 알리지 않는다 (바닐라는 설정 화면을 닫을 때 Options#save 가 알린다).
+		// 그래서 직접 알리고, 서버가 돌려준 플레이어 정보(getMainArm, 바닐라 핫바도 이것을 본다)가 바뀔 때까지 기다린다.
+		context.runOnClient(minecraft -> {
+			minecraft.options.mainHand().set(arm);
+			minecraft.options.broadcastOptions();
+		});
 		context.waitFor(minecraft -> minecraft.player.getMainArm() == arm);
 		context.runOnClient(minecraft -> minecraft.player.resetAttackStrengthTicker());
 		String name = "hotbar-cycle-indicator-" + arm.name().toLowerCase(Locale.ROOT);
