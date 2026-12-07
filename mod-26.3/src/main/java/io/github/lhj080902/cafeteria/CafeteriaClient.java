@@ -19,10 +19,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.HudLayerRegistrationCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.IdentifiedLayer;
 import net.fabricmc.fabric.api.client.rendering.v1.ClientTooltipComponentCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
@@ -40,7 +40,8 @@ public class CafeteriaClient implements ClientModInitializer {
 	public static final String MOD_ID = "cafeteria";
 	public static final Logger LOGGER = LoggerFactory.getLogger("Cafeteria");
 
-	private static final String KEY_CATEGORY = "key.categories.cafeteria";
+	/** 키 설정 화면의 분류. 화면에 보이는 이름은 번역 키 key.category.cafeteria.main. */
+	public static final KeyMapping.Category KEY_CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 
 	/** 키 설정 화면의 "Cafeteria Client" 항목에서 바꿀 수 있다. */
 	public static KeyMapping menuKey;
@@ -83,14 +84,12 @@ public class CafeteriaClient implements ClientModInitializer {
 
 			return InteractionResult.PASS;
 		});
-		HudLayerRegistrationCallback.EVENT.register(layers -> {
-			// 채팅보다 위 레이어에 그려서 채팅 글자와 배경이 HUD 를 가리지 않게 한다. (Tab 플레이어 목록보다는 아래)
-			layers.attachLayerAfter(IdentifiedLayer.CHAT, Identifier.fromNamespaceAndPath(MOD_ID, "hud"), (graphics, deltaTracker) -> HudRenderer.render(graphics));
-			// 체력바는 바닐라 HUD 의 맨 앞 단계보다 먼저 그린다. 월드보다는 앞이고 조준선·핫바·채팅보다는 뒤다. F1 로 HUD 를 숨기면 같이 숨는다.
-			layers.attachLayerBefore(IdentifiedLayer.MISC_OVERLAYS, Identifier.fromNamespaceAndPath(MOD_ID, "health_bar"), HealthBarRenderer::render);
-		});
+		// 채팅보다 위 층에 그려서 채팅 글자와 배경이 HUD 를 가리지 않게 한다. (Tab 플레이어 목록보다는 아래)
+		HudElementRegistry.attachElementAfter(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath(MOD_ID, "hud"), (graphics, deltaTracker) -> HudRenderer.render(graphics));
+		// 체력바는 바닐라 HUD 의 맨 앞 단계보다 먼저 그린다. 월드보다는 앞이고 조준선·핫바·채팅보다는 뒤다. F1 로 HUD 를 숨기면 같이 숨는다.
+		HudElementRegistry.attachElementBefore(VanillaHudElements.MISC_OVERLAYS, Identifier.fromNamespaceAndPath(MOD_ID, "health_bar"), HealthBarRenderer::render);
 		// 체력바가 머리 위 지점을 화면 좌표로 옮길 때 쓸, 그 프레임의 행렬과 카메라 위치를 받아 둔다.
-		WorldRenderEvents.END.register(HealthBarRenderer::captureFrame);
+		LevelRenderEvents.END_EXTRACTION.register(HealthBarRenderer::captureFrame);
 		// 스크린샷 안내의 [복사] 버튼이 실행하는 명령어: /cafeteria screenshot copy <파일 이름>
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
 			ClientCommands.literal("cafeteria").then(ClientCommands.literal("screenshot").then(ClientCommands.literal("copy").then(

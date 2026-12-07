@@ -3,7 +3,7 @@ package io.github.lhj080902.cafeteria.render;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -106,10 +106,9 @@ public final class HealthBarRenderer {
 	 * 월드를 그릴 때 쓴 행렬과 카메라 위치를 받아 둔다. 화면 흔들림과 줌까지 들어 있는 실제 값이다.
 	 * 행렬 객체는 다음 프레임에 다시 쓰일 수 있어서 값을 복사해 둔다. 카메라 위치(Vec3)는 바뀌지 않는 값이라 그대로 둔다.
 	 */
-	public static void captureFrame(WorldRenderContext context) {
-		POSITION_MATRIX.set(context.positionMatrix());
-		PROJECTION_MATRIX.set(context.projectionMatrix());
-		cameraPosition = context.camera().getPosition();
+	public static void captureFrame(LevelExtractionContext context) {
+		// 본문은 Task 8 이 쓴다. 지금은 서명만 26.3 에 맞추고 컴파일되게 비워 둔다.
+		return;
 	}
 
 	/** 체력바를 띄울 대상을 고른다. 블록 광선을 쏘는 시야 판정이 들어 있어서 프레임마다가 아니라 틱마다 한 번만 한다. */
