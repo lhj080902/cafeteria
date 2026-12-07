@@ -248,6 +248,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHotbarCycle(context, input, server);
 			testHotbarCycleFastScroll(context, input, server);
 			testHotbarCycleCancelled(context, input, server);
+			testHotbarCycleNeedsKey(context, input, server);
+			testHotbarCycleKeyReleasedSameTick(context, input, server);
 			testHotbarCycleVanillaWhenOff(context, input, server);
 			testRain(context);
 			testClock(context);
@@ -2312,6 +2314,54 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
+	 * 모듈이 켜져 있어도 키를 누르지 않았으면 휠은 바닐라처럼 선택 칸을 옮기고, 줄은 3 그대로이며 클릭을 보내지 않는다.
+	 * 키는 휠을 가져갈 때(onScroll)만 보고 틱 끝의 클릭 때는 보지 않으므로, 키를 보는 곳은 이 검사가 지킨다.
+	 */
+	private static void testHotbarCycleNeedsKey(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		context.waitTick();
+		int slot = selectedSlot(context);
+		int moved;
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			input.scroll(1.0);
+			context.waitTicks(3);
+			moved = selectedSlot(context);
+			check(moved == (slot + 8) % 9, "모듈이 켜져 있어도 키를 누르지 않았으면 휠이 바닐라처럼 선택 칸을 옮겨야 합니다: " + slot + " → " + moved);
+			checkHotbarCycleUnchanged(context, server, clicks, "모듈은 켜져 있지만 키를 누르지 않았는데");
+			input.scroll(-1.0);
+			context.waitTicks(2);
+			check(selectedSlot(context) == slot, "키 없이 휠을 아래로 돌렸는데 선택 칸이 돌아오지 않았습니다: " + selectedSlot(context));
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 키 없이 돌린 휠은 바닐라대로 (선택 칸 {} → {}, 줄 3, 클릭 없음)", slot, moved);
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 키를 누르고 휠을 한 번 튕긴 뒤 그 틱이 끝나기 전에 키를 떼도 (PvP 에서 빠르게 누르고 떼기) 그 틱 끝에 줄을 바꾼다.
+	 * 휠을 가져갔으면(선택 칸은 이미 막았다) 클릭 때 키를 다시 보지 않는다. 줄 2 로 가고 클릭은 줄 2 의 SWAP 9번이다.
+	 */
+	private static void testHotbarCycleKeyReleasedSameTick(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			cycleHotbar(context, input, server, clicks, () -> input.releaseKey(CafeteriaClient.hotbarCycleKey), 1, 2, new int[] {0, 1, 3, 2}, 2);
+			// 다시 누르고 아래 1칸으로 제자리.
+			input.holdKey(CafeteriaClient.hotbarCycleKey);
+			context.waitTick();
+			cycleHotbar(context, input, server, clicks, -1, 3, new int[] {0, 1, 2, 3}, 2);
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 휠을 돌린 틱에 키를 떼도 줄을 바꿈 (줄 2, SWAP 9번)");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
 	 * 바닐라 그대로일 때: 모듈이 꺼져 있으면 키를 누른 채 휠을 돌려도 바닐라처럼 선택 칸이 움직이고 배치는 그대로다.
 	 * 모듈이 켜져 있어도 화면이 열려 있으면 휠은 그 화면이 받고, 관전 모드면 바닐라처럼 비행 속도가 바뀐다 (둘 다 배치는 그대로).
 	 */
@@ -2428,6 +2478,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 * 서버로 보낸 클릭은 그 틱의 한 묶음뿐이고 swappedRows 의 줄을 차례로 핫바와 바꾼 것이어야 하며, 서버의 인벤토리도 layout 이 되어야 한다.
 	 */
 	private static void cycleHotbar(ClientGameTestContext context, TestInput input, TestServerContext server, ClickRecorder clicks, int notches, int row, int[] layout, int... swappedRows) {
+		cycleHotbar(context, input, server, clicks, () -> {
+		}, notches, row, layout, swappedRows);
+	}
+
+	/** 위와 같고, 휠을 돌린 뒤 그 틱을 보내기 전에 beforeTick 을 한다 (같은 틱에 키 떼기 등). */
+	private static void cycleHotbar(ClientGameTestContext context, TestInput input, TestServerContext server, ClickRecorder clicks, Runnable beforeTick, int notches, int row, int[] layout, int... swappedRows) {
 		String move = "휠 " + (notches > 0 ? "위 " : "아래 ") + Math.abs(notches) + "칸";
 		int slot = selectedSlot(context);
 		List<ItemStack> hotbar = context.computeOnClient(minecraft -> {
@@ -2445,6 +2501,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			input.scroll(Math.signum(notches));
 		}
 
+		beforeTick.run();
 		context.waitTick();
 		int[] rows = cycleRows(context);
 		check(rows[0] == row && rows[1] == row, move + " 뒤 그 틱에 핫바가 줄 " + row + " 로 가지 않았습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
