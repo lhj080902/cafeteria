@@ -1,10 +1,13 @@
 package io.github.lhj080902.cafeteria.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.InputWithModifiers;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -182,8 +185,11 @@ public class ColorPickerScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		if (button == 0) {
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		double mouseX = event.x();
+		double mouseY = event.y();
+
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			if (inside(mouseX, mouseY, squareX(), hueY(), SQUARE, BAR)) {
 				dragging = 1;
 			} else if (inside(mouseX, mouseY, squareX(), squareY(), SQUARE, SQUARE)) {
@@ -198,23 +204,23 @@ public class ColorPickerScreen extends Screen {
 			}
 		}
 
-		return super.mouseClicked(mouseX, mouseY, button);
+		return super.mouseClicked(event, doubleClick);
 	}
 
 	@Override
-	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
 		if (dragging != 0) {
-			pick(mouseX, mouseY);
+			pick(event.x(), event.y());
 			return true;
 		}
 
-		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+		return super.mouseDragged(event, dragX, dragY);
 	}
 
 	@Override
-	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+	public boolean mouseReleased(MouseButtonEvent event) {
 		dragging = 0;
-		return super.mouseReleased(mouseX, mouseY, button);
+		return super.mouseReleased(event);
 	}
 
 	private static boolean inside(double x, double y, int left, int top, int w, int h) {
@@ -243,9 +249,9 @@ public class ColorPickerScreen extends Screen {
 	}
 
 	@Override
-	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.render(graphics, mouseX, mouseY, partialTick);
-		graphics.drawCenteredString(font, title, width / 2, 10, 0xFFFFFFFF);
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		graphics.centeredText(font, title, width / 2, 10, 0xFFFFFFFF);
 		int sx = squareX();
 		int sy = squareY();
 
@@ -268,19 +274,19 @@ public class ColorPickerScreen extends Screen {
 
 		// 지금 고른 곳 표시.
 		int hx = sx + Math.round(hue * (SQUARE - 1));
-		graphics.renderOutline(hx - 1, hueY() - 1, 3, BAR + 2, 0xFFFFFFFF);
+		graphics.outline(hx - 1, hueY() - 1, 3, BAR + 2, 0xFFFFFFFF);
 		int px = sx + Math.round(saturation * (SQUARE - 1));
 		int py = sy + Math.round((1.0F - brightness) * (SQUARE - 1));
-		graphics.renderOutline(px - 2, py - 2, 5, 5, brightness > 0.5F ? 0xFF000000 : 0xFFFFFFFF);
+		graphics.outline(px - 2, py - 2, 5, 5, brightness > 0.5F ? 0xFF000000 : 0xFFFFFFFF);
 		int ay = sy + Math.round((1.0F - alpha / 255.0F) * (SQUARE - 1));
-		graphics.renderOutline(ax - 1, ay - 1, BAR + 2, 3, 0xFFFFFFFF);
+		graphics.outline(ax - 1, ay - 1, BAR + 2, 3, 0xFFFFFFFF);
 
 		// 미리보기: 원래 색(왼쪽)과 고른 색(오른쪽).
 		int previewX = ax + BAR + GAP;
 		drawChecker(graphics, previewX, sy, 24, 32);
 		graphics.fill(previewX, sy, previewX + 24, sy + 16, setting.get());
 		graphics.fill(previewX, sy + 16, previewX + 24, sy + 32, color());
-		graphics.renderOutline(previewX - 1, sy - 1, 26, 34, 0xFF000000);
+		graphics.outline(previewX - 1, sy - 1, 26, 34, 0xFF000000);
 	}
 
 	private static void drawChecker(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
@@ -307,13 +313,13 @@ public class ColorPickerScreen extends Screen {
 		}
 
 		@Override
-		public void onPress() {
+		public void onPress(InputWithModifiers input) {
 			setFromArgb((ColorPickerScreen.this.alpha << 24) | (swatch & 0xFFFFFF));
 			syncHex();
 		}
 
 		@Override
-		protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 			graphics.fill(getX() - 1, getY() - 1, getX() + width + 1, getY() + height + 1, isHovered() ? 0xFFFFFFFF : 0xFF000000);
 			graphics.fill(getX(), getY(), getX() + width, getY() + height, swatch | 0xFF000000);
 		}

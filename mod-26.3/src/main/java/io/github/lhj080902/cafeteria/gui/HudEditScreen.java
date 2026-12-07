@@ -8,6 +8,8 @@ import io.github.lhj080902.cafeteria.hud.HudElement;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -167,21 +169,21 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public void renderBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		// 게임 화면 위에 놓일 위치를 그대로 볼 수 있도록 배경을 흐리거나 어둡게 하지 않는다.
 		if (minecraft.level == null) {
-			super.renderBackground(graphics, mouseX, mouseY, partialTick);
+			super.extractBackground(graphics, mouseX, mouseY, partialTick);
 		}
 	}
 
 	@Override
-	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		// 끌거나 크기를 바꾸거나 박스로 고르는 동안에는 버튼을 숨겨서 아래 요소가 보이게 한다.
 		boolean busy = dragging != null || resizing != null || boxSelecting;
-		// 버튼은 아래에서 요소 사이에 직접 그린다. Screen.render 가 배경과 함께 먼저 그리지 않도록 그동안만 숨긴다.
+		// 버튼은 아래에서 요소 사이에 직접 그린다. Screen.extractRenderState 가 배경과 함께 먼저 그리지 않도록 그동안만 숨긴다.
 		settingsButton.visible = false;
 		doneButton.visible = false;
-		super.render(graphics, mouseX, mouseY, partialTick);
+		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 		settingsButton.visible = !busy;
 		doneButton.visible = !busy;
 		renderHint(graphics);
@@ -195,8 +197,8 @@ public class HudEditScreen extends Screen {
 			}
 		}
 
-		settingsButton.render(graphics, mouseX, mouseY, partialTick);
-		doneButton.render(graphics, mouseX, mouseY, partialTick);
+		settingsButton.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		doneButton.extractRenderState(graphics, mouseX, mouseY, partialTick);
 
 		for (HudElement element : elements) {
 			if (aboveButtons(element)) {
@@ -230,7 +232,7 @@ public class HudEditScreen extends Screen {
 		if (boxSelecting) {
 			int[] box = box();
 			graphics.fill(box[0], box[1], box[2], box[3], BOX_FILL);
-			graphics.renderOutline(box[0], box[1], Math.max(1, box[2] - box[0]), Math.max(1, box[3] - box[1]), CafeteriaScreen.ACCENT);
+			graphics.outline(box[0], box[1], Math.max(1, box[2] - box[0]), Math.max(1, box[3] - box[1]), CafeteriaScreen.ACCENT);
 		}
 
 		if (!selection.isEmpty()) {
@@ -242,7 +244,7 @@ public class HudEditScreen extends Screen {
 	private void renderElement(GuiGraphicsExtractor graphics, HudElement element, int mouseX, int mouseY, boolean busy) {
 		element.render(graphics, minecraft);
 		int color = selection.contains(element) ? CafeteriaScreen.ACCENT : reachable(element, mouseX, mouseY) && !busy ? 0xFFFFFFFF : 0x80FFFFFF;
-		graphics.renderOutline(element.x(minecraft, width) - 1, element.y(minecraft, height) - 1, element.width(minecraft) + 2, element.height(minecraft) + 2, color);
+		graphics.outline(element.x(minecraft, width) - 1, element.y(minecraft, height) - 1, element.width(minecraft) + 2, element.height(minecraft) + 2, color);
 	}
 
 	private void renderHandles(GuiGraphicsExtractor graphics, HudElement element, Handle hovered) {
@@ -270,7 +272,7 @@ public class HudEditScreen extends Screen {
 		graphics.fill(width / 2 - hintWidth / 2 - 6, HINT_TOP, width / 2 + hintWidth / 2 + 6, HINT_TOP + 5 + lines.size() * 11, 0xA0000000);
 
 		for (int i = 0; i < lines.size(); i++) {
-			graphics.drawCenteredString(font, lines.get(i), width / 2, HINT_TOP + 4 + i * 11, i == 0 ? 0xFFFFFFFF : 0xFFC0C0C0);
+			graphics.centeredText(font, lines.get(i), width / 2, HINT_TOP + 4 + i * 11, i == 0 ? 0xFFFFFFFF : 0xFFC0C0C0);
 		}
 	}
 
@@ -304,7 +306,7 @@ public class HudEditScreen extends Screen {
 		int infoX = Math.max(0, Math.min(left - 1, width - infoWidth));
 		int infoY = top - 13 >= 0 ? top - 13 : bottom + 2;
 		graphics.fill(infoX, infoY, infoX + infoWidth, infoY + 11, 0xE0000000);
-		graphics.drawString(font, info, infoX + 3, infoY + 2, CafeteriaScreen.ACCENT, false);
+		graphics.text(font, info, infoX + 3, infoY + 2, CafeteriaScreen.ACCENT, false);
 	}
 
 	/** 켜져 있는 요소들. 아래에 그려지는 것부터. */
@@ -465,15 +467,19 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		double mouseX = event.x();
+		double mouseY = event.y();
+		int button = event.button();
+		boolean ctrl = event.hasControlDown();
 		// 손잡이와 요소를 버튼보다 먼저 잡는다. 다만 버튼 밖에 잡을 곳이 남는 요소는 버튼 아래에 깔려서 겹친 자리는 버튼이 먼저다 (elementAt).
-		boolean onHud = (button == 0 && handleAt(mouseX, mouseY) != null) || elementAt(mouseX, mouseY) != null;
+		boolean onHud = (button == InputConstants.MOUSE_BUTTON_LEFT && handleAt(mouseX, mouseY) != null) || elementAt(mouseX, mouseY) != null;
 
-		if (!onHud && super.mouseClicked(mouseX, mouseY, button)) {
+		if (!onHud && super.mouseClicked(event, doubleClick)) {
 			return true;
 		}
 
-		if (button == 0) {
+		if (button == InputConstants.MOUSE_BUTTON_LEFT) {
 			// 손잡이는 요소 가장자리에 걸쳐 있어서, 이동이나 박스 선택보다 먼저 확인한다.
 			Handle handle = handleAt(mouseX, mouseY);
 
@@ -485,17 +491,17 @@ public class HudEditScreen extends Screen {
 
 		HudElement element = elementAt(mouseX, mouseY);
 
-		if (button == 0) {
+		if (button == InputConstants.MOUSE_BUTTON_LEFT) {
 			if (element == null || !element.movable()) {
 				// 옮길 수 없는 요소(채팅)는 끌 수 없다. 그 위에서 끌면 빈 곳처럼 박스 선택이 되고, 끌지 않고 떼면 그 요소만 선택한다.
-				startBoxSelection(mouseX, mouseY);
-				clickSelect = element != null && !Minecraft.getInstance().hasControlDown() ? element : null;
+				startBoxSelection(mouseX, mouseY, ctrl);
+				clickSelect = element != null && !ctrl ? element : null;
 				return true;
 			}
 
 			collapseOnRelease = false;
 
-			if (Minecraft.getInstance().hasControlDown()) {
+			if (ctrl) {
 				// Ctrl+클릭: 선택에 넣거나 뺀다. 뺀 요소는 끌지 않는다.
 				if (selection.remove(element)) {
 					return true;
@@ -514,7 +520,7 @@ public class HudEditScreen extends Screen {
 			return true;
 		}
 
-		if (button == 1 && element != null) {
+		if (button == InputConstants.MOUSE_BUTTON_RIGHT && element != null) {
 			selectOnly(element);
 			minecraft.gui.setScreen(new ModuleSettingsScreen(this, element.settingsModule()));
 			return true;
@@ -557,8 +563,8 @@ public class HudEditScreen extends Screen {
 		resizing.setPosition(minecraft, x, y, width, height);
 	}
 
-	private void startBoxSelection(double mouseX, double mouseY) {
-		if (!Minecraft.getInstance().hasControlDown()) {
+	private void startBoxSelection(double mouseX, double mouseY, boolean ctrl) {
+		if (!ctrl) {
 			selection.clear();
 		}
 
@@ -619,9 +625,12 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-		if (button != 0) {
-			return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+		double mouseX = event.x();
+		double mouseY = event.y();
+
+		if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
+			return super.mouseDragged(event, dragX, dragY);
 		}
 
 		if (resizing != null) {
@@ -638,7 +647,7 @@ public class HudEditScreen extends Screen {
 		}
 
 		if (dragging == null) {
-			return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+			return super.mouseDragged(event, dragX, dragY);
 		}
 
 		double x = mouseX - grabOffsetX;
@@ -646,7 +655,7 @@ public class HudEditScreen extends Screen {
 		guideX = NO_GUIDE;
 		guideY = NO_GUIDE;
 
-		if (Minecraft.getInstance().hasShiftDown()) {
+		if (event.hasShiftDown()) {
 			x = snap(x, dragging.width(minecraft), true);
 			y = snap(y, dragging.height(minecraft), false);
 		}
@@ -735,13 +744,15 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseReleased(double mouseX, double mouseY, int button) {
-		if (button == 0 && resizing != null) {
+	public boolean mouseReleased(MouseButtonEvent event) {
+		boolean left = event.button() == InputConstants.MOUSE_BUTTON_LEFT;
+
+		if (left && resizing != null) {
 			resizing = null;
 			return true;
 		}
 
-		if (button == 0 && boxSelecting) {
+		if (left && boxSelecting) {
 			if (clickSelect != null && !boxMoved) {
 				selectOnly(clickSelect);
 			}
@@ -752,7 +763,7 @@ public class HudEditScreen extends Screen {
 			return true;
 		}
 
-		if (button == 0 && dragging != null) {
+		if (left && dragging != null) {
 			if (!dragMoved && collapseOnRelease) {
 				selectOnly(dragging);
 			}
@@ -764,7 +775,7 @@ public class HudEditScreen extends Screen {
 			return true;
 		}
 
-		return super.mouseReleased(mouseX, mouseY, button);
+		return super.mouseReleased(event);
 	}
 
 	@Override
@@ -790,14 +801,16 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+	public boolean keyPressed(KeyEvent event) {
+		int keyCode = event.key();
+
 		// 메뉴를 연 키를 다시 누르면 닫는다.
-		if (CafeteriaClient.menuKey != null && CafeteriaClient.menuKey.matches(keyCode, scanCode) && dragging == null && resizing == null) {
+		if (CafeteriaClient.menuKey != null && CafeteriaClient.menuKey.matches(event) && dragging == null && resizing == null) {
 			onClose();
 			return true;
 		}
 
-		if (isSelectAll(keyCode)) {
+		if (event.isSelectAll()) {
 			selection.clear();
 
 			for (HudElement element : enabledElements()) {
@@ -829,7 +842,7 @@ public class HudEditScreen extends Screen {
 				return true;
 			}
 
-			int step = Minecraft.getInstance().hasShiftDown() ? 10 : 1;
+			int step = event.hasShiftDown() ? 10 : 1;
 			int deltaX = keyCode == InputConstants.KEY_LEFT ? -step : keyCode == InputConstants.KEY_RIGHT ? step : 0;
 			int deltaY = keyCode == InputConstants.KEY_UP ? -step : keyCode == InputConstants.KEY_DOWN ? step : 0;
 
@@ -839,7 +852,7 @@ public class HudEditScreen extends Screen {
 			}
 		}
 
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		return super.keyPressed(event);
 	}
 
 	@Override

@@ -5,11 +5,14 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.module.Module;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -294,26 +297,26 @@ public class CafeteriaScreen extends Screen {
 	}
 
 	@Override
-	public void renderBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.renderBackground(graphics, mouseX, mouseY, partialTick);
+	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		super.extractBackground(graphics, mouseX, mouseY, partialTick);
 		graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xE6141414);
 		graphics.fill(panelX, panelY, panelX + panelWidth, panelY + 2, ACCENT);
 	}
 
 	@Override
-	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.render(graphics, mouseX, mouseY, partialTick);
-		graphics.drawString(font, title, panelX + PADDING, panelY + 12, 0xFFFFFFFF);
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		graphics.text(font, title, panelX + PADDING, panelY + 12, 0xFFFFFFFF);
 		renderTabs(graphics, mouseX, mouseY);
 
 		if (!query.isBlank() && cards.isEmpty()) {
-			graphics.drawCenteredString(font, Component.translatable("cafeteria.screen.search_empty"), panelX + panelWidth / 2, listTop() + PADDING + 4, 0xFF8A8A8A);
+			graphics.centeredText(font, Component.translatable("cafeteria.screen.search_empty"), panelX + panelWidth / 2, listTop() + PADDING + 4, 0xFF8A8A8A);
 		}
 		graphics.enableScissor(panelX, listTop(), panelX + panelWidth, listBottom());
 		boolean mouseInList = mouseY >= listTop() && mouseY < listBottom();
 
 		for (SectionTitle section : sectionTitles) {
-			graphics.drawString(font, section.title(), panelX + PADDING + 2, contentY(section.top()) + 2, ACCENT, false);
+			graphics.text(font, section.title(), panelX + PADDING + 2, contentY(section.top()) + 2, ACCENT, false);
 		}
 
 		for (int i = 0; i < cards.size(); i++) {
@@ -325,7 +328,7 @@ public class CafeteriaScreen extends Screen {
 
 			// 잠긴 카드에는 왜 잠겼고 어떻게 풀 수 있는지를 툴팁으로 알려 준다.
 			if (hovered && module.isLocked()) {
-				setTooltipForNextRenderPass(font.split(Component.translatable(module.lockedReason() + ".desc"), 200));
+				graphics.setTooltipForNextFrame(font.split(Component.translatable(module.lockedReason() + ".desc"), 200), mouseX, mouseY);
 			}
 		}
 
@@ -352,7 +355,7 @@ public class CafeteriaScreen extends Screen {
 				graphics.fill(bounds[0], y + TAB_HEIGHT - 1, bounds[0] + bounds[1], y + TAB_HEIGHT + 1, ACCENT);
 			}
 
-			graphics.drawString(font, each.title(), bounds[0] + TAB_PADDING, y + 4, selected ? 0xFFFFFFFF : hovered ? 0xFFCCCCCC : 0xFF8A8A8A, false);
+			graphics.text(font, each.title(), bounds[0] + TAB_PADDING, y + 4, selected ? 0xFFFFFFFF : hovered ? 0xFFCCCCCC : 0xFF8A8A8A, false);
 		}
 	}
 
@@ -382,18 +385,18 @@ public class CafeteriaScreen extends Screen {
 			graphics.fill(x, y, x + 2, y + CARD_HEIGHT, ACCENT);
 		}
 
-		graphics.drawString(font, module.name(), x + 8, y + 7, locked ? 0xFF8A8A8A : 0xFFFFFFFF);
+		graphics.text(font, module.name(), x + 8, y + 7, locked ? 0xFF8A8A8A : 0xFFFFFFFF);
 
 		if (locked) {
 			// 설명 자리에 잠긴 까닭을 적는다. 설정을 열 수 없으므로 "설정 ›" 표시는 없다.
 			String reason = ellipsize(Component.translatable(module.lockedReason()).getString(), cardWidth - 16);
-			graphics.drawString(font, reason, x + 8, y + 22, 0xFF9A9A9A, false);
+			graphics.text(font, reason, x + 8, y + 22, 0xFF9A9A9A, false);
 		} else {
 			Component settingsHint = Component.translatable("cafeteria.screen.settings");
 			int hintWidth = font.width(settingsHint);
 			String description = ellipsize(module.description().getString(), cardWidth - 16 - hintWidth - 6);
-			graphics.drawString(font, description, x + 8, y + 22, 0xFF9A9A9A, false);
-			graphics.drawString(font, settingsHint, x + cardWidth - 8 - hintWidth, y + 22, hovered ? ACCENT : 0xFF6E6E6E, false);
+			graphics.text(font, description, x + 8, y + 22, 0xFF9A9A9A, false);
+			graphics.text(font, settingsHint, x + cardWidth - 8 - hintWidth, y + 22, hovered ? ACCENT : 0xFF6E6E6E, false);
 		}
 
 		int switchX = switchX(x);
@@ -422,12 +425,16 @@ public class CafeteriaScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		if (super.mouseClicked(mouseX, mouseY, button)) {
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (super.mouseClicked(event, doubleClick)) {
 			return true;
 		}
 
-		if (button == 0 && mouseY >= panelY + TAB_TOP && mouseY < panelY + TAB_TOP + TAB_HEIGHT) {
+		double mouseX = event.x();
+		double mouseY = event.y();
+		int button = event.button();
+
+		if (button == InputConstants.MOUSE_BUTTON_LEFT && mouseY >= panelY + TAB_TOP && mouseY < panelY + TAB_TOP + TAB_HEIGHT) {
 			for (int i = 0; i < Tab.values().length; i++) {
 				int[] bounds = tabBounds(i);
 
@@ -439,7 +446,7 @@ public class CafeteriaScreen extends Screen {
 			}
 		}
 
-		if ((button != 0 && button != 1) || mouseY < listTop() || mouseY >= listBottom()) {
+		if ((button != InputConstants.MOUSE_BUTTON_LEFT && button != InputConstants.MOUSE_BUTTON_RIGHT) || mouseY < listTop() || mouseY >= listBottom()) {
 			return false;
 		}
 
@@ -462,7 +469,7 @@ public class CafeteriaScreen extends Screen {
 			boolean onSwitch = mouseX >= switchX(x) - 4 && mouseY < y + 6 + SWITCH_HEIGHT + 4;
 			minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
 
-			if (button == 0 && (onSwitch || !hasDetails(module))) {
+			if (button == InputConstants.MOUSE_BUTTON_LEFT && (onSwitch || !hasDetails(module))) {
 				module.toggle();
 				ConfigManager.save();
 			} else if (hasDetails(module)) {
@@ -487,15 +494,15 @@ public class CafeteriaScreen extends Screen {
 	}
 
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+	public boolean keyPressed(KeyEvent event) {
 		// 메뉴를 연 키를 다시 누르면 배치 화면까지 모두 닫는다.
-		if (CafeteriaClient.menuKey != null && CafeteriaClient.menuKey.matches(keyCode, scanCode)) {
+		if (CafeteriaClient.menuKey != null && CafeteriaClient.menuKey.matches(event)) {
 			ConfigManager.save();
 			minecraft.gui.setScreen(null);
 			return true;
 		}
 
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		return super.keyPressed(event);
 	}
 
 	@Override

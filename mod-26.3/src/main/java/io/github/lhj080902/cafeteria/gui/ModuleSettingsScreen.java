@@ -23,7 +23,10 @@ import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.resources.language.I18n;
+import net.minecraft.client.input.InputWithModifiers;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -85,7 +88,7 @@ public class ModuleSettingsScreen extends Screen {
 			int cell = first + i;
 			// 설명 번역이 있는 설정은 마우스를 올리면 설명이 뜬다.
 			String description = "cafeteria.setting." + setting.id() + ".desc";
-			Tooltip tooltip = I18n.exists(description) ? Tooltip.create(Component.translatable(description)) : null;
+			Tooltip tooltip = Language.getInstance().has(description) ? Tooltip.create(Component.translatable(description)) : null;
 			AbstractWidget widget = createWidget(setting, left + cell % columns * (WIDGET_WIDTH + GAP), TOP + cell / columns * ROW, tooltip);
 			settingWidgets.put(setting.id(), widget);
 			addRenderableWidget(widget);
@@ -191,20 +194,20 @@ public class ModuleSettingsScreen extends Screen {
 	}
 
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+	public boolean keyPressed(KeyEvent event) {
 		if (listening && module.keyMapping() != null) {
-			setKey(module.keyMapping(), keyCode == InputConstants.KEY_ESCAPE ? InputConstants.UNKNOWN : InputConstants.getKey(keyCode, scanCode));
+			setKey(module.keyMapping(), event.isEscape() ? InputConstants.UNKNOWN : InputConstants.getKey(event));
 			return true;
 		}
 
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		return super.keyPressed(event);
 	}
 
 	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		if (listening && module.keyMapping() != null) {
-			if (MacroModule.isMacroMouseButton(button)) {
-				setKey(module.keyMapping(), InputConstants.Type.MOUSE.getOrCreate(button));
+			if (MacroModule.isMacroMouseButton(event.button())) {
+				setKey(module.keyMapping(), InputConstants.Type.MOUSE.getOrCreate(event.button()));
 				return true;
 			}
 
@@ -213,7 +216,7 @@ public class ModuleSettingsScreen extends Screen {
 			refreshKeyButton();
 		}
 
-		return super.mouseClicked(mouseX, mouseY, button);
+		return super.mouseClicked(event, doubleClick);
 	}
 
 	/**
@@ -229,9 +232,8 @@ public class ModuleSettingsScreen extends Screen {
 		}
 
 		if (setting instanceof ModeSetting mode) {
-			return CycleButton.<String>builder(value -> Component.translatable("cafeteria.mode." + value))
+			return CycleButton.<String>builder(value -> Component.translatable("cafeteria.mode." + value), mode.get())
 				.withValues(mode.options())
-				.withInitialValue(mode.get())
 				.withTooltip(value -> tooltip)
 				.create(x, y, WIDGET_WIDTH, 20, setting.label(), (button, value) -> mode.set(value));
 		}
@@ -262,15 +264,15 @@ public class ModuleSettingsScreen extends Screen {
 	}
 
 	@Override
-	public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.render(graphics, mouseX, mouseY, partialTick);
-		graphics.drawCenteredString(font, title, width / 2, 18, 0xFFFFFFFF);
-		graphics.drawCenteredString(font, module.description(), width / 2, 32, 0xFFA0A0A0);
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		graphics.centeredText(font, title, width / 2, 18, 0xFFFFFFFF);
+		graphics.centeredText(font, module.description(), width / 2, 32, 0xFFA0A0A0);
 		// 상태는 버튼을 누른 결과로 바뀔 수 있으므로 그릴 때마다 다시 구한다.
 		Component status = module.status();
 
 		if (status != null) {
-			graphics.drawCenteredString(font, status, width / 2, statusY, 0xFFA0A0A0);
+			graphics.centeredText(font, status, width / 2, statusY, 0xFFA0A0A0);
 		}
 	}
 
@@ -325,14 +327,15 @@ public class ModuleSettingsScreen extends Screen {
 		}
 
 		@Override
-		public void onPress() {
+		public void onPress(InputWithModifiers input) {
 			net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
 			minecraft.gui.setScreen(new ColorPickerScreen(minecraft.gui.screen(), setting));
 		}
 
 		@Override
-		protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-			super.renderWidget(graphics, mouseX, mouseY, partialTick);
+		protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+			extractDefaultSprite(graphics);
+			extractDefaultLabel(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE));
 			int x = getX() + getWidth() - 16;
 			int y = getY() + 5;
 			graphics.fill(x - 1, y - 1, x + 11, y + 11, 0xFF000000);
