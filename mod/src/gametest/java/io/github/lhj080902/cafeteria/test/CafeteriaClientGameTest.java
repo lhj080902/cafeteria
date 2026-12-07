@@ -56,6 +56,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.Util;
+import net.minecraft.client.AttackIndicatorStatus;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.GuiMessage;
@@ -93,11 +94,13 @@ import net.minecraft.server.packs.resources.ReloadableResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.util.Mth;
+import net.minecraft.util.TimeSource;
 import net.minecraft.util.Unit;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
@@ -117,6 +120,7 @@ import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.component.SeededContainerLoot;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.phys.Vec3;
@@ -251,6 +255,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHotbarCycleNeedsKey(context, input, server);
 			testHotbarCycleKeyReleasedSameTick(context, input, server);
 			testHotbarCycleVanillaWhenOff(context, input, server);
+			testHotbarCycleTrackpad(context, input, server);
+			testHotbarCycleCursorItem(context, input, server);
+			testHotbarCycleZoomFirst(context, input, server);
+			testHotbarCycleSlide(context, input, server);
+			testHotbarCycleRenderSettles(context, input, server);
+			testHotbarCycleIndicator(context, input, server);
+			testHotbarCycleDimensionReset(context, input, server, world.getClientWorld());
 			testRain(context);
 			testClock(context);
 			testKeepSprint(context);
@@ -2415,6 +2426,289 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		finishHotbarCycle(context, input, server, start);
 	}
 
+	/**
+	 * 터치패드처럼 한 칸이 안 되는 휠 값은 모았다가 한 칸이 될 때 센다: 키를 누른 채 0.5 를 두 번 돌리면 줄이 꼭 한 번 바뀐다.
+	 * 첫 0.5 뒤에는 줄·배치·선택 칸이 그대로이고 클릭도 없다 (휠은 가져간다). 둘째 0.5 뒤에 줄 2 로 가고, 클릭은 줄 2 의 SWAP 9번 한 묶음이다.
+	 */
+	private static void testHotbarCycleTrackpad(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+		int slot = selectedSlot(context);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			input.scroll(0.5);
+			context.waitTicks(3);
+			checkHotbarCycleUnchanged(context, server, clicks, "휠을 반 칸(0.5)만 돌렸는데");
+			check(selectedSlot(context) == slot, "키를 누른 채 휠을 반 칸 돌렸는데 핫바 선택 칸이 움직였습니다: " + slot + " → " + selectedSlot(context));
+			// 둘째 반 칸: 모은 값이 한 칸이 되어 줄 2 로 간다.
+			cycleHotbarWith(context, server, clicks, "휠 반 칸 두 번째", () -> input.scroll(0.5), true, 2, new int[] {0, 1, 3, 2}, 2);
+			// 아래 1칸: 제자리로.
+			cycleHotbar(context, input, server, clicks, -1, 3, new int[] {0, 1, 2, 3}, 2);
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 휠 반 칸 두 번에 줄이 한 번 바뀜 (줄 2, SWAP 9번)");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 커서에 물건이 들려 있으면 (화면은 닫힌 채 인벤토리 메뉴의 커서에 물건) 키를 누른 채 돌린 휠도 바닐라대로 선택 칸을 옮기고,
+	 * 줄과 배치는 그대로이며 클릭을 보내지 않는다. 들린 물건이 있는 채로 칸을 바꾸는 클릭을 섞지 않으려는 조건이다.
+	 */
+	private static void testHotbarCycleCursorItem(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> {
+			Modules.HOTBAR_CYCLE.setEnabled(true);
+			minecraft.player.inventoryMenu.setCarried(new ItemStack(Items.STONE));
+		});
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+		int slot = selectedSlot(context);
+		int moved;
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			input.scroll(1.0);
+			context.waitTicks(3);
+			moved = selectedSlot(context);
+			check(moved == (slot + 8) % 9, "커서에 물건이 들려 있는데 키를 누른 채 돌린 휠이 바닐라처럼 선택 칸을 옮기지 않았습니다: " + slot + " → " + moved);
+			checkHotbarCycleUnchanged(context, server, clicks, "커서에 물건이 들려 있는데");
+			input.scroll(-1.0);
+			context.waitTicks(2);
+			check(selectedSlot(context) == slot, "커서에 물건이 들려 있을 때 휠을 아래로 돌렸는데 선택 칸이 돌아오지 않았습니다: " + selectedSlot(context));
+		} finally {
+			context.runOnClient(minecraft -> minecraft.player.inventoryMenu.setCarried(ItemStack.EMPTY));
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 커서에 물건이 있으면 휠은 바닐라대로 (선택 칸 {} → {}, 줄 3, 클릭 없음)", slot, moved);
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/** 줌이 먼저다: 줌 중에 휠로 배율 바꾸기(기본 켜짐)가 켜져 있으면, 줌 중에 핫바 빠른 변경 키를 누른 채 돌린 휠은 줌 배율을 바꾸고 줄·배치·선택 칸은 그대로다. */
+	private static void testHotbarCycleZoomFirst(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		check(Modules.ZOOM.scrollAdjust.get(), "줌 중에 휠로 배율 바꾸기는 기본으로 켜져 있어야 합니다");
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		int slot = selectedSlot(context);
+		input.holdKey(CafeteriaClient.zoomKey);
+		context.waitTicks(20);
+		double zoomed = zoomFactor(context);
+		check(near(zoomed, Modules.ZOOM.factor.get()), "줌이 걸리지 않았습니다: " + zoomed);
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+		double scrolled;
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			input.scroll(1.0);
+			input.scroll(1.0);
+			context.waitTicks(20);
+			scrolled = zoomFactor(context);
+			check(scrolled > zoomed + 0.5, "줌 중에 핫바 빠른 변경 키를 누른 채 돌린 휠이 줌 배율을 바꾸지 않았습니다: " + zoomed + " → " + scrolled);
+			check(selectedSlot(context) == slot, "줌 중에 돌린 휠이 핫바 선택 칸을 옮겼습니다: " + slot + " → " + selectedSlot(context));
+			checkHotbarCycleUnchanged(context, server, clicks, "줌 중에 키를 누른 채 휠을 돌렸는데");
+		} finally {
+			input.releaseKey(CafeteriaClient.zoomKey);
+		}
+
+		context.waitTicks(20);
+		check(near(zoomFactor(context), 1.0), "줌 키를 뗐는데 배율이 1 로 돌아오지 않았습니다: " + zoomFactor(context));
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 줌 중에는 휠이 줌 배율을 바꿈 ({} → {}, 줄 3, 클릭 없음)", zoomed, scrolled);
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 미끄러지는 애니메이션. 시계를 멈춰 (screenshotAt) 같은 틱의 정해진 순간을 찍고 픽셀로 본다: 바꾼 순간(+0), 한가운데(+75 ms, 반 칸), 끝(+1500 ms).
+	 * 열 a 는 옛 핫바(줄 3, 칼)를, 열 b 는 줄 2(포션)를 비워서 "빈 칸 → 물건" 과 "물건 → 빈 칸" 이 한 번씩 생기게 한다.
+	 *  - 위로 돌리면 (줄 2 로) 한가운데에 열 a 는 새 포션이 아래에서 반 칸 들어와 위 절반이 빈 칸 그대로이고, 열 b 는 옛 칼이 위로 반 칸 나가 아래 절반이 빈 칸 그대로다.
+	 *  - 아래로 돌리면 (제자리로) 반대다: 열 a 는 옛 포션이 아래로 나가 위 절반이, 열 b 는 새 칼이 위에서 들어와 아래 절반이 빈 칸 그대로다.
+	 *  - 세 순간 모두 아홉 칸의 물건 영역 밖은 픽셀이 같다: 물건이 칸 밖으로 그려지지 않고, 자르기도 되돌려 놓아서 그 뒤에 그리는 경험치 막대·체력이 그대로다 (줄 표시 자리는 뺀다).
+	 *  - 모듈을 끄면 바꾼 직후의 순간에도 끝난 모습 그대로다 (미끄러지지 않고 줄 표시도 없다).
+	 */
+	private static void testHotbarCycleSlide(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		List<HudElement> shown = hideHudElements(context);
+		int slot = selectedSlot(context);
+		int a = (slot + 3) % 9;
+		int b = (slot + 6) % 9;
+		server.runOnServer(minecraftServer -> {
+			Inventory inventory = minecraftServer.getPlayerList().getPlayers().get(0).getInventory();
+			inventory.setItem(cycleSlot(3, a), ItemStack.EMPTY);
+			inventory.setItem(cycleSlot(2, b), ItemStack.EMPTY);
+		});
+		context.waitFor(minecraft -> minecraft.player.getInventory().getItem(cycleSlot(3, a)).isEmpty() && minecraft.player.getInventory().getItem(cycleSlot(2, b)).isEmpty());
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		int[] screen = guiSize(context);
+		int[] around = hotbarSurroundings(screen);
+		int[][] items = new int[10][];
+
+		for (int column = 0; column < 9; column++) {
+			items[column] = slotBox(screen, column);
+		}
+
+		items[9] = indicatorBox(screen, HumanoidArm.RIGHT);
+
+		try {
+			// 위 1칸: 줄 2 로.
+			flickHotbarRow(context, input, 1.0, 2);
+			BufferedImage[] up = slideFrames(context, "up");
+			checkSlideStaysInSlots(context, up, around, items, "위로 돌린");
+			checkHalfSlot(context, up[1], up[0], slotBox(screen, a), true, "위로 돌린 한가운데의 새 물건이 들어오는 칸 (빈 칸 → 포션)");
+			checkHalfSlot(context, up[1], up[2], slotBox(screen, b), false, "위로 돌린 한가운데의 옛 물건이 나가는 칸 (칼 → 빈 칸)");
+
+			// 아래 1칸: 제자리(3)로.
+			flickHotbarRow(context, input, -1.0, 3);
+			BufferedImage[] down = slideFrames(context, "down");
+			checkSlideStaysInSlots(context, down, around, items, "아래로 돌린");
+			checkHalfSlot(context, down[1], down[2], slotBox(screen, a), true, "아래로 돌린 한가운데의 옛 물건이 나가는 칸 (포션 → 빈 칸)");
+			checkHalfSlot(context, down[1], down[0], slotBox(screen, b), false, "아래로 돌린 한가운데의 새 물건이 들어오는 칸 (빈 칸 → 칼)");
+
+			// 모듈을 끄면 같은 순간(같은 틱, 바꾼 직후)에도 끝난 모습과 같다.
+			context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(false));
+			long switched = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.switchedAtMillis());
+			int changed = differentPixels(context, readImage(screenshotAt(context, "hotbar-cycle-off-middle", switched + HotbarCycleModule.SLIDE_MILLIS / 2)), down[2], around);
+			check(changed == 0, "모듈을 껐는데 줄을 바꾼 직후의 순간에 핫바가 미끄러지거나 줄 표시가 보입니다 (끝난 모습과 다른 픽셀 " + changed + "개)");
+		} finally {
+			context.runOnClient(minecraft -> shown.forEach(element -> element.setEnabled(true)));
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 미끄러지는 애니메이션 (위·아래 방향, 칸 밖으로 안 그림, 끄면 없음)");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 애니메이션이 끝나면 (바꾸고 0.5 초 뒤) 핫바는 모듈 없이 그린 것과 픽셀까지 같다: 모듈을 켠 채 찍고, 같은 틱에 모듈을 끄고 다시 찍어 핫바 영역을 비교한다.
+	 * 핫바는 줄 2 의 물건(포션)이 놓인 채로 두 번 다 같은 배치다.
+	 */
+	private static void testHotbarCycleRenderSettles(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		List<HudElement> shown = hideHudElements(context);
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		int[] screen = guiSize(context);
+
+		try {
+			flickHotbarRow(context, input, 1.0, 2);
+			long switched = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.switchedAtMillis());
+			context.waitFor(minecraft -> Util.getMillis() - switched >= 500);
+			BufferedImage settled = readImage(context.takeScreenshot("hotbar-cycle-settled"));
+			context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(false));
+			BufferedImage vanilla = readImage(context.takeScreenshot("hotbar-cycle-settled-vanilla"));
+			int changed = differentPixels(context, settled, vanilla, new int[] {screen[0] / 2 - 91, screen[1] - 22, 182, 22});
+			check(changed == 0, "줄을 바꾸고 0.5 초가 지났는데 핫바가 모듈 없이 그린 것과 다릅니다 (" + changed + "픽셀)");
+		} finally {
+			context.runOnClient(minecraft -> shown.forEach(element -> element.setEnabled(true)));
+		}
+
+		// 모듈을 끈 채 줄 2 에 있다. 다시 켜고 제자리로 되돌린다.
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		flickHotbarRow(context, input, -1.0, 3);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 0.5 초 뒤 핫바가 바닐라와 같음");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 줄 표시. 줄을 바꾼 직후 핫바 바깥 주 손 쪽의 계산한 자리에 3×3 칸 넷이 보이고 지금 줄(2) 칸만 흰색이며, 1.5 초 뒤에는 사라져 그 자리가 바꾸기 전과 같다.
+	 * 선택 칸의 열은 줄 2·3 에서 비워 둔다: 바꾸기 전후 손에 든 것이 같아야(빈손) 1인칭 손이 그 자리 뒤에서 움직이지 않는다.
+	 * 이어서 시계를 멈춰 (screenshotAt) 같은 틱에 찍어서, 오른손·왼손잡이 모두 계산한 자리 밖에는 그리지 않고 보조손 칸·공격 표시기(핫바 방식)와 겹치지 않는지,
+	 * F1 이면 줄 표시도 미끄러지는 물건도 그리지 않는지 본다.
+	 */
+	private static void testHotbarCycleIndicator(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		List<HudElement> shown = hideHudElements(context);
+		int slot = selectedSlot(context);
+		server.runOnServer(minecraftServer -> {
+			Inventory inventory = minecraftServer.getPlayerList().getPlayers().get(0).getInventory();
+			inventory.setItem(cycleSlot(2, slot), ItemStack.EMPTY);
+			inventory.setItem(cycleSlot(3, slot), ItemStack.EMPTY);
+		});
+		context.waitFor(minecraft -> minecraft.player.getInventory().getItem(cycleSlot(2, slot)).isEmpty() && minecraft.player.getInventory().getItem(cycleSlot(3, slot)).isEmpty());
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		// 칼을 내려놓은 손이 다 올라오고, 앞 검사에서 바꾼 줄의 표시가 사라질 때까지 기다린다.
+		context.waitTicks(20);
+		context.waitFor(minecraft -> Modules.HOTBAR_CYCLE.switchedAtMillis() == Long.MIN_VALUE
+			|| Util.getMillis() - Modules.HOTBAR_CYCLE.switchedAtMillis() >= HotbarCycleModule.INDICATOR_MILLIS);
+		int[] screen = guiSize(context);
+		int[] box = indicatorBox(screen, HumanoidArm.RIGHT);
+		AttackIndicatorStatus attackIndicator = context.computeOnClient(minecraft -> minecraft.options.attackIndicator().get());
+		HumanoidArm mainHand = context.computeOnClient(minecraft -> minecraft.options.mainHand().get());
+		check(mainHand == HumanoidArm.RIGHT, "주 손의 기본은 오른손이어야 합니다: " + mainHand);
+
+		try {
+			BufferedImage before = readImage(context.takeScreenshot("hotbar-cycle-indicator-before"));
+			flickHotbarRow(context, input, 1.0, 2);
+			long switched = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.switchedAtMillis());
+			checkIndicatorCells(context, readImage(context.takeScreenshot("hotbar-cycle-indicator")), box, 2, "줄을 바꾼 직후");
+			context.waitFor(minecraft -> Util.getMillis() - switched >= 1500);
+			int changed = differentPixels(context, readImage(context.takeScreenshot("hotbar-cycle-indicator-gone")), before, box);
+			check(changed == 0, "줄을 바꾸고 1.5 초가 지났는데 줄 표시 자리가 바꾸기 전과 다릅니다 (" + changed + "픽셀)");
+
+			// 자리: 보조손에 물건을 들고 공격 표시기를 핫바 방식으로 바꿔서, 핫바 양옆에 바닐라가 그리는 것이 다 보이게 한다.
+			server.runCommand("item replace entity @a weapon.offhand with minecraft:totem_of_undying");
+			context.waitFor(minecraft -> !minecraft.player.getOffhandItem().isEmpty());
+			context.runOnClient(minecraft -> minecraft.options.attackIndicator().set(AttackIndicatorStatus.HOTBAR));
+			checkIndicatorPlacement(context, screen, switched, HumanoidArm.RIGHT);
+			checkIndicatorPlacement(context, screen, switched, HumanoidArm.LEFT);
+
+			// F1: 물건이 미끄러질 순간(+75)에도, 줄 표시가 보일 순간(+500)에도 핫바 둘레는 끝난 모습(+1500)과 같다.
+			context.runOnClient(minecraft -> minecraft.options.hideGui = true);
+			int[] around = hotbarSurroundings(screen);
+			BufferedImage hiddenEnd = readImage(screenshotAt(context, "hotbar-cycle-f1-end", switched + 1500));
+			int slideChanged = differentPixels(context, readImage(screenshotAt(context, "hotbar-cycle-f1-middle", switched + HotbarCycleModule.SLIDE_MILLIS / 2)), hiddenEnd, around);
+			int indicatorChanged = differentPixels(context, readImage(screenshotAt(context, "hotbar-cycle-f1-indicator", switched + 500)), hiddenEnd, around);
+			check(slideChanged == 0 && indicatorChanged == 0, "F1 인데 핫바 둘레에 무언가 그려졌습니다 (미끄러질 순간 " + slideChanged + "픽셀, 줄 표시가 보일 순간 " + indicatorChanged + "픽셀)");
+		} finally {
+			context.runOnClient(minecraft -> {
+				minecraft.options.hideGui = false;
+				minecraft.options.attackIndicator().set(attackIndicator);
+				minecraft.options.mainHand().set(mainHand);
+				shown.forEach(element -> element.setEnabled(true));
+			});
+			context.waitFor(minecraft -> minecraft.player.getMainArm() == mainHand);
+		}
+
+		// 줄 2 에 있다. 제자리로 되돌린다.
+		flickHotbarRow(context, input, -1.0, 3);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 줄 표시 (지금 줄 흰색, 1.5 초 뒤 사라짐, 오른손·왼손잡이 자리, F1 이면 안 그림)");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 차원을 옮기면 (클라이언트의 월드와 플레이어가 새로 만들어진다) 줄을 3 으로 되돌린다. 인벤토리는 서버에 있는 그대로 두고, 되돌리는 클릭을 보내지 않는다.
+	 * 네더 천장(기반암 위)으로 옮겼다가 원래 자리로 돌아온다. 지금 자리의 ~ ~ ~ 는 네더에서 바닥 아래(공허)라 떨어져 죽으므로 쓰지 않는다.
+	 */
+	private static void testHotbarCycleDimensionReset(ClientGameTestContext context, TestInput input, TestServerContext server, TestClientWorldContext clientWorld) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		double[] home = context.computeOnClient(minecraft -> new double[] {
+			minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ(), minecraft.player.getYRot(), minecraft.player.getXRot()
+		});
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			cycleHotbar(context, input, server, clicks, 1, 2, new int[] {0, 1, 3, 2}, 2);
+			input.releaseKey(CafeteriaClient.hotbarCycleKey);
+			server.runCommand("execute in minecraft:the_nether run tp @a 0.5 128 0.5");
+			context.waitFor(minecraft -> minecraft.level != null && minecraft.level.dimension() == Level.NETHER && minecraft.screen == null, 600);
+			context.waitTicks(5);
+			int[] rows = cycleRows(context);
+			int[] client = clientLayout(context);
+			int[] serverShown = serverLayout(server);
+			List<String> sent = clicks.take();
+			check(rows[0] == 3 && rows[1] == 3, "차원을 옮겼는데 줄이 3 으로 돌아오지 않았습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			check(Arrays.equals(client, new int[] {0, 1, 3, 2}) && Arrays.equals(serverShown, new int[] {0, 1, 3, 2}) && sent.isEmpty(),
+				"차원을 옮겼을 때 인벤토리는 그대로여야 합니다: 클라이언트 " + Arrays.toString(client) + ", 서버 " + Arrays.toString(serverShown) + ", 클릭 " + sent);
+		} finally {
+			server.runCommand(String.format(Locale.ROOT, "execute in minecraft:overworld run tp @a %.6f %.6f %.6f %.3f %.3f", home[0], home[1], home[2], home[3], home[4]));
+			context.waitFor(minecraft -> minecraft.level != null && minecraft.level.dimension() == Level.OVERWORLD && minecraft.screen == null, 600);
+			clientWorld.waitForChunksRender(true, 600);
+			// 네더에 들어가며 뜬 발전 과제 알림이 다음 검사의 스크린샷에 남지 않게 지운다.
+			context.runOnClient(minecraft -> minecraft.getToastManager().clear());
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 차원을 옮기면 줄 3 으로 (인벤토리 그대로, 클릭 없음)");
+		finishHotbarCycle(context, input, server, start);
+	}
+
 	/** 핫바 빠른 변경 검사 전의 게임 모드와 시점. 검사가 끝나면 되돌리고 확인한다. */
 	private record HotbarCycleStart(GameType mode, CameraType camera) {
 	}
@@ -2484,7 +2778,17 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	/** 위와 같고, 휠을 돌린 뒤 그 틱을 보내기 전에 beforeTick 을 한다 (같은 틱에 키 떼기 등). */
 	private static void cycleHotbar(ClientGameTestContext context, TestInput input, TestServerContext server, ClickRecorder clicks, Runnable beforeTick, int notches, int row, int[] layout, int... swappedRows) {
-		String move = "휠 " + (notches > 0 ? "위 " : "아래 ") + Math.abs(notches) + "칸";
+		cycleHotbarWith(context, server, clicks, "휠 " + (notches > 0 ? "위 " : "아래 ") + Math.abs(notches) + "칸", () -> {
+			for (int i = 0; i < Math.abs(notches); i++) {
+				input.scroll(Math.signum(notches));
+			}
+
+			beforeTick.run();
+		}, notches > 0, row, layout, swappedRows);
+	}
+
+	/** 위와 같고, 휠은 wheel 이 돌린다 (그 뒤 그 틱을 보낸다). up 은 휠을 위로 돌렸는지 (바뀐 방향 -1, 아니면 +1), move 는 실패 메시지에 쓰는 이름. */
+	private static void cycleHotbarWith(ClientGameTestContext context, TestServerContext server, ClickRecorder clicks, String move, Runnable wheel, boolean up, int row, int[] layout, int... swappedRows) {
 		int slot = selectedSlot(context);
 		List<ItemStack> hotbar = context.computeOnClient(minecraft -> {
 			List<ItemStack> stacks = new ArrayList<>();
@@ -2496,12 +2800,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			return stacks;
 		});
 		long before = context.computeOnClient(minecraft -> Util.getMillis());
-
-		for (int i = 0; i < Math.abs(notches); i++) {
-			input.scroll(Math.signum(notches));
-		}
-
-		beforeTick.run();
+		wheel.run();
 		context.waitTick();
 		int[] rows = cycleRows(context);
 		check(rows[0] == row && rows[1] == row, move + " 뒤 그 틱에 핫바가 줄 " + row + " 로 가지 않았습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
@@ -2516,7 +2815,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			}
 
 			long switched = Modules.HOTBAR_CYCLE.switchedAtMillis();
-			return new boolean[] {previous, switched >= before && switched <= Util.getMillis(), Modules.HOTBAR_CYCLE.switchDirection() == (notches > 0 ? -1 : 1)};
+			return new boolean[] {previous, switched >= before && switched <= Util.getMillis(), Modules.HOTBAR_CYCLE.switchDirection() == (up ? -1 : 1)};
 		});
 		check(animation[0] && animation[1] && animation[2], move + " 뒤 애니메이션이 쓰는 값이 다릅니다 (바뀌기 전 핫바, 바뀐 시각, 방향): " + Arrays.toString(animation));
 
@@ -2628,6 +2927,157 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		return clicks;
+	}
+
+	/**
+	 * 키를 누르고 휠을 amount 만큼 돌린 뒤 그 틱이 끝나기 전에 떼서 줄을 바꾼다. 프리룩(같은 키)이 걸리지 않으므로 1인칭 그대로 찍힌다.
+	 * 그 틱이 끝나면 줄이 row 여야 한다.
+	 */
+	private static void flickHotbarRow(ClientGameTestContext context, TestInput input, double amount, int row) {
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		input.scroll(amount);
+		input.releaseKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+		int[] rows = cycleRows(context);
+		check(rows[0] == row && rows[1] == row, "키를 누르고 휠을 돌린 뒤 떼었는데 그 틱에 줄이 " + row + " 로 바뀌지 않았습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+	}
+
+	/** 핫바 둘레의 픽셀을 재는 동안 Cafeteria HUD 요소를 끈다. 켜져 있던 요소를 돌려주므로 다 재고 다시 켠다. */
+	private static List<HudElement> hideHudElements(ClientGameTestContext context) {
+		List<HudElement> shown = context.computeOnClient(minecraft -> Modules.HUD.stream().filter(HudElement::isEnabled).toList());
+		context.runOnClient(minecraft -> shown.forEach(element -> element.setEnabled(false)));
+		return shown;
+	}
+
+	/** GUI 좌표의 화면 크기 {너비, 높이}. */
+	private static int[] guiSize(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> new int[] {minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight()});
+	}
+
+	/** 핫바 column 번 칸의 물건 영역 {x, y, 너비, 높이} (GUI 좌표, Gui#renderItemHotbar 와 같은 계산). */
+	private static int[] slotBox(int[] screen, int column) {
+		return new int[] {screen[0] / 2 - 88 + 20 * column, screen[1] - 19, 16, 16};
+	}
+
+	/** 줄 표시의 자리 {x, y, 너비, 높이}: 주 손 쪽 핫바 바깥, 오른쪽은 핫바에서 2px·왼쪽은 1px 띄운 3px 폭, 높이 15 (3×3 칸 넷, 1px 간격), 핫바 높이의 가운데. */
+	private static int[] indicatorBox(int[] screen, HumanoidArm mainArm) {
+		return new int[] {mainArm == HumanoidArm.RIGHT ? screen[0] / 2 + 93 : screen[0] / 2 - 95, screen[1] - 19, 3, 15};
+	}
+
+	/** 핫바 둘레: 양옆의 보조손 칸·공격 표시기 자리와 핫바 위 14px (경험치 막대, 체력·배고픔의 아랫부분)까지. */
+	private static int[] hotbarSurroundings(int[] screen) {
+		return new int[] {screen[0] / 2 - 125, screen[1] - 36, 250, 36};
+	}
+
+	/** 마지막으로 줄을 바꾼 순간(+0), 미끄러지는 한가운데(+SLIDE_MILLIS/2), 줄 표시까지 사라진 끝(+1500)을 같은 틱에 찍는다. */
+	private static BufferedImage[] slideFrames(ClientGameTestContext context, String name) {
+		long switched = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.switchedAtMillis());
+		return new BufferedImage[] {
+			readImage(screenshotAt(context, "hotbar-cycle-" + name + "-begin", switched)),
+			readImage(screenshotAt(context, "hotbar-cycle-" + name + "-middle", switched + HotbarCycleModule.SLIDE_MILLIS / 2)),
+			readImage(screenshotAt(context, "hotbar-cycle-" + name + "-end", switched + 1500))
+		};
+	}
+
+	/** 미끄러지는 동안(바꾼 순간, 한가운데) 핫바 둘레에서 items 상자(아홉 칸의 물건 영역과 줄 표시 자리) 밖의 픽셀이 끝난 모습과 같다. */
+	private static void checkSlideStaysInSlots(ClientGameTestContext context, BufferedImage[] frames, int[] around, int[][] items, String move) {
+		int begin = differentPixels(context, frames[0], frames[2], around, items);
+		int middle = differentPixels(context, frames[1], frames[2], around, items);
+		check(begin == 0 && middle == 0, move + " 애니메이션이 핫바 칸의 물건 영역 밖에 그려졌습니다 (끝난 모습과 다른 픽셀: 바꾼 순간 " + begin + "개, 한가운데 " + middle + "개)");
+	}
+
+	/** 반 칸 미끄러진 frame 의 칸 slot 에서 위 절반(emptyTop 이면) 또는 아래 절반은 그 칸이 비어 있는 순간 empty 와 같고, 나머지 절반에는 물건이 보인다. */
+	private static void checkHalfSlot(ClientGameTestContext context, BufferedImage frame, BufferedImage empty, int[] slot, boolean emptyTop, String when) {
+		int[] top = {slot[0], slot[1], 16, 8};
+		int[] bottom = {slot[0], slot[1] + 8, 16, 8};
+		int emptyHalf = differentPixels(context, frame, empty, emptyTop ? top : bottom);
+		int itemHalf = differentPixels(context, frame, empty, emptyTop ? bottom : top);
+		check(emptyHalf == 0 && itemHalf > 0, when + ": " + (emptyTop ? "위" : "아래") + " 절반은 빈 칸 그대로이고 나머지 절반에 물건이 보여야 합니다 (빈 칸과 다른 픽셀: "
+			+ emptyHalf + "개 / " + itemHalf + "개)");
+	}
+
+	/** 줄 표시의 네 칸(위에서부터 줄 0~3) 가운데 줄 row 칸의 한가운데는 흰색이고, 다른 세 칸은 그보다 어둡다. */
+	private static void checkIndicatorCells(ClientGameTestContext context, BufferedImage image, int[] box, int row, String when) {
+		for (int cell = 0; cell < 4; cell++) {
+			int[] color = colorAt(context, image, box[0] + 1.5, box[1] + 4 * cell + 1.5);
+
+			if (cell == row) {
+				check(color[0] >= 250 && color[1] >= 250 && color[2] >= 250, when + " 줄 표시의 지금 줄(" + row + ") 칸이 흰색이 아닙니다: " + Arrays.toString(color));
+			} else {
+				check(0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2] < 200, when + " 줄 표시의 " + cell + "번 줄 칸이 지금 줄 칸만큼 밝습니다: " + Arrays.toString(color));
+			}
+		}
+	}
+
+	/**
+	 * 주 손이 arm 일 때 줄 표시의 자리. 같은 틱에 줄 표시가 보이는 순간(+500)과 사라진 순간(+1500)을 찍으면, 핫바 둘레에서 달라진 픽셀이 모두 계산한 자리 안에 있고
+	 * 그 자리는 바닐라의 보조손 칸·공격 표시기(핫바 방식) 자리와 겹치지 않으며, 지금 줄 칸이 흰색이다.
+	 * 공격 표시기는 공격 쿨다운 중에만 보이므로 찍기 직전에 쿨다운을 건다 (같은 틱이라 두 장 모두 같은 모습).
+	 */
+	private static void checkIndicatorPlacement(ClientGameTestContext context, int[] screen, long switched, HumanoidArm arm) {
+		String hand = arm == HumanoidArm.RIGHT ? "오른손잡이" : "왼손잡이";
+		context.runOnClient(minecraft -> minecraft.options.mainHand().set(arm));
+		context.waitFor(minecraft -> minecraft.player.getMainArm() == arm);
+		context.runOnClient(minecraft -> minecraft.player.resetAttackStrengthTicker());
+		String name = "hotbar-cycle-indicator-" + arm.name().toLowerCase(Locale.ROOT);
+		BufferedImage visible = readImage(screenshotAt(context, name, switched + 500));
+		BufferedImage gone = readImage(screenshotAt(context, name + "-gone", switched + 1500));
+		int center = screen[0] / 2;
+		int[] box = indicatorBox(screen, arm);
+		// 바닐라(Gui#renderItemHotbar)의 자리: 보조손 칸은 주 손의 반대쪽, 공격 표시기(핫바 방식)는 주 손 쪽이다.
+		int[] offhand = arm == HumanoidArm.RIGHT ? new int[] {center - 91 - 29, screen[1] - 23, 29, 24} : new int[] {center + 91, screen[1] - 23, 29, 24};
+		int[] attack = arm == HumanoidArm.RIGHT ? new int[] {center + 91 + 6, screen[1] - 20, 18, 18} : new int[] {center - 91 - 22, screen[1] - 20, 18, 18};
+		check(!overlaps(box, offhand) && !overlaps(box, attack),
+			hand + " 줄 표시 자리 " + Arrays.toString(box) + " 가 보조손 칸 " + Arrays.toString(offhand) + " 이나 공격 표시기 " + Arrays.toString(attack) + " 와 겹칩니다");
+		int outside = differentPixels(context, visible, gone, hotbarSurroundings(screen), box);
+		int inside = differentPixels(context, visible, gone, box);
+		check(outside == 0 && inside > 0, hand + " 줄 표시가 계산한 자리 밖에 그려졌거나 (" + outside + "픽셀) 그 자리에 없습니다 (" + inside + "픽셀)");
+		checkIndicatorCells(context, visible, box, cycleRows(context)[0], hand);
+	}
+
+	/**
+	 * Util.getMillis() 가 millis 를 돌려주게 시계를 멈추고 스크린샷을 찍는다. 시각으로 움직이는 그림(핫바 빠른 변경의 애니메이션과 줄 표시)의 정해진 순간을 찍을 때 쓴다.
+	 * 게임 테스트는 그 사이에 틱을 돌리지 않으므로 같은 틱에 찍은 스크린샷끼리는 시각만 다르다. 시계는 찍은 뒤 바로 되돌린다.
+	 */
+	private static Path screenshotAt(ClientGameTestContext context, String name, long millis) {
+		TimeSource.NanoTimeSource clock = context.computeOnClient(minecraft -> Util.timeSource);
+		context.runOnClient(minecraft -> Util.timeSource = () -> millis * 1_000_000L);
+
+		try {
+			return context.takeScreenshot(name);
+		} finally {
+			context.runOnClient(minecraft -> Util.timeSource = clock);
+		}
+	}
+
+	/** 두 스크린샷에서 GUI 좌표 상자 area 안의 픽셀 가운데 색이 다른 것의 수. skip 상자 안의 픽셀은 세지 않는다. 상자는 {x, y, 너비, 높이}. */
+	private static int differentPixels(ClientGameTestContext context, BufferedImage first, BufferedImage second, int[] area, int[]... skip) {
+		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
+		int count = 0;
+
+		for (int y = Math.max(0, area[1] * scale); y < Math.min(first.getHeight(), (area[1] + area[3]) * scale); y++) {
+			for (int x = Math.max(0, area[0] * scale); x < Math.min(first.getWidth(), (area[0] + area[2]) * scale); x++) {
+				if (((first.getRGB(x, y) ^ second.getRGB(x, y)) & 0xFFFFFF) != 0 && !insideAny(x / scale, y / scale, skip)) {
+					count++;
+				}
+			}
+		}
+
+		return count;
+	}
+
+	private static boolean insideAny(int x, int y, int[]... boxes) {
+		for (int[] box : boxes) {
+			if (x >= box[0] && x < box[0] + box[2] && y >= box[1] && y < box[1] + box[3]) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static boolean overlaps(int[] first, int[] second) {
+		return first[0] < second[0] + second[2] && second[0] < first[0] + first[2] && first[1] < second[1] + second[3] && second[1] < first[1] + first[3];
 	}
 
 	/**

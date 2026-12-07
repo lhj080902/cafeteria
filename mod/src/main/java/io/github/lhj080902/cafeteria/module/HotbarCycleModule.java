@@ -5,8 +5,11 @@ import io.github.lhj080902.cafeteria.KeyState;
 import net.minecraft.Util;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
@@ -24,6 +27,11 @@ public class HotbarCycleModule extends Module {
 	/** 핫바 자리의 줄 번호. */
 	public static final int HOTBAR_ROW = 3;
 	private static final int ROWS = 4;
+	/** 줄을 바꿀 때 핫바 칸의 물건이 미끄러지는 시간. */
+	public static final long SLIDE_MILLIS = 150;
+	/** 줄을 바꾼 뒤 줄 표시가 보이는 시간. 마지막 FADE_MILLIS 동안 흐려진다. */
+	public static final long INDICATOR_MILLIS = 1000;
+	private static final long FADE_MILLIS = 200;
 
 	private int row = HOTBAR_ROW;
 	private int targetRow = HOTBAR_ROW;
@@ -72,6 +80,45 @@ public class HotbarCycleModule extends Module {
 	/** 마지막으로 줄을 바꾼 방향: -1 위, +1 아래. 휠을 돌린 방향이라서 0 → 3 처럼 끝에서 넘어가도 위로 돌렸으면 -1 이다. 바꾼 적이 없으면 0. */
 	public int switchDirection() {
 		return switchDirection;
+	}
+
+	/** 미끄러지는 애니메이션이 어디까지 왔는지 (nowMillis 는 Util.getMillis): 0 은 방금 바뀜, 1 은 끝. 바꾼 적이 없으면 1. */
+	public float slideProgress(long nowMillis) {
+		if (switchedAtMillis == Long.MIN_VALUE) {
+			return 1.0F;
+		}
+
+		return Mth.clamp((nowMillis - switchedAtMillis) / (float) SLIDE_MILLIS, 0.0F, 1.0F);
+	}
+
+	/**
+	 * 줄 표시 (HUD 층 cafeteria:hotbar_cycle, 핫바 바로 다음 층). 줄을 바꾼 뒤 INDICATOR_MILLIS 동안 핫바 바깥 주 손 쪽(보조손 칸의 반대쪽)에
+	 * 3×3 칸 넷을 1px 간격으로 세로로 그린다. 위에서부터 줄 0~3 이고, 지금 줄 칸은 불투명 흰색, 나머지는 반투명 회색이다. 마지막 FADE_MILLIS 동안 흐려진다.
+	 * 오른쪽은 핫바 가장자리에서 2px 띄운다. 왼쪽은 공격 표시기(핫바 방식)가 핫바에서 4px 밖에 떨어져 있지 않아서, 겹치지 않게 1px 만 띄운다.
+	 * F1 이면 핫바 층의 조건을 물려받아 불리지 않는다.
+	 */
+	public void renderIndicator(GuiGraphics graphics) {
+		LocalPlayer player = Minecraft.getInstance().player;
+
+		if (!isEnabled() || switchedAtMillis == Long.MIN_VALUE || player == null || player.isSpectator()) {
+			return;
+		}
+
+		long remaining = INDICATOR_MILLIS - (Util.getMillis() - switchedAtMillis);
+
+		if (remaining <= 0) {
+			return;
+		}
+
+		float alpha = Math.min(1.0F, remaining / (float) FADE_MILLIS);
+		int center = graphics.guiWidth() / 2;
+		int x = player.getMainArm() == HumanoidArm.RIGHT ? center + 91 + 2 : center - 91 - 1 - 3;
+		int top = graphics.guiHeight() - 19;
+
+		for (int cell = 0; cell < ROWS; cell++) {
+			int color = cell == row ? Math.round(255 * alpha) << 24 | 0xFFFFFF : Math.round(128 * alpha) << 24 | 0x808080;
+			graphics.fill(x, top + 4 * cell, x + 3, top + 4 * cell + 3, color);
+		}
 	}
 
 	/**

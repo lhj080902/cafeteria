@@ -92,6 +92,8 @@ public class CafeteriaClient implements ClientModInitializer {
 			layers.attachLayerAfter(IdentifiedLayer.CHAT, ResourceLocation.fromNamespaceAndPath(MOD_ID, "hud"), (graphics, deltaTracker) -> HudRenderer.render(graphics));
 			// 체력바는 바닐라 HUD 의 맨 앞 단계보다 먼저 그린다. 월드보다는 앞이고 조준선·핫바·채팅보다는 뒤다. F1 로 HUD 를 숨기면 같이 숨는다.
 			layers.attachLayerBefore(IdentifiedLayer.MISC_OVERLAYS, ResourceLocation.fromNamespaceAndPath(MOD_ID, "health_bar"), HealthBarRenderer::render);
+			// 핫바 빠른 변경의 줄 표시는 핫바 바로 다음 층이다. 핫바 층의 조건을 물려받아 F1 이면 그리지 않는다.
+			layers.attachLayerAfter(IdentifiedLayer.HOTBAR_AND_BARS, ResourceLocation.fromNamespaceAndPath(MOD_ID, "hotbar_cycle"), (graphics, deltaTracker) -> Modules.HOTBAR_CYCLE.renderIndicator(graphics));
 		});
 		// 체력바가 머리 위 지점을 화면 좌표로 옮길 때 쓸, 그 프레임의 행렬과 카메라 위치를 받아 둔다.
 		WorldRenderEvents.END.register(HealthBarRenderer::captureFrame);
