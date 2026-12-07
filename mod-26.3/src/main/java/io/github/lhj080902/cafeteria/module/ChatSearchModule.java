@@ -10,7 +10,6 @@ import io.github.lhj080902.cafeteria.mixin.ScreenInvoker;
 import io.github.lhj080902.cafeteria.util.ChatSearchView;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
-import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -18,6 +17,7 @@ import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MessageSignature;
 import net.minecraft.network.chat.MutableComponent;
@@ -203,12 +203,15 @@ public class ChatSearchModule extends Module {
 			: Component.translatable("cafeteria.chat_search.count", matchCount);
 	}
 
-	/** 채팅 검색 키: 바닐라 채팅 키와 같은 방법으로 채팅을 열고(Gui.openChatAndAddText 가 채팅 키와 같은 openChatScreen 을 부른다), 붙는 검색칸에 바로 초점을 준다. */
+	/**
+	 * 채팅 검색 키: 바닐라 채팅 키와 같은 방법(Gui.openChatScreen)으로 채팅을 열고, 붙는 검색칸에 바로 초점을 준다.
+	 * 되살린 초안은 초안 그대로 남는다 (openChatAndAddText 는 빈 글을 더해도 입력칸이 바뀐 것으로 쳐서 초안을 보통 글로 바꾼다).
+	 */
 	public void openChat(Minecraft minecraft) {
 		focusOnOpen = true;
 
 		try {
-			minecraft.gui.openChatAndAddText(ChatComponent.ChatMethod.MESSAGE, "");
+			minecraft.gui.openChatScreen(ChatComponent.ChatMethod.MESSAGE);
 		} finally {
 			focusOnOpen = false;
 		}
@@ -242,31 +245,7 @@ public class ChatSearchModule extends Module {
 
 		// 검색칸에서는 Enter·↑·↓·Tab 을 막는다. 바닐라는 이 키를 초점과 상관없이 채팅 입력칸에 쓴다 (보내기, 보낸 기록 넘기기, 초점 옮기기).
 		ScreenKeyboardEvents.allowKeyPress(screen).register((current, event) -> current.getFocused() != bar || !blocked(event.key()));
-		// 검색칸 위의 클릭은 그 아래의 채팅 줄(링크 등)과 입력칸보다 검색칸이 먼저 받는다.
-		// 명령어 자동 완성 목록이 떠 있으면 바닐라에 맡긴다. 바닐라는 클릭을 자동 완성 목록(검색칸보다 위에 그려진다)에 가장 먼저 주고,
-		// 목록 밖의 클릭은 위젯 목록을 거쳐 검색칸에 준다 (검색칸이 가린 채팅 줄은 ChatScreenMixin 이 클릭을 받지 않게 한다).
-		// (이 이벤트에는 두 번 누르기 여부가 없어서 검색칸에는 한 번 누르기로 넘긴다.)
-		ScreenMouseEvents.allowMouseClick(screen).register((current, event) -> {
-			if (!bar.isMouseOver(event.x(), event.y()) || ((ChatScreenAccessor) screen).cafeteria$commandSuggestions().isVisible()) {
-				return true;
-			}
-
-			if (bar.mouseClicked(event, false)) {
-				current.setFocused(bar);
-
-				if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-					current.setDragging(true);
-				}
-			}
-
-			return false;
-		});
-		// 바닐라는 입력칸을 눌러도 초점을 옮기지 않는다 (원래 다른 칸이 없으므로). 검색칸에 초점이 있으면 입력칸으로 옮긴다.
-		ScreenMouseEvents.beforeMouseClick(screen).register((current, event) -> {
-			if (current.getFocused() == bar && input.isMouseOver(event.x(), event.y())) {
-				current.setFocused(input);
-			}
-		});
+		// 클릭은 ChatScreenMixin 이 바닐라보다 먼저 click 에 묻는다 (Fabric 의 화면 클릭 이벤트에는 두 번 누르기 여부가 없다).
 		// 채팅을 닫으면 검색을 지우고 채팅창을 원래대로.
 		ScreenEvents.remove(screen).register(current -> {
 			attachedBar = null;
@@ -283,6 +262,43 @@ public class ChatSearchModule extends Module {
 	public void beforeInit(Screen screen) {
 		keepFocus = attachedBar != null && screen.getFocused() == attachedBar;
 		attachedBar = null;
+	}
+
+	/**
+	 * 채팅 화면의 클릭. ChatScreenMixin 이 바닐라보다 먼저 묻고, 참을 돌려주면 바닐라는 이 클릭을 처리하지 않는다.
+	 * 검색칸 위의 클릭은 그 아래의 채팅 줄(링크 등)과 입력칸보다 검색칸이 먼저 받는다. 두 번 누르기(낱말 고르기)도 그대로 넘긴다.
+	 * 명령어 자동 완성 목록이 떠 있으면 바닐라에 맡긴다. 바닐라는 클릭을 자동 완성 목록(검색칸보다 위에 그려진다)에 가장 먼저 주고,
+	 * 목록 밖의 클릭은 위젯 목록을 거쳐 검색칸에 준다 (검색칸이 가린 채팅 줄은 ChatScreenMixin 이 클릭을 받지 않게 한다).
+	 */
+	public boolean click(ChatScreen screen, MouseButtonEvent event, boolean doubleClick) {
+		ChatSearchBar bar = attachedBar;
+
+		if (bar == null) {
+			return false;
+		}
+
+		ChatScreenAccessor chatScreen = (ChatScreenAccessor) screen;
+
+		if (bar.isMouseOver(event.x(), event.y()) && !chatScreen.cafeteria$commandSuggestions().isVisible()) {
+			if (bar.mouseClicked(event, doubleClick)) {
+				screen.setFocused(bar);
+
+				if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+					screen.setDragging(true);
+				}
+			}
+
+			return true;
+		}
+
+		// 바닐라는 입력칸을 눌러도 초점을 옮기지 않는다 (원래 다른 칸이 없으므로). 검색칸에 초점이 있으면 입력칸으로 옮긴다.
+		EditBox input = chatScreen.cafeteria$input();
+
+		if (screen.getFocused() == bar && input.isMouseOver(event.x(), event.y())) {
+			screen.setFocused(input);
+		}
+
+		return false;
 	}
 
 	/** 화면 좌표 (mouseX, mouseY) 가 열린 채팅의 검색칸 위인지. 검색칸이 가린 채팅 줄은 클릭과 마우스 올림 툴팁을 받지 않는다 (ChatScreenMixin). */

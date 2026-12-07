@@ -1,10 +1,12 @@
 package io.github.lhj080902.cafeteria.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.gui.ChatSearchBar;
 import net.minecraft.client.gui.ActiveTextCollector;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -12,6 +14,7 @@ import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Style;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -22,11 +25,31 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class ChatScreenMixin {
 	@Inject(method = "mouseClicked(Lnet/minecraft/client/input/MouseButtonEvent;Z)Z", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$copyMessage(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
-		// 채팅 검색칸이 가린 줄은 복사하지 않는다 (그 클릭은 검색칸 몫이다).
-		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && event.hasControlDown() && !Modules.CHAT_SEARCH.covers(event.x(), event.y())
+		// macOS 에서는 Cmd (1.21.4 의 Screen.hasControlDown 과 같다). 채팅 검색칸이 가린 줄은 복사하지 않는다 (그 클릭은 검색칸 몫이다).
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && event.hasControlDownWithQuirk() && !Modules.CHAT_SEARCH.covers(event.x(), event.y())
 			&& Modules.CHAT_COPY.copyAt(event.x(), event.y())) {
 			cir.setReturnValue(true);
 		}
+	}
+
+	/** 채팅 검색: 검색칸 위의 클릭은 검색칸이 먼저 받는다 (ChatSearchModule.click). 두 번 누르기 여부를 넘기려고 Fabric 의 화면 클릭 이벤트 대신 여기서 받는다. */
+	@Inject(method = "mouseClicked(Lnet/minecraft/client/input/MouseButtonEvent;Z)Z", at = @At("HEAD"), cancellable = true, require = 0)
+	private void cafeteria$clickSearchBar(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
+		if (Modules.CHAT_SEARCH.click((ChatScreen) (Object) this, event, doubleClick)) {
+			cir.setReturnValue(true);
+		}
+	}
+
+	/**
+	 * 채팅 검색: 검색칸에 초점이 있으면 키는 모두 검색칸이 받는다. 바닐라는 되살린 초안이 있으면 초점과 상관없이 첫 Backspace 로 입력칸을 비우는데,
+	 * 이 검사를 위젯에 키를 주기 전에 하므로 검색칸에 초점이 있는 동안은 초안이 없는 것으로 읽게 한다 (초안은 그대로 남는다).
+	 */
+	@ModifyExpressionValue(
+		method = "keyPressed(Lnet/minecraft/client/input/KeyEvent;)Z",
+		at = @At(value = "FIELD", target = "Lnet/minecraft/client/gui/screens/ChatScreen;isDraft:Z", opcode = Opcodes.GETFIELD),
+		require = 0)
+	private boolean cafeteria$keepDraftForSearchBar(boolean isDraft) {
+		return isDraft && !(((ChatScreen) (Object) this).getFocused() instanceof ChatSearchBar);
 	}
 
 	/**
