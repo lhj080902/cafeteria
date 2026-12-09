@@ -282,6 +282,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testElytraSwapBinding(context, input, server);
 			testElytraSwapBlocked(context, input, server);
 			testElytraSwapOversizedStack(context, input, server);
+			testElytraSwapStackedChestplate(context, input, server);
 			testElytraSwapSharedKey(context, input, server);
 			testRain(context);
 			testClock(context);
@@ -3441,6 +3442,38 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			var player = minecraftServer.getPlayerList().getPlayers().get(0);
 			return player.level().getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(8.0)).size();
 		});
+	}
+
+	/**
+	 * 개수가 2 이상인 후보 (최대 묶음 수를 바꿔 겹쳐 든 흉갑·겉날개, 서버·데이터팩이 만들 수 있다): 가슴 칸에는 하나만 들어가므로 그런 묶음을 SWAP 하면
+	 * 바닐라가 하나만 입히고, 입고 있던 물건을 인벤토리에 넣거나 인벤토리가 차 있으면 땅에 떨어뜨린다. 그래서 최대보다 많지 않아도 후보가 아니다.
+	 * 겉날개를 입고, 하나뿐인 흉갑이 최대 2개까지 겹치는 다이아 흉갑 2개 묶음으로 핫바 0 에 있고 인벤토리의 나머지 칸이 다 찼으면
+	 * 누름에 클릭 없이 "흉갑이 없습니다": 인벤토리·가슴 칸 그대로, 플레이어 둘레에 떨어진 물건 없음.
+	 */
+	private static void testElytraSwapStackedChestplate(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		// 바닐라는 내구도가 있는 물건을 겹치지 못하게 한다 (/give 도 거절한다). 서버가 만들 수 있는 모양대로 내구도를 빼고 최대 묶음 수를 2 로 한다.
+		ItemStack stacked = new ItemStack(Items.DIAMOND_CHESTPLATE, 2);
+		stacked.remove(DataComponents.MAX_DAMAGE);
+		stacked.set(DataComponents.MAX_STACK_SIZE, 2);
+		Map<Integer, ItemStack> full = new java.util.HashMap<>();
+
+		for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+			full.put(slot, new ItemStack(Items.STONE, slot + 1));
+		}
+
+		full.put(0, stacked);
+		elytraSwapItems(context, server, new ItemStack(Items.ELYTRA), full);
+		int droppedBefore = itemEntitiesNearPlayer(server);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "하나뿐인 흉갑이 최대 2개까지 겹치는 2개 묶음일 때", -1, ElytraSwapModule.Result.NO_CHESTPLATE);
+		}
+
+		int dropped = itemEntitiesNearPlayer(server);
+		check(dropped == droppedBefore, "하나뿐인 흉갑이 2개 묶음일 때 물건이 땅에 떨어졌습니다: 둘레의 물건 " + droppedBefore + " → " + dropped);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapStackedChestplate — 2개 이상 겹친 흉갑은 입지 않음 (클릭 없음, 떨어진 물건 없음)");
+		finishElytraSwap(context, server, start);
 	}
 
 	/**
