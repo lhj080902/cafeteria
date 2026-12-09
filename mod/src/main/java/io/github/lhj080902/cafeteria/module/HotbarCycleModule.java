@@ -210,13 +210,29 @@ public class HotbarCycleModule extends Module {
 	}
 
 	/**
-	 * 지금 줄을 바꿀 수 있는지: 켜짐, 화면 없음, 살아 있고 관전 모드가 아닌 플레이어, 열린 메뉴가 플레이어 인벤토리이고 커서에 든 물건 없음.
+	 * 지금 줄을 바꿀 수 있는지: 켜짐, 화면 없음, 살아 있고 관전 모드가 아닌 플레이어, 열린 메뉴가 플레이어 인벤토리이고 커서에 든 물건 없음,
+	 * 인벤토리 36칸에 최대 개수보다 많이 쌓인 물건 없음 (hasOversizedStack).
 	 * 아니면 휠은 바닐라대로 가고, 이미 고른 줄로도 바꾸지 않는다. 키는 보지 않는다 (휠을 가져갈 때 onScroll 이 본다).
 	 */
 	private boolean canSwitch(Minecraft minecraft) {
 		LocalPlayer player = minecraft.player;
 		return isEnabled() && minecraft.screen == null && minecraft.gameMode != null && player != null && player.isAlive() && !player.isSpectator()
-			&& player.containerMenu == player.inventoryMenu && player.containerMenu.getCarried().isEmpty();
+			&& player.containerMenu == player.inventoryMenu && player.containerMenu.getCarried().isEmpty() && !hasOversizedStack(player.getInventory());
+	}
+
+	/**
+	 * 인벤토리 36칸(핫바 0~8, 인벤토리 9~35) 가운데 최대 개수보다 많이 쌓인 물건(서버는 칼 5개처럼 보낼 수 있다)이 있는지.
+	 * 바닐라 SWAP 은 그런 물건을 최대 개수만큼만 옮기고 나머지를 남기며, 밀려난 물건이 들어갈 칸이 없으면 바닥에 떨어뜨린다.
+	 * 그러면 줄 바꾸기가 물건을 서로 바꾸기만 하지 않게 되므로, 그런 물건이 어디에든 있으면 줄을 바꾸지 않는다.
+	 */
+	private static boolean hasOversizedStack(Inventory inventory) {
+		for (ItemStack stack : inventory.items) {
+			if (!stack.isEmpty() && stack.getCount() > stack.getMaxStackSize()) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/** 줄 row 의 아홉 칸을 같은 열의 핫바 칸과 바꾼다. */
