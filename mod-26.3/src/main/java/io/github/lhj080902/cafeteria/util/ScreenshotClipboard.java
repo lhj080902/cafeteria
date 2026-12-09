@@ -1,7 +1,6 @@
 package io.github.lhj080902.cafeteria.util;
 
 import net.minecraft.util.Util;
-import net.minecraft.client.Minecraft;
 
 import javax.imageio.ImageIO;
 import java.awt.Graphics2D;
@@ -30,7 +29,7 @@ public final class ScreenshotClipboard {
 	 * AWT 가 처음 쓰이기 전에(모드를 불러올 때) 이 설정을 풀어 둔다. macOS 는 AWT 와 게임 창이 충돌하므로 건드리지 않는다.
 	 */
 	public static void prepare() {
-		if (!Minecraft.ON_OSX) {
+		if (Util.getPlatform() != Util.OS.OSX) {
 			System.setProperty("java.awt.headless", "false");
 		}
 	}
@@ -53,7 +52,7 @@ public final class ScreenshotClipboard {
 	}
 
 	private static void copyNow(Path file) throws IOException {
-		if (Minecraft.ON_OSX) {
+		if (Util.getPlatform() == Util.OS.OSX) {
 			throw new IOException("macOS 에서는 아직 지원하지 않습니다");
 		}
 

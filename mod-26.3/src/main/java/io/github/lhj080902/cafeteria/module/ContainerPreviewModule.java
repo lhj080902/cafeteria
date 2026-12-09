@@ -7,6 +7,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.item.component.TooltipDisplay;
 
 import java.util.Optional;
 
@@ -36,7 +37,9 @@ public class ContainerPreviewModule extends Module {
 		}
 
 		// 바닐라 꾸러미도 숨김 표시가 있으면 그림을 주지 않는다. 서버가 내용을 숨기려고 붙인 아이템을 드러내지 않는다.
-		if (stack.has(DataComponents.HIDE_TOOLTIP) || stack.has(DataComponents.HIDE_ADDITIONAL_TOOLTIP)) {
+		TooltipDisplay display = stack.getOrDefault(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay.DEFAULT);
+
+		if (display.hideTooltip() || !display.shows(DataComponents.CONTAINER)) {
 			return Optional.empty();
 		}
 

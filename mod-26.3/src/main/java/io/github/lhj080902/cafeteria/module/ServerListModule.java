@@ -4,10 +4,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConnectScreen;
-import net.minecraft.client.gui.screens.GenericMessageScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.network.chat.Component;
@@ -21,8 +21,6 @@ import java.util.List;
  * 버튼은 CafeteriaClient 가 화면이 열린 뒤(ScreenEvents.AFTER_INIT) 붙이고, 바꿔 접속하기는 JoinMultiplayerScreenMixin 이 부른다.
  */
 public class ServerListModule extends Module {
-	private static final Component SAVING_LEVEL = Component.translatable("menu.savingLevel");
-
 	public ServerListModule() {
 		super("server_list", true);
 	}
@@ -64,12 +62,12 @@ public class ServerListModule extends Module {
 		}
 
 		boolean local = minecraft.isLocalServer();
-		minecraft.level.disconnect();
+		minecraft.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
 
 		if (local) {
-			minecraft.disconnect(new GenericMessageScreen(SAVING_LEVEL));
+			minecraft.disconnectWithSavingScreen();
 		} else {
-			minecraft.disconnect();
+			minecraft.disconnectWithProgressScreen();
 		}
 
 		ConnectScreen.startConnecting(new JoinMultiplayerScreen(new TitleScreen()), minecraft, ServerAddress.parseString(server.ip), server, false, null);

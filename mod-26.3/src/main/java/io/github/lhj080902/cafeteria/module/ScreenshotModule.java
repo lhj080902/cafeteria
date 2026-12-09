@@ -60,11 +60,9 @@ public class ScreenshotModule extends Module {
 
 		for (Object argument : contents.getArgs()) {
 			if (argument instanceof Component name) {
-				ClickEvent click = name.getStyle().getClickEvent();
-
-				if (click != null && click.getAction() == ClickEvent.Action.OPEN_FILE) {
+				if (name.getStyle().getClickEvent() instanceof ClickEvent.OpenFile(String path)) {
 					try {
-						return Path.of(click.getValue());
+						return Path.of(path);
 					} catch (InvalidPathException e) {
 						return null;
 					}
@@ -77,11 +75,11 @@ public class ScreenshotModule extends Module {
 
 	private static Component withButtons(Component message, Path file) {
 		MutableComponent result = Component.empty().append(message).append(" ")
-			.append(button("cafeteria.screenshot.copy", new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/" + COPY_COMMAND + file.getFileName())));
+			.append(button("cafeteria.screenshot.copy", new ClickEvent.RunCommand("/" + COPY_COMMAND + file.getFileName())));
 		Path folder = file.toAbsolutePath().getParent();
 
 		if (folder != null) {
-			result.append(" ").append(button("cafeteria.screenshot.folder", new ClickEvent(ClickEvent.Action.OPEN_FILE, folder.toString())));
+			result.append(" ").append(button("cafeteria.screenshot.folder", new ClickEvent.OpenFile(folder.toString())));
 		}
 
 		return result;
@@ -91,7 +89,7 @@ public class ScreenshotModule extends Module {
 		return Component.translatable(key).withStyle(style -> style
 			.withColor(TextColor.fromRgb(CafeteriaScreen.ACCENT & 0xFFFFFF))
 			.withClickEvent(click)
-			.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.translatable(key + ".hint"))));
+			.withHoverEvent(new HoverEvent.ShowText(Component.translatable(key + ".hint"))));
 	}
 
 	/** 스크린샷 폴더에 있는 파일을 이름으로 찾아 클립보드에 복사한다 ([복사] 버튼이 부르는 명령어). */
@@ -100,7 +98,7 @@ public class ScreenshotModule extends Module {
 		Path file = minecraft.gameDirectory.toPath().resolve("screenshots").resolve(fileName == null ? "" : fileName.trim());
 
 		if (fileName == null || !FILE_NAME.matcher(fileName.trim()).matches() || !Files.isRegularFile(file)) {
-			minecraft.gui.hud.getChat().addMessage(Component.translatable("cafeteria.screenshot.not_found").withStyle(ChatFormatting.RED));
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.translatable("cafeteria.screenshot.not_found").withStyle(ChatFormatting.RED));
 			return;
 		}
 
@@ -115,7 +113,7 @@ public class ScreenshotModule extends Module {
 				minecraft.gui.hud.setOverlayMessage(Component.translatable("cafeteria.screenshot.copied"), false);
 			} else {
 				Throwable cause = error.getCause() != null ? error.getCause() : error;
-				minecraft.gui.hud.getChat().addMessage(Component.translatable("cafeteria.screenshot.copy_failed", String.valueOf(cause.getMessage())).withStyle(ChatFormatting.RED));
+				minecraft.gui.hud.getChat().addClientSystemMessage(Component.translatable("cafeteria.screenshot.copy_failed", String.valueOf(cause.getMessage())).withStyle(ChatFormatting.RED));
 			}
 		}));
 	}

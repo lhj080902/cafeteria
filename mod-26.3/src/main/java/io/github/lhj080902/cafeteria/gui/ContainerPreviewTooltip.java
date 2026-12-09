@@ -33,7 +33,7 @@ public record ContainerPreviewTooltip(List<ItemStack> slots, int rows) implement
 	 * 칸 번호는 내용물을 모두 복사해야만 알 수 있으므로, 여기서 한 번 복사한 것으로 칸도 세고 자료도 만든다.
 	 */
 	public static Optional<ContainerPreviewTooltip> of(ItemContainerContents contents) {
-		List<ItemStack> items = contents.stream().toList();
+		List<ItemStack> items = contents.itemCopies().toList();
 		int lastFilled = items.size() - 1;
 
 		while (lastFilled >= 0 && items.get(lastFilled).isEmpty()) {
@@ -73,7 +73,7 @@ public record ContainerPreviewTooltip(List<ItemStack> slots, int rows) implement
 		}
 
 		@Override
-		public void renderImage(Font font, int x, int y, int width, int height, GuiGraphicsExtractor graphics) {
+		public void extractImage(Font font, int x, int y, int width, int height, GuiGraphicsExtractor graphics) {
 			lastX = x;
 			lastY = y;
 
@@ -82,8 +82,8 @@ public record ContainerPreviewTooltip(List<ItemStack> slots, int rows) implement
 				int cellY = y + slot / COLUMNS * CELL;
 				ItemStack stack = preview.slots().get(slot);
 				graphics.fill(cellX + 1, cellY + 1, cellX + 17, cellY + 17, 0x30FFFFFF);
-				graphics.renderItem(stack, cellX + 1, cellY + 1);
-				graphics.renderItemDecorations(font, stack, cellX + 1, cellY + 1);
+				graphics.item(stack, cellX + 1, cellY + 1);
+				graphics.itemDecorations(font, stack, cellX + 1, cellY + 1);
 			}
 		}
 	}

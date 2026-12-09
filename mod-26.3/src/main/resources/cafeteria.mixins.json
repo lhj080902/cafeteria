@@ -24,6 +24,7 @@
 		"GuiMessageMixin",
 		"GuiMixin",
 		"HttpUtilMixin",
+		"ItemContainerContentsMixin",
 		"ItemStackMixin",
 		"JoinMultiplayerScreenMixin",
 		"KeyboardHandlerFirstMixin",
@@ -45,7 +46,6 @@
 		"ScreenMixin",
 		"ScreenshotMixin",
 		"SDLEventHandlerMixin",
-		"ShulkerBoxBlockMixin",
 		"TextFieldHelperMixin",
 		"TextInputManagerMixin",
 		"WeatherEffectRendererMixin"
