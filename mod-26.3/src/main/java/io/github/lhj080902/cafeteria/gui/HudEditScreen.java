@@ -1,6 +1,5 @@
 package io.github.lhj080902.cafeteria.gui;
 
-import net.minecraft.client.Minecraft;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
@@ -180,7 +179,7 @@ public class HudEditScreen extends Screen {
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		// 끌거나 크기를 바꾸거나 박스로 고르는 동안에는 버튼을 숨겨서 아래 요소가 보이게 한다.
 		boolean busy = dragging != null || resizing != null || boxSelecting;
-		// 버튼은 아래에서 요소 사이에 직접 그린다. Screen.extractRenderState 가 배경과 함께 먼저 그리지 않도록 그동안만 숨긴다.
+		// 버튼은 아래에서 요소 사이에 직접 그린다. 위젯을 그리는 Screen.extractRenderState 가 요소보다 먼저 그리지 않도록 그동안만 숨긴다.
 		settingsButton.visible = false;
 		doneButton.visible = false;
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
@@ -471,7 +470,8 @@ public class HudEditScreen extends Screen {
 		double mouseX = event.x();
 		double mouseY = event.y();
 		int button = event.button();
-		boolean ctrl = event.hasControlDown();
+		// macOS 에서는 Cmd (1.21.4 의 Screen.hasControlDown 과 같다).
+		boolean ctrl = event.hasControlDownWithQuirk();
 		// 손잡이와 요소를 버튼보다 먼저 잡는다. 다만 버튼 밖에 잡을 곳이 남는 요소는 버튼 아래에 깔려서 겹친 자리는 버튼이 먼저다 (elementAt).
 		boolean onHud = (button == InputConstants.MOUSE_BUTTON_LEFT && handleAt(mouseX, mouseY) != null) || elementAt(mouseX, mouseY) != null;
 

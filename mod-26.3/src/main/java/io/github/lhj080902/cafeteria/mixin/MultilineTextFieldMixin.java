@@ -1,10 +1,10 @@
 package io.github.lhj080902.cafeteria.mixin;
 
-import net.minecraft.client.Minecraft;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.util.HangulComposer;
 import io.github.lhj080902.cafeteria.util.HangulTextField;
 import net.minecraft.client.gui.components.MultilineTextField;
+import net.minecraft.client.input.InputQuirks;
 import org.lwjgl.sdl.SDLKeyboard;
 import org.lwjgl.sdl.SDLKeycode;
 import org.spongepowered.asm.mixin.Mixin;
@@ -77,10 +77,13 @@ public abstract class MultilineTextFieldMixin implements HangulTextField {
 		return true;
 	}
 
-	/** 지우기(Backspace)는 커서 앞 한 글자 지우기(deleteText(-1))로 온다. 조합 중이면 한 단계만 되돌린다. Ctrl+지우기(단어 지우기)는 그대로 둔다. */
+	/**
+	 * 지우기(Backspace)는 커서 앞 한 글자 지우기(deleteText(-1))로 온다. 조합 중이면 한 단계만 되돌린다. Ctrl+지우기(단어 지우기)는 그대로 둔다.
+	 * Ctrl 은 바닐라가 단어 지우기를 고를 때(hasControlDownWithQuirk)와 같은 키로 본다 (macOS 는 Cmd). 여기에는 키 이벤트가 없어서 SDL 의 조합 키 상태로 본다.
+	 */
 	@Inject(method = "deleteText(I)V", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$hangulBackspace(int dir, CallbackInfo ci) {
-		if (cafeteria$applying || dir != -1 || Minecraft.getInstance().hasControlDown() || !Modules.KOREAN_CHAT.isEnabled() || !cafeteria$inSync()) {
+		if (cafeteria$applying || dir != -1 || (SDLKeyboard.SDL_GetModState() & InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER) != 0 || !Modules.KOREAN_CHAT.isEnabled() || !cafeteria$inSync()) {
 			return;
 		}
 

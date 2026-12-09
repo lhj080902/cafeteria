@@ -3,7 +3,6 @@ package io.github.lhj080902.cafeteria.module;
 import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;

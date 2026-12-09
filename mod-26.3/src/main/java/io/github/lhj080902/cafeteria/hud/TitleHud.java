@@ -10,7 +10,7 @@ public class TitleHud extends VanillaHudElement {
 	/** 바닐라가 타이틀과 부제목에 거는 배율. */
 	private static final int TITLE_SCALE = 4;
 	private static final int SUBTITLE_SCALE = 2;
-	/** 바닐라(GuiGraphicsExtractor.drawStringWithBackdrop)가 글자 둘레로 넓혀 까는 배경의 폭 (배율을 걸기 전 기준). */
+	/** 바닐라(GuiGraphicsExtractor.textWithBackdrop)가 글자 둘레로 넓혀 까는 배경의 폭 (배율을 걸기 전 기준). */
 	private static final int BACKDROP_MARGIN = 2;
 
 	public TitleHud() {
