@@ -91,16 +91,18 @@ public class HitboxModule extends Module {
 		AABB box = entity.getBoundingBox().move(position.subtract(entity.position()));
 		boolean hurt = hurtHighlight.get() && entity instanceof LivingEntity living && living.hurtTime > 0;
 		// 1.21.4 처럼 설정 색의 알파는 쓰지 않고 불투명하게 그린다 (알파가 0 인 색은 26.3 에서 보이지 않는다).
-		Gizmos.cuboid(box, GizmoStyle.stroke(ARGB.opaque((hurt ? hurtColor : color).get())));
+		// 선 두께는 1.21.4 와 같게 창 너비를 따른다 (최소 2.5).
+		float width = Minecraft.getInstance().getWindow().getAppropriateLineWidth();
+		Gizmos.cuboid(box, GizmoStyle.stroke(ARGB.opaque((hurt ? hurtColor : color).get()), width));
 		Vec3 eye = position.add(0.0, entity.getEyeHeight(), 0.0);
 
 		// 눈높이(빨강)와 시선(파랑)은 1.21.4 와 같은 색이다.
 		if (eyeLine.get() && entity instanceof LivingEntity) {
-			Gizmos.cuboid(new AABB(box.minX, eye.y - 0.01, box.minZ, box.maxX, eye.y + 0.01, box.maxZ), GizmoStyle.stroke(0xFFFF0000));
+			Gizmos.cuboid(new AABB(box.minX, eye.y - 0.01, box.minZ, box.maxX, eye.y + 0.01, box.maxZ), GizmoStyle.stroke(0xFFFF0000, width));
 		}
 
 		if (lookVector.get()) {
-			Gizmos.line(eye, eye.add(entity.getViewVector(partialTick).scale(2.0)), 0xFF0000FF);
+			Gizmos.line(eye, eye.add(entity.getViewVector(partialTick).scale(2.0)), 0xFF0000FF, width);
 		}
 	}
 }

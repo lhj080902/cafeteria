@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class FogRendererMixin {
 	/**
 	 * 안개 제거: 지형·엔티티·입자에 쓰는 안개(환경 안개와 렌더 거리 안개)의 시작·끝 거리를 아주 멀리 보낸다. 색은 그대로 둔다.
-	 * 하늘과 구름에 쓰는 안개(skyEnd, cloudEnd)와 실명·어둠 효과의 안개는 건드리지 않는다.
+	 * 구름 흐림도(cloudEnd)도 1.21.4 처럼 멀리 보낸다. 하늘 안개(skyEnd)와 실명·어둠 효과의 안개는 건드리지 않는다.
 	 */
 	@ModifyReturnValue(method = "setupFog", at = @At("RETURN"), require = 0)
 	private FogData cafeteria$clearFog(FogData fog, Camera camera, int renderDistanceInChunks, DeltaTracker deltaTracker, float darkenWorldAmount, ClientLevel level) {
@@ -33,6 +33,7 @@ public abstract class FogRendererMixin {
 		fog.environmentalEnd = NoFogModule.FAR_END;
 		fog.renderDistanceStart = NoFogModule.FAR_START;
 		fog.renderDistanceEnd = NoFogModule.FAR_END;
+		fog.cloudEnd = NoFogModule.FAR_END;
 		return fog;
 	}
 }
