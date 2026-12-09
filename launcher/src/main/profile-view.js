@@ -1,5 +1,7 @@
 'use strict';
 
+const fsp = require('node:fs/promises');
+const path = require('node:path');
 const { LauncherError } = require('./errors');
 const { profileRunning } = require('./game-running');
 const { isFresh } = require('./profile-settings-import');
@@ -15,14 +17,21 @@ function profileHasCafeteria(profile) {
   return profile.unavailable !== true && profile.loader === 'fabric' && hasCafeteria(profile.minecraft);
 }
 
+/** 그 프로필의 mods 폴더에서 켜 둔 모드(.jar 파일) 수. 폴더가 없거나 읽지 못하면 0. 꺼 둔 모드(.jar.disabled)는 세지 않는다 (mods.js 와 같은 규칙). */
+async function enabledModCount(dir) {
+  const entries = await fsp.readdir(path.join(dir, 'mods'), { withFileTypes: true }).catch(() => []);
+  return entries.filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.jar')).length;
+}
+
 /**
  * 화면에 넘기는 프로필 하나. 폴더를 읽을 수 없는 프로필(unavailable)은 폴더를 보지 않는다 (버전·로더가 빈 값이라 던지지도 않는다).
  *
  * @param {object} profile 프로필 저장소의 기록
  * @param {{childDir?: string | null}} [options] childDir: 런처가 직접 띄운 게임의 프로필 폴더 (없으면 null)
  * @returns {Promise<{id: string, name: string, minecraft: string, loader: string, javaPath: string, createdAt: number,
- *   lastPlayedAt: number | null, external: boolean, cafeteria: boolean, unavailable: boolean, fresh: boolean, running: boolean}>}
- *   fresh: 만들고 한 번도 켜지 않은 프로필(options.txt 도 Cafeteria 설정도 없음), running: 그 프로필의 게임이 켜져 있음
+ *   lastPlayedAt: number | null, external: boolean, cafeteria: boolean, unavailable: boolean, fresh: boolean, running: boolean, mods: number}>}
+ *   fresh: 만들고 한 번도 켜지 않은 프로필(options.txt 도 Cafeteria 설정도 없음), running: 그 프로필의 게임이 켜져 있음,
+ *   mods: 켜 둔 모드 수 (프로필 탭의 카드에 보인다)
  */
 async function profileView(profile, { childDir = null } = {}) {
   const unavailable = profile.unavailable === true;
@@ -40,10 +49,15 @@ async function profileView(profile, { childDir = null } = {}) {
   };
 
   if (unavailable) {
-    return { ...view, fresh: false, running: false };
+    return { ...view, fresh: false, running: false, mods: 0 };
   }
 
-  return { ...view, fresh: await isFresh(profile.dir), running: await profileRunning({ dir: profile.dir, childDir }) };
+  return {
+    ...view,
+    fresh: await isFresh(profile.dir),
+    running: await profileRunning({ dir: profile.dir, childDir }),
+    mods: await enabledModCount(profile.dir),
+  };
 }
 
 /**

@@ -150,8 +150,10 @@ test('알림은 그 알림을 쓰는 페이지 창에만 간다', () => {
 
   assert.deepEqual(pages.recipients('update'), [settings]);
   assert.deepEqual(pages.recipients('progress'), [settings]);
-  assert.deepEqual(pages.recipients('settings-saved'), [screenshots]);
-  assert.deepEqual(pages.recipients('profiles-changed'), [screenshots], '프로필이 바뀌면 스크린샷 창이 홈 목록을 다시 읽는다');
+  // 스크린샷 폴더는 프로필마다 정해져서 설정을 저장해도 스크린샷 창은 할 일이 없다.
+  assert.deepEqual(pages.recipients('settings-saved'), []);
+  // 프로필이 바뀌면 스크린샷 창은 홈 목록을, 설정 창은 Cafeteria 설정 공유 버튼(고른 프로필에 Cafeteria 가 있는지)을 다시 그린다.
+  assert.deepEqual(pages.recipients('profiles-changed'), [screenshots, settings]);
   assert.deepEqual(pages.recipients('game'), []);
   assert.deepEqual(pages.recipients('mod-updates'), []);
 });
@@ -174,8 +176,8 @@ test('목록의 요청은 모두 main.js 에 처리기가 있다', () => {
     assert.ok(registered.has(channel), `${channel} 처리기가 main.js 에 없다`);
   }
 
-  // 게임 폴더와 Java 경로는 프로필마다 정한다. 설정 창에서 고르던 요청은 처리기와 함께 없앴다.
-  for (const channel of ['settings:chooseGameDir', 'settings:chooseJava']) {
+  // 게임 폴더와 Java 경로는 프로필마다 정한다. 설정 창에서 고르던 요청과 게임 폴더 열기(프로필 탭의 폴더 열기가 맡는다)는 처리기와 함께 없앴다.
+  for (const channel of ['settings:chooseGameDir', 'settings:chooseJava', 'game:openFolder']) {
     assert.equal(listed.includes(channel), false, `${channel} 은 목록에 없어야 한다`);
     assert.equal(registered.has(channel), false, `${channel} 처리기는 없어야 한다`);
   }

@@ -17,7 +17,6 @@ contextBridge.exposeInMainWorld('cafeteria', {
   repair: () => invoke('game:repair'),
   /** 공식 런처에 등록한 "Cafeteria" 항목을 지운다 (프로필 폴더는 그대로). 지웠으면 true. */
   removeLauncherProfile: () => invoke('game:removeProfile'),
-  openGameFolder: () => invoke('game:openFolder'),
   openLogsFolder: () => invoke('game:openLogs'),
 
   /** Microsoft 로그인 창을 띄우고, 끝나면 계정 정보({ loggedIn, name })를 돌려준다. */
@@ -79,7 +78,7 @@ contextBridge.exposeInMainWorld('cafeteria', {
 
   /**
    * 프로필. 프로필은 id 로만 가리킨다 (폴더 경로는 보내지도 받지도 않는다). 프로필 하나는
-   * { id, name, minecraft, loader, javaPath, createdAt, lastPlayedAt, external, cafeteria, unavailable, fresh, running }.
+   * { id, name, minecraft, loader, javaPath, createdAt, lastPlayedAt, external, cafeteria, unavailable, fresh, running, mods }.
    * 목록: { profiles, selected(고른 프로필 id), versions: [{ minecraft, cafeteria, optifine }] }.
    * optifine 은 그 버전의 옵티파인 정식판 { fileName(사용자가 받을 파일 이름), label(판 이름, 예: 'HD U J3') } 이고 없으면 null.
    */

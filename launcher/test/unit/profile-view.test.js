@@ -51,6 +51,7 @@ test('바닐라나 Cafeteria 가 없는 버전은 cafeteria false', async (t) =>
   assert.equal(unavailable.unavailable, true);
   assert.equal(unavailable.fresh, false);
   assert.equal(unavailable.running, false);
+  assert.equal(unavailable.mods, 0);
   assert.equal(fs.existsSync(missing), false, '읽을 수 없는 폴더를 만들지 않는다');
 });
 
@@ -72,6 +73,7 @@ test('fresh 는 isFresh 결과', async (t) => {
     unavailable: false,
     fresh: true,
     running: false,
+    mods: 0,
   });
 
   fs.writeFileSync(path.join(profile.dir, 'options.txt'), 'key_key.attack:key.mouse.left\n');
@@ -93,6 +95,22 @@ test('running 은 런처가 그 프로필 폴더로 띄운 게임이 있거나 �
   fs.mkdirSync(path.join(profile.dir, 'config'));
   fs.writeFileSync(path.join(profile.dir, 'config', 'cafeteria.running'), '');
   assert.equal((await profileView(profile)).running, true);
+});
+
+test('mods 는 그 프로필의 mods 폴더에서 켜 둔 모드(.jar 파일) 수', async (t) => {
+  const base = tempDir(t, 'cafeteria 한글 폴더-');
+  const profile = record(path.join(base, '1.21.4-fabric'));
+  assert.equal((await profileView(profile)).mods, 0, 'mods 폴더가 없으면 0');
+
+  const modsDir = path.join(profile.dir, 'mods');
+  fs.mkdirSync(path.join(modsDir, '폴더.jar'), { recursive: true });
+
+  for (const name of ['sodium.jar', 'LITHIUM.JAR', 'extra.jar.disabled', 'notes.txt']) {
+    fs.writeFileSync(path.join(modsDir, name), '');
+  }
+
+  // 꺼 둔 모드(.jar.disabled), jar 가 아닌 파일, 이름만 .jar 인 폴더는 세지 않는다 (mods.js 와 같은 규칙).
+  assert.equal((await profileView(profile)).mods, 2);
 });
 
 test('지운 프로필 id 로 물으면 NO_PROFILE', async (t) => {

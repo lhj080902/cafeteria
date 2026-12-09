@@ -172,6 +172,34 @@ test('defaultsView 는 기본값에 키 유무만 얹고 키 값은 담지 않�
   assert.equal(store.get('memoryGb'), 12, '저장된 값은 건드리지 않는다');
 });
 
+test('설정 창이 고치는 항목(app.js 의 SETTING_KEYS)은 모두 저장되고, 기본값 버튼으로 모두 되돌릴 수 있다', async (t) => {
+  // 설정 창은 SETTING_KEYS 의 값만 초안으로 들고 저장할 때 보낸다. 메인이 받지 않는 항목이 있으면 고쳐도 저장되지 않고 말없이 버려진다.
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'app.js'), 'utf8');
+  const keys = [...source.match(/const SETTING_KEYS = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  const pick = (view) => Object.fromEntries(keys.map((key) => [key, view[key]]));
+  // 기본값과 다른 값. 설정 창에 항목을 더하면 여기에도 더한다.
+  const changed = {
+    launchMode: 'official',
+    memoryGb: 8,
+    resolutionEnabled: true,
+    resolutionWidth: 1920,
+    resolutionHeight: 1080,
+    jvmArgs: '-Dx=1',
+    closeOnLaunch: true,
+    launcherPath: '/opt/launcher',
+    autoUpdate: false,
+    modUpdateCheck: false,
+  };
+  assert.deepEqual([...keys].sort(), Object.keys(changed).sort(), '설정 창의 항목과 이 검사의 항목이 같아야 한다');
+
+  const store = await new SettingsStore(path.join(tempDir(t), 'settings.json')).load();
+  const defaults = store.defaultsView();
+  await store.update(changed);
+  assert.deepEqual(pick(store.publicView()), changed, '고친 값이 모두 저장된다');
+  await store.update(pick(defaults));
+  assert.deepEqual(pick(store.publicView()), pick(defaults), '기본값 버튼이 채운 값으로 모두 되돌아간다');
+});
+
 test('자동 업데이트는 기본으로 켜져 있고 끌 수 있다', async (t) => {
   const file = path.join(tempDir(t), 'settings.json');
   const store = await new SettingsStore(file).load();

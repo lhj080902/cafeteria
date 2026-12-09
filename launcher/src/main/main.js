@@ -324,6 +324,7 @@ const isGameRunning = createGameRunningCheck({
 /**
  * 모드 묶음 가져오기 흐름. 사용자가 가져오기 창에서 요약을 보고 있는 파일의 경로와 지문을 기억한다 (화면에는 넘기지 않는다).
  * 고른 프로필에 적용한다 (바닐라 프로필이면 거절). 요약을 보는 동안 다른 프로필을 고르면 그 가져오기는 그만둔다 (selectionChanged).
+ * 적용은 exclusive 안에서 돌고, 프로필 고르기와 로더 바꾸기도 exclusive 라서 적용하는 동안 아래의 고른 프로필(moddedProfile)은 바뀌지 않는다.
  * 요약을 보고 있는 동안에는 런처가 업데이트를 설치하려고 스스로 다시 시작하지 않는다 (createUpdateManager 의 isBusy).
  */
 const profileImport = profileFlow.createProfileImport({
@@ -664,8 +665,7 @@ async function currentState() {
     minecraftVersion: usable ? usable.minecraft : null,
     loaderVersion: loaderVersionOf(usable),
     platform: process.platform,
-    minecraftDir,
-    gameDir: profile ? profile.dir : null,
+    // PC 의 경로(공식 런처 폴더, 프로필 폴더)는 화면에 넘기지 않는다. 화면은 프로필을 id 로만 가리킨다.
     status: await installStatus(minecraftDir, usable, mode),
     settings: settings.publicView(),
     update: updates.state,
@@ -750,10 +750,14 @@ async function assertOptiFineReceived(profile) {
   }
 }
 
-/** 그 프로필을 마지막으로 플레이한 때를 적는다. 적지 못해도 게임은 이미 켜졌으므로 로그(오류 코드)만 남긴다. */
+/**
+ * 그 프로필을 마지막으로 플레이한 때를 적고 화면에 알린다 (프로필 탭의 마지막 플레이, 설정 가져오기 창의 기본 원본이 바뀐다).
+ * 적지 못해도 게임은 이미 켜졌으므로 로그(오류 코드)만 남긴다.
+ */
 async function markPlayed(profile) {
   try {
     await store.touchPlayed(profile.id);
+    send('profiles-changed');
   } catch (error) {
     console.error('[game:play] 마지막 플레이 시각을 적지 못했습니다', error.code || error.name);
   }
@@ -995,17 +999,14 @@ function registerHandlers() {
   );
   handle('game:removeProfile', () => exclusive(() => installer.removeProfile(paths.minecraftDir())));
 
-  // 게임 폴더·로그 폴더는 고른 프로필의 것.
-  handle('game:openFolder', async () => {
-    const directory = assertAvailable(selectedProfile()).dir;
-    await fsp.mkdir(directory, { recursive: true });
-    await shell.openPath(directory);
-  });
-
+  // 로그 폴더는 고른 프로필의 것 (프로필 폴더 열기는 프로필 탭의 profiles:openFolder). 파일 시스템 오류의 문구에는 경로가 들어 있다 (withoutPaths).
   handle('game:openLogs', async () => {
     const directory = path.join(assertAvailable(selectedProfile()).dir, 'logs');
-    await fsp.mkdir(directory, { recursive: true });
-    await shell.openPath(directory);
+
+    await withoutPaths('FOLDER_OPEN_FAILED', '로그 폴더를 열지 못했습니다.', async () => {
+      await fsp.mkdir(directory, { recursive: true });
+      await shell.openPath(directory);
+    });
   });
 
   // 모드는 고른 프로필의 mods 폴더. 보기·지우기·폴더 열기는 바닐라 프로필에서도 되고, 받거나 켜는 일은 바닐라면 거절한다 (moddedProfile).
@@ -1072,8 +1073,11 @@ function registerHandlers() {
 
   handle('mods:openFolder', async () => {
     const directory = modManagerFor(assertAvailable(selectedProfile())).modsDir;
-    await fsp.mkdir(directory, { recursive: true });
-    await shell.openPath(directory);
+
+    await withoutPaths('FOLDER_OPEN_FAILED', '모드 폴더를 열지 못했습니다.', async () => {
+      await fsp.mkdir(directory, { recursive: true });
+      await shell.openPath(directory);
+    });
   });
 
   // 모드 찾기·설치는 고른 프로필의 버전용 파일만 묻는다.
@@ -1348,7 +1352,7 @@ function registerHandlers() {
   });
 
   // 프로필. 화면은 프로필을 id 로만 가리킨다: 메인이 id 로 저장소에서 찾고(requestedProfile) 폴더 경로는 화면에서 받지 않는다.
-  // 프로필이 바뀌면 런처 창과 스크린샷 창에 profiles-changed 를 알린다 (화면은 목록을 다시 묻는다).
+  // 프로필이 바뀌면 런처 창과 스크린샷·설정 창에 profiles-changed 를 알린다 (화면은 상태나 목록을 다시 묻는다).
   // 저장소의 파일 시스템 오류는 경로가 든 메시지 대신 코드만 남긴다 (withoutPaths).
   const saveProfile = (task) => withoutPaths('PROFILE_SAVE_FAILED', '프로필을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', task);
   const viewOf = (profile) => profileView(profile, { childDir: game ? game.dir : null });
@@ -1368,19 +1372,24 @@ function registerHandlers() {
 
   // 이름과 로더만 바꾼다 (버전은 바꿀 수 없다). Java 경로는 화면에서 받지 않는다: profiles:chooseJava 에서 메인이 대화상자로 고른다.
   // 로더를 오갈 때 조작키를 지키는 일은 실행할 때 한다 (installer.js·play-direct.js 의 prepareLoaderSwitch).
-  handle('profiles:update', async (id, changes) => {
+  // 로더를 바꾸면 그 프로필이 모드를 쓰는지가 달라진다. 플레이 준비나 모드 묶음 적용이 고른 프로필을 쓰는 동안에는 바꾸지 않도록 exclusive 로 돌린다.
+  handle('profiles:update', (id, changes) => {
     const before = requestedProfile(id);
     const { name, loader } = fields(changes);
-    const profile = await saveProfile(() => readyStore().update(before.id, { name, loader }));
-    const selected = selectedOrNull();
+    const update = async () => {
+      const profile = await saveProfile(() => readyStore().update(before.id, { name, loader }));
+      const selected = selectedOrNull();
 
-    // 고른 프로필의 로더가 바뀌면 모드를 쓰는지가 달라진다. 예전 로더 기준으로 들고 있던 것을 버린다.
-    if (profile.loader !== before.loader && selected && selected.id === profile.id) {
-      await selectionChanged();
-    }
+      // 고른 프로필의 로더가 바뀌면 예전 로더 기준으로 들고 있던 것을 버린다.
+      if (profile.loader !== before.loader && selected && selected.id === profile.id) {
+        await selectionChanged();
+      }
 
-    send('profiles-changed');
-    return viewOf(profile);
+      send('profiles-changed');
+      return viewOf(profile);
+    };
+
+    return loader !== undefined && loader !== before.loader ? exclusive(update) : update();
   });
 
   handle('profiles:chooseJava', async (id) => {
@@ -1408,18 +1417,22 @@ function registerHandlers() {
     return viewOf(profile);
   });
 
-  handle('profiles:select', async (id) => {
-    const target = requestedProfile(id);
-    const before = selectedOrNull();
-    await saveProfile(() => readyStore().select(target.id));
+  // 플레이 준비, 설치 복구, 모드 묶음 적용, 설정 가져오기는 고른 프로필을 쓴다. 그것들이 도는 동안에는 다른 프로필을 고르지 않도록 exclusive 로 돌린다
+  // (모드 묶음 적용이 도중에 다른 프로필의 게임을 확인하거나, 고른 것을 잊는 selectionChanged 가 적용 중인 임시 파일을 지우지 않게).
+  handle('profiles:select', (id) =>
+    exclusive(async () => {
+      const target = requestedProfile(id);
+      const before = selectedOrNull();
+      await saveProfile(() => readyStore().select(target.id));
 
-    if (!before || before.id !== target.id) {
-      await selectionChanged();
-    }
+      if (!before || before.id !== target.id) {
+        await selectionChanged();
+      }
 
-    send('profiles-changed');
-    return currentState();
-  });
+      send('profiles-changed');
+      return currentState();
+    }),
+  );
 
   // 화면이 확인을 받은 뒤 부른다. 그 프로필의 게임이 켜져 있으면 저장소가 거절한다 (isProfileRunning). 다른 작업(플레이 준비, 모드 묶음 적용,
   // 설정 가져오기)이 그 폴더를 쓰는 동안 지우지 않도록 exclusive 로 돌린다. 고른 프로필을 지우면 저장소가 첫 프로필을 고른다.
