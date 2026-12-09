@@ -659,7 +659,8 @@ input:focus-visible {
   align-self: flex-start;
 }
 
-#profile-loader .segment:disabled {
+#profile-loader .segment:disabled,
+#profile-version:disabled {
   opacity: 0.55;
   cursor: default;
 }
