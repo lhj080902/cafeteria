@@ -428,6 +428,23 @@ test('공식 런처의 libraries 에 다른 파일이 있으면 런처 데이터
   assert.deepEqual(fs.readdirSync(path.join(minecraftDir, 'libraries', ...OPTIFINE_LIBRARY.slice(0, -1))), ['OptiFine-1.21.4_HD_U_J3.jar']);
 });
 
+test('공식 런처 방식의 옵티파인 설치 복구에서 라이브러리를 복사하지 못하면 설치 복구를 누르라고 하지 않고 게임을 끄라고 한다', async (t) => {
+  const { minecraftDir, options } = optiFineSetup(t);
+  // 공식 런처의 libraries 에서 바꿀 파일 자리를 비울 수 없다 (켜져 있는 게임이 잡고 있을 때처럼 이름 바꾸기가 실패한다).
+  const blocked = path.join(minecraftDir, 'libraries', ...LAUNCHWRAPPER_LIBRARY);
+  fs.mkdirSync(path.join(blocked, '잡힌 파일'), { recursive: true });
+
+  const repairError = await installer.ensureInstalled({ ...options, repair: true }).catch((caught) => caught);
+  assert.equal(repairError.code, 'OPTIFINE_PATCH_FAILED');
+  assert.equal(repairError.details.step, 'copy');
+  assert.equal(repairError.message, '옵티파인을 설치하지 못했습니다. 켜져 있는 Minecraft 를 모두 끄고 다시 시도해 주세요.');
+
+  // 플레이할 때의 실패는 예전처럼 설치 복구를 안내한다.
+  const playError = await installer.ensureInstalled(options).catch((caught) => caught);
+  assert.equal(playError.code, 'OPTIFINE_PATCH_FAILED');
+  assert.equal(playError.message, '옵티파인을 설치하지 못했습니다. 잠시 뒤 다시 시도하고, 계속 실패하면 설치 복구를 눌러 주세요.');
+});
+
 test('옵티파인 프로필도 공식 런처가 없으면 게임 파일을 받지 않고 안내한다', async (t) => {
   const { calls, options } = optiFineSetup(t);
   fs.rmSync(path.join(options.minecraftDir, 'launcher_profiles.json'));

@@ -27,6 +27,8 @@ const PATCH_OUTPUT_BYTES = 16 * 1024 * 1024;
 const CHECKING_MESSAGE = '옵티파인을 확인하는 중...';
 const PATCHING_MESSAGE = '옵티파인을 설치하는 중... (처음 한 번은 조금 걸립니다)';
 const PATCH_FAILED_MESSAGE = '옵티파인을 설치하지 못했습니다. 잠시 뒤 다시 시도하고, 계속 실패하면 설치 복구를 눌러 주세요.';
+/** 설치 복구 도중의 실패. 켜져 있는 게임이 라이브러리 파일을 잡고 있으면 바꾸지 못하므로, 설치 복구를 다시 누르라는 대신 게임을 끄라고 한다. */
+const REPAIR_FAILED_MESSAGE = '옵티파인을 설치하지 못했습니다. 켜져 있는 Minecraft 를 모두 끄고 다시 시도해 주세요.';
 
 /** 버전 → 그 버전의 옵티파인 정식판. 정식판이 있는 버전만 화면 순서로 담는다. */
 const TABLE = Object.fromEntries(
@@ -201,12 +203,12 @@ async function importInstaller({ dataDir, file, deps = {} }) {
   }
 }
 
-/** 한 단계의 실패를 경로 없는 OPTIFINE_PATCH_FAILED 로 바꾼다. 원래 오류에서는 코드만 남긴다. */
-async function failAs(step, task) {
+/** 한 단계의 실패를 경로 없는 OPTIFINE_PATCH_FAILED 로 바꾼다. 원래 오류에서는 코드만 남긴다. repair 면 설치 복구 도중의 안내를 쓴다. */
+async function failAs(step, task, repair = false) {
   try {
     return await task();
   } catch (error) {
-    throw new LauncherError('OPTIFINE_PATCH_FAILED', PATCH_FAILED_MESSAGE, { step, cause: causeOf(error) });
+    throw new LauncherError('OPTIFINE_PATCH_FAILED', repair ? REPAIR_FAILED_MESSAGE : PATCH_FAILED_MESSAGE, { step, cause: causeOf(error) });
   }
 }
 
@@ -290,7 +292,7 @@ async function ensureOptiFine({ dataDir, pins, layout, repair = false, onProgres
   }
 
   const [library, wrapper] = optifine.libraries.map((item) => path.join(layout.librariesDir, ...item.path.split('/')));
-  await failAs('launchwrapper', () => placeLaunchwrapper(installerData, wrapper, launchwrapper));
+  await failAs('launchwrapper', () => placeLaunchwrapper(installerData, wrapper, launchwrapper), repair);
   await removeLeftovers(library);
 
   // 지문은 zip 의 머리말(이름·CRC·크기)만 보므로 압축된 내용이 깨진 결과는 알아보지 못한다. 그래서 설치 복구면 늘 다시 만든다.
@@ -301,7 +303,7 @@ async function ensureOptiFine({ dataDir, pins, layout, repair = false, onProgres
       library,
       (temporary) => patcher(layout.javaPath, ['-cp', installer, 'optifine.Patcher', layout.clientJar, installer, temporary]),
       async (temporary) => (await contentDigest(temporary)) === optifine.libraryDigest,
-    ));
+    ), repair);
   }
 
   onProgress({ message: CHECKING_MESSAGE, fraction: 1 });
@@ -311,9 +313,10 @@ async function ensureOptiFine({ dataDir, pins, layout, repair = false, onProgres
  * 공식 런처 방식: 런처 데이터 폴더에서 확인한 옵티파인 라이브러리 둘(ensureOptiFine 다음에 부른다)을 공식 런처의 libraries 로 복사한다.
  * 이미 같은 파일이 있으면 그대로 두고, 아니면 임시 파일에 복사해 원본과 크기·sha1 이 같을 때만 제자리로 옮긴다. 실패는 OPTIFINE_PATCH_FAILED.
  *
- * @param {{pins: object, from: string, to: string}} options from: 런처 데이터 폴더의 libraries, to: 공식 런처의 libraries
+ * @param {{pins: object, from: string, to: string, repair?: boolean}} options from: 런처 데이터 폴더의 libraries, to: 공식 런처의 libraries,
+ *   repair: 설치 복구 도중인가 (실패 안내가 다르다)
  */
-async function copyLibraries({ pins, from, to }) {
+async function copyLibraries({ pins, from, to, repair = false }) {
   for (const library of pins.optifine.libraries) {
     const parts = library.path.split('/');
     const source = path.join(from, ...parts);
@@ -326,7 +329,7 @@ async function copyLibraries({ pins, from, to }) {
       if (!(await readVerified(target, expected))) {
         await replaceVerified(target, (temporary) => fsp.copyFile(source, temporary), async (temporary) => Boolean(await readVerified(temporary, expected)));
       }
-    });
+    }, repair);
   }
 }
 

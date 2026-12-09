@@ -233,6 +233,7 @@ test('ensureOptiFine: Patcher 결과의 지문이 표와 다르면 OPTIFINE_PATC
 
   const error = await optiFine.ensureOptiFine({ dataDir, pins, layout, deps }).catch((caught) => caught);
   assert.equal(error.code, 'OPTIFINE_PATCH_FAILED');
+  assert.equal(error.message, '옵티파인을 설치하지 못했습니다. 잠시 뒤 다시 시도하고, 계속 실패하면 설치 복구를 눌러 주세요.');
   assert.equal(fs.existsSync(library), false);
   assert.deepEqual(fs.readdirSync(path.dirname(library)), [], '임시 파일도 지운다');
 });
@@ -340,7 +341,11 @@ test('ensureOptiFine: 설치 복구(repair)면 지문이 맞는 결과가 있어
   deps.runPatcher = async (javaPath, args) => {
     writeZip(args[args.length - 1], [['notch/a.class', 'hello world']]);
   };
-  await assert.rejects(optiFine.ensureOptiFine({ dataDir, pins, layout, deps, repair: true }), { code: 'OPTIFINE_PATCH_FAILED' });
+  // 설치 복구를 하다 실패했으니 설치 복구를 누르라고 하지 않는다. 켜져 있는 게임이 라이브러리 파일을 잡고 있으면 바꾸지 못하므로 게임을 끄라고 한다.
+  await assert.rejects(optiFine.ensureOptiFine({ dataDir, pins, layout, deps, repair: true }), {
+    code: 'OPTIFINE_PATCH_FAILED',
+    message: '옵티파인을 설치하지 못했습니다. 켜져 있는 Minecraft 를 모두 끄고 다시 시도해 주세요.',
+  });
   assert.deepEqual(fs.readFileSync(library), rebuilt);
   assert.deepEqual(fs.readdirSync(path.dirname(library)), ['OptiFine-1.21.4_HD_U_J3.jar']);
 });
