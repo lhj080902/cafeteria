@@ -158,11 +158,12 @@ public class ElytraSwapModule extends Module {
 	}
 
 	/**
-	 * 후보인지: 가슴 칸에 입는 물건이고 (바닐라 갑옷 칸이 받는 조건), 최대보다 많이 든 묶음이 아니고, 입으면 다시 벗지 못하는 귀속 저주가 없다.
+	 * 후보인지: 가슴 칸에 입는 물건이고 (바닐라 갑옷 칸이 받는 조건), 하나만 있고, 최대보다 많이 든 묶음이 아니고, 입으면 다시 벗지 못하는 귀속 저주가 없다.
+	 * 가슴 칸에는 하나만 들어가므로 여럿 겹친 묶음(최대 묶음 수를 바꾼 물건)을 SWAP 하면 바닐라가 하나만 입히고, 입고 있던 물건을 인벤토리에 넣거나 인벤토리가 차 있으면 땅에 떨어뜨린다.
 	 * 흉갑은 GLIDER 가 없는 것, 겉날개는 GLIDER 가 있고 다음 피해로 부서지지 않는 것 (바닐라가 활공을 허락하는 조건).
 	 */
 	private static boolean isCandidate(LocalPlayer player, ItemStack stack, boolean chestplate) {
-		if (player.getEquipmentSlotForItem(stack) != EquipmentSlot.CHEST || isOversized(stack) || isBound(player, stack)) {
+		if (player.getEquipmentSlotForItem(stack) != EquipmentSlot.CHEST || stack.getCount() != 1 || isOversized(stack) || isBound(player, stack)) {
 			return false;
 		}
 
