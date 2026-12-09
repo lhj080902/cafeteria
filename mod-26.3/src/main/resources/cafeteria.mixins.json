@@ -24,7 +24,6 @@
 		"GuiMessageMixin",
 		"GuiMixin",
 		"HttpUtilMixin",
-		"ItemContainerContentsMixin",
 		"ItemStackMixin",
 		"JoinMultiplayerScreenMixin",
 		"KeyboardHandlerFirstMixin",
