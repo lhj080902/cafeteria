@@ -11,7 +11,7 @@ import net.minecraft.util.Mth;
 /**
  * 줌. 키를 누르는 동안 시야각(FOV)을 배율만큼 나눈다.
  * 월드를 그릴 때만 적용되고 손(아이템)의 크기는 바뀌지 않는다. 대신 줌하는 동안 손을 화면 아래로 내릴 수 있다.
- * GameRendererMixin 이 프레임마다 currentFactor() 를 호출하므로 전환 애니메이션은 실제 경과 시간 기준으로 계산한다.
+ * CameraMixin 이 프레임마다 currentFactor() 를 호출하므로 전환 애니메이션은 실제 경과 시간 기준으로 계산한다.
  */
 public class ZoomModule extends Module {
 	private static final double MIN_SCROLL = 0.25;

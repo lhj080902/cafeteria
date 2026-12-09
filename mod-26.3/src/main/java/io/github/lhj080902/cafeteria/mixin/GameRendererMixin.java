@@ -1,14 +1,14 @@
 package io.github.lhj080902.cafeteria.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.lhj080902.cafeteria.Modules;
-import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.ItemInHandRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -16,18 +16,6 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class GameRendererMixin {
 	/** 손을 완전히 숨길 때 화면 아래로 내리는 거리 (손을 그리는 좌표계 기준). */
 	private static final float HAND_DROP = 1.0F;
-
-	/**
-	 * 줌: 월드를 그릴 때 쓰는 시야각만 줄인다.
-	 * getFov 의 결과를 통째로 바꾸지 않고 "월드를 그리는 곳에서 읽은 값"만 바꾸므로,
-	 * 손(아이템)을 그리는 쪽은 다른 모드가 어떤 방식으로 시야각을 읽더라도 줌의 영향을 받지 않는다.
-	 */
-	@ModifyExpressionValue(
-		method = "renderLevel",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;getFov(Lnet/minecraft/client/Camera;FZ)F"))
-	private float cafeteria$zoom(float fov) {
-		return fov / Modules.ZOOM.currentFactor();
-	}
 
 	/**
 	 * 줌 중 손 숨기기: 확대하는 동안 1인칭 손과 든 아이템을 화면 아래로 내리고, 다 내려가면 그리지 않는다.
@@ -38,11 +26,11 @@ public abstract class GameRendererMixin {
 		method = "renderItemInHand",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/client/renderer/ItemInHandRenderer;renderHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/player/LocalPlayer;I)V"),
+			target = "Lnet/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer;submitHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/level/FirstPersonHandsAndItemsRenderState;)V"),
 		require = 0)
 	private void cafeteria$lowerHandWhileZooming(
-		ItemInHandRenderer renderer, float partialTick, PoseStack poseStack, MultiBufferSource.BufferSource buffers, LocalPlayer player, int light,
-		Operation<Void> original) {
+		FirstPersonHandsAndItemsRenderer renderer, float partialTick, PoseStack poseStack, SubmitNodeCollector collector,
+		PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState handsState, Operation<Void> original) {
 		float hidden = Modules.ZOOM.handHiddenAmount();
 
 		if (hidden >= 0.999F) {
@@ -50,13 +38,13 @@ public abstract class GameRendererMixin {
 		}
 
 		if (hidden <= 0.0F) {
-			original.call(renderer, partialTick, poseStack, buffers, player, light);
+			original.call(renderer, partialTick, poseStack, collector, playerState, handsState);
 			return;
 		}
 
 		poseStack.pushPose();
 		poseStack.translate(0.0F, -hidden * HAND_DROP, 0.0F);
-		original.call(renderer, partialTick, poseStack, buffers, player, light);
+		original.call(renderer, partialTick, poseStack, collector, playerState, handsState);
 		poseStack.popPose();
 	}
 }
