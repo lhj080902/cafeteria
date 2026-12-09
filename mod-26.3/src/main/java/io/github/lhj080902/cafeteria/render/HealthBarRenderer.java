@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.mixin.GameRendererInvoker;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
 import net.minecraft.client.Camera;
@@ -10,7 +11,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.state.OptionsRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
@@ -22,7 +26,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix3x2fStack;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 import java.util.ArrayList;
@@ -43,17 +49,6 @@ public final class HealthBarRenderer {
 	private static final double NAME_TAG_LIFT = 0.5;
 	/** 바닐라가 웅크린 상대의 이름표를 숨기기 시작하는 거리. */
 	private static final double SNEAK_RANGE = 32.0;
-	/**
-	 * 체력바 하나가 차지하는 깊이(z). 가까운 체력바일수록 이만큼씩 앞에 그린다.
-	 * 바닐라는 그림자 있는 글자에서 그림자를 그 깊이(0)에, 본 글자를 0.03 앞에 그린다. 취소선과 밑줄은 그림자를 0.01, 본 줄을 0.04 앞에 그린다 (뒤로 가는 것은 없다).
-	 * 그 폭(0 부터 0.04 까지)보다 넉넉히 커야 가까운 체력바의 배경과 바가 먼 체력바의 글자를 덮는다.
-	 */
-	private static final float Z_STEP = 0.1F;
-	/**
-	 * 깊이를 따로 주는 체력바의 수. 다 써도 0.1 x 999 + 0.04 로 100 을 넘지 않아서, 200 앞에 있는 다음 HUD 층에 닿지 않는다.
-	 * 체력바가 이보다 많으면 넘는 만큼의 가장 먼 것들이 맨 뒤 깊이를 같이 쓴다. 게임 테스트가 그 경우를 만들 때도 쓴다.
-	 */
-	public static final int MAX_LAYERS = 1000;
 
 	/** 배치 (배율 적용 전 픽셀). 이름 줄은 0~9, 체력 줄은 그 아래 10~19 로 바닐라 이름과 머리 사이의 빈 곳에 들어간다. */
 	private static final int ROW_Y = 10;
@@ -103,12 +98,41 @@ public final class HealthBarRenderer {
 	}
 
 	/**
-	 * 월드를 그릴 때 쓴 행렬과 카메라 위치를 받아 둔다. 화면 흔들림과 줌까지 들어 있는 실제 값이다.
+	 * 월드 추출이 끝날 때(같은 프레임의 HUD 추출보다 앞) 그 프레임의 행렬과 카메라 위치를 받아 둔다. 화면 흔들림과 줌까지 들어 있는 실제 값이다.
+	 * 투영 행렬은 GameRenderer#renderLevel 이 월드를 그릴 때와 같은 순서로 만든다: 카메라의 투영 행렬에 화면 흔들림(맞았을 때 기울기,
+	 * 켜져 있으면 걸을 때 흔들림)을 곱하고, 멀미·차원문 왜곡을 더한다. 1.21.4 에서 받던 행렬과 같은 값이라 체력바가 같은 화면 위치에 온다.
+	 * 바닐라 projectPointToScreen 은 흔들림이 빠져 있어서 쓰지 않는다.
 	 * 행렬 객체는 다음 프레임에 다시 쓰일 수 있어서 값을 복사해 둔다. 카메라 위치(Vec3)는 바뀌지 않는 값이라 그대로 둔다.
 	 */
 	public static void captureFrame(LevelExtractionContext context) {
-		// 본문은 Task 8 이 쓴다. 지금은 서명만 26.3 에 맞추고 컴파일되게 비워 둔다.
-		return;
+		CameraRenderState camera = context.levelState().cameraRenderState;
+		PlayerRenderState player = context.levelState().playerRenderState;
+		OptionsRenderState options = context.gameRenderer().gameRenderState().optionsRenderState;
+		GameRendererInvoker gameRenderer = (GameRendererInvoker) context.gameRenderer();
+		Matrix4f projection = new Matrix4f(camera.projectionMatrix);
+		PoseStack bobStack = new PoseStack();
+		gameRenderer.cafeteria$bobHurt(camera, bobStack);
+
+		if (options.bobView) {
+			gameRenderer.cafeteria$bobView(camera, bobStack);
+		}
+
+		projection.mul(bobStack.last().pose());
+		float spinningEffectIntensity = Math.max(player.portalEffectIntensity, player.nauseaEffectIntensity) * (options.screenEffectScale * options.screenEffectScale);
+
+		if (spinningEffectIntensity > 0.0F) {
+			float skew = 5.0F / (spinningEffectIntensity * spinningEffectIntensity + 5.0F) - spinningEffectIntensity * 0.04F;
+			skew *= skew;
+			Vector3f axis = new Vector3f(0.0F, Mth.SQRT_OF_TWO / 2.0F, Mth.SQRT_OF_TWO / 2.0F);
+			float angle = player.spinningEffectAngle * (float) (Math.PI / 180.0);
+			projection.rotate(angle, axis);
+			projection.scale(1.0F / skew, 1.0F, 1.0F);
+			projection.rotate(-angle, axis);
+		}
+
+		POSITION_MATRIX.set(camera.viewRotationMatrix);
+		PROJECTION_MATRIX.set(projection);
+		cameraPosition = camera.pos;
 	}
 
 	/** 체력바를 띄울 대상을 고른다. 블록 광선을 쏘는 시야 판정이 들어 있어서 프레임마다가 아니라 틱마다 한 번만 한다. */
@@ -225,15 +249,14 @@ public final class HealthBarRenderer {
 			}
 		}
 
-		// 먼 것부터 그리되 가까운 것일수록 한 단계씩 앞(z)에 그려서, 겹치면 가까운 것이 위에 오게 한다.
-		// 순서만으로는 안 된다: GUI 는 깊이 검사를 하고 그림자 있는 글자는 본 글자가 조금 앞에 그려지므로,
-		// 모두 같은 깊이에 그리면 먼 체력바의 글자가 가까운 체력바의 배경과 바를 뚫고 보인다.
+		// 먼 것부터 그려서, 겹치면 가까운 것이 위에 오게 한다.
+		// 26.3 의 GUI 는 깊이 검사를 하지 않고, 나중에 낸 것을 겹치는 앞의 것보다 위 층에 넣는다 (GuiRenderState).
+		// 그래서 그리는 순서만으로 가까운 체력바의 배경과 바가 먼 체력바의 글자까지 덮는다.
 		points.sort(Comparator.comparingDouble(Projected::depth).reversed());
-		int shared = Math.max(0, points.size() - MAX_LAYERS);
 		List<Drawn> drawn = new ArrayList<>();
 
-		for (int index = 0; index < points.size(); index++) {
-			drawn.add(draw(graphics, minecraft.font, points.get(index), Math.max(0, index - shared) * Z_STEP));
+		for (Projected point : points) {
+			drawn.add(draw(graphics, minecraft.font, point));
 		}
 
 		lastDrawn = List.copyOf(drawn);
@@ -256,8 +279,8 @@ public final class HealthBarRenderer {
 		return new Projected(entity, x, y, blockPixels * BLOCKS_PER_PIXEL * Modules.HEALTH_BAR.scale.asFloat(), clip.w);
 	}
 
-	/** 기준점을 위쪽 가운데로 해서 이름 줄과 체력 줄을 깊이 z 에 그리고, 그린 자리를 돌려준다. */
-	private static Drawn draw(GuiGraphicsExtractor graphics, Font font, Projected point, float z) {
+	/** 기준점을 위쪽 가운데로 해서 이름 줄과 체력 줄을 그리고, 그린 자리를 돌려준다. */
+	private static Drawn draw(GuiGraphicsExtractor graphics, Font font, Projected point) {
 		HealthBarModule module = Modules.HEALTH_BAR;
 		LivingEntity entity = point.entity();
 		float maxHealth = entity.getMaxHealth();
@@ -285,30 +308,30 @@ public final class HealthBarRenderer {
 		float rowLeft = (width - rowWidth) / 2.0F;
 		float scale = point.scale();
 
-		PoseStack pose = graphics.pose();
-		pose.pushPose();
-		pose.translate(point.x(), point.y(), z);
-		pose.scale(scale, scale, 1.0F);
+		Matrix3x2fStack pose = graphics.pose();
+		pose.pushMatrix();
+		pose.translate(point.x(), point.y());
+		pose.scale(scale, scale);
 		// 여기부터 (0, 0) 은 내용의 왼쪽 위다.
-		pose.translate(-width / 2.0F, 0.0F, 0.0F);
+		pose.translate(-width / 2.0F, 0.0F);
 
 		if (margin > 0) {
 			graphics.fill(-margin, top - margin, width + margin, bottom + margin, BACKGROUND);
 		}
 
 		if (name != null) {
-			pose.pushPose();
-			pose.translate((width - nameWidth) / 2.0F, 0.0F, 0.0F);
-			graphics.drawString(font, name, 0, 0, TEXT_COLOR, true);
-			pose.popPose();
+			pose.pushMatrix();
+			pose.translate((width - nameWidth) / 2.0F, 0.0F);
+			graphics.text(font, name, 0, 0, TEXT_COLOR, true);
+			pose.popMatrix();
 		}
 
-		pose.translate(rowLeft, ROW_Y, 0.0F);
-		graphics.blitSprite(RenderType::guiTextured, HEART_CONTAINER, 0, 0, ICON, ICON);
-		graphics.blitSprite(RenderType::guiTextured, HEART_FULL, 0, 0, ICON, ICON);
+		pose.translate(rowLeft, ROW_Y);
+		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_CONTAINER, 0, 0, ICON, ICON);
+		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_FULL, 0, 0, ICON, ICON);
 
 		if (number != null) {
-			graphics.drawString(font, number, ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
+			graphics.text(font, number, ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
 		}
 
 		graphics.fill(barX, BAR_Y, barX + BAR_WIDTH, BAR_Y + BAR_HEIGHT, BAR_BACKGROUND);
@@ -319,11 +342,11 @@ public final class HealthBarRenderer {
 		}
 
 		if (armor != null) {
-			graphics.blitSprite(RenderType::guiTextured, ARMOR_FULL, armorX, 0, ICON, ICON);
-			graphics.drawString(font, armor, armorX + ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
+			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, ARMOR_FULL, armorX, 0, ICON, ICON);
+			graphics.text(font, armor, armorX + ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
 		}
 
-		pose.popPose();
+		pose.popMatrix();
 
 		float left = point.x() - (width / 2.0F + margin) * scale;
 		float barLeft = point.x() + (rowLeft + barX - width / 2.0F) * scale;
