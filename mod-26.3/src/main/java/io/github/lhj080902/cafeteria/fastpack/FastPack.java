@@ -136,7 +136,7 @@ public final class FastPack {
 
 		for (Notice notice : pending) {
 			if (now - notice.createdAt() <= NOTICE_LIFETIME_NANOS) {
-				minecraft.gui.hud.getChat().addMessage(Component.literal("[FastPack] ").withStyle(ChatFormatting.AQUA)
+				minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("[FastPack] ").withStyle(ChatFormatting.AQUA)
 					.append(notice.message().copy().withStyle(ChatFormatting.GRAY)));
 			}
 		}
