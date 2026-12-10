@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 설정 파일의 GLFW 키 값(1.21.4 형식)과 26.3(SDL) 키 값 사이의 변환.
- * 게임을 띄우지 않고 26.3 의 InputConstants 이름 표만 쓴다. 기대값은 1.21.4·26.3 의 InputConstants 를 보고 손으로 옮겨 적었다.
+ * 게임을 띄우지 않고 26.4 의 InputConstants 이름 표만 쓴다. 기대값은 1.21.4·26.3 의 InputConstants 를 보고 손으로 옮겨 적었다.
  */
 class KeyCodesTest {
 	@Test

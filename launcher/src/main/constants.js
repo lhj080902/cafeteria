@@ -8,7 +8,7 @@ const LOADERS = ['fabric', 'vanilla', 'optifine'];
 /** 네 버전이 함께 쓰는 Fabric 로더. 모드(mod/gradle.properties)와 같은 로더 버전으로 맞춰 둔다. */
 const LOADER_VERSION = '0.20.1';
 
-/** 버전마다 다른 Fabric 라이브러리는 intermediary 뿐이고 (26.3 은 아예 없다), 나머지는 같다. */
+/** 버전마다 다른 Fabric 라이브러리는 intermediary 뿐이고 (26.3 과 26.4 는 아예 없다), 나머지는 같다. */
 const FABRIC_COMMON_LIBRARIES = [
   { name: 'org.ow2.asm:asm:9.10.1', sha1: 'ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236', size: 126151 },
   { name: 'org.ow2.asm:asm-analysis:9.10.1', sha1: '8d49f14d51f632cb1d87c88d1ceaf50db0d8af1b', size: 35140 },
