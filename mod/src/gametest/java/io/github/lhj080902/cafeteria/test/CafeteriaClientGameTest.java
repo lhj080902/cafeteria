@@ -5175,8 +5175,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.FPS.shadow.set(false);
 			Modules.FPS.setPosition(minecraft, 60, height - 80, width, height);
 		});
-		// 버릴 줄: FPS 글자의 자릿수가 줄어든 것처럼 상자를 줄인다 (잴 자리를 먼저 재면 실패하는지 확인용).
-		context.runOnClient(minecraft -> Modules.FPS.scale.set(0.5));
 		context.waitTicks(3);
 		// FPS 상자의 폭은 글자의 자릿수를 따라 바뀌고, 위치는 (화면 − 폭)에 대한 비율이라 폭이 바뀌면 x 도 옮겨 간다.
 		// FPS 는 틱에서만 바뀌므로 잴 자리는 스크린샷 바로 앞에서 틱 없이 잰다 (스크린샷도 틱 없이 한 프레임을 그린다). 끝의 값은 그때의 FPS (로그용).
@@ -5225,7 +5223,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> {
 			Modules.FPS.textColor.reset();
 			Modules.FPS.shadow.reset();
-			Modules.FPS.scale.reset();
 			Modules.FPS.resetPosition();
 			minecraft.gui.getChat().clearMessages(false);
 		});
