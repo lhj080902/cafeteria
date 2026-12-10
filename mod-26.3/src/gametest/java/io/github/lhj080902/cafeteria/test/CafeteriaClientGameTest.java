@@ -52,6 +52,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.impl.resource.pack.FabricPack;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.util.Util;
 import net.minecraft.client.Camera;
@@ -4877,9 +4878,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/**
 	 * 안개 제거: 공중에 통로를 만들어 26.5칸 앞 끝에 연두색 벽을 세우고, 통로를 용암·물로 채운 채 화면 한가운데의 색을 잰다.
 	 * 끄면 벽이 안개에 묻히고, 켜면 공기 중에서 본 색 그대로여야 한다 (물속 무늬가 남아 있으면 파란색이 10 가까이 올라간다).
-	 * 26.3 은 하늘빛을 블록 빛 위에 더해서 그리고 물·용암은 하늘빛을 한 칸에 1 씩 줄여서, 지붕이 없으면 같은 벽이 물·용암 속에서 공기 중보다 어둡게 보인다 (안개와 상관없이).
-	 * 그래서 통로를 바다 랜턴 지붕으로 덮어 하늘빛을 없애고, 밝기 15 의 빛 블록으로 채워 공기·물·용암 속에서 벽 앞의 블록 밝기를 15 로 같게 한다
-	 * (용암은 스스로 15, 물속은 물에 잠긴 빛 블록).
+	 * 통로를 바다 랜턴으로 만들어 블록 밝기가 최대로 고정되므로 공기·물·용암 속에서 벽의 밝기가 같다.
+	 * 26.3 은 공기 중에도 환경 안개가 0칸에서 시작해 1024칸에서 끝나서 (fog.glsl 은 그 사이를 곧게 섞는다) 26.5칸 앞의 벽에 안개 색이 2.6% 섞인다.
+	 * 그래서 맑은 공기 중의 색은 안개 제거를 켠 채로 잰다 (거리 스위치가 공기 중의 환경 안개를 없앤다. 3) 에서 확인한다).
 	 */
 	private static void testNoFog(ClientGameTestContext context, TestInput input, TestServerContext server, TestServerConnection clientWorld) {
 		check(!Modules.NO_FOG.isEnabled(), "안개 제거는 기본으로 꺼져 있어야 합니다");
@@ -4895,8 +4896,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		server.runCommand(here + "fill ~1 ~0.5 ~-27 ~1 ~2.5 ~1 minecraft:sea_lantern");
 		server.runCommand(here + "fill ~ ~0.5 ~1 ~ ~2.5 ~1 minecraft:sea_lantern");
 		server.runCommand(here + "fill ~ ~0.5 ~-27 ~ ~2.5 ~-27 minecraft:lime_concrete");
-		server.runCommand(here + "fill ~-1 ~3.5 ~-27 ~1 ~3.5 ~1 minecraft:sea_lantern");
-		server.runCommand(here + channel + "light[level=15]");
 		// 조준점과 물속·용암의 입자가 화면 한가운데를 가리지 않게 한다.
 		ParticleStatus particles = context.computeOnClient(minecraft -> {
 			ParticleStatus before = minecraft.options.particles().get();
@@ -4906,8 +4905,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		context.waitTicks(5);
 		clientWorld.waitForChunksRender();
+		// 맑은 공기 중의 색 (위 설명: 26.3 은 공기 중에도 안개가 조금 섞이므로 안개 제거를 켜고 잰다).
+		context.runOnClient(minecraft -> Modules.NO_FOG.setEnabled(true));
+		context.waitTicks(3);
 		int[] wall = centerColor(context, "fog-wall-air");
 		check(isLime(wall), "안개 검사용 벽이 화면 가운데에 보이지 않습니다: " + Arrays.toString(wall));
+		context.runOnClient(minecraft -> Modules.NO_FOG.setEnabled(false));
 
 		// 1) 용암 속. 몸에 붙은 불꽃이 화면 한가운데까지 올라오므로 낮은 화염으로 내려 둔다.
 		context.runOnClient(minecraft -> {
@@ -4937,7 +4940,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 
 		// 2) 물속. 물속 시야는 들어간 뒤 시간이 지날수록 넓어지므로, 끈 상태는 들어가자마자 잰다.
-		server.runCommand(here + channel + "light[level=15,waterlogged=true]");
+		server.runCommand(here + channel + "water");
 		context.waitTicks(5);
 		clientWorld.waitForChunksRender();
 		int[] waterFog = centerColor(context, "fog-water-normal");
@@ -4977,7 +4980,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		server.runCommand("effect clear @a minecraft:fire_resistance");
 		server.runCommand("execute as @a at @s run tp @s ~ ~-20 ~");
-		server.runCommand(here + "fill ~-1 ~19.5 ~-27 ~1 ~23.5 ~1 minecraft:air");
+		server.runCommand(here + "fill ~-1 ~19.5 ~-27 ~1 ~22.5 ~1 minecraft:air");
 		context.waitTicks(5);
 	}
 
@@ -6086,7 +6089,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	/**
 	 * 리소스팩 화면의 "변경 없이 완료". 바닐라는 설정에 저장해 둔 팩 목록과 지금 선택된 팩 목록이 다르면 리소스를 다시 읽는다.
-	 * 모드가 넣는 숨은 팩은 저장해 둔 목록에 없어서, 게임을 켠 뒤 처음 누르는 완료는 바꾼 것이 없어도 다시 읽게 된다.
+	 * 모드가 넣는 숨은 팩은 저장해 둔 목록에 없어서, 게임을 켠 뒤 처음 누르는 완료는 바꾼 것이 없어도 다시 읽게 된다
+	 * (26.3 의 Fabric API 는 숨은 팩을 이 비교에서 빼지만, 저장해 둔 목록이 비어 있는 새 설정에서는 처음 누르는 완료가 마찬가지로 다시 읽는다).
 	 * FastPack 은 실제로 읽혀 있는 팩과 선택된 팩을 비교해서 이것을 막는다.
 	 */
 	private static void checkFastPackDone(ClientGameTestContext context, AtomicInteger reloads) {
@@ -6200,11 +6204,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/**
 	 * 바닐라가 완료에서 비교하는 두 목록: 설정에 저장해 둔 팩 목록과, 지금 선택된 팩 중 자리가 고정되지 않은 것.
 	 * 둘이 다르면 바닐라는 리소스를 다시 읽는다. ServerResourcePackTest 도 쓴다.
+	 * 26.3 의 Fabric API 는 모드가 넣는 숨은 팩(리소스팩 화면에 나오지 않는 팩)을 이 비교(Options.updateResourcePacks)에서 자리가 고정된 팩으로 쳐서
+	 * 저장해 둔 목록에 넣지 않는다. 그래서 숨은 팩도 뺀다.
 	 */
 	static List<List<String>> packListsVanillaCompares(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> List.of(
 			List.copyOf(minecraft.options.resourcePacks),
-			minecraft.getResourcePackRepository().getSelectedPacks().stream().filter(pack -> !pack.isFixedPosition()).map(Pack::getId).toList()));
+			minecraft.getResourcePackRepository().getSelectedPacks().stream()
+				.filter(pack -> !pack.isFixedPosition() && !(pack instanceof FabricPack fabricPack && fabricPack.fabric$isHidden()))
+				.map(Pack::getId).toList()));
 	}
 
 	/** 설정 화면: 스위치마다 설명 툴팁이 달리고, 그 아래에 동작 버튼과 상태 줄이 나온다. */

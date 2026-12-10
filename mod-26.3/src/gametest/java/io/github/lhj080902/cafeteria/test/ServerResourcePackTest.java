@@ -27,6 +27,7 @@ import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.server.packs.resources.ReloadableResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -802,14 +803,15 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 리소스팩이 든 싱글 월드(월드 폴더의 resources.zip)를 서버 팩을 남겨 둔 채로 연다.
+	 * 리소스팩이 든 싱글 월드(월드 폴더의 resourcepacks/resources.zip)를 서버 팩을 남겨 둔 채로 연다.
 	 * 바닐라는 월드를 열기 전에 월드의 팩을 올리느라 리소스를 한 번 다시 읽는다. 남겨 둔 서버 팩은 그 한 번에 같이 내려가야 한다.
 	 * 남겨 둔 팩을 내리느라 따로 다시 읽기 시작하면 바닐라의 다시 읽기가 그 뒤로 밀리고, 밀린 다시 읽기는 월드를 여는 동안에 시작되면 끝나지 못해서 게임이 멈춘다
 	 * (멈추지 않더라도 두 번 다시 읽는다). 그래서 월드에 들어가기까지 다시 읽은 횟수가 정확히 한 번인지를 본다.
 	 * 끝나면 월드에 넣은 팩을 지운다.
 	 */
 	private static void worldWithBundledPack(ClientGameTestContext context, TestWorldSave save, String packUrl, String packSha1, AtomicInteger reloads) {
-		Path worldPack = save.getSaveDirectory().resolve("resources.zip");
+		// 26.3 은 월드의 팩을 월드 폴더 안 resourcepacks/resources.zip 에서 읽는다 (1.21.4 는 월드 폴더의 resources.zip). 바닐라가 읽는 자리를 그대로 쓴다.
+		Path worldPack = save.getSaveDirectory().resolve(LevelResource.MAP_RESOURCE_FILE.id());
 
 		try {
 			writeWorldPack(worldPack);
@@ -873,6 +875,8 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 
 	/** 월드 폴더에 넣을 작은 리소스팩(zip)을 만든다. 서버 팩과 같은 번역을 다른 글로 바꿔 놓아서, 적용돼 있는지를 그 글로 가려낸다. */
 	private static void writeWorldPack(Path file) throws IOException {
+		Files.createDirectories(file.getParent());
+
 		try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(file))) {
 			zip.putNextEntry(new ZipEntry("pack.mcmeta"));
 			zip.write("{\"pack\":{\"pack_format\":46,\"description\":\"Cafeteria world pack test\"}}".getBytes(StandardCharsets.UTF_8));
