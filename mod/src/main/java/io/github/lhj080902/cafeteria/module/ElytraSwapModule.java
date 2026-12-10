@@ -109,10 +109,11 @@ public class ElytraSwapModule extends Module {
 		if (Inventory.isHotbarSlot(slot)) {
 			click(minecraft, player, CHEST_SLOT, slot);
 		} else {
-			int via = goBetween(inventory);
+			int via = goBetween(player);
 
-			// 거쳐 갈 칸의 물건이 최대보다 많이 든 묶음이면 바닐라 SWAP 이 그것을 나누고, 인벤토리가 차 있으면 밀려난 물건을 땅에 떨어뜨린다. 누름을 버린다.
-			if (isOversized(inventory.getItem(via))) {
+			// 거쳐 갈 칸이 없거나, 그 칸의 물건이 최대보다 많이 든 묶음이면 누름을 버린다.
+			// 그런 묶음은 바닐라 SWAP 이 나누고, 인벤토리가 차 있으면 밀려난 물건을 땅에 떨어뜨린다.
+			if (via < 0 || isOversized(inventory.getItem(via))) {
 				return;
 			}
 
@@ -196,15 +197,34 @@ public class ElytraSwapModule extends Module {
 		return stack.isDamageableItem() ? stack.getMaxDamage() - stack.getDamageValue() : Integer.MAX_VALUE;
 	}
 
-	/** 인벤토리 칸의 물건을 가슴 칸으로 옮길 때 거쳐 갈 핫바 칸: 빈 핫바 칸이 있으면 그중 첫째, 없으면 지금 고른 칸. */
-	private static int goBetween(Inventory inventory) {
+	/**
+	 * 인벤토리 칸의 물건을 가슴 칸으로 옮길 때 거쳐 갈 핫바 칸: 빈 핫바 칸이 있으면 그중 첫째, 없으면 지금 고른 칸.
+	 * 고른 칸의 물건이 가슴 칸에 입는 물건(귀속 저주가 걸린 것 포함)이면, 가슴 칸에 입지 않고 최대보다 많이 들지 않은 물건이 든 핫바 칸 중 첫째.
+	 * 그런 칸이 없으면 -1. 서버가 첫 클릭만 거절하면 두 번째 클릭이 거쳐 가는 칸의 물건을 가슴 칸에 입히는데, 그 물건이 귀속 저주가 걸린 것이면
+	 * 다시 벗지 못하고, 여럿 겹친 묶음이면 입던 물건이 떨어질 수 있다.
+	 */
+	private static int goBetween(LocalPlayer player) {
+		Inventory inventory = player.getInventory();
+
 		for (int column = 0; column < Inventory.getSelectionSize(); column++) {
 			if (inventory.getItem(column).isEmpty()) {
 				return column;
 			}
 		}
 
-		return inventory.selected;
+		if (player.getEquipmentSlotForItem(inventory.getItem(inventory.selected)) != EquipmentSlot.CHEST) {
+			return inventory.selected;
+		}
+
+		for (int column = 0; column < Inventory.getSelectionSize(); column++) {
+			ItemStack stack = inventory.getItem(column);
+
+			if (player.getEquipmentSlotForItem(stack) != EquipmentSlot.CHEST && !isOversized(stack)) {
+				return column;
+			}
+		}
+
+		return -1;
 	}
 
 	/** 메뉴 칸 slot 을 핫바 칸 hotbar 와 바꾸는 SWAP 클릭 (인벤토리 화면에서 칸에 커서를 두고 숫자 키를 누른 것과 같다). */
