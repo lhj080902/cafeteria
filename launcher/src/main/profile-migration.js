@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
+const { LauncherError } = require('./errors');
 const { markerSaysRunning } = require('./game-running');
 const { writeFileAtomic } = require('./fs-util');
 const { folderNameFor, PROFILE_FILE } = require('./profiles');
@@ -18,8 +19,10 @@ const FIRST_PROFILE = { name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fab
 /** 옮기기 기록 (profiles/ 안). 첫 이름 바꾸기 전에 쓰고, 이름을 하나 바꿀 때마다 고친다. */
 const JOURNAL_FILE = '.migration.json';
 /**
- * 옮기는 동안 항목을 모아 두는 profiles/ 아래 폴더의 이름 앞부분. 저장소는 이 이름을 프로필 폴더로 읽지 않으므로
- * 도중에 꺼지거나 되돌리지 못해도 반쯤 옮긴 폴더가 프로필로 나타나지 않는다. 다 모이면 한 번에 최종 이름으로 바꾼다.
+ * 옮기는 동안 항목을 모아 두는 profiles/ 아래 폴더의 이름 앞부분. 프로필 정보 파일은 맨 끝에 옮기므로 그 전까지는 저장소가 이 폴더를
+ * 프로필로 읽지 않는다 (도중에 꺼지거나 되돌리지 못해도 반쯤 옮긴 폴더가 프로필로 나타나지 않는다). 다 모이면 한 번에 최종 이름으로 바꾼다.
+ * 프로필 정보 파일까지 옮긴 뒤 최종 이름으로 바꾸기 전에 멈추면 저장소가 이 폴더를 프로필로 읽는다. 그동안은 플레이와 프로필 지우기를
+ * 막는다 (assertMigrationFinished).
  */
 const STAGING_PREFIX = '.migrating-';
 const FASTPACK_RECORD = path.join('config', 'fastpack-lastpack.properties');
@@ -258,6 +261,40 @@ async function migrateIfNeeded({
   // 옛 폴더를 먼저 external 프로필로 올려 둔다. 미루거나 되돌리면 이 프로필이 옛 폴더를 그대로 쓴다.
   const profile = await adoptLegacy(store, gameRoot, javaPath);
   return move(ctx, profile, null, 'moved');
+}
+
+/**
+ * 옮기기가 끝나지 않아 게임을 켜면 안 되는가 (플레이와 프로필 지우기를 막는다). 그대로 켜면 게임이 빠진 항목을 옛 폴더에 새로 만들어
+ * 데이터가 두 곳으로 갈라진다.
+ * - 항목이 갈라진 채 남았으면(incomplete) 막는다.
+ * - 옮기기를 끝내지 않았는데(상태가 없거나 pending) 옮기기 기록이나 옮기던 폴더가 남았으면 막는다.
+ * - 끝낸(done) 뒤에 남은 기록·옮기던 폴더는 보지 않는다: 옮기기도 그것을 이어서 옮길 것으로 보지 않는다 (지우지 못한 기록만 남은 것).
+ *
+ * @param {object | null} migration 저장소의 옮기기 상태 (store.migration())
+ * @param {boolean} leftovers 옮기기 기록이나 옮기던 폴더가 남았는가 (hasUnfinishedMigration)
+ */
+function migrationBlocksPlay(migration, leftovers) {
+  return migration?.incomplete === true || (migration?.state !== 'done' && leftovers);
+}
+
+/** assertMigrationFinished 가 거절한 일. */
+const REFUSED = { play: '게임을 켜지 않았습니다', remove: '프로필을 지우지 않았습니다' };
+
+/**
+ * 옮기기가 끝나지 않았으면(migrationBlocksPlay) 플레이와 프로필 지우기를 MIGRATION_UNFINISHED 로 거절한다. 다음에 런처를 켤 때 이어서 옮긴다.
+ * 지우기도 막는 까닭: 프로필 정보 파일까지 옮긴 옮기던 폴더(.migrating-*)는 저장소가 프로필로 읽어서, 지우면 옮긴 데이터가 휴지통으로 간다.
+ *
+ * @param {import('./profiles').ProfileStore} store
+ * @param {string} gameRoot 기본 게임 폴더 (paths.defaultGameDir())
+ * @param {'play'|'remove'} action
+ */
+async function assertMigrationFinished(store, gameRoot, action) {
+  if (migrationBlocksPlay(store.migration(), await hasUnfinishedMigration(gameRoot))) {
+    throw new LauncherError(
+      'MIGRATION_UNFINISHED',
+      `옛 게임 폴더를 프로필 폴더로 옮기는 일이 끝나지 않아 ${REFUSED[action]}. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.`,
+    );
+  }
 }
 
 /**
@@ -735,4 +772,6 @@ async function rewriteFastPackPaths(file, fromDownloads, toDownloads) {
   }
 }
 
-module.exports = { SHARED_ENTRIES, migrateIfNeeded, hasUnfinishedMigration, rewriteFastPackPaths };
+module.exports = {
+  SHARED_ENTRIES, migrateIfNeeded, hasUnfinishedMigration, migrationBlocksPlay, assertMigrationFinished, rewriteFastPackPaths,
+};

@@ -7,7 +7,9 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('node:test');
 const { ProfileStore } = require('../../src/main/profiles');
-const { hasUnfinishedMigration, migrateIfNeeded, rewriteFastPackPaths } = require('../../src/main/profile-migration');
+const {
+  assertMigrationFinished, hasUnfinishedMigration, migrateIfNeeded, migrationBlocksPlay, rewriteFastPackPaths,
+} = require('../../src/main/profile-migration');
 const { tempDir } = require('./helpers');
 
 const JAVA = 'C:\\Java 21\\bin\\javaw.exe';
@@ -926,4 +928,78 @@ test('hasUnfinishedMigration: 갈라진 채 남은 옮기기는 true, 이어서 
   // 그다음 실행에서 끝까지 옮긴다.
   assert.equal((await env.migrate()).result, 'resumed');
   assert.equal(await hasUnfinishedMigration(env.gameRoot), false);
+});
+
+/** 옮기기가 끝나지 않았다는 플레이·지우기 거절 (assertMigrationFinished) 의 오류 코드와 문구. 끝났으면 null. */
+async function refusal(store, gameRoot, action) {
+  try {
+    await assertMigrationFinished(store, gameRoot, action);
+    return null;
+  } catch (error) {
+    return { code: error.code, message: error.message };
+  }
+}
+
+const PLAY_REFUSED = {
+  code: 'MIGRATION_UNFINISHED',
+  message: '옛 게임 폴더를 프로필 폴더로 옮기는 일이 끝나지 않아 게임을 켜지 않았습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.',
+};
+const REMOVE_REFUSED = {
+  code: 'MIGRATION_UNFINISHED',
+  message: '옛 게임 폴더를 프로필 폴더로 옮기는 일이 끝나지 않아 프로필을 지우지 않았습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.',
+};
+
+test('migrationBlocksPlay: 갈라진 채 남았거나, 끝내지 않은 옮기기의 기록·옮기던 폴더가 남았으면 막고, 끝낸 뒤에 남은 기록은 보지 않는다', () => {
+  assert.equal(migrationBlocksPlay({ state: 'pending', incomplete: true }, false), true, 'incomplete 면 남은 것이 없어도 막는다');
+  assert.equal(migrationBlocksPlay({ state: 'pending' }, true), true, '미룬 옮기기의 기록이나 옮기던 폴더가 남았다');
+  assert.equal(migrationBlocksPlay({ state: 'done' }, true), false, '끝낸 뒤 지우지 못한 기록만 남았다');
+  assert.equal(migrationBlocksPlay(null, true), true, '상태가 없는데 옮기던 폴더가 남았다');
+  assert.equal(migrationBlocksPlay({ state: 'pending' }, false), false, '게임이 켜져 있어 미뤘을 뿐이면 옛 폴더로 켜도 된다');
+  assert.equal(migrationBlocksPlay(null, false), false);
+  assert.equal(migrationBlocksPlay({ state: 'done' }, false), false);
+});
+
+test('assertMigrationFinished: 옮기기가 끝나지 않았으면 플레이와 프로필 지우기를 MIGRATION_UNFINISHED 로 거절한다 (갈라짐, 미룬 옮기기의 기록, 상태 없이 옮기던 폴더)', async (t) => {
+  // 갈라진 채 남았다 (incomplete).
+  const split = setup(t);
+  makeLegacy(split.gameRoot);
+  const splitStore = await split.open();
+  assert.equal((await splitMigration(split, splitStore)).incomplete, true);
+  assert.deepEqual(await refusal(splitStore, split.gameRoot, 'play'), PLAY_REFUSED);
+  assert.deepEqual(await refusal(splitStore, split.gameRoot, 'remove'), REMOVE_REFUSED);
+
+  // 옮기다 꺼져서 미룬 상태(pending)와 기록이 남았다. 다음 실행이 이어서 옮기기 전의 모습.
+  const crashed = setup(t);
+  makeLegacy(crashed.gameRoot);
+  await crashAt(crashed, await crashed.open(), 3, 'after');
+  const reopened = await crashed.open();
+  assert.equal(reopened.migration().state, 'pending');
+  assert.ok(fs.existsSync(path.join(crashed.root, '.migration.json')));
+  assert.deepEqual(await refusal(reopened, crashed.gameRoot, 'play'), PLAY_REFUSED);
+  assert.deepEqual(await refusal(reopened, crashed.gameRoot, 'remove'), REMOVE_REFUSED);
+
+  // 상태가 없는데(목록이 새로 만들어짐) 옮기던 폴더가 남았다.
+  const stray = setup(t);
+  write(path.join(stray.root, '.migrating-ab12cd34', 'mods', 'a.jar'), 'jar');
+  const strayStore = await stray.open();
+  assert.equal(strayStore.migration(), null);
+  assert.deepEqual(await refusal(strayStore, stray.gameRoot, 'play'), PLAY_REFUSED);
+  assert.deepEqual(await refusal(strayStore, stray.gameRoot, 'remove'), REMOVE_REFUSED);
+});
+
+test('assertMigrationFinished: 끝낸 옮기기에 지우지 못한 기록이 남았거나 게임이 켜져 있어 미뤘을 뿐이면 플레이와 지우기를 막지 않는다', async (t) => {
+  const done = setup(t);
+  makeLegacy(done.gameRoot);
+  const doneStore = await done.open();
+  assert.equal((await done.migrate({ store: doneStore })).result, 'moved');
+  write(path.join(done.root, '.migration.json'), '{}');
+  assert.equal(await refusal(doneStore, done.gameRoot, 'play'), null);
+  assert.equal(await refusal(doneStore, done.gameRoot, 'remove'), null);
+
+  const deferred = setup(t);
+  makeLegacy(deferred.gameRoot);
+  const deferredStore = await deferred.open();
+  assert.equal((await deferred.migrate({ store: deferredStore, isLegacyRunning: async () => true })).result, 'pending');
+  assert.equal(await refusal(deferredStore, deferred.gameRoot, 'play'), null);
+  assert.equal(await refusal(deferredStore, deferred.gameRoot, 'remove'), null);
 });

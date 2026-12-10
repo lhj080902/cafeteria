@@ -25,7 +25,7 @@ const paths = require('./paths');
 const { playDirect, repairDirect } = require('./play-direct');
 const { PROFILE_EXTENSION } = require('./profile');
 const profileFlow = require('./profile-flow');
-const { hasUnfinishedMigration, migrateIfNeeded } = require('./profile-migration');
+const { assertMigrationFinished, migrateIfNeeded } = require('./profile-migration');
 const { availableParts, importSettings } = require('./profile-settings-import');
 const { assertAvailable, profileHasCafeteria, profileOrThrow, profileView } = require('./profile-view');
 const { ProfileStore } = require('./profiles');
@@ -723,24 +723,6 @@ function directOptions(profile, scope) {
 }
 
 /**
- * 옛 게임 폴더를 프로필 폴더로 옮기는 일이 끝나지 않았으면 게임을 켜지 않는다. 그대로 켜면 게임이 빠진 항목을 옛 폴더에 새로 만들어
- * 데이터가 두 곳으로 갈라진다. 다음에 런처를 켤 때 이어서 옮긴다.
- * 옮기기를 끝낸(done) 뒤에 남은 기록·옮기던 폴더는 보지 않는다: 옮기기도 그것을 이어서 옮길 것으로 보지 않는다 (지우지 못한 기록만 남은 것).
- */
-async function assertMigrationFinished() {
-  const migration = store.migration();
-  const unfinished = (migration && migration.incomplete === true)
-    || ((!migration || migration.state !== 'done') && (await hasUnfinishedMigration(paths.defaultGameDir())));
-
-  if (unfinished) {
-    throw new LauncherError(
-      'MIGRATION_UNFINISHED',
-      '옛 게임 폴더를 프로필 폴더로 옮기는 일이 끝나지 않아 게임을 켜지 않았습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.',
-    );
-  }
-}
-
-/**
  * 옵티파인 프로필인데 받아 둔 옵티파인 파일이 없거나 표와 다르면 OPTIFINE_MISSING (정식판이 없는 버전이면 OPTIFINE_UNSUPPORTED).
  * 플레이·설치 복구가 게임 파일을 받기 시작하기 전에 부른다.
  */
@@ -801,7 +783,8 @@ function play() {
 
     // 고른 프로필을 한 번 읽어 끝까지 쓴다. 준비하는 동안 다른 프로필을 고르거나 이 프로필이 지워져도 이 프로필로 켠다.
     const profile = assertAvailable(selectedProfile());
-    await assertMigrationFinished();
+    // 옛 게임 폴더를 옮기는 일이 끝나지 않았으면 켜지 않는다 (그대로 켜면 게임이 빠진 항목을 옛 폴더에 새로 만들어 데이터가 갈라진다).
+    await assertMigrationFinished(store, paths.defaultGameDir(), 'play');
     await assertOptiFineReceived(profile);
     // 같은 기능이 든 모드(FastPack 등)는 Cafeteria 모드가 들어가는 프로필에서만 꺼 둔다.
     const superseded = profileHasCafeteria(profile) ? await disableSupersededMods(profile) : [];
@@ -1432,9 +1415,11 @@ function registerHandlers() {
 
   // 화면이 확인을 받은 뒤 부른다. 그 프로필의 게임이 켜져 있으면 저장소가 거절한다 (isProfileRunning). 다른 작업(플레이 준비, 모드 묶음 적용,
   // 설정 가져오기)이 그 폴더를 쓰는 동안 지우지 않도록 exclusive 로 돌린다. 고른 프로필을 지우면 저장소가 첫 프로필을 고른다.
+  // 옛 게임 폴더를 옮기는 일이 끝나지 않았으면 플레이처럼 거절한다 (옮기던 폴더가 프로필로 읽혔으면 옮긴 데이터가 휴지통으로 간다).
   handle('profiles:remove', (id) =>
     exclusive(async () => {
       const target = requestedProfile(id);
+      await assertMigrationFinished(readyStore(), paths.defaultGameDir(), 'remove');
       const before = selectedOrNull();
       await withoutPaths('PROFILE_REMOVE_FAILED', '프로필을 지우지 못했습니다. 그 폴더의 파일을 쓰는 프로그램을 닫고 다시 시도해 주세요.', () =>
         readyStore().remove(target.id),
