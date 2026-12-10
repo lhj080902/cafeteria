@@ -192,39 +192,39 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				Modules.CHAT_ANIMATION.setEnabled(false);
 				Modules.BACKGROUND_SAVER.setEnabled(false);
 			});
-			step(context, "logKeyConflicts", () -> logKeyConflicts(context));
-			step(context, "testWindowTitle", () -> testWindowTitle(context));
-			step(context, "testTutorialOff", () -> testTutorialOff(context));
-			step(context, "testHitbox", () -> testHitbox(context));
-			step(context, "testZoom", () -> testZoom(context, input));
-			step(context, "testZoomKeepsHand", () -> testZoomKeepsHand(context, input, server));
-			step(context, "testFreelook", () -> testFreelook(context, input));
-			step(context, "testCombat", () -> testCombat(context, input));
-			step(context, "testStatusHuds", () -> testStatusHuds(context, server));
-			step(context, "testEveryHudElementVisible", () -> testEveryHudElementVisible(context, server));
-			step(context, "testKeysWorkDespiteConflicts", () -> testKeysWorkDespiteConflicts(context, input));
-			step(context, "testMenuBackground", () -> testMenuBackground(context));
-			step(context, "testScreens", () -> testScreens(context, input));
-			step(context, "testChatTime", () -> testChatTime(context));
-			step(context, "testInfiniteChat", () -> testInfiniteChat(context));
-			step(context, "testHudAboveChat", () -> testHudAboveChat(context));
-			step(context, "testScreenshotCopy", () -> testScreenshotCopy(context, input));
-			step(context, "testHudEditor", () -> testHudEditor(context, input));
-			step(context, "testRightClickRealInput", () -> testRightClickRealInput(context, input));
-			step(context, "testResetAllConfirm", () -> testResetAllConfirm(context));
-			step(context, "testHudResizeHandles", () -> testHudResizeHandles(context));
-			step(context, "testHudBoxSelection", () -> testHudBoxSelection(context, input));
-			step(context, "testHudDeleteKey", () -> testHudDeleteKey(context, input));
-			step(context, "testTitlePlacement", () -> testTitlePlacement(context, server));
-			step(context, "testScoreboardPlacement", () -> testScoreboardPlacement(context, server));
-			step(context, "testBossbarPlacement", () -> testBossbarPlacement(context, server));
-			step(context, "testChatScale", () -> testChatScale(context, input));
-			step(context, "testFullbright", () -> testFullbright(context, input, server));
-			step(context, "testLowFire", () -> testLowFire(context, server));
-			step(context, "testNoFog", () -> testNoFog(context, input, server, world.getConnection()));
-			step(context, "testInventoryHud", () -> testInventoryHud(context, server));
-			step(context, "testContainerPreview", () -> testContainerPreview(context, input, server));
-			step(context, "testHealthBar", () -> testHealthBar(context, input, server));
+			logKeyConflicts(context);
+			testWindowTitle(context);
+			testTutorialOff(context);
+			testHitbox(context);
+			testZoom(context, input);
+			testZoomKeepsHand(context, input, server);
+			testFreelook(context, input);
+			testCombat(context, input);
+			testStatusHuds(context, server);
+			testEveryHudElementVisible(context, server);
+			testKeysWorkDespiteConflicts(context, input);
+			testMenuBackground(context);
+			testScreens(context, input);
+			testChatTime(context);
+			testInfiniteChat(context);
+			testHudAboveChat(context);
+			testScreenshotCopy(context, input);
+			testHudEditor(context, input);
+			testRightClickRealInput(context, input);
+			testResetAllConfirm(context);
+			testHudResizeHandles(context);
+			testHudBoxSelection(context, input);
+			testHudDeleteKey(context, input);
+			testTitlePlacement(context, server);
+			testScoreboardPlacement(context, server);
+			testBossbarPlacement(context, server);
+			testChatScale(context, input);
+			testFullbright(context, input, server);
+			testLowFire(context, server);
+			testNoFog(context, input, server, world.getConnection());
+			testInventoryHud(context, server);
+			testContainerPreview(context, input, server);
+			testHealthBar(context, input, server);
 
 			// id 가 fastpack 인 모드가 함께 올라와 있으면 내장 FastPack 은 잠긴다. 그때는 잠금 상태의 검사를 돈다 (CI 의 fastpack-stub 작업).
 			// 어느 쪽을 돌지는 모드 목록에서 직접 구한다. 잠금 판단이 틀렸으면 여기서 걸린다.
@@ -232,82 +232,57 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			check(FastPack.standalonePresent() == standalone, "독립 FastPack 모드가 있는지를 잘못 알고 있습니다: 모드 목록 " + standalone + ", FastPack " + FastPack.standalonePresent());
 
 			if (standalone) {
-				step(context, "testFastPackLocked", () -> testFastPackLocked(context, input));
+				testFastPackLocked(context, input);
 			} else {
-				step(context, "testFastPack", () -> testFastPack(context, input));
-				step(context, "testFastPackState", () -> testFastPackState(context));
-				step(context, "testServerPackOrder", () -> testServerPackOrder(context));
+				testFastPack(context, input);
+				testFastPackState(context);
+				testServerPackOrder(context);
 			}
 
-			step(context, "testMention", () -> testMention(context, input, server));
-			step(context, "testHangulComposer", () -> testHangulComposer());
-			step(context, "testKoreanChat", () -> testKoreanChat(context, input));
-			step(context, "testKoreanSignAndBook", () -> testKoreanSignAndBook(context, input));
+			testMention(context, input, server);
+			testHangulComposer();
+			testKoreanChat(context, input);
+			testKoreanSignAndBook(context, input);
 
 			// Xaero's Minimap 이 함께 올라와 있으면 (CI 의 xaero 작업) 그 웨이포인트 화면에서도 한글 이름이 그대로 저장되는지 본다.
 			if (FabricLoader.getInstance().isModLoaded("xaerominimap")) {
-				step(context, "testKoreanXaeroWaypoint", () -> testKoreanXaeroWaypoint(context, input));
+				testKoreanXaeroWaypoint(context, input);
 			}
 
-			step(context, "testKoreanSingleChange", () -> testKoreanSingleChange(context, input));
-			step(context, "testKoreanImeScreens", () -> testKoreanImeScreens(context));
-			step(context, "testHangulToggleKeys", () -> testHangulToggleKeys(context, input));
-			step(context, "testImeHookOnTextInput", () -> testImeHookOnTextInput(context));
-			step(context, "testChatCopy", () -> testChatCopy(context, input));
-			step(context, "testChatSearch", () -> testChatSearch(context, input));
-			step(context, "testChatSearchInHudEditor", () -> testChatSearchInHudEditor(context, input));
-			step(context, "testModuleKeyButton", () -> testModuleKeyButton(context, input));
-			step(context, "testTabPing", () -> testTabPing());
-			step(context, "testChatAnimation", () -> testChatAnimation(context));
-			step(context, "testBackgroundSaver", () -> testBackgroundSaver(context));
-			step(context, "testMacro", () -> testMacro(context, input));
-			step(context, "testMacroKeyFile", () -> testMacroKeyFile(context));
-			step(context, "testRain", () -> testRain(context));
-			step(context, "testClock", () -> testClock(context));
-			step(context, "testKeepSprint", () -> testKeepSprint(context));
-			step(context, "testServerList", () -> testServerList(context));
-			step(context, "testSaturationEstimate", () -> testSaturationEstimate());
-			step(context, "testHitboxKey", () -> testHitboxKey(context, input));
-			step(context, "testCoordinatesWidth", () -> testCoordinatesWidth(context));
-			step(context, "testSettingsToggleAndColor", () -> testSettingsToggleAndColor(context, input));
-			step(context, "testChatIndent", () -> testChatIndent(context));
-			step(context, "testRunningMarker", () -> testRunningMarker(context));
+			testKoreanSingleChange(context, input);
+			testKoreanImeScreens(context);
+			testHangulToggleKeys(context, input);
+			testImeHookOnTextInput(context);
+			testChatCopy(context, input);
+			testChatSearch(context, input);
+			testChatSearchInHudEditor(context, input);
+			testModuleKeyButton(context, input);
+			testTabPing();
+			testChatAnimation(context);
+			testBackgroundSaver(context);
+			testMacro(context, input);
+			testMacroKeyFile(context);
+			testRain(context);
+			testClock(context);
+			testKeepSprint(context);
+			testServerList(context);
+			testSaturationEstimate();
+			testHitboxKey(context, input);
+			testCoordinatesWidth(context);
+			testSettingsToggleAndColor(context, input);
+			testChatIndent(context);
+			testRunningMarker(context);
 			context.runOnClient(minecraft -> {
 				Modules.CHAT_ANIMATION.setEnabled(true);
 				Modules.BACKGROUND_SAVER.setEnabled(true);
 			});
-			step(context, "testConfig", () -> testConfig(context));
-			step(context, "prepareChatKeptAfterLeaving", () -> prepareChatKeptAfterLeaving(context));
+			testConfig(context);
+			prepareChatKeptAfterLeaving(context);
 		}
 
-		step(context, "testChatKeptAfterLeaving", () -> testChatKeptAfterLeaving(context));
-
-		if (!FAILURES.isEmpty()) {
-			throw new AssertionError("검사 " + FAILURES.size() + "개가 실패했습니다:" + N_LINE + String.join(N_LINE, FAILURES));
-		}
+		testChatKeptAfterLeaving(context);
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 모든 검사를 통과했습니다");
-	}
-
-	/** 이식하는 동안만 쓴다 (Task 13 Step 7 에서 지운다): 검사 하나가 실패해도 실패를 모아 두고, 화면을 닫은 뒤 다음 검사로 넘어간다. 끝에서 모은 실패가 있으면 실패한다. */
-	private static final boolean KEEP_GOING = true;
-	private static final String N_LINE = System.lineSeparator();
-	private static final List<String> FAILURES = new ArrayList<>();
-
-	private static void step(ClientGameTestContext context, String name, Runnable test) {
-		if (!KEEP_GOING) {
-			test.run();
-			return;
-		}
-
-		try {
-			test.run();
-		} catch (Throwable e) {
-			CafeteriaClient.LOGGER.error("CAFETERIA GAMETEST 실패: " + name, e);
-			FAILURES.add(name + ": " + e);
-			context.setScreen(() -> null);
-			context.waitTicks(5);
-		}
 	}
 
 	private static void testWindowTitle(ClientGameTestContext context) {
