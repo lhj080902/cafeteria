@@ -16,6 +16,8 @@ const { folderNameFor, PROFILE_FILE } = require('./profiles');
 const SHARED_ENTRIES = ['libraries', 'assets', 'runtime', 'versions', 'profiles', 'optifine'];
 /** 1.x 런처는 1.21.4 Fabric 만 띄웠다. 옛 게임 폴더는 이 프로필이 된다. */
 const FIRST_PROFILE = { name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric' };
+/** 처음 켤 때 열 수 없던 설정의 게임 폴더를 나중에 더하는 프로필 (그때 만든 FIRST_PROFILE 과 이름이 겹치지 않게). */
+const RECONNECTED_PROFILE = { ...FIRST_PROFILE, name: `${FIRST_PROFILE.name} (예전 폴더)` };
 /** 옮기기 기록 (profiles/ 안). 첫 이름 바꾸기 전에 쓰고, 이름을 하나 바꿀 때마다 고친다. */
 const JOURNAL_FILE = '.migration.json';
 /**
@@ -182,7 +184,9 @@ async function writeJournal(file, plan) {
  * 게임이 켜져 있는지는 옛 폴더의 표지 파일로만 본다.
  *
  * - 프로필이 이미 있으면 none. 단 옮기기 기록이나 옮기던 폴더가 남았거나 옮기기를 미뤘으면 이어서 한다 (resumed).
- * - 설정에서 게임 폴더를 따로 정했으면 옮기지 않고 그 폴더를 external 프로필로 (external).
+ * - 설정에서 게임 폴더를 따로 정했으면 옮기지 않고 그 폴더를 external 프로필로 (external). 그 폴더를 열 수 없으면(드라이브가 연결돼 있지
+ *   않음, 쓸 수 없음 등) 건드리지 않고 기본 위치에 빈 프로필을 만들고 그 폴더를 옮기기 상태에 적어 둔다 (unreachable). 다음 실행부터
+ *   그 폴더를 읽을 수 있으면 external 프로필로 더한다 (adopted).
  * - 기본 위치에 옛 데이터가 없으면 빈 프로필 (fresh).
  * - 있으면 같이 쓰는 다섯 개를 뺀 모든 항목을 profiles/1.21.4-fabric 으로 옮긴다 (moved). 게임이 켜져 있으면 미루고 (pending),
  *   옮기다 실패하면 모두 되돌린다 (rolled-back). 미루거나 되돌리면 그 프로필은 옛 폴더를 그대로 쓰고, 다음 실행에서 다시 시도한다.
@@ -199,8 +203,8 @@ async function writeJournal(file, plan) {
  * @param {(dir: string) => Promise<boolean>} [options.isLegacyRunning] 옛 폴더의 게임이 켜져 있는지
  * @param {(from: string, to: string) => Promise<void>} [options.rename] 항목을 옮길 때 쓰는 이름 바꾸기
  * @param {(ms: number) => Promise<void>} [options.sleep] 잠금 오류로 다시 해 보기 전에 기다리기
- * @returns {Promise<{ result: 'none'|'fresh'|'moved'|'external'|'pending'|'resumed'|'rolled-back', profileId: string | null,
- *   incomplete?: true, conflicts?: string[] }>}
+ * @returns {Promise<{ result: 'none'|'fresh'|'moved'|'external'|'unreachable'|'adopted'|'pending'|'resumed'|'rolled-back',
+ *   profileId: string | null, incomplete?: true, conflicts?: string[] }>}
  */
 async function migrateIfNeeded({
   store, gameRoot, legacyGameDir, legacyJavaPath,
@@ -232,7 +236,13 @@ async function migrateIfNeeded({
   }
 
   if (!store.isEmpty()) {
-    const pending = store.migration()?.state === 'pending' ? legacyProfile(store, gameRoot) : null;
+    const migration = store.migration();
+
+    if (migration?.unreachable) {
+      return adoptReconnected(ctx, migration.unreachable, javaPath);
+    }
+
+    const pending = migration?.state === 'pending' ? legacyProfile(store, gameRoot) : null;
     return pending ? move(ctx, pending, null, 'resumed') : { result: 'none', profileId: null };
   }
 
@@ -240,19 +250,21 @@ async function migrateIfNeeded({
 
   if (!samePath(legacyDir, gameRoot)) {
     // 사용자가 따로 정한 폴더는 남의 폴더 구조이므로 옮기지 않는다. cafeteria-profile.json 만 더해진다.
-    const profile = await store.adopt({ ...FIRST_PROFILE, javaPath, dir: legacyDir, external: true });
+    let profile;
+
+    try {
+      profile = await store.adopt({ ...FIRST_PROFILE, javaPath, dir: legacyDir, external: true });
+    } catch (error) {
+      return startWithoutFolder(ctx, legacyDir, javaPath, error);
+    }
+
     await store.setMigration({ state: 'done' });
     log.info(`${LOG} 설정에서 정한 게임 폴더를 옮기지 않고 그대로 프로필로 등록했습니다`);
     return { result: 'external', profileId: profile.id };
   }
 
   if ((await entriesIn(gameRoot)).length === 0) {
-    let profile = await store.create(FIRST_PROFILE);
-
-    if (javaPath) {
-      profile = await store.update(profile.id, { javaPath });
-    }
-
+    const profile = await createFirstProfile(store, javaPath);
     await store.setMigration({ state: 'done' });
     log.info(`${LOG} 옮길 게임 데이터가 없어 빈 프로필 ${FIRST_PROFILE.name} 을 만들었습니다`);
     return { result: 'fresh', profileId: profile.id };
@@ -261,6 +273,53 @@ async function migrateIfNeeded({
   // 옛 폴더를 먼저 external 프로필로 올려 둔다. 미루거나 되돌리면 이 프로필이 옛 폴더를 그대로 쓴다.
   const profile = await adoptLegacy(store, gameRoot, javaPath);
   return move(ctx, profile, null, 'moved');
+}
+
+/** 기본 위치(profiles/1.21.4-fabric)에 빈 첫 프로필을 만든다. 옛 Java 경로가 있으면 그대로 가져온다. */
+async function createFirstProfile(store, javaPath) {
+  const profile = await store.create(FIRST_PROFILE);
+  return javaPath ? store.update(profile.id, { javaPath }) : profile;
+}
+
+/**
+ * 설정에서 정한 게임 폴더를 열 수 없다 (드라이브·네트워크 폴더가 연결돼 있지 않음, 그 자리에 파일이 있음, 쓸 수 없음 등). 그 폴더는
+ * 건드리지 않고 기본 위치에 빈 첫 프로필을 만들어 런처를 쓸 수 있게 한다. 그 폴더는 옮기기 상태에 적어 두고 (profiles.json, 메인
+ * 프로세스만 읽는다) 다음 실행부터 읽을 수 있게 되면 프로필로 더한다 (adoptReconnected).
+ * 적어 두기를 먼저 한다: 프로필만 생기고 상태를 못 적은 채 꺼지면 다음 실행이 "프로필이 이미 있음" 으로 보고 그 폴더를 다시 보지 않는다.
+ */
+async function startWithoutFolder(ctx, dir, javaPath, error) {
+  const { store, log } = ctx;
+  log.warn(`${LOG} 설정에서 정한 게임 폴더를 열 수 없어(${errorCode(error)}) 그 폴더는 그대로 두고 기본 위치에 새 프로필을 만듭니다`);
+  await store.setMigration({ state: 'done', unreachable: dir });
+  const profile = await createFirstProfile(store, javaPath);
+  return { result: 'unreachable', profileId: profile.id };
+}
+
+/**
+ * 처음 켤 때 열 수 없던 설정의 게임 폴더(startWithoutFolder)를 이제 읽을 수 있으면 external 프로필로 더하고 옮기기 상태에서 지운다.
+ * 아직 읽을 수 없거나, 그 폴더의 게임이 켜져 있거나(옮기기와 같은 규칙), 더하지 못하면 그대로 두고 다음 실행에서 다시 본다.
+ * 한 번 실행에 한 번만 본다.
+ */
+async function adoptReconnected(ctx, dir, javaPath) {
+  const { store, log } = ctx;
+  const readable = await fsp.readdir(dir).then(() => true, () => false);
+
+  if (!readable || await ctx.isLegacyRunning(dir)) {
+    return { result: 'none', profileId: null };
+  }
+
+  let profile;
+
+  try {
+    profile = await store.adopt({ ...RECONNECTED_PROFILE, javaPath, dir, external: true });
+  } catch (error) {
+    log.warn(`${LOG} 다시 연결된 설정의 게임 폴더를 프로필로 더하지 못했습니다(${errorCode(error)}). 다음 실행에서 다시 해 봅니다`);
+    return { result: 'none', profileId: null };
+  }
+
+  await store.setMigration({ state: 'done' });
+  log.info(`${LOG} 처음 켤 때 열 수 없던 설정의 게임 폴더를 프로필로 더했습니다`);
+  return { result: 'adopted', profileId: profile.id };
 }
 
 /**
@@ -295,6 +354,29 @@ async function assertMigrationFinished(store, gameRoot, action) {
       `옛 게임 폴더를 프로필 폴더로 옮기는 일이 끝나지 않아 ${REFUSED[action]}. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.`,
     );
   }
+}
+
+/** 옮기기 결과 가운데 사용자에게 알릴 것 (한국어). 경로는 넣지 않는다 (같이 옮긴 항목은 이름만). */
+function migrationNotices({ result, incomplete, conflicts }) {
+  const notices = [];
+
+  if (incomplete) {
+    notices.push('옛 게임 폴더를 프로필 폴더로 옮기다가 일부를 되돌리지 못했습니다. 데이터가 두 곳에 나뉘어 있어 게임을 켜지 못하게 막아 두었습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.');
+  } else if (result === 'rolled-back') {
+    notices.push('옛 게임 폴더를 프로필 폴더로 옮기지 못해 모두 되돌려 두었습니다. 다음에 런처를 켤 때 다시 옮겨 봅니다.');
+  } else if (result === 'pending') {
+    notices.push('게임이 켜져 있어서 옛 게임 폴더를 프로필 폴더로 옮기지 않았습니다. 게임을 끄고 런처를 다시 켜면 옮깁니다.');
+  } else if (result === 'unreachable') {
+    notices.push('설정에 정해 둔 게임 폴더를 열 수 없어서 새 기본 프로필을 만들었습니다. 그 폴더의 파일은 건드리지 않았습니다. 폴더를 다시 연결하면 다음에 런처를 켤 때 프로필로 더합니다.');
+  } else if (result === 'adopted') {
+    notices.push('예전 게임 폴더를 찾아서 프로필로 더했습니다.');
+  }
+
+  if (conflicts && conflicts.length > 0) {
+    notices.push(`옛 게임 폴더를 옮기는 동안 게임이 다시 만든 항목은 덮어쓰지 않고 이름을 바꿔 프로필 폴더에 함께 옮겨 두었습니다. 필요한 내용이 있으면 직접 옮겨 주세요.\n${conflicts.join('\n')}`);
+  }
+
+  return notices;
 }
 
 /**
@@ -773,5 +855,5 @@ async function rewriteFastPackPaths(file, fromDownloads, toDownloads) {
 }
 
 module.exports = {
-  SHARED_ENTRIES, migrateIfNeeded, hasUnfinishedMigration, migrationBlocksPlay, assertMigrationFinished, rewriteFastPackPaths,
+  SHARED_ENTRIES, migrateIfNeeded, hasUnfinishedMigration, migrationBlocksPlay, assertMigrationFinished, migrationNotices, rewriteFastPackPaths,
 };

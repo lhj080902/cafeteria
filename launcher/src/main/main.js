@@ -25,7 +25,7 @@ const paths = require('./paths');
 const { playDirect, repairDirect } = require('./play-direct');
 const { PROFILE_EXTENSION } = require('./profile');
 const profileFlow = require('./profile-flow');
-const { assertMigrationFinished, migrateIfNeeded } = require('./profile-migration');
+const { assertMigrationFinished, migrateIfNeeded, migrationNotices } = require('./profile-migration');
 const { availableParts, importSettings } = require('./profile-settings-import');
 const { assertAvailable, profileHasCafeteria, profileOrThrow, profileView } = require('./profile-view');
 const { ProfileStore } = require('./profiles');
@@ -906,25 +906,6 @@ async function openProfiles() {
   }
 
   startupNotices.push(...migrationNotices(outcome));
-}
-
-/** 옮기기 결과 가운데 사용자에게 알릴 것 (한국어). 경로는 넣지 않는다 (같이 옮긴 항목은 이름만). */
-function migrationNotices({ result, incomplete, conflicts }) {
-  const notices = [];
-
-  if (incomplete) {
-    notices.push('옛 게임 폴더를 프로필 폴더로 옮기다가 일부를 되돌리지 못했습니다. 데이터가 두 곳에 나뉘어 있어 게임을 켜지 못하게 막아 두었습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.');
-  } else if (result === 'rolled-back') {
-    notices.push('옛 게임 폴더를 프로필 폴더로 옮기지 못해 모두 되돌려 두었습니다. 다음에 런처를 켤 때 다시 옮겨 봅니다.');
-  } else if (result === 'pending') {
-    notices.push('게임이 켜져 있어서 옛 게임 폴더를 프로필 폴더로 옮기지 않았습니다. 게임을 끄고 런처를 다시 켜면 옮깁니다.');
-  }
-
-  if (conflicts && conflicts.length > 0) {
-    notices.push(`옛 게임 폴더를 옮기는 동안 게임이 다시 만든 항목은 덮어쓰지 않고 이름을 바꿔 프로필 폴더에 함께 옮겨 두었습니다. 필요한 내용이 있으면 직접 옮겨 주세요.\n${conflicts.join('\n')}`);
-  }
-
-  return notices;
 }
 
 /** 시작할 때 모아 둔 알림을 런처 창에 한 번 보여 준다. */

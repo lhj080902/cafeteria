@@ -8,7 +8,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { ProfileStore } = require('../../src/main/profiles');
 const {
-  assertMigrationFinished, hasUnfinishedMigration, migrateIfNeeded, migrationBlocksPlay, rewriteFastPackPaths,
+  assertMigrationFinished, hasUnfinishedMigration, migrateIfNeeded, migrationBlocksPlay, migrationNotices, rewriteFastPackPaths,
 } = require('../../src/main/profile-migration');
 const { tempDir } = require('./helpers');
 
@@ -1002,4 +1002,144 @@ test('assertMigrationFinished: 끝낸 옮기기에 지우지 못한 기록이 �
   assert.equal((await deferred.migrate({ store: deferredStore, isLegacyRunning: async () => true })).result, 'pending');
   assert.equal(await refusal(deferredStore, deferred.gameRoot, 'play'), null);
   assert.equal(await refusal(deferredStore, deferred.gameRoot, 'remove'), null);
+});
+
+/** 저장소의 adopt 를 부른 횟수를 센다 (설정의 게임 폴더를 몇 번 열어 보았는지). */
+function countAdopts(store) {
+  const counter = { calls: 0 };
+  const adopt = store.adopt.bind(store);
+  store.adopt = (fields) => {
+    counter.calls += 1;
+    return adopt(fields);
+  };
+  return counter;
+}
+
+const UNREACHABLE_NOTICE = '설정에 정해 둔 게임 폴더를 열 수 없어서 새 기본 프로필을 만들었습니다. 그 폴더의 파일은 건드리지 않았습니다. 폴더를 다시 연결하면 다음에 런처를 켤 때 프로필로 더합니다.';
+const ADOPTED_NOTICE = '예전 게임 폴더를 찾아서 프로필로 더했습니다.';
+
+/** 처음 켤 때 설정의 게임 폴더를 열 수 없어서 기본 위치에 새로 만든 첫 프로필. */
+function fallbackProfile(env, id) {
+  return { id, name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric', javaPath: JAVA, dir: path.join(env.root, '1.21.4-fabric'), external: false };
+}
+
+/** 열 수 없는 설정의 게임 폴더로 처음 켠 뒤의 모습: 기본 위치에 새 프로필 하나, 게임을 켤 수 있고, 그 폴더는 옮기기 상태에만 적혀 있다. */
+async function assertStartedWithoutFolder(env, store, outcome, custom) {
+  const fallback = fallbackProfile(env, outcome.profileId);
+  assert.deepEqual(outcome, { result: 'unreachable', profileId: fallback.id });
+  assert.deepEqual(store.list().map(summary), [fallback]);
+  assert.equal(store.selected().id, fallback.id);
+  assert.deepEqual(fs.readdirSync(fallback.dir), [PROFILE_FILE]);
+  assert.deepEqual(store.migration(), { state: 'done', unreachable: custom });
+  assert.equal(await refusal(store, env.gameRoot, 'play'), null, '새 프로필로 게임을 켤 수 있다');
+  assert.deepEqual(migrationNotices(outcome), [UNREACHABLE_NOTICE]);
+  assert.ok(env.logs.every((line) => !line.includes(custom) && !line.includes(env.base)), env.logs.join('\n'));
+  assert.deepEqual((await env.open()).list().map(summary), [fallback]);
+  return fallback;
+}
+
+test('설정의 게임 폴더 자리에 파일이 있어 열 수 없으면(ENOTDIR) 그 폴더는 건드리지 않고 기본 위치에 새 1.21.4 Fabric 을 만들고, 폴더가 생긴 다음 실행에서 프로필로 더한다', async (t) => {
+  const env = setup(t);
+  const blocker = path.join(env.base, '외장 디스크');
+  write(blocker, '폴더가 아니라 파일');
+  const custom = path.join(blocker, 'mc');
+  const first = await env.open();
+  const firstAdopts = countAdopts(first);
+
+  const outcome = await env.migrate({ store: first, legacyGameDir: custom });
+
+  const fallback = await assertStartedWithoutFolder(env, first, outcome, custom);
+  assert.equal(firstAdopts.calls, 1, '설정의 폴더는 한 번만 열어 본다');
+  assert.equal(fs.readFileSync(blocker, 'utf8'), '폴더가 아니라 파일');
+  assert.ok(env.logs.some((line) => line.includes('ENOTDIR')), env.logs.join('\n'));
+
+  // 다음 실행: 아직 열 수 없으면 아무것도 하지 않고 기억은 그대로 둔다.
+  const second = await env.open();
+  const secondAdopts = countAdopts(second);
+  assert.deepEqual(await env.migrate({ store: second, legacyGameDir: custom }), { result: 'none', profileId: null });
+  assert.equal(secondAdopts.calls, 0);
+  assert.deepEqual(second.list().map(summary), [fallback]);
+  assert.deepEqual(second.migration(), { state: 'done', unreachable: custom });
+
+  // 폴더가 생기면(디스크를 다시 연결함) 그다음 실행에서 external 프로필로 더하고 기억을 지운다. 고른 프로필은 그대로다.
+  fs.rmSync(blocker);
+  makeLegacy(custom);
+  const before = snapshot(custom);
+  const third = await env.open();
+  const adopted = await env.migrate({ store: third, legacyGameDir: custom });
+
+  const added = { id: adopted.profileId, name: '1.21.4 Fabric (예전 폴더)', minecraft: '1.21.4', loader: 'fabric', javaPath: JAVA, dir: custom, external: true };
+  assert.deepEqual(adopted, { result: 'adopted', profileId: added.id });
+  assert.deepEqual(third.list().map(summary), [fallback, added]);
+  assert.equal(third.selected().id, fallback.id);
+  assert.deepEqual(third.migration(), { state: 'done' });
+  assert.deepEqual(omit(snapshot(custom), [PROFILE_FILE]), before, '그 폴더에는 프로필 정보 파일만 더해진다');
+  assert.deepEqual(migrationNotices(adopted), [ADOPTED_NOTICE]);
+  assert.ok(env.logs.every((line) => !line.includes(custom) && !line.includes(env.base)), env.logs.join('\n'));
+
+  const fourth = await env.open();
+  assert.deepEqual(fourth.list().map(summary), [fallback, added]);
+  assert.deepEqual(await env.migrate({ store: fourth, legacyGameDir: custom }), { result: 'none', profileId: null }, '더한 뒤에는 다시 보지 않는다');
+  assert.deepEqual(fourth.list().map(summary), [fallback, added]);
+});
+
+test('설정의 게임 폴더가 있는 드라이브가 연결돼 있지 않으면(ENOENT) 기본 위치에 새 프로필을 만들고, 계속 없으면 실행마다 한 번 보고 넘어간다', {
+  skip: process.platform !== 'win32' && '드라이브 문자는 Windows 에만 있다',
+}, async (t) => {
+  const env = setup(t);
+  const letter = [...'ZYXWVUTSRQPONMLKJIHG'].find((candidate) => !fs.existsSync(`${candidate}:\\`));
+  assert.ok(letter, '이 PC 에 쓰지 않는 드라이브 문자가 없다');
+  const custom = `${letter}:\\games\\mc`;
+  const first = await env.open();
+  const firstAdopts = countAdopts(first);
+
+  const outcome = await env.migrate({ store: first, legacyGameDir: custom });
+
+  const fallback = await assertStartedWithoutFolder(env, first, outcome, custom);
+  assert.equal(firstAdopts.calls, 1);
+  assert.ok(env.logs.some((line) => line.includes('ENOENT')), env.logs.join('\n'));
+
+  for (let start = 0; start < 2; start += 1) {
+    const next = await env.open();
+    const adopts = countAdopts(next);
+    assert.deepEqual(await env.migrate({ store: next, legacyGameDir: custom }), { result: 'none', profileId: null });
+    assert.equal(adopts.calls, 0);
+    assert.deepEqual(next.list().map(summary), [fallback]);
+    assert.deepEqual(next.migration(), { state: 'done', unreachable: custom });
+    assert.equal(await refusal(next, env.gameRoot, 'play'), null);
+  }
+});
+
+test('다시 연결된 설정의 게임 폴더에서 게임이 켜져 있으면 프로필로 더하는 것을 다음 실행으로 미룬다 (옮기기와 같은 규칙)', async (t) => {
+  const env = setup(t);
+  const blocker = path.join(env.base, '외장 디스크');
+  write(blocker, '파일');
+  const custom = path.join(blocker, 'mc');
+  const outcome = await env.migrate({ legacyGameDir: custom });
+  assert.equal(outcome.result, 'unreachable');
+  fs.rmSync(blocker);
+  makeLegacy(custom);
+  const checked = [];
+
+  const running = await env.migrate({ legacyGameDir: custom, isLegacyRunning: async (dir) => { checked.push(dir); return true; } });
+
+  assert.deepEqual(running, { result: 'none', profileId: null });
+  assert.deepEqual(checked, [custom]);
+  assert.equal(fs.existsSync(path.join(custom, PROFILE_FILE)), false);
+  const store = await env.open();
+  assert.deepEqual(store.migration(), { state: 'done', unreachable: custom });
+  assert.equal(store.list().length, 1);
+  assert.equal((await env.migrate({ store, legacyGameDir: custom })).result, 'adopted');
+});
+
+test('migrationNotices: 옮기기 결과마다 알릴 것 (경로 없이)', () => {
+  assert.deepEqual(migrationNotices({ result: 'none', profileId: null }), []);
+  assert.deepEqual(migrationNotices({ result: 'moved', profileId: 'p' }), []);
+  assert.deepEqual(migrationNotices({ result: 'external', profileId: 'p' }), []);
+  assert.deepEqual(migrationNotices({ result: 'unreachable', profileId: 'p' }), [UNREACHABLE_NOTICE]);
+  assert.deepEqual(migrationNotices({ result: 'adopted', profileId: 'p' }), [ADOPTED_NOTICE]);
+  assert.deepEqual(migrationNotices({ result: 'pending', profileId: 'p' }), ['게임이 켜져 있어서 옛 게임 폴더를 프로필 폴더로 옮기지 않았습니다. 게임을 끄고 런처를 다시 켜면 옮깁니다.']);
+  assert.deepEqual(migrationNotices({ result: 'rolled-back', profileId: 'p' }), ['옛 게임 폴더를 프로필 폴더로 옮기지 못해 모두 되돌려 두었습니다. 다음에 런처를 켤 때 다시 옮겨 봅니다.']);
+  assert.deepEqual(migrationNotices({ result: 'rolled-back', profileId: 'p', incomplete: true }), ['옛 게임 폴더를 프로필 폴더로 옮기다가 일부를 되돌리지 못했습니다. 데이터가 두 곳에 나뉘어 있어 게임을 켜지 못하게 막아 두었습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.']);
+  assert.deepEqual(migrationNotices({ result: 'resumed', profileId: 'p', conflicts: ['mods.conflict-20261207-123456'] }), ['옛 게임 폴더를 옮기는 동안 게임이 다시 만든 항목은 덮어쓰지 않고 이름을 바꿔 프로필 폴더에 함께 옮겨 두었습니다. 필요한 내용이 있으면 직접 옮겨 주세요.\nmods.conflict-20261207-123456']);
 });
