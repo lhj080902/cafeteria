@@ -47,7 +47,7 @@ test('Fabric 메타 주소', () => {
 test('모르는 버전·로더는 BAD_VERSION', () => {
   for (const call of [
     () => pinsFor('1.19.2', 'fabric'),
-    () => pinsFor('26.4', 'vanilla'),
+    () => pinsFor('26.5', 'vanilla'),
     () => pinsFor('1.21.4', 'forge'),
     () => pinsFor('__proto__', 'fabric'),
     () => versionId('1.19.2', 'fabric'),
@@ -58,8 +58,8 @@ test('모르는 버전·로더는 BAD_VERSION', () => {
   }
 });
 
-test('Cafeteria 모드는 1.21.4 와 26.3 에 있다', () => {
-  assert.deepEqual(SUPPORTED_MINECRAFT.filter(hasCafeteria), ['1.21.4', '26.3']);
+test('Cafeteria 모드는 1.21.4, 26.3, 26.4 에 있다', () => {
+  assert.deepEqual(SUPPORTED_MINECRAFT.filter(hasCafeteria), ['1.21.4', '26.3', '26.4']);
   assert.equal(hasCafeteria('1.20.1'), false);
 });
 

@@ -12,7 +12,7 @@ function entryFor(minecraft) {
   return VERSIONS[minecraft];
 }
 
-/** 그 버전에 옵티파인 정식판이 없을 때(26.3)의 오류. */
+/** 그 버전에 옵티파인 정식판이 없을 때(26.3, 26.4)의 오류. */
 function optiFineUnsupported(minecraft) {
   return new LauncherError('OPTIFINE_UNSUPPORTED', `${minecraft} 용 옵티파인 정식판이 아직 없습니다.`);
 }

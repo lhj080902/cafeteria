@@ -1,14 +1,14 @@
 'use strict';
 
 /*
- * 빌드된 Cafeteria 모드 jar 를 런처 리소스 폴더로 복사한다. Minecraft 버전마다 하나씩, 둘을 넣는다.
- * 먼저 ../mod (1.21.4, JDK 21)와 ../mod-26.3 (26.3, JDK 25)에서 각각 `./gradlew build` 를 실행해 두어야 한다.
+ * 빌드된 Cafeteria 모드 jar 를 런처 리소스 폴더로 복사한다. Minecraft 버전마다 하나씩, 셋을 넣는다.
+ * 먼저 ../mod (1.21.4, JDK 21)와 ../mod-26.3 (26.3, JDK 25), ../mod-26.4 (26.4, JDK 25)에서 각각 `./gradlew build` 를 실행해 두어야 한다.
  */
 const fs = require('node:fs');
 const path = require('node:path');
 
 /** [모드 폴더, 그 모드가 만드는 Minecraft 버전] */
-const MOD_FOLDERS = [['mod', '1.21.4'], ['mod-26.3', '26.3']];
+const MOD_FOLDERS = [['mod', '1.21.4'], ['mod-26.3', '26.3'], ['mod-26.4', '26.4']];
 
 /** entries 가운데 그 Minecraft 버전의 cafeteria-client jar 중 가장 새 것의 이름 (-sources.jar 는 뺀다). 없으면 null. */
 function pickJar(entries, minecraft) {
@@ -20,7 +20,7 @@ function pickJar(entries, minecraft) {
 }
 
 /**
- * 두 버전의 jar 를 resourcesDir/mods 로 복사하고 복사한 이름을 돌려준다.
+ * 세 버전의 jar 를 resourcesDir/mods 로 복사하고 복사한 이름을 돌려준다.
  * 하나라도 없거나 이름의 버전이 version(기본값은 런처 버전)과 다르면 resources/mods 를 건드리지 않고 오류를 낸다.
  */
 function copyMods({ root, resourcesDir, version = require('../package.json').version }) {
