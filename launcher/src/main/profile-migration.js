@@ -7,7 +7,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { LauncherError } = require('./errors');
 const { markerSaysRunning } = require('./game-running');
 const { writeFileAtomic } = require('./fs-util');
-const { folderNameFor, PROFILE_FILE } = require('./profiles');
+const { folderNameFor, MAX_PROFILES, PROFILE_FILE } = require('./profiles');
 
 /**
  * 프로필끼리 같이 쓰는 것 (데이터 폴더가 기본 게임 폴더와 같은 곳일 때). 옛 게임 폴더에서 옮기지 않는다.
@@ -18,6 +18,11 @@ const SHARED_ENTRIES = ['libraries', 'assets', 'runtime', 'versions', 'profiles'
 const FIRST_PROFILE = { name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric' };
 /** 처음 켤 때 열 수 없던 설정의 게임 폴더를 나중에 더하는 프로필 (그때 만든 FIRST_PROFILE 과 이름이 겹치지 않게). */
 const RECONNECTED_PROFILE = { ...FIRST_PROFILE, name: `${FIRST_PROFILE.name} (예전 폴더)` };
+/**
+ * 그 폴더를 다시 읽어 볼 때 답을 기다리는 시간. 연결이 끊긴 네트워크 폴더·드라이브는 OS 가 포기할 때까지 수십 초가 걸릴 수 있는데,
+ * 시작할 때 창을 띄우기 전에 보므로 그동안 런처 창이 뜨지 않는다.
+ */
+const RECONNECT_WAIT_MS = 3000;
 /** 옮기기 기록 (profiles/ 안). 첫 이름 바꾸기 전에 쓰고, 이름을 하나 바꿀 때마다 고친다. */
 const JOURNAL_FILE = '.migration.json';
 /**
@@ -204,7 +209,7 @@ async function writeJournal(file, plan) {
  * @param {(from: string, to: string) => Promise<void>} [options.rename] 항목을 옮길 때 쓰는 이름 바꾸기
  * @param {(ms: number) => Promise<void>} [options.sleep] 잠금 오류로 다시 해 보기 전에 기다리기
  * @param {(dir: string) => Promise<void>} [options.onMoved] 옛 폴더의 항목을 모두 옮기고 끝낸 뒤 새 폴더로 한 번 부른다 (오류를 내지 않아야 한다)
- * @returns {Promise<{ result: 'none'|'fresh'|'moved'|'external'|'unreachable'|'adopted'|'pending'|'resumed'|'rolled-back',
+ * @returns {Promise<{ result: 'none'|'fresh'|'moved'|'external'|'unreachable'|'adopted'|'not-adopted'|'pending'|'resumed'|'rolled-back',
  *   profileId: string | null, incomplete?: true, conflicts?: string[] }>}
  */
 async function migrateIfNeeded({
@@ -240,7 +245,7 @@ async function migrateIfNeeded({
     const migration = store.migration();
 
     if (migration?.unreachable) {
-      return adoptReconnected(ctx, migration.unreachable, javaPath);
+      return adoptReconnected(ctx, migration, javaPath);
     }
 
     const pending = migration?.state === 'pending' ? legacyProfile(store, gameRoot) : null;
@@ -297,15 +302,17 @@ async function startWithoutFolder(ctx, dir, javaPath, error) {
 }
 
 /**
- * 처음 켤 때 열 수 없던 설정의 게임 폴더(startWithoutFolder)를 이제 읽을 수 있으면 external 프로필로 더하고 옮기기 상태에서 지운다.
- * 아직 읽을 수 없거나, 그 폴더의 게임이 켜져 있거나(옮기기와 같은 규칙), 더하지 못하면 그대로 두고 다음 실행에서 다시 본다.
+ * 처음 켤 때 열 수 없던 설정의 게임 폴더(startWithoutFolder, migration.unreachable)를 이제 읽을 수 있으면 external 프로필로 더하고
+ * 옮기기 상태에서 지운다. 아직 읽을 수 없거나(RECONNECT_WAIT_MS 안에 답이 없는 것 포함), 그 폴더의 게임이 켜져 있으면(옮기기와 같은 규칙)
+ * 그대로 두고 다음 실행에서 다시 본다. 읽을 수 있는데 더하지 못하면(프로필이 가득 참, 같은 이름의 프로필, 폴더에 쓸 수 없음) 처음 한 번만
+ * 알리고(not-adopted) 알렸음을 옮기기 상태에 적어 둔다 (notAdoptedShown). 그 뒤로는 알리지 않고 실행마다 다시 해 본다.
  * 한 번 실행에 한 번만 본다.
  */
-async function adoptReconnected(ctx, dir, javaPath) {
+async function adoptReconnected(ctx, migration, javaPath) {
   const { store, log } = ctx;
-  const readable = await fsp.readdir(dir).then(() => true, () => false);
+  const dir = migration.unreachable;
 
-  if (!readable || await ctx.isLegacyRunning(dir)) {
+  if (!await readableSoon(dir) || await ctx.isLegacyRunning(dir)) {
     return { result: 'none', profileId: null };
   }
 
@@ -315,12 +322,32 @@ async function adoptReconnected(ctx, dir, javaPath) {
     profile = await store.adopt({ ...RECONNECTED_PROFILE, javaPath, dir, external: true });
   } catch (error) {
     log.warn(`${LOG} 다시 연결된 설정의 게임 폴더를 프로필로 더하지 못했습니다(${errorCode(error)}). 다음 실행에서 다시 해 봅니다`);
-    return { result: 'none', profileId: null };
+
+    if (migration.notAdoptedShown) {
+      return { result: 'none', profileId: null };
+    }
+
+    await store.setMigration({ ...migration, notAdoptedShown: true });
+    return { result: 'not-adopted', profileId: null };
   }
 
   await store.setMigration({ state: 'done' });
   log.info(`${LOG} 처음 켤 때 열 수 없던 설정의 게임 폴더를 프로필로 더했습니다`);
   return { result: 'adopted', profileId: profile.id };
+}
+
+/**
+ * dir 을 RECONNECT_WAIT_MS 안에 읽을 수 있는지. 그 안에 답이 없으면 읽을 수 없는 것으로 본다. 기다리던 읽기는 나중에 끝나도 그 답을 버린다.
+ */
+async function readableSoon(dir) {
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, RECONNECT_WAIT_MS, false); });
+
+  try {
+    return await Promise.race([fsp.readdir(dir).then(() => true, () => false), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -371,6 +398,8 @@ function migrationNotices({ result, incomplete, conflicts }) {
     notices.push('설정에 정해 둔 게임 폴더를 열 수 없어서 새 기본 프로필을 만들었습니다. 그 폴더의 파일은 건드리지 않았습니다. 폴더를 다시 연결하면 다음에 런처를 켤 때 프로필로 더합니다.');
   } else if (result === 'adopted') {
     notices.push('예전 게임 폴더를 찾아서 프로필로 더했습니다.');
+  } else if (result === 'not-adopted') {
+    notices.push(`예전 게임 폴더를 프로필로 더하지 못했습니다. 프로필이 ${MAX_PROFILES}개이거나, 이름이 '${RECONNECTED_PROFILE.name}' 인 프로필이 있거나, 폴더에 쓸 수 없습니다. 원인을 없애면 다음에 런처를 켤 때 다시 더합니다.`);
   }
 
   if (conflicts && conflicts.length > 0) {

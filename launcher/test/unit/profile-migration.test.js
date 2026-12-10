@@ -1132,12 +1132,164 @@ test('다시 연결된 설정의 게임 폴더에서 게임이 켜져 있으면 
   assert.equal((await env.migrate({ store, legacyGameDir: custom })).result, 'adopted');
 });
 
+/** 처음 켤 때 열 수 없던 설정의 게임 폴더로 한 번 켜 둔 뒤 그 폴더를 만든다 (다시 연결함). 다음 실행이 그 폴더를 읽어 보게 된다. */
+async function reconnectLater(env) {
+  const blocker = path.join(env.base, '외장 디스크');
+  write(blocker, '파일');
+  const custom = path.join(blocker, 'mc');
+  assert.equal((await env.migrate({ legacyGameDir: custom })).result, 'unreachable');
+  fs.rmSync(blocker);
+  makeLegacy(custom);
+  return custom;
+}
+
+test('다시 연결된 설정의 게임 폴더를 읽어 보는데 3초 안에 답이 없으면(연결이 끊긴 네트워크 폴더) 읽을 수 없는 것으로 보고 그 폴더를 기억한 채 시작을 마치며, 늦게 온 답은 버린다', {
+  timeout: 10000,
+}, async (t) => {
+  const env = setup(t);
+  const custom = await reconnectLater(env);
+  // 시작이 읽기를 기다리며 끝나지 않으면 이 검사가 10초에 실패하도록 이벤트 루프를 살려 둔다 (비면 뒤의 검사까지 취소된다).
+  const alive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(alive));
+  const readdir = fsp.readdir;
+  const asked = [];
+  let answer = null;
+  t.mock.method(fsp, 'readdir', (dir, ...rest) => {
+    if (path.resolve(String(dir)) !== path.resolve(custom)) {
+      return readdir(dir, ...rest);
+    }
+
+    asked.push(dir);
+    return new Promise((resolve) => { answer = resolve; });
+  });
+  const store = await env.open();
+  const adopts = countAdopts(store);
+  const started = Date.now();
+
+  const outcome = await env.migrate({ store, legacyGameDir: custom });
+
+  const waited = Date.now() - started;
+  assert.deepEqual(outcome, { result: 'none', profileId: null });
+  assert.ok(waited >= 2900 && waited < 6000, `${waited} ms 기다렸다 (3초를 기다려야 한다)`);
+  assert.equal(asked.length, 1);
+  assert.equal(adopts.calls, 0);
+  assert.deepEqual(store.migration(), { state: 'done', unreachable: custom });
+  assert.deepEqual(migrationNotices(outcome), []);
+
+  // 늦게 온 답(읽을 수 있음)은 버린다: 프로필을 더하지도 기억을 지우지도 않는다.
+  answer([]);
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.equal(adopts.calls, 0);
+  assert.equal(store.list().length, 1);
+  assert.deepEqual(store.migration(), { state: 'done', unreachable: custom });
+  assert.deepEqual((await env.open()).migration(), { state: 'done', unreachable: custom });
+  assert.equal(fs.existsSync(path.join(custom, PROFILE_FILE)), false);
+  assert.ok(env.logs.every((line) => !line.includes(custom) && !line.includes(env.base)), env.logs.join('\n'));
+});
+
+const NOT_ADOPTED_NOTICE = "예전 게임 폴더를 프로필로 더하지 못했습니다. 프로필이 20개이거나, 이름이 '1.21.4 Fabric (예전 폴더)' 인 프로필이 있거나, 폴더에 쓸 수 없습니다. 원인을 없애면 다음에 런처를 켤 때 다시 더합니다.";
+
+/**
+ * 다시 연결된 설정의 게임 폴더를 읽을 수 있는데 프로필로 더하지 못하면: 처음 한 번만 경로 없이 알리고 알렸음을 옮기기 상태(메인만 읽는다)에 적어 두며,
+ * 그 폴더는 계속 기억한다. 원인이 그대로인 다음 실행들은 알리지 않고 다시 해 보고, 원인을 없앤 다음 실행에서 프로필로 더한다.
+ * cause: code(로그에 남는 오류 코드), block(env) 원인을 만든다, patch(store) 연 저장소마다 할 일(없어도 됨), unblock(env, store) 원인을 없앤다.
+ */
+async function assertNotAdoptedOnce(t, cause) {
+  const env = setup(t);
+  const custom = await reconnectLater(env);
+  await cause.block(env);
+  const open = async () => {
+    const store = await env.open();
+    cause.patch?.(store);
+    return { store, adopts: countAdopts(store) };
+  };
+  const remembered = { state: 'done', unreachable: custom, notAdoptedShown: true };
+
+  const first = await open();
+  const outcome = await env.migrate({ store: first.store, legacyGameDir: custom });
+
+  assert.deepEqual(outcome, { result: 'not-adopted', profileId: null });
+  assert.equal(first.adopts.calls, 1);
+  assert.deepEqual(migrationNotices(outcome), [NOT_ADOPTED_NOTICE]);
+  assert.deepEqual(first.store.migration(), remembered);
+  assert.deepEqual((await env.open()).migration(), remembered, '알렸음을 profiles.json 에 적어 둔다');
+  assert.ok(env.logs.some((line) => line.includes(cause.code)), env.logs.join('\n'));
+  assert.equal(fs.existsSync(path.join(custom, PROFILE_FILE)), false);
+  assert.equal(await refusal(first.store, env.gameRoot, 'play'), null);
+
+  for (let start = 0; start < 2; start += 1) {
+    const next = await open();
+    assert.deepEqual(await env.migrate({ store: next.store, legacyGameDir: custom }), { result: 'none', profileId: null }, '두 번째부터는 알리지 않는다');
+    assert.equal(next.adopts.calls, 1, '실행마다 다시 해 본다');
+    assert.deepEqual(next.store.migration(), remembered);
+  }
+
+  const fixed = await env.open();
+  await cause.unblock(env, fixed);
+  const adopted = await env.migrate({ store: fixed, legacyGameDir: custom });
+
+  assert.equal(adopted.result, 'adopted');
+  assert.deepEqual(migrationNotices(adopted), [ADOPTED_NOTICE]);
+  assert.equal(fixed.get(adopted.profileId).dir, custom);
+  assert.equal(fixed.get(adopted.profileId).name, '1.21.4 Fabric (예전 폴더)');
+  assert.deepEqual(fixed.migration(), { state: 'done' });
+  assert.ok(env.logs.every((line) => !line.includes(custom) && !line.includes(env.base)), env.logs.join('\n'));
+}
+
+test('다시 연결된 설정의 게임 폴더에 쓸 수 없어(EPERM) 프로필로 더하지 못하면 처음 한 번만 알리고, 그 뒤로는 알리지 않고 다시 해 보다가 쓸 수 있게 되면 더한다', async (t) => {
+  let blocked = false;
+  await assertNotAdoptedOnce(t, {
+    code: 'EPERM',
+    block: async () => { blocked = true; },
+    // 읽기 전용 폴더·랜섬웨어 방지(제어된 폴더 액세스)처럼 프로필 정보 파일을 쓰지 못한다. 실제 오류처럼 메시지에 경로가 들어 있다.
+    patch: (store) => {
+      const writeProfileFile = store.writeProfileFile.bind(store);
+      store.writeProfileFile = async (profile) => {
+        if (blocked) {
+          throw Object.assign(new Error(`EPERM: operation not permitted, open '${path.join(profile.dir, PROFILE_FILE)}'`), { code: 'EPERM' });
+        }
+
+        return writeProfileFile(profile);
+      };
+    },
+    unblock: async () => { blocked = false; },
+  });
+});
+
+test('다시 연결된 설정의 게임 폴더를 더할 이름(1.21.4 Fabric (예전 폴더))의 프로필이 이미 있으면(DUPLICATE_PROFILE_NAME) 처음 한 번만 알리고, 그 이름을 바꾸면 다음 실행에서 더한다', async (t) => {
+  let taken = null;
+  await assertNotAdoptedOnce(t, {
+    code: 'DUPLICATE_PROFILE_NAME',
+    block: async (env) => { taken = await (await env.open()).create({ name: '1.21.4 Fabric (예전 폴더)', minecraft: '1.21.4', loader: 'vanilla' }); },
+    unblock: async (env, store) => { await store.update(taken.id, { name: '바닐라' }); },
+  });
+});
+
+test('프로필이 20개라(TOO_MANY_PROFILES) 다시 연결된 설정의 게임 폴더를 더하지 못하면 처음 한 번만 알리고, 하나를 지우면 다음 실행에서 더한다', async (t) => {
+  const made = [];
+  await assertNotAdoptedOnce(t, {
+    code: 'TOO_MANY_PROFILES',
+    block: async (env) => {
+      const store = await env.open();
+
+      while (store.list().length < 20) {
+        made.push(await store.create({ name: `프로필 ${made.length + 1}`, minecraft: '1.21.4', loader: 'fabric' }));
+      }
+    },
+    unblock: async (env, store) => {
+      store.trash = (dir) => fsp.rm(dir, { recursive: true, force: true });
+      await store.remove(made[0].id);
+    },
+  });
+});
+
 test('migrationNotices: 옮기기 결과마다 알릴 것 (경로 없이)', () => {
   assert.deepEqual(migrationNotices({ result: 'none', profileId: null }), []);
   assert.deepEqual(migrationNotices({ result: 'moved', profileId: 'p' }), []);
   assert.deepEqual(migrationNotices({ result: 'external', profileId: 'p' }), []);
   assert.deepEqual(migrationNotices({ result: 'unreachable', profileId: 'p' }), [UNREACHABLE_NOTICE]);
   assert.deepEqual(migrationNotices({ result: 'adopted', profileId: 'p' }), [ADOPTED_NOTICE]);
+  assert.deepEqual(migrationNotices({ result: 'not-adopted', profileId: null }), [NOT_ADOPTED_NOTICE]);
   assert.deepEqual(migrationNotices({ result: 'pending', profileId: 'p' }), ['게임이 켜져 있어서 옛 게임 폴더를 프로필 폴더로 옮기지 않았습니다. 게임을 끄고 런처를 다시 켜면 옮깁니다.']);
   assert.deepEqual(migrationNotices({ result: 'rolled-back', profileId: 'p' }), ['옛 게임 폴더를 프로필 폴더로 옮기지 못해 모두 되돌려 두었습니다. 다음에 런처를 켤 때 다시 옮겨 봅니다.']);
   assert.deepEqual(migrationNotices({ result: 'rolled-back', profileId: 'p', incomplete: true }), ['옛 게임 폴더를 프로필 폴더로 옮기다가 일부를 되돌리지 못했습니다. 데이터가 두 곳에 나뉘어 있어 게임을 켜지 못하게 막아 두었습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.']);

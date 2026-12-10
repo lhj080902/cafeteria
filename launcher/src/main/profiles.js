@@ -535,4 +535,4 @@ class ProfileStore {
   }
 }
 
-module.exports = { ProfileStore, folderNameFor, PROFILE_FILE };
+module.exports = { ProfileStore, folderNameFor, MAX_PROFILES, PROFILE_FILE };
