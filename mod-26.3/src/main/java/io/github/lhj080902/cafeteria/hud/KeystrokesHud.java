@@ -81,7 +81,7 @@ public class KeystrokesHud extends HudElement {
 	/** 눌린 키는 밝은 배경 위에 그려지므로, 배경 밝기에 따라 검정/글자색을 고른다. */
 	private int foreground(boolean down) {
 		if (!down) {
-			return textColor.get() | 0xFF000000;
+			return textColor.get() & 0xFFFFFF;
 		}
 
 		int color = pressedColor.get();

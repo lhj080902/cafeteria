@@ -55,6 +55,6 @@ public abstract class TextHudElement extends HudElement {
 			graphics.fill(0, 0, width, contentHeight(minecraft), 0x80000000);
 		}
 
-		graphics.text(minecraft.font, text, (width - minecraft.font.width(text)) / 2, PADDING, textColor.get() | 0xFF000000, shadow.get());
+		graphics.text(minecraft.font, text, (width - minecraft.font.width(text)) / 2, PADDING, textColor.get() & 0xFFFFFF, shadow.get());
 	}
 }
