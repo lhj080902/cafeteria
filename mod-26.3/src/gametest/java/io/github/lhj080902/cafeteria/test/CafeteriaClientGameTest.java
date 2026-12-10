@@ -21,6 +21,7 @@ import io.github.lhj080902.cafeteria.hud.ClickTracker;
 import io.github.lhj080902.cafeteria.hud.CombatTracker;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.hud.InventoryHud;
+import io.github.lhj080902.cafeteria.hud.TextHudElement;
 import io.github.lhj080902.cafeteria.mixin.GuiGraphicsExtractorAccessor;
 import io.github.lhj080902.cafeteria.module.ContainerPreviewModule;
 import io.github.lhj080902.cafeteria.module.FastPackModule;
@@ -3236,13 +3237,22 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 켠 HUD 요소가 실제로 화면에 보인다: 틱을 멈추고 구름을 꺼서 같은 장면을 만든 뒤, HUD 요소를 모두 끈 스크린샷과 모두 켠 스크린샷을 비교한다.
-	 * 지금 보여 줄 내용이 있는(hasContent) 요소마다 그 상자 안에서 달라진 픽셀이 20 개 이상이어야 한다.
+	 * 켠 HUD 요소의 글자가 실제로 화면에 보인다. 26.3 의 text() 는 알파가 0 인 색을 오류 없이 건너뛰어서, 글자색이 알파를 잃으면 글자만 조용히 사라진다.
+	 * 틱을 멈추고 구름을 꺼서 같은 장면을 만든 뒤, 지금 보여 줄 내용이 있는(hasContent) 요소마다 그 상자 안에서 글자 때문에 달라진 픽셀이 20 개 이상이어야 한다.
+	 * - 글자 HUD(TextHudElement): HUD 를 모두 끈 스크린샷과 모두 켠 스크린샷을 비교하되, 켠 쪽은 배경을 끄고 찍는다.
+	 *   기본 배경(50% 검정)은 상자의 모든 픽셀을 바꿔서, 글자가 없어도 상자 넓이만큼 세어진다.
+	 * - 키 입력과 갑옷: 키 입력은 키마다 늘 배경을 깔고(배경 설정이 없다), 갑옷은 글자 말고 아이템도 그린다.
+	 *   그래서 모두 켠 채로 글자색만 흰색과 검정으로 바꿔 찍은 두 스크린샷을 비교한다. 글자가 그려지지 않으면 두 스크린샷이 같다.
 	 * 26.3 은 HUD 를 그리는 단계가 1.21.4 와 달라서, 요소가 그려지지 않아도 위치·크기를 묻는 검사는 통과할 수 있기 때문에 둔다.
-	 * testStatusHuds 바로 뒤라 갑옷을 입고 있다 (갑옷 HUD 도 내용이 있다). 바닐라를 옮기는 요소(제목, 스코어보드, 보스바, 채팅)는 바닐라가 그려서 내용이 없다고 답한다.
+	 * testStatusHuds 바로 뒤라 갑옷을 입고 있다 (갑옷 HUD 도 내용이 있다. 글자색으로 그리는 것은 닳지 않은 투구의 내구도이고, 많이 닳은 갑옷은 경고 색이다).
+	 * 바닐라를 옮기는 요소(제목, 스코어보드, 보스바, 채팅)는 바닐라가 그려서 내용이 없다고 답한다.
 	 */
 	private static void testEveryHudElementVisible(ClientGameTestContext context, TestServerContext server) {
 		List<HudElement> wasEnabled = context.computeOnClient(minecraft -> Modules.HUD.stream().filter(HudElement::isEnabled).toList());
+		// 끝에 되돌릴 것: 배경이 켜져 있던 글자 HUD, 키 입력과 갑옷의 글자색.
+		List<TextHudElement> withBackground = context.computeOnClient(minecraft -> Modules.HUD.stream()
+			.filter(element -> element instanceof TextHudElement text && text.background.get()).map(TextHudElement.class::cast).toList());
+		int[] textColors = context.computeOnClient(minecraft -> new int[] {Modules.KEYSTROKES.textColor.get(), Modules.ARMOR.textColor.get()});
 		server.runCommand("tick freeze");
 		net.minecraft.client.CloudStatus clouds = context.computeOnClient(minecraft -> {
 			net.minecraft.client.CloudStatus before = minecraft.options.cloudStatus().get();
@@ -3255,9 +3265,20 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		try {
 			context.waitTicks(5);
 			BufferedImage off = readImage(context.takeScreenshot("hud-every-element-off"));
-			context.runOnClient(minecraft -> Modules.HUD.forEach(element -> element.setEnabled(true)));
+			context.runOnClient(minecraft -> {
+				Modules.HUD.forEach(element -> element.setEnabled(true));
+				withBackground.forEach(element -> element.background.set(false));
+				Modules.KEYSTROKES.textColor.set(0xFFFFFFFF);
+				Modules.ARMOR.textColor.set(0xFFFFFFFF);
+			});
 			context.waitTicks(3);
 			BufferedImage on = readImage(context.takeScreenshot("hud-every-element-on"));
+			context.runOnClient(minecraft -> {
+				Modules.KEYSTROKES.textColor.set(0xFF000000);
+				Modules.ARMOR.textColor.set(0xFF000000);
+			});
+			context.waitTicks(3);
+			BufferedImage blackText = readImage(context.takeScreenshot("hud-every-element-black-text"));
 			// 내용이 있는 요소와 그 상자 (스크린샷 픽셀: x, y, 너비, 높이).
 			Map<HudElement, int[]> boxes = context.computeOnClient(minecraft -> {
 				int width = minecraft.getWindow().getGuiScaledWidth();
@@ -3277,7 +3298,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			List<String> unseen = new ArrayList<>();
 
 			for (Map.Entry<HudElement, int[]> entry : boxes.entrySet()) {
-				int changed = changedPixels(off, on, entry.getValue());
+				// 글자 HUD 는 끈 것과 켠 것(배경 없이), 키 입력과 갑옷은 흰 글자와 검은 글자를 비교한다.
+				int changed = entry.getKey() instanceof TextHudElement
+					? changedPixels(off, on, entry.getValue())
+					: changedPixels(on, blackText, entry.getValue());
 				counts.add(entry.getKey().id() + " " + Arrays.toString(entry.getValue()) + " " + changed);
 
 				if (changed < 20) {
@@ -3285,13 +3309,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				}
 			}
 
-			CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: HUD 요소마다 상자 안에서 달라진 픽셀 — {}", counts);
+			CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: HUD 요소마다 상자 안에서 글자 때문에 달라진 픽셀 — {}", counts);
 			check(boxes.keySet().containsAll(List.of(Modules.FPS, Modules.COORDINATES, Modules.CLOCK, Modules.CPS, Modules.KEYSTROKES)),
 				"보여 줄 내용이 있는 HUD 요소에 FPS·좌표·시계·CPS·키 입력이 다 들어 있지 않습니다: " + counts);
-			check(unseen.isEmpty(), "켰는데 화면에 보이지 않는 HUD 요소가 있습니다 (상자 안에서 달라진 픽셀): " + unseen);
+			check(unseen.isEmpty(), "켰는데 글자가 화면에 보이지 않는 HUD 요소가 있습니다 (상자 안에서 글자 때문에 달라진 픽셀): " + unseen);
 		} finally {
 			context.runOnClient(minecraft -> {
 				Modules.HUD.forEach(element -> element.setEnabled(wasEnabled.contains(element)));
+				withBackground.forEach(element -> element.background.set(true));
+				Modules.KEYSTROKES.textColor.set(textColors[0]);
+				Modules.ARMOR.textColor.set(textColors[1]);
 				minecraft.options.cloudStatus().set(clouds);
 			});
 			server.runCommand("tick unfreeze");
