@@ -185,8 +185,19 @@ public final class FastPack {
 		}
 	}
 
-	/** 지금 읽혀 있는 팩과 선택된 팩이 순서까지 같은지. */
+	/**
+	 * 지금 읽혀 있는 팩과 선택된 팩이 순서까지 같은지.
+	 * 26.3 은 팩 하나를 리소스 여러 겹으로 열 수 있어서 (바닐라 팩은 id 가 같은 겹 둘), 읽혀 있는 목록에서 같은 id 가 이어지면 한 팩으로 센다.
+	 */
 	public static boolean samePacks(List<String> loaded, List<String> selected) {
-		return loaded.equals(selected);
+		List<String> packs = new ArrayList<>();
+
+		for (String id : loaded) {
+			if (packs.isEmpty() || !packs.getLast().equals(id)) {
+				packs.add(id);
+			}
+		}
+
+		return packs.equals(selected);
 	}
 }
