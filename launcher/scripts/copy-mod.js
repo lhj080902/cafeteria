@@ -21,9 +21,9 @@ function pickJar(entries, minecraft) {
 
 /**
  * 두 버전의 jar 를 resourcesDir/mods 로 복사하고 복사한 이름을 돌려준다.
- * 하나라도 없으면 resources/mods 를 건드리지 않고 오류를 낸다.
+ * 하나라도 없거나 이름의 버전이 version(기본값은 런처 버전)과 다르면 resources/mods 를 건드리지 않고 오류를 낸다.
  */
-function copyMods({ root, resourcesDir }) {
+function copyMods({ root, resourcesDir, version = require('../package.json').version }) {
   const picked = MOD_FOLDERS.map(([folder, minecraft]) => {
     const libs = path.join(root, folder, 'build', 'libs');
     const entries = fs.existsSync(libs)
@@ -33,6 +33,11 @@ function copyMods({ root, resourcesDir }) {
 
     if (!name) {
       throw new Error(`모드 jar 를 찾을 수 없습니다: ${folder}/build/libs — 먼저 ${folder} 에서 "./gradlew build" 를 실행해 주세요.`);
+    }
+
+    // 한 쪽만 다시 빌드하지 않아 옛 버전 jar 가 남았으면 그 jar 를 설치 파일에 넣지 않는다.
+    if (name !== `cafeteria-client-${version}+${minecraft}.jar`) {
+      throw new Error(`모드 jar 의 버전이 런처 버전(${version})과 다릅니다: ${folder}/build/libs/${name} — 먼저 ${folder} 에서 "./gradlew build" 를 실행해 주세요.`);
     }
 
     return { source: path.join(libs, name), name };

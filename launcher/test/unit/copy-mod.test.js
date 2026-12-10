@@ -40,7 +40,7 @@ test('copyMods 는 두 버전 jar 를 하나씩 넣고 예전 jar 를 지운다'
   fs.mkdirSync(path.join(resourcesDir, 'mods'), { recursive: true });
   fs.writeFileSync(path.join(resourcesDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar'), 'old');
 
-  const copied = copyMods({ root, resourcesDir });
+  const copied = copyMods({ root, resourcesDir, version: '2.1.0' });
   assert.deepEqual(copied.sort(), ['cafeteria-client-2.1.0+1.21.4.jar', 'cafeteria-client-2.1.0+26.3.jar']);
   assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')).sort(), copied.sort());
 });
@@ -53,8 +53,32 @@ test('한 버전 jar 가 없으면 실패하고 resources/mods 를 그대로 둔
   fs.writeFileSync(path.join(resourcesDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar'), 'old');
 
   assert.throws(
-    () => copyMods({ root, resourcesDir }),
+    () => copyMods({ root, resourcesDir, version: '2.1.0' }),
     { message: '모드 jar 를 찾을 수 없습니다: mod-26.3/build/libs — 먼저 mod-26.3 에서 "./gradlew build" 를 실행해 주세요.' },
   );
   assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')), ['cafeteria-client-1.0.0+1.21.4.jar']);
+});
+
+test('jar 의 버전이 런처 버전과 다르면 실패하고 resources/mods 를 그대로 둔다', (t) => {
+  const root = tempDir(t);
+  const resourcesDir = path.join(root, 'resources');
+  writeLibs(root, 'mod', ['cafeteria-client-2.1.0+1.21.4.jar']);
+  writeLibs(root, 'mod-26.3', ['cafeteria-client-2.0.0+26.3.jar']);
+  fs.mkdirSync(path.join(resourcesDir, 'mods'), { recursive: true });
+  fs.writeFileSync(path.join(resourcesDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar'), 'old');
+
+  assert.throws(
+    () => copyMods({ root, resourcesDir, version: '2.1.0' }),
+    { message: '모드 jar 의 버전이 런처 버전(2.1.0)과 다릅니다: mod-26.3/build/libs/cafeteria-client-2.0.0+26.3.jar — 먼저 mod-26.3 에서 "./gradlew build" 를 실행해 주세요.' },
+  );
+  assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')), ['cafeteria-client-1.0.0+1.21.4.jar']);
+});
+
+test('version 을 주지 않으면 launcher/package.json 의 버전을 쓴다', (t) => {
+  const root = tempDir(t);
+  const resourcesDir = path.join(root, 'resources');
+  const { version } = require('../../package.json');
+  writeLibs(root, 'mod', [`cafeteria-client-${version}+1.21.4.jar`]);
+  writeLibs(root, 'mod-26.3', [`cafeteria-client-${version}+26.3.jar`]);
+  assert.equal(copyMods({ root, resourcesDir }).length, 2);
 });
