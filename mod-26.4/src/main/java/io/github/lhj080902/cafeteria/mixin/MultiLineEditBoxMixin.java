@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * 한글 채팅: 여러 줄 입력칸(MultiLineEditBox)에서 영문 자판 글자를 두벌식 한글로 조합한다. 26.3 의 책 본문이 이 입력칸이다
  * (1.21.4 의 책 화면은 글자를 직접 넣어서 BookEditScreenMixin 이 받았다). 신고 화면 등 다른 바닐라 화면의 여러 줄 입력칸도 같이 된다.
- * 조합과 지우기는 입력칸 안의 MultilineTextField 가 한다 (MultilineTextFieldMixin, 표지판과 같은 규칙).
+ * 조합과 지우기는 입력칸 안의 MultilineTextField 가 한다 (MultilineTextFieldMixin, EditBoxMixin 과 같은 규칙).
  * 윈도우 입력기에 맡긴 화면(KoreanChatModule.usesWindowsIme)에서는 입력기가 조합하므로 여기서는 조합하지 않는다.
  * 다른 모드와 겹쳐 적용하지 못하면 책 본문의 한글 입력만 동작하지 않는다.
  */
@@ -32,7 +32,7 @@ public abstract class MultiLineEditBoxMixin {
 	private void cafeteria$composeHangul(CharacterEvent event, CallbackInfoReturnable<Boolean> cir) {
 		MultiLineEditBox self = (MultiLineEditBox) (Object) this;
 
-		if (!self.visible || !self.isFocused() || !Modules.KOREAN_CHAT.active() || KoreanChatModule.usesWindowsIme(Minecraft.getInstance().gui.screen())) {
+		if (!self.isVisible() || !self.isFocused() || !Modules.KOREAN_CHAT.active() || KoreanChatModule.usesWindowsIme(Minecraft.getInstance().gui.screen())) {
 			return;
 		}
 

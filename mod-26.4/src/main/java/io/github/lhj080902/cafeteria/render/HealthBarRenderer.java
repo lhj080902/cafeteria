@@ -4,14 +4,15 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.mixin.GameRendererInvoker;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.OptionsRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
@@ -218,7 +219,8 @@ public final class HealthBarRenderer {
 	}
 
 	/** HUD 단계에서 프레임마다 불린다. F1 로 HUD 를 숨기면 불리지 않는다. */
-	public static void render(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+	public static void render(GuiGraphicsExtractor graphics) {
+		DeltaTracker deltaTracker = graphics.deltaTracker();
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
 		lastDrawn = List.of();
@@ -284,7 +286,7 @@ public final class HealthBarRenderer {
 		HealthBarModule module = Modules.HEALTH_BAR;
 		LivingEntity entity = point.entity();
 		float maxHealth = entity.getMaxHealth();
-		float ratio = Mth.clamp(entity.getHealth() / maxHealth, 0.0F, 1.0F);
+		float ratio = MathUtil.clamp(entity.getHealth() / maxHealth, 0.0F, 1.0F);
 		// 살아 있는 대상만 그리므로, 체력이 아주 조금 남았어도 한 칸은 채워서 죽은 것처럼 보이지 않게 한다.
 		int filled = Math.max(1, Math.round(BAR_WIDTH * ratio));
 		// 흡수 체력은 플레이어만 서버가 알려 준다 (몹은 항상 0). 조금이라도 있으면 수치에 더해지므로 줄도 한 칸은 보이게 한다.
@@ -327,8 +329,8 @@ public final class HealthBarRenderer {
 		}
 
 		pose.translate(rowLeft, ROW_Y);
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_CONTAINER, 0, 0, ICON, ICON);
-		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_FULL, 0, 0, ICON, ICON);
+		graphics.blitSprite(GuiPipeline.TEXTURED, HEART_CONTAINER, 0, 0, ICON, ICON);
+		graphics.blitSprite(GuiPipeline.TEXTURED, HEART_FULL, 0, 0, ICON, ICON);
 
 		if (number != null) {
 			graphics.text(font, number, ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
@@ -342,7 +344,7 @@ public final class HealthBarRenderer {
 		}
 
 		if (armor != null) {
-			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, ARMOR_FULL, armorX, 0, ICON, ICON);
+			graphics.blitSprite(GuiPipeline.TEXTURED, ARMOR_FULL, armorX, 0, ICON, ICON);
 			graphics.text(font, armor, armorX + ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
 		}
 

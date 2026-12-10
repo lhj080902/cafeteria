@@ -92,12 +92,12 @@ public class CafeteriaClient implements ClientModInitializer {
 			return InteractionResult.PASS;
 		});
 		// 채팅보다 위 층에 그려서 채팅 글자와 배경이 HUD 를 가리지 않게 한다. (Tab 플레이어 목록보다는 아래)
-		HudElementRegistry.attachElementAfter(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath(MOD_ID, "hud"), (graphics, deltaTracker) -> HudRenderer.render(graphics));
+		HudElementRegistry.attachElementAfter(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath(MOD_ID, "hud"), graphics -> HudRenderer.render(graphics));
 		// 체력바는 바닐라 HUD 의 맨 앞 단계보다 먼저 그린다. 월드보다는 앞이고 조준선·핫바·채팅보다는 뒤다. F1 로 HUD 를 숨기면 같이 숨는다.
 		HudElementRegistry.attachElementBefore(VanillaHudElements.MISC_OVERLAYS, Identifier.fromNamespaceAndPath(MOD_ID, "health_bar"), HealthBarRenderer::render);
 		// 핫바 빠른 변경의 줄 표시는 핫바 바로 다음 층이다. 핫바 층의 조건을 물려받아 F1 이면 그리지 않는다.
 		// 26.3 의 Fabric API 는 핫바(HOTBAR)와 체력·배고픔 등의 막대를 따로 나눠서, 1.21.4 의 HOTBAR_AND_BARS 대신 핫바 다음에 둔다.
-		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, Identifier.fromNamespaceAndPath(MOD_ID, "hotbar_cycle"), (graphics, deltaTracker) -> Modules.HOTBAR_CYCLE.renderIndicator(graphics));
+		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, Identifier.fromNamespaceAndPath(MOD_ID, "hotbar_cycle"), graphics -> Modules.HOTBAR_CYCLE.renderIndicator(graphics));
 		// 체력바가 머리 위 지점을 화면 좌표로 옮길 때 쓸, 그 프레임의 행렬과 카메라 위치를 받아 둔다.
 		LevelRenderEvents.END_EXTRACTION.register(HealthBarRenderer::captureFrame);
 		// 스크린샷 안내의 [복사] 버튼이 실행하는 명령어: /cafeteria screenshot copy <파일 이름>

@@ -150,7 +150,7 @@ public class ChatSearchBar extends EditBox {
 	}
 
 	@Override
-	public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	public void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
 		if (!isVisible()) {
 			return;
 		}
@@ -161,9 +161,11 @@ public class ChatSearchBar extends EditBox {
 		// 그래서 채팅 글자보다 앞에, 명령어 자동 완성보다는 뒤에 보인다.
 		graphics.fill(left, top, fieldRight(), top + HEIGHT, background);
 		// 손잡이: 끄는 중이거나 마우스를 올리면 밝게.
+		int mouseX = graphics.mouseX();
+		int mouseY = graphics.mouseY();
 		boolean hovered = mouseX >= left && mouseX < left + HANDLE_WIDTH && mouseY >= top && mouseY < top + HEIGHT;
 		drawGrip(graphics, left, top, grab != null || hovered ? 0xFFFFFFFF : GRIP_COLOR);
-		super.extractWidgetRenderState(graphics, mouseX, mouseY, partialTick);
+		super.extractWidgetRenderState(graphics);
 
 		if (count != null) {
 			graphics.fill(fieldRight(), top, fieldRight() + countWidth(count), top + HEIGHT, background);

@@ -4,6 +4,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.module.MacroModule;
 import io.github.lhj080902.cafeteria.util.KeyCodes;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -14,7 +15,6 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.List;
@@ -61,7 +61,7 @@ public class MacroScreen extends Screen {
 	protected void init() {
 		suggestions = null;
 		suggestionsFor = null;
-		firstRow = Mth.clamp(firstRow, 0, Math.max(0, macros().size() - visibleRows()));
+		firstRow = MathUtil.clamp(firstRow, 0, Math.max(0, macros().size() - visibleRows()));
 		int left = (width - (KEY_WIDTH + TEXT_WIDTH + DELETE_WIDTH + GAP * 2)) / 2;
 
 		for (int i = firstRow; i < Math.min(macros().size(), firstRow + visibleRows()); i++) {
@@ -197,7 +197,7 @@ public class MacroScreen extends Screen {
 			return true;
 		}
 
-		int next = Mth.clamp(firstRow - (int) Math.signum(scrollY), 0, Math.max(0, macros().size() - visibleRows()));
+		int next = MathUtil.clamp(firstRow - (int) Math.signum(scrollY), 0, Math.max(0, macros().size() - visibleRows()));
 
 		if (next != firstRow) {
 			firstRow = next;
@@ -208,8 +208,8 @@ public class MacroScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		super.extractRenderState(graphics);
 		graphics.centeredText(font, title, width / 2, 12, 0xFFFFFFFF);
 		graphics.centeredText(font, Component.translatable("cafeteria.macro.help"), width / 2, 24, 0xFFA0A0A0);
 
@@ -220,7 +220,7 @@ public class MacroScreen extends Screen {
 		followFocus();
 
 		if (suggestions != null) {
-			suggestions.extractRenderState(graphics, mouseX, mouseY);
+			suggestions.extractRenderState(graphics);
 		}
 	}
 

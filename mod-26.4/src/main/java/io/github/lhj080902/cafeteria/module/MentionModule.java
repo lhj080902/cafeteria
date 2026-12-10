@@ -226,6 +226,6 @@ public class MentionModule extends Module {
 	/** 종소리 한 음을 이번에 울릴 때 정한 음량으로 낸다. 화면 조작음처럼 위치 없이 들린다. */
 	private void play(Minecraft minecraft, float pitch) {
 		notes++;
-		minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL.value(), pitch, lastVolume));
+		minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, pitch, lastVolume));
 	}
 }

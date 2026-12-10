@@ -6,6 +6,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.module.Module;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -17,7 +18,6 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -133,7 +133,7 @@ public class CafeteriaScreen extends Screen {
 			.bounds(panelX + PADDING, buttonY, 120, 20).build());
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
 			.bounds(panelX + panelWidth - PADDING - 80, buttonY, 80, 20).build());
-		scroll = Mth.clamp(scroll, 0.0, maxScroll());
+		scroll = MathUtil.clamp(scroll, 0.0, maxScroll());
 	}
 
 	/** 모든 HUD 위치를 기본으로 되돌릴지 한 번 더 묻는다. 크기는 그대로 둔다. */
@@ -297,15 +297,17 @@ public class CafeteriaScreen extends Screen {
 	}
 
 	@Override
-	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.extractBackground(graphics, mouseX, mouseY, partialTick);
+	public void extractBackground(GuiGraphicsExtractor graphics) {
+		super.extractBackground(graphics);
 		graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xE6141414);
 		graphics.fill(panelX, panelY, panelX + panelWidth, panelY + 2, ACCENT);
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		int mouseX = graphics.mouseX();
+		int mouseY = graphics.mouseY();
+		super.extractRenderState(graphics);
 		graphics.text(font, title, panelX + PADDING, panelY + 12, 0xFFFFFFFF);
 		renderTabs(graphics, mouseX, mouseY);
 
@@ -439,7 +441,7 @@ public class CafeteriaScreen extends Screen {
 				int[] bounds = tabBounds(i);
 
 				if (mouseX >= bounds[0] && mouseX < bounds[0] + bounds[1]) {
-					minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+					minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
 					selectTab(Tab.values()[i]);
 					return true;
 				}
@@ -467,7 +469,7 @@ public class CafeteriaScreen extends Screen {
 
 			// 스위치 주변(카드 오른쪽 위)을 왼쪽 클릭하면 켜고 끄기, 그 밖의 곳이나 오른쪽 클릭은 세부 설정.
 			boolean onSwitch = mouseX >= switchX(x) - 4 && mouseY < y + 6 + SWITCH_HEIGHT + 4;
-			minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+			minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
 
 			if (button == InputConstants.MOUSE_BUTTON_LEFT && (onSwitch || !hasDetails(module))) {
 				module.toggle();
@@ -489,7 +491,7 @@ public class CafeteriaScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		scroll = Mth.clamp(scroll - scrollY * 16.0, 0.0, maxScroll());
+		scroll = MathUtil.clamp(scroll - scrollY * 16.0, 0.0, maxScroll());
 		return true;
 	}
 

@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.gui;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -230,8 +231,8 @@ public class ColorPickerScreen extends Screen {
 	/** 끌고 있는 곳에 맞춰 색을 바꾼다. 막대·네모 밖으로 끌어도 끝값에 머문다. */
 	private void pick(double mouseX, double mouseY) {
 		exact = null;
-		float x = (float) Mth.clamp((mouseX - squareX()) / (SQUARE - 1), 0.0, 1.0);
-		float y = (float) Mth.clamp((mouseY - squareY()) / (SQUARE - 1), 0.0, 1.0);
+		float x = (float) MathUtil.clamp((mouseX - squareX()) / (SQUARE - 1), 0.0, 1.0);
+		float y = (float) MathUtil.clamp((mouseY - squareY()) / (SQUARE - 1), 0.0, 1.0);
 
 		switch (dragging) {
 			case 1 -> hue = Math.min(x, 0.999F);
@@ -249,8 +250,8 @@ public class ColorPickerScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		super.extractRenderState(graphics);
 		graphics.centeredText(font, title, width / 2, 10, 0xFFFFFFFF);
 		int sx = squareX();
 		int sy = squareY();
@@ -319,7 +320,7 @@ public class ColorPickerScreen extends Screen {
 		}
 
 		@Override
-		protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		protected void extractContents(GuiGraphicsExtractor graphics) {
 			graphics.fill(getX() - 1, getY() - 1, getX() + width + 1, getY() + height + 1, isHovered() ? 0xFFFFFFFF : 0xFF000000);
 			graphics.fill(getX(), getY(), getX() + width, getY() + height, swatch | 0xFF000000);
 		}
