@@ -3248,7 +3248,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		// 이미 떠 있는 입자는 같은 월드를 다시 넣어서 없앤다. 입자 엔진은 이때 입자 목록만 비운다.
 		int particles = context.computeOnClient(minecraft -> {
-			int count = Integer.parseInt(minecraft.particleEngine.countParticles());
+			// 26.3 은 종류별 수 뒤에 합계를 붙여 "SQ 2 T 2" 처럼 알려 준다. 맨 끝의 합계를 읽는다.
+			String counts = minecraft.particleEngine.countParticles();
+			int count = Integer.parseInt(counts.substring(counts.lastIndexOf(' ') + 1));
 			minecraft.particleEngine.setLevel(minecraft.level);
 			return count;
 		});
@@ -4875,7 +4877,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/**
 	 * 안개 제거: 공중에 통로를 만들어 26.5칸 앞 끝에 연두색 벽을 세우고, 통로를 용암·물로 채운 채 화면 한가운데의 색을 잰다.
 	 * 끄면 벽이 안개에 묻히고, 켜면 공기 중에서 본 색 그대로여야 한다 (물속 무늬가 남아 있으면 파란색이 10 가까이 올라간다).
-	 * 통로를 바다 랜턴으로 만들어 블록 밝기가 최대로 고정되므로 공기·물·용암 속에서 벽의 밝기가 같다.
+	 * 26.3 은 하늘빛을 블록 빛 위에 더해서 그리고 물·용암은 하늘빛을 한 칸에 1 씩 줄여서, 지붕이 없으면 같은 벽이 물·용암 속에서 공기 중보다 어둡게 보인다 (안개와 상관없이).
+	 * 그래서 통로를 바다 랜턴 지붕으로 덮어 하늘빛을 없애고, 밝기 15 의 빛 블록으로 채워 공기·물·용암 속에서 벽 앞의 블록 밝기를 15 로 같게 한다
+	 * (용암은 스스로 15, 물속은 물에 잠긴 빛 블록).
 	 */
 	private static void testNoFog(ClientGameTestContext context, TestInput input, TestServerContext server, TestServerConnection clientWorld) {
 		check(!Modules.NO_FOG.isEnabled(), "안개 제거는 기본으로 꺼져 있어야 합니다");
@@ -4891,6 +4895,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		server.runCommand(here + "fill ~1 ~0.5 ~-27 ~1 ~2.5 ~1 minecraft:sea_lantern");
 		server.runCommand(here + "fill ~ ~0.5 ~1 ~ ~2.5 ~1 minecraft:sea_lantern");
 		server.runCommand(here + "fill ~ ~0.5 ~-27 ~ ~2.5 ~-27 minecraft:lime_concrete");
+		server.runCommand(here + "fill ~-1 ~3.5 ~-27 ~1 ~3.5 ~1 minecraft:sea_lantern");
+		server.runCommand(here + channel + "light[level=15]");
 		// 조준점과 물속·용암의 입자가 화면 한가운데를 가리지 않게 한다.
 		ParticleStatus particles = context.computeOnClient(minecraft -> {
 			ParticleStatus before = minecraft.options.particles().get();
@@ -4931,7 +4937,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 
 		// 2) 물속. 물속 시야는 들어간 뒤 시간이 지날수록 넓어지므로, 끈 상태는 들어가자마자 잰다.
-		server.runCommand(here + channel + "water");
+		server.runCommand(here + channel + "light[level=15,waterlogged=true]");
 		context.waitTicks(5);
 		clientWorld.waitForChunksRender();
 		int[] waterFog = centerColor(context, "fog-water-normal");
@@ -4971,7 +4977,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		server.runCommand("effect clear @a minecraft:fire_resistance");
 		server.runCommand("execute as @a at @s run tp @s ~ ~-20 ~");
-		server.runCommand(here + "fill ~-1 ~19.5 ~-27 ~1 ~22.5 ~1 minecraft:air");
+		server.runCommand(here + "fill ~-1 ~19.5 ~-27 ~1 ~23.5 ~1 minecraft:air");
 		context.waitTicks(5);
 	}
 
@@ -6056,6 +6062,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(FastPack.samePacks(List.of("a", "b"), List.of("a", "b")), "같은 팩 목록을 다르다고 봅니다");
 		check(!FastPack.samePacks(List.of("a", "b"), List.of("b", "a")), "순서가 다른 팩 목록을 같다고 봅니다");
 		check(!FastPack.samePacks(List.of("a", "b"), List.of("a")) && !FastPack.samePacks(List.of("a"), List.of("a", "b")), "길이가 다른 팩 목록을 같다고 봅니다");
+		// 26.3 은 바닐라 팩을 id 가 같은 리소스 두 겹으로 연다. 읽혀 있는 목록에서 이어진 같은 id 는 한 팩이고, 순서는 그대로 따진다.
+		check(FastPack.samePacks(List.of("vanilla", "vanilla", "a"), List.of("vanilla", "a")), "여러 겹으로 열린 팩(26.3 의 바닐라 팩)이 있으면 같은 팩 목록을 다르다고 봅니다");
+		check(!FastPack.samePacks(List.of("vanilla", "vanilla", "a"), List.of("a", "vanilla")), "여러 겹으로 열린 팩이 있으면 순서가 다른 팩 목록을 같다고 봅니다");
 		checkFastPackLogText();
 
 		AtomicInteger reloads = countReloads(context);
@@ -6882,8 +6891,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		expectDing(context, () -> server.runCommand("tellraw @a {\"translate\":\"chat.type.text\",\"with\":[\"Other\",\"hey " + me + "\"]}"), "채팅 형식(chat.type.text)으로 온 서버 줄에 울리지 않았습니다");
 
-		// 액션바(핫바 위에 뜨는 줄)는 채팅이 아니다.
-		expectQuiet(() -> context.runOnClient(minecraft -> minecraft.gui.chatListener().handleSystemMessage(Component.literal(me), true)), "액션바에 뜨는 줄에 울렸습니다");
+		// 액션바(핫바 위에 뜨는 줄)는 채팅이 아니다. 26.3 은 액션바를 handleOverlay 로 받고, handleSystemMessage 의 둘째 값은 서버에서 온 줄인지다
+		// (이 아래에서 채팅창에 넣는 줄은 서버가 보낸 줄로 넣는다).
+		expectQuiet(() -> context.runOnClient(minecraft -> minecraft.gui.chatListener().handleOverlay(Component.literal(me))), "액션바에 뜨는 줄에 울렸습니다");
 
 		// 내가 한 채팅: 돌아온 줄에 내 닉네임이 있지만(줄 앞의 "<닉네임>" 과 내용) 보낸 사람이 나라서 울리지 않는다.
 		int beforeOwnChat = mention.dings();
@@ -6919,7 +6929,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 					minecraft.player.connection.sendChat(sent);
 				}
 
-				minecraft.gui.chatListener().handleSystemMessage(Component.literal("Other: hey " + me), false);
+				minecraft.gui.chatListener().handleSystemMessage(Component.literal("Other: hey " + me), true);
 			});
 			context.waitTicks(20);
 			check(linesNaming(context, me) == 2, "\"" + sent + "\" 을 보낸 뒤 따라오는 줄이 20틱 안에 오지 않아서 검사할 수 없습니다: " + chatMessages(context));
@@ -6954,14 +6964,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			minecraft.options.hideMatchedNames().set(true);
 			minecraft.gui.hud.getChat().clearMessages(false);
 		});
-		expectQuiet(() -> context.runOnClient(minecraft -> minecraft.gui.chatListener().handleSystemMessage(fromHidden, false)), "바닐라가 채팅창에 올리지 않는 숨긴 사람의 줄에 울렸습니다");
+		expectQuiet(() -> context.runOnClient(minecraft -> minecraft.gui.chatListener().handleSystemMessage(fromHidden, true)), "바닐라가 채팅창에 올리지 않는 숨긴 사람의 줄에 울렸습니다");
 		check(linesNaming(context, me) == 0, "바닐라가 숨긴 사람의 줄을 채팅창에 올려서 검사할 수 없습니다: " + chatMessages(context));
 		// 보낸 사람 없이 오는 채팅 패킷(서버의 /say)은 바닐라가 이름을 보지 않고 올린다. 같은 글이라도 채팅창에 올라오고, 울린다.
 		expectDing(context, () -> server.runCommand("say <Hidden> hey " + me), "보낸 사람 없이 온 채팅은 바닐라가 숨기지 않는데 울리지 않았습니다");
 		check(linesNaming(context, me) == 1, "숨긴 사람의 이름을 적어 /say 로 한 말이 채팅창에 올라오지 않았습니다: " + chatMessages(context));
 		// "일치하는 이름 숨기기"를 끄면 바닐라가 숨긴 사람의 줄도 올리고, 울린다.
 		context.runOnClient(minecraft -> minecraft.options.hideMatchedNames().set(false));
-		expectDing(context, () -> context.runOnClient(minecraft -> minecraft.gui.chatListener().handleSystemMessage(fromHidden, false)), "\"일치하는 이름 숨기기\"를 껐는데 숨긴 사람의 줄에 울리지 않았습니다");
+		expectDing(context, () -> context.runOnClient(minecraft -> minecraft.gui.chatListener().handleSystemMessage(fromHidden, true)), "\"일치하는 이름 숨기기\"를 껐는데 숨긴 사람의 줄에 울리지 않았습니다");
 		check(linesNaming(context, me) == 2, "\"일치하는 이름 숨기기\"를 껐는데 숨긴 사람의 줄이 채팅창에 올라오지 않았습니다: " + chatMessages(context));
 		// 되돌린다: 설정, 숨김, 그리고 소셜 관리자가 기억한 이름.
 		context.runOnClient(minecraft -> {
@@ -6978,7 +6988,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		List<Integer> heardWhileHidden = context.computeOnClient(minecraft -> {
 			ChatVisiblity visibility = minecraft.options.chatVisibility().get();
 			minecraft.options.chatVisibility().set(ChatVisiblity.HIDDEN);
-			minecraft.gui.chatListener().handleSystemMessage(Component.literal("Other: hey " + me), false);
+			minecraft.gui.chatListener().handleSystemMessage(Component.literal("Other: hey " + me), true);
 			int afterServerLine = mention.dings();
 			mention.onPlayerChat(calling, other);
 			minecraft.options.chatVisibility().set(visibility);
