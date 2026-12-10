@@ -79,10 +79,9 @@ contextBridge.exposeInMainWorld('cafeteria', {
   /**
    * 프로필. 프로필은 id 로만 가리킨다 (폴더 경로는 보내지도 받지도 않는다). 프로필 하나는
    * { id, name, minecraft, loader, javaPath, createdAt, lastPlayedAt, external, cafeteria, unavailable, fresh, running, mods }.
-   * 목록: { profiles, selected(고른 프로필 id), versions: [{ minecraft, cafeteria, optifine }] }.
+   * 목록은 getState 의 profiles, 고른 프로필은 profile, 만들 수 있는 버전은 versions: [{ minecraft, cafeteria, optifine }].
    * optifine 은 그 버전의 옵티파인 정식판 { fileName(사용자가 받을 파일 이름), label(판 이름, 예: 'HD U J3') } 이고 없으면 null.
    */
-  listProfiles: () => invoke('profiles:list'),
   /** 새 프로필을 만든다 ({ name, minecraft, loader }). 만든 프로필을 돌려준다. */
   createProfile: (fields) => invoke('profiles:create', fields),
   /** 이름·로더를 바꾼다 ({ name, loader } 가운데 바꿀 것만). 버전은 바꿀 수 없다. */

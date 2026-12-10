@@ -389,6 +389,8 @@
           <!-- 설정 가져오기: 누르는 즉시 복사한다 (초안·되돌리기와 상관없음). -->
           <section id="settings-import" class="settings-section">
             <h2>설정 가져오기</h2>
+            <!-- 고른 프로필에 일하는 항목에는 대상 프로필을 적는다 (app.js 의 renderSettingsTargets) -->
+            <p class="setting-profile"></p>
             <div class="settings-import-head">
               <p class="muted">루나 클라이언트나 기본 마인크래프트에서 쓰던 설정을 지금 고른 프로필의 폴더로 복사합니다. 원본은 그대로 남습니다. 가져오기는 누르는 즉시 적용되며 되돌리기와 상관없습니다.</p>
               <div class="actions">
@@ -407,6 +409,7 @@
               <div class="setting-text">
                 <strong>설정 내보내기·가져오기</strong>
                 <span class="muted">고른 프로필의 게임 안 모드 설정(오른쪽 Shift 메뉴)과 HUD 위치를 파일로 주고받습니다. 게임이 꺼져 있을 때 가져오세요.</span>
+                <span class="setting-profile"></span>
                 <span id="client-settings-blocked" class="setting-blocked" hidden></span>
               </div>
               <div class="setting-control">
@@ -465,6 +468,7 @@
               <div class="setting-text">
                 <strong>설치 복구</strong>
                 <span class="muted">게임이 실행되지 않을 때: 고른 프로필의 게임 파일을 다시 검사하고 Cafeteria 모드를 다시 설치합니다. 내 모드와 월드는 그대로입니다.</span>
+                <span class="setting-profile"></span>
               </div>
               <div class="setting-control">
                 <button id="setting-repair" type="button" class="button" data-needs-saved="launchMode">복구</button>
@@ -475,6 +479,7 @@
               <div class="setting-text">
                 <strong>로그 폴더</strong>
                 <span class="muted">고른 프로필의 기록입니다. 게임이 튕겼을 때 원인을 확인할 수 있는 기록(latest.log)이 들어 있습니다.</span>
+                <span class="setting-profile"></span>
               </div>
               <div class="setting-control">
                 <button id="setting-open-logs" type="button" class="button">열기</button>

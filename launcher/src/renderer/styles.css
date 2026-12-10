@@ -642,6 +642,18 @@ input:focus-visible {
   font-weight: 600;
 }
 
+/* 설정 창: 고른 프로필에 일하는 항목의 대상 프로필 */
+.setting-profile {
+  margin-top: 2px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.settings-section > .setting-profile {
+  margin: 0 0 8px;
+}
+
 /* 설정 창: Cafeteria 설정 공유를 막은 까닭 */
 .setting-blocked {
   margin-top: 4px;

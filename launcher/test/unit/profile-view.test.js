@@ -133,3 +133,27 @@ test('폴더를 읽을 수 없는 프로필로는 일하지 않는다 (PROFILE_U
   assert.equal(assertAvailable(profile), profile);
   assert.throws(() => assertAvailable({ ...profile, minecraft: '', loader: '', unavailable: true }), { code: 'PROFILE_UNAVAILABLE' });
 });
+
+test('고른 프로필의 폴더(profiles 밖)를 읽을 수 없으면 다시 켜도 그 프로필이 골라져 있고, 화면용 보기는 폴더 없음, 일은 PROFILE_UNAVAILABLE', async (t) => {
+  const base = tempDir(t, 'cafeteria 한글 폴더-');
+  const make = () => new ProfileStore({ root: path.join(base, 'profiles'), trash: async () => {} });
+  const store = await make().load();
+  await store.create({ name: '1.21.4 Fabric', minecraft: '1.21.4', loader: 'fabric' });
+  const outside = path.join(base, '뽑힌 드라이브', 'mc');
+  const external = await store.adopt({ name: '옛 폴더', minecraft: '1.21.4', loader: 'fabric', javaPath: '', dir: outside, external: true });
+  await store.select(external.id);
+  fs.rmSync(path.dirname(outside), { recursive: true });
+
+  // 런처를 다시 켠다. 다른 프로필로 바꿔 고르지 않는다: 홈의 머리글·안내·설치 상태와 카드가 이 프로필의 폴더를 찾을 수 없다고 알린다.
+  const selected = (await make().load()).selected();
+  assert.equal(selected.id, external.id);
+  const view = await profileView(selected);
+  assert.deepEqual(
+    [view.unavailable, view.external, view.cafeteria, view.minecraft, view.loader, view.fresh, view.running, view.mods],
+    [true, true, false, '', '', false, false, 0],
+  );
+  assert.equal('dir' in view, false, '화면에는 폴더 경로를 넘기지 않는다');
+  // 플레이·설치 복구·로그 폴더는 고른 프로필을 assertAvailable 로 거른다.
+  assert.throws(() => assertAvailable(selected), { code: 'PROFILE_UNAVAILABLE' });
+  assert.equal(fs.existsSync(outside), false, '읽을 수 없는 폴더를 만들지 않는다');
+});

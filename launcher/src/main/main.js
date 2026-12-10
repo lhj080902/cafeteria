@@ -1357,12 +1357,6 @@ function registerHandlers() {
   const saveProfile = (task) => withoutPaths('PROFILE_SAVE_FAILED', '프로필을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', task);
   const viewOf = (profile) => profileView(profile, { childDir: game ? game.dir : null });
 
-  handle('profiles:list', async () => {
-    const profiles = await profileViews();
-    const selected = selectedOrNull();
-    return { profiles, selected: selected ? selected.id : null, versions: VERSION_CHOICES };
-  });
-
   handle('profiles:create', async (request) => {
     const { name, minecraft, loader } = fields(request);
     const profile = await saveProfile(() => readyStore().create({ name, minecraft, loader }));
@@ -1417,10 +1411,11 @@ function registerHandlers() {
     return viewOf(profile);
   });
 
-  // 플레이 준비, 설치 복구, 모드 묶음 적용, 설정 가져오기는 고른 프로필을 쓴다. 그것들이 도는 동안에는 다른 프로필을 고르지 않도록 exclusive 로 돌린다
+  // 플레이 준비, 설치 복구, 모드 묶음 적용은 고른 프로필을 쓴다. 그것들이 도는 동안에는 다른 프로필을 고르지 않도록 고르기도 exclusive 로 돌린다
   // (모드 묶음 적용이 도중에 다른 프로필의 게임을 확인하거나, 고른 것을 잊는 selectionChanged 가 적용 중인 임시 파일을 지우지 않게).
-  handle('profiles:select', (id) =>
-    exclusive(async () => {
+  // 화면에 돌려줄 상태는 잠금을 푼 뒤에 만든다. 설치 상태를 읽는 동안 플레이가 "이미 준비하고 있습니다" 로 거절되지 않게.
+  handle('profiles:select', async (id) => {
+    await exclusive(async () => {
       const target = requestedProfile(id);
       const before = selectedOrNull();
       await saveProfile(() => readyStore().select(target.id));
@@ -1430,9 +1425,10 @@ function registerHandlers() {
       }
 
       send('profiles-changed');
-      return currentState();
-    }),
-  );
+    });
+
+    return currentState();
+  });
 
   // 화면이 확인을 받은 뒤 부른다. 그 프로필의 게임이 켜져 있으면 저장소가 거절한다 (isProfileRunning). 다른 작업(플레이 준비, 모드 묶음 적용,
   // 설정 가져오기)이 그 폴더를 쓰는 동안 지우지 않도록 exclusive 로 돌린다. 고른 프로필을 지우면 저장소가 첫 프로필을 고른다.

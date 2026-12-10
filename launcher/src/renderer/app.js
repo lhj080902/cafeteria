@@ -203,7 +203,10 @@ function renderState() {
   const direct = info.launch.mode === 'direct';
   const chip = $('#install-status');
 
-  if (direct) {
+  // 고른 프로필이 없거나 그 폴더를 찾을 수 없으면 설치 상태를 말할 수 없다. 머리글·안내처럼 그 사정을 보여 준다.
+  if (!info.profile || info.profile.unavailable) {
+    setChip(chip, info.profile ? '폴더 없음' : '프로필 없음', 'error');
+  } else if (direct) {
     if (!info.account.loggedIn) {
       setChip(chip, '로그인 필요', 'warn');
     } else if (info.status.installed) {
@@ -684,6 +687,11 @@ function renderModsProfile() {
 
   $('#mods-list').hidden = Boolean(reason);
   $('#browse-form').hidden = Boolean(reason);
+
+  // 모드를 쓰는 프로필에서만 되는 머리글 버튼도 숨긴다 (눌러도 메인이 거절한다). 폴더 열기는 바닐라에서도 된다.
+  for (const id of ['#profile-export', '#profile-import', '#mods-check-updates', '#mods-add']) {
+    $(id).hidden = Boolean(reason);
+  }
 }
 
 /** 바닐라·옵티파인 프로필의 로더를 Fabric 으로 바꾼다 (내 모드·모드 찾기의 안내). 바뀐 프로필은 profiles-changed 알림으로 다시 그린다. */
@@ -969,9 +977,11 @@ async function profileDialogTask(task) {
 
 /** 받은 옵티파인 파일을 고른다. 다른 버전의 파일이어도 받아 두고, 그때는 이 버전에 필요한 파일 이름을 알려 준다. */
 function chooseOptiFineFile() {
+  // 누를 때의 버전으로 알린다 (옵티파인 상태 칸은 정식판이 있는 버전에서만 보이므로 version.optifine 이 있다).
+  const version = dialogVersion();
+
   return profileDialogTask(async () => {
     const result = await unwrap(api.chooseOptiFineFile());
-    const version = dialogVersion();
 
     if (!result.canceled) {
       $('#profile-optifine-message').textContent =
@@ -1579,8 +1589,12 @@ function browseRow(item) {
 
 /* ── 모드 묶음 ─────────────────────────────────── */
 
+/** 일하는 중인 창마다, 막기 전 컨트롤들의 disabled 값 (일이 끝나면 그 값으로 되돌린다). */
+const controlsBeforeBusy = new WeakMap();
+
 /**
- * 창(<dialog>)이 일하는 동안 안의 버튼과 입력을 막고, Esc 로도 닫히지 않게 한다.
+ * 창(<dialog>)이 일하는 동안 안의 버튼·입력·고르기 칸을 막고, Esc 로도 닫히지 않게 한다. 끝나면 컨트롤마다 막기 전의 상태로 되돌린다
+ * (편집 창의 버전 칸처럼 원래 막혀 있던 것은 막힌 채로 둔다).
  * cancel 이벤트를 막는 것(bindProfileEvents)만으로는 Esc 를 연달아 누르면 닫힌다: 브라우저는 그 사이에 다른 조작이 없으면
  * 두 번째 cancel 을 막지 못하게 한다. 그래서 일하는 동안에는 closedby="none" 으로 닫는 길 자체를 없앤다.
  */
@@ -1589,12 +1603,23 @@ function setDialogBusy(dialog, busy) {
 
   if (busy) {
     dialog.setAttribute('closedby', 'none');
+
+    if (!controlsBeforeBusy.has(dialog)) {
+      const controls = [...dialog.querySelectorAll('button, input, select')];
+      controlsBeforeBusy.set(dialog, controls.map((control) => [control, control.disabled]));
+
+      for (const control of controls) {
+        control.disabled = true;
+      }
+    }
   } else {
     dialog.removeAttribute('closedby');
-  }
 
-  for (const control of dialog.querySelectorAll('button, input')) {
-    control.disabled = busy;
+    for (const [control, disabled] of controlsBeforeBusy.get(dialog) || []) {
+      control.disabled = disabled;
+    }
+
+    controlsBeforeBusy.delete(dialog);
   }
 }
 
@@ -2401,9 +2426,20 @@ function renderSettingsDraft() {
   $('#setting-auto-update').checked = draft.autoUpdate;
   $('#setting-mod-update-check').checked = draft.modUpdateCheck;
   $('#setting-launcher-path').textContent = draft.launcherPath || '자동으로 찾기';
+  renderSettingsTargets();
   renderSettingsLocks();
   renderCurseforgeState();
   renderSettingsDirty();
+}
+
+/** 고른 프로필에 일하는 항목(다른 클라이언트 설정 가져오기, Cafeteria 설정 공유, 설치 복구, 로그 폴더) 옆에 그 프로필을 적는다. */
+function renderSettingsTargets() {
+  const { profile } = state.info;
+  const target = profile ? `대상 프로필: ${profile.name} (${profileKind(profile)})` : '대상 프로필: 없음';
+
+  for (const node of document.querySelectorAll('#page-settings .setting-profile')) {
+    node.textContent = target;
+  }
 }
 
 /**
@@ -3570,11 +3606,13 @@ function bindPageWindowEvents() {
     api.onUpdateState(renderUpdate);
     // 설정 창이 열려 있는데 다른 섹션으로 가라는 요청이 오면(모드 찾기의 "설정에서 키 넣기") 그 섹션을 보여 준다.
     api.onPageSection((section) => scrollSettingsTo(section, true));
-    // 런처 창에서 다른 프로필을 고르면(로더를 바꾸면) Cafeteria 설정 공유 버튼을 그 프로필에 맞춰 막거나 푼다. 초안이 생기기 전이면 초안을 만들 때 그린다.
+    // 런처 창에서 다른 프로필을 고르면(이름·로더를 바꾸면) 대상 프로필 줄을 고치고 Cafeteria 설정 공유 버튼을 그 프로필에 맞춰 막거나 푼다.
+    // 초안이 생기기 전이면 초안을 만들 때 그린다.
     api.onProfilesChanged(() =>
       refreshState()
         .then(() => {
           if (state.settingsPage.draft !== null) {
+            renderSettingsTargets();
             renderSettingsLocks();
           }
         })
