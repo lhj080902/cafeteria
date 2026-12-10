@@ -13,10 +13,11 @@
  *   한 번 켠 프로필처럼 options.txt 에 onboardAccessibility:false 만 써 두고 켠다.
  * - 옵티파인 jar 는 공식 미러 페이지에서 받아 constants.js 의 sha1 과 맞춘 뒤, 사용자가 고른 파일처럼 importInstaller 로 넣는다.
  *   런처는 옵티파인을 받지 않는다. 받는 것은 이 검사뿐이고, CI 캐시·아티팩트에는 넣지 않는다 (launcher.yml).
- * - logs/latest.log 를 최대 180초 본다. 게임이 꺼지거나 타이틀 화면 줄이 나오면 그때 판단하고, 켜져 있으면 끈다. 통과 조건:
+ * - logs/latest.log 를 최대 180초 본다. 게임이 꺼지거나 타이틀 화면이 보이면(타이틀 화면 줄과 리소스를 다 불러온 줄) 그때 판단하고,
+ *   켜져 있으면 끈다. 통과 조건:
  *   - "Setting user: CafeteriaCI"
  *   - Fabric: Fabric 로더의 모드 목록("Loading N mods:")에 fabric-api, Cafeteria 가 있는 버전이면 cafeteria 도
- *   - 옵티파인: 옵티파인이 올라온 줄과 타이틀 화면 줄
+ *   - 옵티파인: 옵티파인이 올라온 줄, 리소스를 다 불러온 줄, 타이틀 화면 줄
  *   - latest.log·표준 오류(logs/launcher-stderr.log)·크래시 리포트에 클래스를 못 찾거나 Java 버전이 안 맞는 오류가 없음
  *     (옵티파인의 Reflector 가 있는지 찾아본 클래스가 없다는 경고는 오류가 아니다)
  *   그래픽 카드가 없는 러너에서 게임 창을 못 만들고 꺼지는 것은 실패로 보지 않는다 (로그 줄로만 판단한다).
@@ -49,8 +50,12 @@ const OPTIFINE_HEADERS = { 'User-Agent': 'CafeteriaCI' };
 const FATAL = /NoClassDefFoundError|ClassNotFoundException|UnsupportedClassVersionError|Could not find or load main class/;
 /** 옵티파인의 Reflector 가 JDK 내부 클래스·Forge 클래스가 있는지 찾아보다 없을 때 남기는 경고 (어느 Java 에서나 나온다) */
 const OPTIFINE_PROBE = /\[OptiFine\] \(Reflector\) /;
-/** 타이틀 화면이 열려 Realms 서버에 처음 물을 때 나오는 줄 (오프라인 세션이라 거절된다) */
+/** 타이틀 화면을 만들 때 Realms 서버에 묻다가 거절되며 남는 줄 (오프라인 세션). 1.20.1 은 리소스를 불러오기 전에 타이틀 화면을 만들어 둔다. */
 const TITLE_SCREEN = /Could not authorize you against Realms server/;
+/** 옵티파인이 리소스를 다 불러온 끝에 남기는 줄 (Forge 가 없어도 나온다). 바닐라는 이때 따로 남기는 줄이 없다. */
+const RESOURCES_LOADED = /\[OptiFine\] Disable Forge light pipeline/;
+/** 타이틀 화면이 보이는 때: 타이틀 화면을 만들었고 리소스를 다 불러왔다. 그래픽 카드가 없는 러너에서는 옵티파인 칸에서만 나온다. */
+const titleScreenShown = (text) => TITLE_SCREEN.test(text) && RESOURCES_LOADED.test(text);
 
 const lines = (text) => text.split(/\r?\n/);
 const findLine = (text, pattern) => lines(text).find((line) => pattern.test(line)) || null;
@@ -122,6 +127,7 @@ function evaluate(logs, { minecraft, loader, optifine }) {
   if (optifine) {
     const version = new RegExp(`\\[OptiFine\\] OptiFine_${minecraft.replaceAll('.', '\\.')}_${optifine.build}\\b`);
     checks.push(found('옵티파인이 올라옴', findLine(logs.latest, version)));
+    checks.push(found('리소스를 다 불러옴', findLine(logs.latest, RESOURCES_LOADED)));
     checks.push(found('타이틀 화면', findLine(logs.latest, TITLE_SCREEN)));
   }
 
@@ -180,7 +186,7 @@ function stagePrinter() {
 }
 
 /**
- * 게임이 꺼지거나, 타이틀 화면 줄이 나오거나, WATCH_MS 가 지날 때까지 latest.log 를 본다. 그때 켜져 있으면 끈다.
+ * 게임이 꺼지거나, 타이틀 화면이 보이거나, WATCH_MS 가 지날 때까지 latest.log 를 본다. 그때 켜져 있으면 끈다.
  *
  * @returns {Promise<string>} 어떻게 끝났는지
  */
@@ -195,7 +201,7 @@ async function watch(child, gameDir) {
   });
   const deadline = Date.now() + WATCH_MS;
 
-  while (!exit && Date.now() < deadline && !TITLE_SCREEN.test(readText(latest))) {
+  while (!exit && Date.now() < deadline && !titleScreenShown(readText(latest))) {
     await delay(POLL_MS);
   }
 
@@ -203,7 +209,7 @@ async function watch(child, gameDir) {
     return `게임이 스스로 꺼졌습니다 (종료 코드 ${exit.code}).`;
   }
 
-  const reason = TITLE_SCREEN.test(readText(latest)) ? '타이틀 화면까지 켜졌습니다' : `${WATCH_MS / 1000}초가 지났습니다`;
+  const reason = titleScreenShown(readText(latest)) ? '타이틀 화면까지 켜졌습니다' : `${WATCH_MS / 1000}초가 지났습니다`;
   child.kill();
   const timer = new AbortController();
   await Promise.race([exited, delay(KILL_WAIT_MS, null, { signal: timer.signal }).catch(() => {})]);
