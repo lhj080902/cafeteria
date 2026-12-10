@@ -373,7 +373,10 @@ class ProfileStore {
     }
   }
 
-  /** 새 프로필을 파일과 목록에 올린다. 목록 쓰기에 실패하면 방금 만든 파일을 지운다. */
+  /**
+   * 새 프로필을 파일과 목록에 올린다. 목록 쓰기에 실패하면 방금 쓴 프로필 정보 파일을 지우고, 폴더는 이번에 만든 것만 지운다
+   * (mkdir 이 돌려주는 처음 만든 폴더). external 프로필의 폴더는 사용자의 게임 폴더이므로 이번에 만들었어도 지우지 않는다.
+   */
   async register(fields) {
     const profile = {
       id: this.freshId(new Set()),
@@ -382,7 +385,7 @@ class ProfileStore {
       ...fields,
     };
     const file = path.join(profile.dir, PROFILE_FILE);
-    const existed = await fsp.access(profile.dir).then(() => true, () => false);
+    const created = await fsp.mkdir(profile.dir, { recursive: true });
     await this.writeProfileFile(profile);
 
     try {
@@ -391,7 +394,7 @@ class ProfileStore {
         this.selectedId = this.selectedId || profile.id;
       });
     } catch (error) {
-      await fsp.rm(existed ? file : profile.dir, { recursive: true, force: true }).catch(() => {});
+      await fsp.rm(created && !profile.external ? created : file, { recursive: true, force: true }).catch(() => {});
       throw error;
     }
 

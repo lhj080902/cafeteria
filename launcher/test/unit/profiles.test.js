@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('node:test');
 const { ProfileStore, folderNameFor } = require('../../src/main/profiles');
@@ -366,4 +367,51 @@ test('cafeteria-profile.json 이 깨진 1.21.4-optifine 폴더는 옵티파인 �
 
   const store = await make().load();
   assert.deepEqual(store.list().map((profile) => [profile.name, profile.minecraft, profile.loader]), [['1.21.4-optifine', '1.21.4', 'optifine']]);
+});
+
+/** 폴더가 있는지 묻는 검사(fsp.access)가 잠깐 없다고 답하게 한다 (네트워크 폴더가 잠깐 응답하지 않음). 돌려준 함수로 되돌린다. */
+function accessFailsBriefly(t) {
+  const access = fsp.access;
+  const restore = () => { fsp.access = access; };
+  fsp.access = async () => { throw Object.assign(new Error('잠깐 응답 없음'), { code: 'ENOENT' }); };
+  t.after(restore);
+  return restore;
+}
+
+test('목록 쓰기에 실패하면 external 프로필의 폴더는 지우지 않고 방금 쓴 프로필 정보 파일만 지운다 (폴더가 있는지 잠깐 못 봐도)', async (t) => {
+  const { store, root, base } = await loaded(t);
+  const custom = path.join(base, '내 게임 폴더');
+  fs.mkdirSync(path.join(custom, 'saves', 'w'), { recursive: true });
+  fs.writeFileSync(path.join(custom, 'saves', 'w', 'level.dat'), 'world');
+  // 목록 자리에 폴더가 있으면 목록을 쓰지 못한다.
+  fs.mkdirSync(path.join(root, 'profiles.json'), { recursive: true });
+  const restore = accessFailsBriefly(t);
+
+  const failed = await code(store.adopt({ name: '내 폴더', minecraft: '1.21.4', loader: 'fabric', dir: custom, external: true }));
+
+  restore();
+  assert.ok(failed);
+  assert.deepEqual(fs.readdirSync(custom), ['saves']);
+  assert.equal(fs.readFileSync(path.join(custom, 'saves', 'w', 'level.dat'), 'utf8'), 'world');
+  assert.equal(store.isEmpty(), true);
+});
+
+test('목록 쓰기에 실패하면 이번에 만든 폴더만 지운다: 새 프로필 폴더는 지우고, 원래 있던 폴더는 프로필 정보 파일만 지운다', async (t) => {
+  const { store, root } = await loaded(t);
+  fs.mkdirSync(path.join(root, 'profiles.json'), { recursive: true });
+
+  assert.ok(await code(store.create({ name: '새 프로필', minecraft: '26.3', loader: 'fabric' })));
+  assert.deepEqual(fs.readdirSync(root), ['profiles.json'], '이번에 만든 26.3-fabric 폴더는 남지 않는다');
+
+  const kept = path.join(root, 'kept');
+  fs.mkdirSync(path.join(kept, 'mods'), { recursive: true });
+  fs.writeFileSync(path.join(kept, 'mods', 'a.jar'), 'jar');
+  const restore = accessFailsBriefly(t);
+  const failed = await code(store.adopt({ name: '있던 폴더', minecraft: '1.21.4', loader: 'fabric', dir: kept, external: false }));
+  restore();
+
+  assert.ok(failed);
+  assert.deepEqual(fs.readdirSync(kept), ['mods']);
+  assert.equal(fs.readFileSync(path.join(kept, 'mods', 'a.jar'), 'utf8'), 'jar');
+  assert.equal(store.isEmpty(), true);
 });
