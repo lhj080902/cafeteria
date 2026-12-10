@@ -1866,12 +1866,29 @@ async function loadScreenshots(page = state.screenshots.page) {
   }
 }
 
-/** 홈의 폴더 칸 하나: 가장 최근 스크린샷 썸네일(없으면 빈 폴더 그림), 이름, `버전 · 로더`, 장 수. */
+/**
+ * 홈의 폴더 칸 하나: 가장 최근 스크린샷 썸네일(없으면 빈 폴더 그림), 이름, `버전 · 로더`, 장 수.
+ * 폴더를 읽을 수 없는 프로필(폴더가 연결돼 있지 않음, 읽지 못함)의 칸은 들어가도 보여 줄 것이 없으므로 누를 수 없게 그리고 장 수 대신 그 까닭을 적는다.
+ */
 function screenshotFolderCard(folder) {
   const picture = folder.thumbnail
     ? el('img', { className: 'shot-thumb', attrs: { src: folder.thumbnail, alt: '', draggable: 'false' } })
     : el('div', { className: 'shot-thumb placeholder folder-empty', attrs: { 'aria-hidden': 'true' } });
   const kind = profileKind(folder);
+  const children = [
+    picture,
+    el('span', { className: 'shot-name', text: folder.name }),
+    el('span', { className: 'shot-meta', text: kind }),
+  ];
+
+  if (folder.unavailable || folder.unreadable) {
+    return el(
+      'div',
+      { className: 'shot shot-folder disabled', attrs: { role: 'button', 'aria-disabled': 'true', 'data-profile-id': folder.profileId, title: folder.name } },
+      [...children, el('span', { className: 'shot-meta shot-folder-count', text: '폴더를 읽을 수 없음' })],
+    );
+  }
+
   const open = () => enterScreenshotFolder(folder);
 
   return el(
@@ -1889,12 +1906,7 @@ function screenshotFolderCard(folder) {
         },
       },
     },
-    [
-      picture,
-      el('span', { className: 'shot-name', text: folder.name }),
-      el('span', { className: 'shot-meta', text: kind }),
-      el('span', { className: 'shot-meta shot-folder-count', text: `${folder.total}장` }),
-    ],
+    [...children, el('span', { className: 'shot-meta shot-folder-count', text: `${folder.total}장` })],
   );
 }
 
