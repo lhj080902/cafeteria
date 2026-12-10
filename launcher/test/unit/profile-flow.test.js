@@ -6,9 +6,14 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { LauncherError } = require('../../src/main/errors');
 const { ModManager } = require('../../src/main/mods');
-const { PROFILE_EXTENSION, exportProfile } = require('../../src/main/profile');
-const { createProfileImport, exportFlow } = require('../../src/main/profile-flow');
+const { PROFILE_EXTENSION, exportProfile: exportProfileFor } = require('../../src/main/profile');
+const flowApi = require('../../src/main/profile-flow');
 const { makeJar, tempDir } = require('./helpers');
+
+/** 고른 프로필의 버전과 Cafeteria 모드 여부를 넘겨야 한다. 따로 말하지 않은 테스트는 1.21.4 프로필이다. */
+const exportProfile = (options) => exportProfileFor({ minecraft: '1.21.4', ...options });
+const exportFlow = (options) => flowApi.exportFlow({ minecraft: '1.21.4', cafeteria: true, ...options });
+const createProfileImport = (options) => flowApi.createProfileImport({ minecraft: () => '1.21.4', cafeteria: () => true, ...options });
 
 const SETTINGS = { modules: { zoom: { enabled: true, settings: { zoom_factor: 6 } } } };
 
@@ -99,7 +104,7 @@ function importInto(receiver, overrides = {}) {
 
 const modFiles = (receiver) => fs.readdirSync(receiver.modsDir).sort();
 const settingsOf = (world) => path.join(world.gameDir, 'config', 'cafeteria.json');
-const NO_PROFILE = { code: 'NO_PROFILE', message: '적용할 프로필을 먼저 골라 주세요.' };
+const NO_PROFILE = { code: 'NO_PROFILE', message: '적용할 모드 묶음을 먼저 골라 주세요.' };
 
 test('내보내기 흐름: 이름이 글자가 아니면 저장할 곳을 묻지 않고 거절한다', async (t) => {
   const sender = senderWorld(t);
@@ -126,9 +131,9 @@ test('내보내기 흐름: 저장 대화상자에 프로필 이름으로 만든 
     ['줄\n바꿈\t탭', '줄바꿈탭.cafeteria-profile'],
     ['  앞뒤 공백  ', '앞뒤 공백.cafeteria-profile'],
     // 남는 글자가 없으면 정해 둔 이름을 쓴다.
-    ['', 'Cafeteria-프로필.cafeteria-profile'],
-    ['   ', 'Cafeteria-프로필.cafeteria-profile'],
-    ['???', 'Cafeteria-프로필.cafeteria-profile'],
+    ['', 'Cafeteria-모드묶음.cafeteria-profile'],
+    ['   ', 'Cafeteria-모드묶음.cafeteria-profile'],
+    ['???', 'Cafeteria-모드묶음.cafeteria-profile'],
     // 화면의 입력 칸은 60자까지지만, 그보다 긴 이름이 와도 60자에서 끊는다.
     ['가'.repeat(200), `${'가'.repeat(60)}.cafeteria-profile`],
   ];
@@ -243,7 +248,7 @@ test('가져오기 흐름: 적용하면 고른 프로필이 게임 폴더에 들
   assert.deepEqual(modFiles(receiver), ['alpha-1.0.jar', 'delta-1.0.jar.disabled']);
   assert.deepEqual(fs.readFileSync(path.join(receiver.modsDir, 'alpha-1.0.jar')), fs.readFileSync(sender.jar));
   assert.deepEqual(JSON.parse(fs.readFileSync(settingsOf(receiver), 'utf8')), SETTINGS);
-  assert.deepEqual(progress.at(-1), { message: '프로필을 적용했습니다.', fraction: 1 });
+  assert.deepEqual(progress.at(-1), { message: '모드 묶음을 적용했습니다.', fraction: 1 });
 
   assert.equal(flow.isPending(), false);
   await assert.rejects(flow.apply(true, true), NO_PROFILE);
@@ -529,10 +534,31 @@ test('끌어다 놓은 프로필: 고른 파일과 같은 크기 한도를 디�
   const limits = { ...LIMITS, fileBytes: data.length - 1 };
   const { flow, leftovers } = dropInto(t, receiverWorld(t), { limits });
 
-  await assert.rejects(flow.chooseData(data), { code: 'BAD_PROFILE', message: '프로필 파일이 너무 큽니다.' });
+  await assert.rejects(flow.chooseData(data), { code: 'BAD_PROFILE', message: '모드 묶음 파일이 너무 큽니다.' });
   assert.equal(flow.isPending(), false);
   assert.deepEqual(leftovers(), []);
 
   // 같은 한도로 대화상자에서 고른 파일도 거절된다.
-  await assert.rejects(flow.choose(recorder(filePath)), { code: 'BAD_PROFILE', message: '프로필 파일이 너무 큽니다.' });
+  await assert.rejects(flow.choose(recorder(filePath)), { code: 'BAD_PROFILE', message: '모드 묶음 파일이 너무 큽니다.' });
+});
+
+test('가져오기 흐름: 고른 프로필의 버전과 다른 모드 묶음은 안내와 함께 거절하고 기억하지 않는다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = path.join(tempDir(t), `받은 프로필.${PROFILE_EXTENSION}`);
+  await exportProfile({ modManager: sender.manager, gameDir: sender.gameDir, filePath, name: '26.3 묶음', includeSettings: false, appVersion: '1.5.0', identifyFiles: unknownToModrinth, minecraft: '26.3' });
+  const { flow } = importInto(receiverWorld(t));
+
+  await assert.rejects(flow.choose(recorder(filePath)), { code: 'BAD_PROFILE', message: 'Minecraft 26.3 용 모드 묶음입니다. 그 버전의 프로필을 만들어 고른 뒤 가져오세요.' });
+  assert.equal(flow.isPending(), false);
+
+  const other = importInto(receiverWorld(t), { minecraft: () => '26.3' });
+  assert.equal((await other.flow.choose(recorder(filePath))).name, '26.3 묶음');
+});
+
+test('내보내기 흐름: 넘겨 준 Minecraft 버전으로 묶음을 만든다', async (t) => {
+  const sender = senderWorld(t);
+  const filePath = path.join(tempDir(t), `내 묶음.${PROFILE_EXTENSION}`);
+  await exportFlow({ name: '내 묶음', includeSettings: false, chooseFile: recorder(filePath), exclusive: exclusiveLock(), modManager: sender.manager, gameDir: sender.gameDir, appVersion: '1.5.0', identifyFiles: unknownToModrinth, minecraft: '1.20.1', cafeteria: false });
+  const manifest = JSON.parse(new (require('adm-zip'))(filePath).readAsText('profile.json'));
+  assert.equal(manifest.minecraft, '1.20.1');
 });

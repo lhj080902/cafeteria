@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { SETTINGS_EXTENSION, importFlow } = require('../../src/main/client-settings');
-const { assertGameNotRunning, createGameRunningCheck, markerSaysRunning } = require('../../src/main/game-running');
+const { assertGameNotRunning, createGameRunningCheck, markerSaysRunning, profileRunning } = require('../../src/main/game-running');
 const { tempDir } = require('./helpers');
 
 /** 표지의 수정 시각을 재는 기준 시각. 실제 시계와 상관없이 같은 결과가 나오게 고정해 둔다. */
@@ -85,7 +85,7 @@ test('시계가 조금 어긋나도 켜져 있다고 본다', async (t) => {
 test('직접 띄운 게임이 있으면 파일을 보지 않는다', async () => {
   const isGameRunning = createGameRunningCheck({
     child: () => ({}),
-    gameDir: () => {
+    gameDirs: () => {
       throw new Error('게임 폴더를 보면 안 된다');
     },
   });
@@ -100,7 +100,7 @@ test('직접 띄운 게임이 없으면 표지를 본다', async (t) => {
 
   // 게임 폴더는 설정에서 바뀔 수 있어서 물을 때마다 다시 받는다.
   let current = withMarker;
-  const isGameRunning = createGameRunningCheck({ child: () => null, gameDir: () => current });
+  const isGameRunning = createGameRunningCheck({ child: () => null, gameDirs: () => [current] });
   assert.equal(await isGameRunning(), true);
 
   current = withoutMarker;
@@ -126,10 +126,38 @@ test('표지가 있으면 설정 가져오기를 거절한다', async (t) => {
       gameDir,
       chooseFile: async () => incoming,
       confirm: async () => true,
-      isGameRunning: createGameRunningCheck({ gameDir: () => gameDir, child: () => null }),
+      isGameRunning: createGameRunningCheck({ gameDirs: () => [gameDir], child: () => null }),
     }),
     { code: 'GAME_RUNNING' },
   );
   assert.equal(fs.readFileSync(settingsFile, 'utf8'), old);
   assert.equal(fs.existsSync(`${settingsFile}.bak`), false);
+});
+
+test('두 프로필 중 하나의 표지가 새것이면 켜져 있다', async (t) => {
+  const first = tempDir(t);
+  const second = tempDir(t);
+  writeMarker(second, Date.now() - 3000);
+  assert.equal(await createGameRunningCheck({ child: () => null, gameDirs: () => [first, second] })(), true);
+  assert.equal(await createGameRunningCheck({ child: () => null, gameDirs: () => [first] })(), false);
+  assert.equal(await createGameRunningCheck({ child: () => null, gameDirs: () => [] })(), false);
+});
+
+test('profileRunning 은 그 폴더의 표지만 본다', async (t) => {
+  const mine = tempDir(t);
+  const other = tempDir(t);
+  writeMarker(other, Date.now() - 3000);
+  assert.equal(await profileRunning({ dir: mine, childDir: null }), false);
+  assert.equal(await profileRunning({ dir: other, childDir: null }), true);
+});
+
+test('런처가 띄운 게임의 폴더가 같으면 켜져 있다', async (t) => {
+  const base = tempDir(t);
+  const dir = path.join(base, '한글 폴더', 'p');
+  fs.mkdirSync(dir, { recursive: true });
+  assert.equal(await profileRunning({ dir, childDir: path.join(base, '한글 폴더', 'p', '..', 'p') }), true);
+  assert.equal(await profileRunning({ dir, childDir: path.join(base, 'else') }), false);
+  if (process.platform === 'win32') {
+    assert.equal(await profileRunning({ dir, childDir: dir.toUpperCase() }), true);
+  }
 });

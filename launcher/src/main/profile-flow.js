@@ -17,7 +17,7 @@ const UNUSABLE_IN_FILE_NAME = /[\\/:*?"<>|\u0000-\u001f]/g;
 /** 저장 대화상자에 미리 넣어 둘 파일 이름의 최대 길이. 화면에서 받는 프로필 이름의 최대 길이와 같다. */
 const MAX_FILE_NAME_LENGTH = 60;
 /** 프로필 이름에 파일 이름으로 쓸 글자가 하나도 없을 때 쓰는 이름. */
-const FALLBACK_FILE_NAME = 'Cafeteria-프로필';
+const FALLBACK_FILE_NAME = 'Cafeteria-모드묶음';
 
 /** 저장 대화상자에 미리 넣어 둘 파일 이름: 프로필 이름에서 파일 이름에 쓸 수 없는 글자를 뺀 것에 확장자를 붙인다. */
 function suggestedFileName(name) {
@@ -36,12 +36,14 @@ function suggestedFileName(name) {
  * @param {import('./mods').ModManager} options.modManager
  * @param {string} options.gameDir Cafeteria 게임 폴더
  * @param {string} options.appVersion 런처 버전
+ * @param {string} options.minecraft 고른 프로필의 Minecraft 버전
+ * @param {boolean} [options.cafeteria] 고른 프로필에 Cafeteria 모드가 있는지 (기본 true)
  * @param {(hashes: string[]) => Promise<Record<string, object>>} options.identifyFiles sources/modrinth.js 의 identifyFiles
  * @returns {Promise<{mods: number, embedded: string[], hasSettings: boolean} | null>} 취소하면 null
  */
-async function exportFlow({ name, includeSettings, chooseFile, exclusive, modManager, gameDir, appVersion, identifyFiles }) {
+async function exportFlow({ name, includeSettings, chooseFile, exclusive, modManager, gameDir, appVersion, identifyFiles, minecraft, cafeteria = true }) {
   if (typeof name !== 'string') {
-    throw new LauncherError('BAD_REQUEST', '프로필 이름이 올바르지 않습니다.');
+    throw new LauncherError('BAD_REQUEST', '모드 묶음 이름이 올바르지 않습니다.');
   }
 
   const filePath = await chooseFile(suggestedFileName(name));
@@ -50,7 +52,7 @@ async function exportFlow({ name, includeSettings, chooseFile, exclusive, modMan
     return null;
   }
 
-  return exclusive(() => exportProfile({ modManager, gameDir, filePath, name, includeSettings: includeSettings === true, appVersion, identifyFiles }));
+  return exclusive(() => exportProfile({ modManager, gameDir, filePath, name, includeSettings: includeSettings === true, appVersion, identifyFiles, minecraft, cafeteria }));
 }
 
 /**
@@ -65,6 +67,8 @@ async function exportFlow({ name, includeSettings, chooseFile, exclusive, modMan
  * @param {object} options
  * @param {() => import('./mods').ModManager} options.modManager 지금 쓰는 게임 폴더의 모드 관리자 (게임 폴더는 설정에서 바뀔 수 있다)
  * @param {() => string} options.gameDir 지금 쓰는 게임 폴더
+ * @param {() => string} options.minecraft 지금 고른 프로필의 Minecraft 버전 (고른 프로필은 바뀔 수 있다)
+ * @param {() => boolean} [options.cafeteria] 지금 고른 프로필에 Cafeteria 모드가 있는지 (기본 true)
  * @param {(hashes: string[]) => Promise<Record<string, object>>} options.identifyFiles sources/modrinth.js 의 identifyFiles
  * @param {() => boolean | Promise<boolean>} options.isGameRunning 지금 게임이 켜져 있는지
  * @param {(task: () => Promise<any>) => Promise<any>} options.exclusive 다른 설치·모드 작업과 겹치지 않게 돌린다
@@ -72,7 +76,7 @@ async function exportFlow({ name, includeSettings, chooseFile, exclusive, modMan
  * @param {string} [options.temporaryRoot] 끌어다 놓은 프로필을 써 둘 임시 폴더를 만들 곳
  * @param {typeof LIMITS} [options.limits]
  */
-function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning, exclusive, onProgress, temporaryRoot = os.tmpdir(), limits = LIMITS }) {
+function createProfileImport({ modManager, gameDir, minecraft, cafeteria = () => true, identifyFiles, isGameRunning, exclusive, onProgress, temporaryRoot = os.tmpdir(), limits = LIMITS }) {
   /**
    * 사용자가 요약을 보고 있는 프로필. 없으면 null. temporary 는 끌어다 놓은 것을 써 둔 임시 폴더 (대화상자로 고른 것이면 null).
    * @type {{filePath: string, fingerprint: string, temporary: string | null} | null}
@@ -92,7 +96,7 @@ function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning
   /** 파일을 검사해서 요약을 돌려주고 기억한다. 읽지 못하면 기억하지 않는다 (임시 파일이면 지운다). */
   const remember = async (filePath, temporary) => {
     try {
-      const { fingerprint, ...summary } = await inspectProfile({ filePath, modManager: modManager(), limits });
+      const { fingerprint, ...summary } = await inspectProfile({ filePath, modManager: modManager(), minecraft: minecraft(), limits });
       pending = { filePath, fingerprint, temporary };
       return summary;
     } catch (error) {
@@ -138,7 +142,7 @@ function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning
 
       // 대화상자로 고른 파일과 같은 한도. readProfile 도 다시 보지만, 디스크에 쓰기 전에 거른다.
       if (data.byteLength > limits.fileBytes) {
-        throw new LauncherError('BAD_PROFILE', '프로필 파일이 너무 큽니다.');
+        throw new LauncherError('BAD_PROFILE', '모드 묶음 파일이 너무 큽니다.');
       }
 
       const temporary = await fsp.mkdtemp(path.join(temporaryRoot, 'cafeteria-profile-'));
@@ -148,7 +152,7 @@ function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning
         await fsp.writeFile(filePath, data);
       } catch (error) {
         await removeTemporary(temporary);
-        throw new LauncherError('BAD_PROFILE', '끌어다 놓은 프로필을 읽지 못했습니다.', { cause: error.code });
+        throw new LauncherError('BAD_PROFILE', '끌어다 놓은 모드 묶음을 읽지 못했습니다.', { cause: error.code });
       }
 
       return remember(filePath, temporary);
@@ -163,7 +167,7 @@ function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning
      */
     async apply(disableOthers, applySettings) {
       if (!pending) {
-        throw new LauncherError('NO_PROFILE', '적용할 프로필을 먼저 골라 주세요.');
+        throw new LauncherError('NO_PROFILE', '적용할 모드 묶음을 먼저 골라 주세요.');
       }
 
       const { filePath, fingerprint, temporary } = pending;
@@ -180,6 +184,8 @@ function createProfileImport({ modManager, gameDir, identifyFiles, isGameRunning
             gameDir: gameDir(),
             disableOthers: disableOthers === true,
             applySettings: applySettings === true,
+            minecraft: minecraft(),
+            cafeteria: cafeteria(),
             identifyFiles,
             onProgress,
             // 모드를 내려받는 데 몇 분이 걸릴 수도 있다. 그 사이에 런처가 막을 수 없는 길(공식 런처)로 게임이 켜졌으면 모드 파일과 설정을 바꾸지 않는다.

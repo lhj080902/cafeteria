@@ -116,10 +116,16 @@ test('페이지 창은 자기 목록의 요청과 창 버튼만 보낼 수 있�
   assert.equal(pages.allows(settings.webContents, 'settings:update'), true);
   assert.equal(pages.allows(settings.webContents, 'window:close'), true);
   assert.equal(pages.allows(screenshots.webContents, 'screenshots:drag'), true);
+  assert.equal(pages.allows(screenshots.webContents, 'screenshots:folders'), true, '스크린샷 창의 홈은 프로필 폴더 목록을 받는다');
   assert.equal(pages.allows(patchnotes.webContents, 'app:patchNotes'), true);
 
-  // 로그인, 플레이, 모드, 스킨, 프로필, 다른 창 열기는 어느 페이지 창도 보낼 수 없다.
-  for (const channel of ['account:login', 'game:play', 'mods:addPaths', 'browse:install', 'skins:apply', 'profile:apply', 'update:install', 'page:open']) {
+  // 로그인, 플레이, 모드, 스킨, 모드 묶음, 프로필 바꾸기, 다른 창 열기는 어느 페이지 창도 보낼 수 없다.
+  const launcherOnly = [
+    'account:login', 'game:play', 'mods:addPaths', 'browse:install', 'skins:apply', 'profile:apply', 'update:install', 'page:open',
+    'profiles:create', 'profiles:update', 'profiles:chooseJava', 'profiles:select', 'profiles:remove', 'profiles:importSettings',
+  ];
+
+  for (const channel of launcherOnly) {
     for (const win of [settings, screenshots, patchnotes]) {
       assert.equal(pages.allows(win.webContents, channel), false, channel);
     }
@@ -144,7 +150,10 @@ test('알림은 그 알림을 쓰는 페이지 창에만 간다', () => {
 
   assert.deepEqual(pages.recipients('update'), [settings]);
   assert.deepEqual(pages.recipients('progress'), [settings]);
-  assert.deepEqual(pages.recipients('settings-saved'), [screenshots]);
+  // 스크린샷 폴더는 프로필마다 정해져서 설정을 저장해도 스크린샷 창은 할 일이 없다.
+  assert.deepEqual(pages.recipients('settings-saved'), []);
+  // 프로필이 바뀌면 스크린샷 창은 홈 목록을, 설정 창은 Cafeteria 설정 공유 버튼(고른 프로필에 Cafeteria 가 있는지)을 다시 그린다.
+  assert.deepEqual(pages.recipients('profiles-changed'), [screenshots, settings]);
   assert.deepEqual(pages.recipients('game'), []);
   assert.deepEqual(pages.recipients('mod-updates'), []);
 });
@@ -167,8 +176,37 @@ test('목록의 요청은 모두 main.js 에 처리기가 있다', () => {
     assert.ok(registered.has(channel), `${channel} 처리기가 main.js 에 없다`);
   }
 
+  // 게임 폴더와 Java 경로는 프로필마다 정한다. 설정 창에서 고르던 요청과 게임 폴더 열기(프로필 탭의 폴더 열기가 맡는다)는 처리기와 함께 없앴다.
+  for (const channel of ['settings:chooseGameDir', 'settings:chooseJava', 'game:openFolder']) {
+    assert.equal(listed.includes(channel), false, `${channel} 은 목록에 없어야 한다`);
+    assert.equal(registered.has(channel), false, `${channel} 처리기는 없어야 한다`);
+  }
+
   // 알림 이름도 main.js 가 보내는 것이어야 한다.
   for (const channel of Object.values(PAGE_EVENTS).flat()) {
     assert.match(source, new RegExp(`send\\('${channel}'`), `${channel} 알림을 보내는 곳이 main.js 에 없다`);
+  }
+});
+
+test('옵티파인 요청(상태, 받는 곳 열기, 받은 파일 고르기)은 런처 창만 보낼 수 있고 main.js 와 preload.js 에 있다', () => {
+  const channels = ['optifine:status', 'optifine:openDownloads', 'optifine:chooseFile'];
+  const { pages } = manager();
+  const wins = PAGES.map((page) => pages.open(page));
+
+  for (const channel of channels) {
+    assert.equal(Object.values(PAGE_CHANNELS).flat().includes(channel), false, `${channel} 은 페이지 창 목록에 없어야 한다`);
+
+    for (const win of wins) {
+      assert.equal(pages.allows(win.webContents, channel), false, channel);
+    }
+  }
+
+  const source = (name) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', name), 'utf8');
+  const registered = new Set([...source('main.js').matchAll(/handle\('([^']+)'/g)].map((match) => match[1]));
+  const exposed = new Set([...source('preload.js').matchAll(/invoke\('([^']+)'/g)].map((match) => match[1]));
+
+  for (const channel of channels) {
+    assert.ok(registered.has(channel), `${channel} 처리기가 main.js 에 없다`);
+    assert.ok(exposed.has(channel), `${channel} 을 preload.js 가 내놓지 않는다`);
   }
 });

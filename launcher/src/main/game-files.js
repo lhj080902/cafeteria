@@ -6,13 +6,14 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { DOWNLOAD_HOSTS, FABRIC, JAVA_RUNTIME, MINECRAFT_VERSION, MINECRAFT_VERSION_JSON } = require('./constants');
+const { DEFAULT_MINECRAFT, DOWNLOAD_HOSTS } = require('./constants');
 const { exists } = require('./fs-util');
 const http = require('./http');
 const { launchLibraries } = require('./version-meta');
+const { pinsFor } = require('./versions');
 
 /** 받을 파일 전체가 이어지는 고정 해시. 테스트에서는 가짜 서버에 맞춘 값을 넘긴다. */
-const DEFAULT_PINS = { minecraftVersion: MINECRAFT_VERSION, version: MINECRAFT_VERSION_JSON, runtime: JAVA_RUNTIME, fabric: FABRIC };
+const DEFAULT_PINS = pinsFor(DEFAULT_MINECRAFT, 'fabric');
 const CONCURRENCY = 8;
 /** 연결이 끊기거나(NETWORK) 서버가 잠깐 바쁜 경우(HTTP 429, 5xx)에만 파일당 이만큼 시도한다. 해시 불일치 같은 다른 오류는 바로 실패한다. */
 const NETWORK_ATTEMPTS = 3;
@@ -213,6 +214,23 @@ async function copyFromSeed(item, dataDir, seedDir) {
   }
 }
 
+/** natives 폴더와, 버전 정보의 JVM 인수가 그 아래에서 쓰는 하위 폴더(26.3 의 java, jna, lwjgl, netty). 없으면 게임이 못 켜질 수 있어 미리 만든다. */
+function nativesDirectories(nativesDir, versionJson) {
+  const result = [nativesDir];
+
+  for (const arg of (versionJson.arguments && versionJson.arguments.jvm) || []) {
+    for (const value of typeof arg === 'string' ? [arg] : [arg.value].flat()) {
+      const match = typeof value === 'string' && /\$\{natives_directory\}\/([A-Za-z0-9_.-]+)/.exec(value);
+
+      if (match) {
+        result.push(path.join(nativesDir, match[1]));
+      }
+    }
+  }
+
+  return result;
+}
+
 const megabytes = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
 
 /**
@@ -276,7 +294,7 @@ async function ensureGameFiles({ dataDir, seedDir = null, repair = false, onProg
     advance(item, item.size);
   });
 
-  await fsp.mkdir(plan.layout.nativesDir, { recursive: true });
+  await Promise.all(nativesDirectories(plan.layout.nativesDir, plan.versionJson).map((directory) => fsp.mkdir(directory, { recursive: true })));
   report(pending.length ? `게임 파일을 내려받는 중... ${megabytes(totalBytes)} / ${megabytes(totalBytes)}MB` : CHECKING_MESSAGE, 1, true);
   return { versionJson: plan.versionJson, layout: plan.layout };
 }

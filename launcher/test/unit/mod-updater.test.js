@@ -106,7 +106,7 @@ const resolveLibrary = async (id) => ({
 
 test('받은 모드와 직접 넣은 모드의 새 버전을 찾고, 사이트에 없는 모드와 기본 모드는 따로 구분한다', async (t) => {
   const { manager } = await setup(t);
-  const result = await checkModUpdates({ modManager: manager, curseforgeKey: 'test-key' });
+  const result = await checkModUpdates({ minecraft: '1.21.4', modManager: manager, curseforgeKey: 'test-key' });
 
   assert.deepEqual(
     result.updates.map((update) => [update.name, update.source, update.currentVersion, update.newVersion, update.file.fileName]),
@@ -126,7 +126,7 @@ test('Cafeteria 에 내장된 기능과 겹치는 모드는 새 버전을 확인
   for (const fileName of ['fastpack-1.0.0.jar.disabled', 'fastpack-1.0.0.jar']) {
     const { manager, fetch } = await setup(t);
     const jar = makeJar(path.join(manager.modsDir, fileName), { id: 'fastpack', name: 'FastPack', version: '1.0.0' });
-    const result = await checkModUpdates({ modManager: manager, curseforgeKey: 'test-key' });
+    const result = await checkModUpdates({ minecraft: '1.21.4', modManager: manager, curseforgeKey: 'test-key' });
 
     // "모드 사이트에 없는 모드"로 세지 않는다 (새 jar 를 넣으면 바뀐다는 안내가 이 모드에는 맞지 않는다).
     assert.deepEqual(result.unknown, ['내가 만든 모드'], fileName);
@@ -143,7 +143,7 @@ test('Cafeteria 에 내장된 기능과 겹치는 모드는 새 버전을 확인
 
 test('CurseForge 키가 없으면 CurseForge 에서 받은 모드는 확인하지 못했다고 알려 준다', async (t) => {
   const { manager, fetch } = await setup(t);
-  const result = await checkModUpdates({ modManager: manager });
+  const result = await checkModUpdates({ minecraft: '1.21.4', modManager: manager });
 
   assert.deepEqual(result.updates.map((update) => update.name), ['베타 모드', '정식 모드']);
   assert.equal(result.notes.length, 1);
@@ -156,7 +156,7 @@ test('이미 최신이면 업데이트 목록이 비어 있다', async (t) => {
   routes[`${MODRINTH}/project/P1/version*`] = { json: [version('r1', 'release', '2026-01-01T00:00:00Z')] };
   routes[`${MODRINTH}/project/P2/version*`] = { json: [version('b1', 'beta', '2026-02-01T00:00:00Z')] };
   routes[`${CURSEFORGE}/v1/mods/111/files*`].json.data.shift();
-  const result = await checkModUpdates({ modManager: manager, curseforgeKey: 'test-key' });
+  const result = await checkModUpdates({ minecraft: '1.21.4', modManager: manager, curseforgeKey: 'test-key' });
 
   assert.deepEqual(result.updates, []);
   assert.equal(result.checked, 3);
@@ -165,7 +165,7 @@ test('이미 최신이면 업데이트 목록이 비어 있다', async (t) => {
 test('한 모드의 확인이 실패해도 나머지는 계속 확인한다', async (t) => {
   const { manager, routes } = await setup(t);
   routes[`${MODRINTH}/project/P1/version*`] = { status: 500 };
-  const result = await checkModUpdates({ modManager: manager });
+  const result = await checkModUpdates({ minecraft: '1.21.4', modManager: manager });
 
   assert.deepEqual(result.updates.map((update) => update.name), ['베타 모드']);
   assert.ok(result.notes.some((note) => note.includes('정식 모드')));
@@ -173,7 +173,7 @@ test('한 모드의 확인이 실패해도 나머지는 계속 확인한다', as
 
 test('업데이트하면 새 파일로 바뀌고, 예전 파일과 기록은 지워지며, 새로 필요한 필수 모드도 설치된다', async (t) => {
   const { manager, files } = await setup(t);
-  const { updates } = await checkModUpdates({ modManager: manager });
+  const { updates } = await checkModUpdates({ minecraft: '1.21.4', modManager: manager });
   const update = updates.find((candidate) => candidate.name === '정식 모드');
   const result = await applyModUpdate({ modManager: manager, update, resolveFile: resolveLibrary });
 
@@ -192,7 +192,7 @@ test('업데이트하면 새 파일로 바뀌고, 예전 파일과 기록은 지
 test('꺼 둔 모드를 업데이트하면 새 파일도 꺼진 채로 둔다', async (t) => {
   const { manager } = await setup(t);
   const disabled = await manager.setEnabled('beta-2.0-beta1.jar', false);
-  const { updates } = await checkModUpdates({ modManager: manager });
+  const { updates } = await checkModUpdates({ minecraft: '1.21.4', modManager: manager });
   const update = updates.find((candidate) => candidate.name === '베타 모드');
 
   assert.equal(update.fileName, disabled);
@@ -206,7 +206,7 @@ test('꺼 둔 모드를 업데이트하면 새 파일도 꺼진 채로 둔다', 
 
 test('받은 파일이 원본과 다르면 예전 모드를 그대로 둔다', async (t) => {
   const { manager, files, routes } = await setup(t);
-  const { updates } = await checkModUpdates({ modManager: manager });
+  const { updates } = await checkModUpdates({ minecraft: '1.21.4', modManager: manager });
   routes['https://cdn.modrinth.com/r2.jar'] = { body: '바꿔치기한 내용' };
 
   await assert.rejects(
@@ -261,7 +261,7 @@ test('새 버전 고르기: 정식 버전 사용자는 정식으로만, 베타 �
 test('[실제 서버] 예전 버전의 모드를 넣어 두면 새 버전을 찾아서 바꿔 넣는다', live, async (t) => {
   const manager = new ModManager(tempDir(t));
   // Sodium (AANobbMI) 의 1.21.4 Fabric 용 버전 중 가장 오래된 것을 "직접 넣은 모드"처럼 넣어 둔다.
-  const versions = await modrinth.listVersions('AANobbMI');
+  const versions = await modrinth.listVersions('AANobbMI', { minecraft: '1.21.4' });
   assert.ok(versions.length >= 2, 'Sodium 의 1.21.4 용 버전이 둘 이상 있어야 한다');
   const releases = versions.filter((candidate) => candidate.version_type === 'release');
   assert.ok(releases.length >= 2, '정식 버전이 둘 이상 있어야 한다');
@@ -270,15 +270,36 @@ test('[실제 서버] 예전 버전의 모드를 넣어 두면 새 버전을 찾
   const oldFile = await modrinth.describeVersion(oldest, 'Sodium');
   await http.download(oldFile.url, path.join(manager.modsDir, oldFile.fileName), { allowedHosts: ['cdn.modrinth.com'], hashes: oldFile.hashes });
 
-  const result = await checkModUpdates({ modManager: manager });
+  const result = await checkModUpdates({ minecraft: '1.21.4', modManager: manager });
   assert.equal(result.updates.length, 1);
   assert.equal(result.updates[0].newVersion, newest.version_number);
   assert.notEqual(result.updates[0].file.fileName, oldFile.fileName);
 
-  const applied = await applyModUpdate({ modManager: manager, update: result.updates[0], resolveFile: modrinth.resolveFile });
+  const applied = await applyModUpdate({ modManager: manager, update: result.updates[0], resolveFile: (id) => modrinth.resolveFile(id, { minecraft: '1.21.4' }) });
   assert.deepEqual(await manager.fileNames(), [applied.fileName]);
   assert.equal(sha1OfFile(path.join(manager.modsDir, applied.fileName)), result.updates[0].file.hashes.sha1);
 
   // 바꾼 뒤에 다시 확인하면 더 받을 것이 없다.
-  assert.deepEqual((await checkModUpdates({ modManager: manager })).updates, []);
+  assert.deepEqual((await checkModUpdates({ minecraft: '1.21.4', modManager: manager })).updates, []);
+});
+
+test('업데이트 확인은 프로필의 Minecraft 버전으로 묻는다', async (t) => {
+  const { manager, fetch } = await setup(t);
+  await checkModUpdates({ modManager: manager, curseforgeKey: 'test-key', minecraft: '26.3' });
+  const modrinthCalls = fetch.calls.filter((call) => call.url.includes('/version?'));
+  const curseforgeCall = fetch.calls.find((call) => call.url.includes('/v1/mods/111/files'));
+  assert.equal(modrinthCalls.length, 2);
+
+  for (const call of modrinthCalls) {
+    assert.equal(new URL(call.url).searchParams.get('game_versions'), '["26.3"]');
+  }
+
+  assert.equal(new URL(curseforgeCall.url).searchParams.get('gameVersion'), '26.3');
+});
+
+test('업데이트 확인: Minecraft 버전이 없거나 지원하지 않는 버전이면 요청을 보내기 전에 BAD_VERSION', async (t) => {
+  const { manager, fetch } = await setup(t);
+  await assert.rejects(checkModUpdates({ modManager: manager }), { code: 'BAD_VERSION' });
+  await assert.rejects(checkModUpdates({ modManager: manager, minecraft: '1.19.2' }), { code: 'BAD_VERSION' });
+  assert.equal(fetch.calls.length, 0);
 });

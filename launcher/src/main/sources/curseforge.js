@@ -1,8 +1,8 @@
 'use strict';
 
-const { MINECRAFT_VERSION } = require('../constants');
 const { LauncherError } = require('../errors');
 const http = require('../http');
+const { entryFor } = require('../versions');
 
 /*
  * CurseForge REST API (https://docs.curseforge.com/rest-api/)
@@ -36,12 +36,13 @@ async function call(url, apiKey) {
   }
 }
 
-/** CurseForge 에서 1.21.4 Fabric 용 모드를 검색한다. */
-async function search(query, { offset = 0, limit = 20 } = {}, apiKey) {
+/** CurseForge 에서 고른 프로필의 Minecraft 버전(minecraft) Fabric 용 모드를 검색한다. */
+async function search(query, { offset = 0, limit = 20, minecraft } = {}, apiKey) {
+  entryFor(minecraft);
   const params = new URLSearchParams({
     gameId: GAME_ID_MINECRAFT,
     classId: CLASS_ID_MODS,
-    gameVersion: MINECRAFT_VERSION,
+    gameVersion: minecraft,
     modLoaderType: MOD_LOADER_FABRIC,
     sortField: SORT_BY_POPULARITY,
     sortOrder: 'desc',
@@ -78,12 +79,13 @@ function sha1Of(file) {
 }
 
 /**
- * 프로젝트에서 1.21.4 Fabric 용 최신 파일을 고른다. 정식(release) 파일을 우선하고, 없으면 가장 최근 것을 쓴다.
+ * 프로젝트에서 그 Minecraft 버전 Fabric 용 최신 파일을 고른다. 정식(release) 파일을 우선하고, 없으면 가장 최근 것을 쓴다.
  * 제작자가 외부 프로그램 배포를 막아 둔 모드는 downloadUrl 이 비어 있어서 받을 수 없다.
  */
-async function resolveFile(projectId, apiKey) {
+async function resolveFile(projectId, apiKey, { minecraft } = {}) {
+  entryFor(minecraft);
   const id = encodeURIComponent(projectId);
-  const params = new URLSearchParams({ gameVersion: MINECRAFT_VERSION, modLoaderType: MOD_LOADER_FABRIC, pageSize: '50' });
+  const params = new URLSearchParams({ gameVersion: minecraft, modLoaderType: MOD_LOADER_FABRIC, pageSize: '50' });
   const [project, files] = await Promise.all([
     call(`${API}/v1/mods/${id}`, apiKey),
     call(`${API}/v1/mods/${id}/files?${params}`, apiKey),
@@ -95,7 +97,7 @@ async function resolveFile(projectId, apiKey) {
     .sort((a, b) => String(b.fileDate).localeCompare(String(a.fileDate)));
 
   if (candidates.length === 0) {
-    throw new LauncherError('NO_COMPATIBLE_FILE', `"${title}"에는 Minecraft ${MINECRAFT_VERSION} Fabric용 파일이 없습니다.`);
+    throw new LauncherError('NO_COMPATIBLE_FILE', `"${title}"에는 Minecraft ${minecraft} Fabric용 파일이 없습니다.`);
   }
 
   const file = candidates.find((candidate) => candidate.releaseType === RELEASE_TYPE_RELEASE) || candidates[0];

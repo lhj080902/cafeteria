@@ -16,7 +16,7 @@ const DEFAULTS = Object.freeze({
   resolutionHeight: 720,
   /** 기본 JVM 옵션 뒤에 덧붙일 인수. */
   jvmArgs: '',
-  /** 게임을 실행할 Java 실행 파일. 비어 있으면 바로 실행은 런처가 내려받은 Java 21 을, 공식 런처로 실행은 공식 런처에 들어 있는 Java 를 쓴다. */
+  /** 1.x 의 Java 실행 파일 설정. 이제 프로필마다 정하고, 처음 켤 때 옮기기(profile-migration.js)가 첫 프로필로 옮길 때만 읽는다. */
   javaPath: '',
   closeOnLaunch: false,
   /** 런처를 켤 때 새 버전이 있는지 확인하고 자동으로 내려받을지 여부. */
@@ -25,7 +25,7 @@ const DEFAULTS = Object.freeze({
   modUpdateCheck: true,
   /** 공식 런처 실행 파일 경로. 비어 있으면 자동으로 찾는다. */
   launcherPath: '',
-  /** 게임 폴더. 비어 있으면 기본 위치(.cafeteria)를 쓴다. */
+  /** 1.x 의 게임 폴더 설정 (비어 있으면 기본 위치). 이제 프로필마다 폴더가 있고, 처음 켤 때 옮기기가 옛 폴더를 찾을 때만 읽는다. */
   gameDir: '',
   /** 게임을 여는 방식. 'direct' 는 런처가 직접 실행하고, 'official' 은 공식 런처에 맡긴다. */
   launchMode: 'direct',
@@ -62,9 +62,9 @@ class SettingsStore {
     return this;
   }
 
-  /** 화면에 넘겨도 되는 값만 담은 사본. */
+  /** 화면에 넘겨도 되는 값만 담은 사본. 옛 게임 폴더·Java 설정은 넣지 않는다 (프로필마다 정한다). */
   publicView() {
-    const { curseforgeKey, ...rest } = this.values;
+    const { curseforgeKey, gameDir, javaPath, ...rest } = this.values;
     return { ...rest, hasCurseforgeKey: Boolean(this.curseforgeKey()) };
   }
 
@@ -74,24 +74,24 @@ class SettingsStore {
 
   async update(partial) {
     // 쓰기에 실패하면 메모리 값도 바뀌지 않도록, 다음 값을 파일에 쓴 뒤에 반영한다.
-    const changes = sanitize(partial);
+    // 옛 게임 폴더·Java 설정은 화면에서 바꾸지 않는다. 파일에 있던 값은 그대로 남는다.
+    const { gameDir, javaPath, ...changes } = sanitize(partial);
     await this.commit(() => ({ ...this.values, ...changes }));
     return this.publicView();
   }
 
-  /** 기본값의 화면용 사본. 게임 폴더는 지금 값을 그대로 두고, CurseForge 키는 값 없이 있는지만 알린다. */
+  /** 기본값의 화면용 사본. CurseForge 키는 값 없이 있는지만 알린다. */
   defaultsView() {
-    const { curseforgeKey, ...rest } = DEFAULTS;
-    return { ...rest, gameDir: this.values.gameDir, hasCurseforgeKey: Boolean(this.curseforgeKey()) };
+    const { curseforgeKey, gameDir, javaPath, ...rest } = DEFAULTS;
+    return { ...rest, hasCurseforgeKey: Boolean(this.curseforgeKey()) };
   }
 
-  /** 게임 실행 옵션. 바로 실행에서는 실행 인수를 만들 때 쓰고, 공식 런처로 실행에서는 공식 런처 프로필에 넣는다. */
+  /** 게임 실행 옵션. 바로 실행에서는 실행 인수를 만들 때 쓰고, 공식 런처로 실행에서는 공식 런처 프로필에 넣는다. Java 는 프로필의 것을 쓴다. */
   profileOptions() {
-    const { memoryGb, jvmArgs, javaPath, resolutionEnabled, resolutionWidth, resolutionHeight } = this.values;
+    const { memoryGb, jvmArgs, resolutionEnabled, resolutionWidth, resolutionHeight } = this.values;
     return {
       memoryGb,
       jvmArgs,
-      javaPath,
       resolution: resolutionEnabled ? { width: resolutionWidth, height: resolutionHeight } : null,
     };
   }
