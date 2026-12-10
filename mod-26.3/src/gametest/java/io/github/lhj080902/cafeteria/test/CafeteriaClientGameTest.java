@@ -4309,7 +4309,21 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			return futures;
 		});
 
-		while (!shots.stream().allMatch(CompletableFuture::isDone)) {
+		// 픽셀은 보통 한두 프레임 뒤에 온다. 렌더러가 바뀌어 끝내 오지 않을 때 CI 단계의 시간 제한(약 20분)까지 멈춰 원인을 가리지 않게,
+		// Fabric 의 waitFor 와 같은 한도(DEFAULT_TIMEOUT 틱)까지만 기다린다. 게임 테스트는 한 프레임에 틱을 한 번까지만 돌리므로 한 틱은 적어도 한 프레임이다.
+		for (int waited = 0; !shots.stream().allMatch(CompletableFuture::isDone); waited++) {
+			if (waited >= ClientGameTestContext.DEFAULT_TIMEOUT) {
+				List<String> missing = new ArrayList<>();
+
+				for (int i = 0; i < frames.length; i++) {
+					if (!shots.get(i).isDone()) {
+						missing.add(frames[i].name());
+					}
+				}
+
+				throw new AssertionError("screenshotsAt: " + waited + "틱을 기다려도 스크린샷 픽셀이 오지 않았습니다 (못 받은 장면 " + missing + ")");
+			}
+
 			context.waitTick();
 		}
 
