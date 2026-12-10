@@ -10,7 +10,8 @@ import org.spongepowered.asm.mixin.injection.At;
 
 /**
  * 바닐라 조작 설정의 키 줄: 일부러 같은 키를 쓰는 프리룩·핫바 빠른 변경은 두 모듈이 모두 켜져 있을 때만 겹침으로 본다 (KeyState#overlapAllowed).
- * 겹침이 아니면 빨간 막대·빨간 [ ] 도, 툴팁에 상대 키 설정 이름도 없다. 다른 겹침은 바닐라 그대로다.
+ * 겹침이 아니면 노란 막대·노란 [ ] 도, 툴팁에 상대 키 설정 이름도 없다. 다른 겹침은 바닐라 그대로다
+ * (26.3 의 바닐라는 1.21.4 의 빨강 대신 노랑으로 칠하고, 두 키가 다 기본값이면 겹침으로 보지 않는다).
  */
 @Mixin(KeyBindsList.KeyEntry.class)
 public abstract class KeyBindsListKeyEntryMixin {
