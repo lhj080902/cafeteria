@@ -1434,10 +1434,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 명령어 자동 완성 목록이 떠 있으면, 목록이 검색칸을 덮은 자리의 클릭은 목록이 받는다 (목록이 검색칸보다 위에 그려진다).
 		// 검색칸을 자동 완성 목록의 맨 아래 줄(채팅 입력칸 바로 위)과 겹치게 옮기고, 겹친 자리를 실제 마우스로 누른다.
 		int[] gui = context.computeOnClient(minecraft -> new int[] {minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight()});
+		// 26.3 의 채팅 화면은 다시 만들 때(resize) 입력칸의 글을 그대로 두되 자동 완성 목록은 띄우지 않는다 (글을 고칠 때만 띄운다).
+		// 1.21.4 는 다시 만들면서 글을 다시 넣어 목록이 떴다. 그래서 화면을 다시 만들어 검색칸을 옮긴 뒤에 "/" 를 넣는다.
 		context.runOnClient(minecraft -> {
 			Modules.CHAT_SEARCH.setPosition(2, gui[1] - 27, gui[0], gui[1]);
-			chatInputBox(minecraft).setValue("/");
 			minecraft.gui.screen().resize(gui[0], gui[1]);
+			chatInputBox(minecraft).setValue("/");
 		});
 		context.waitFor(minecraft -> ((net.minecraft.client.gui.components.CommandSuggestions) fieldOfType(minecraft.gui.screen(), net.minecraft.client.gui.components.CommandSuggestions.class)).isVisible());
 		check(barPosition(context)[1] == gui[1] - 27, "검색칸을 자동 완성 목록 자리로 옮기지 못했습니다: " + Arrays.toString(barPosition(context)));
