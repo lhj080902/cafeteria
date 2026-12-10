@@ -5144,6 +5144,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				Modules.FPS.width(minecraft) * scale, Modules.FPS.height(minecraft) * scale
 			};
 		});
+		// 버릴 줄: FPS 글자의 자릿수가 줄어든 것처럼 상자를 줄인다 (잴 자리를 먼저 재면 실패하는지 확인용).
+		context.runOnClient(minecraft -> Modules.FPS.scale.set(0.5));
 		context.waitTicks(3);
 		BufferedImage image = readImage(context.takeScreenshot("hud-above-chat"));
 		int hudText = 0;
@@ -5181,6 +5183,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> {
 			Modules.FPS.textColor.reset();
 			Modules.FPS.shadow.reset();
+			Modules.FPS.scale.reset();
 			Modules.FPS.resetPosition();
 			minecraft.gui.getChat().clearMessages(false);
 		});
