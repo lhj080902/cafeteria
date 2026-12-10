@@ -1143,3 +1143,29 @@ test('migrationNotices: 옮기기 결과마다 알릴 것 (경로 없이)', () =
   assert.deepEqual(migrationNotices({ result: 'rolled-back', profileId: 'p', incomplete: true }), ['옛 게임 폴더를 프로필 폴더로 옮기다가 일부를 되돌리지 못했습니다. 데이터가 두 곳에 나뉘어 있어 게임을 켜지 못하게 막아 두었습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.']);
   assert.deepEqual(migrationNotices({ result: 'resumed', profileId: 'p', conflicts: ['mods.conflict-20261207-123456'] }), ['옛 게임 폴더를 옮기는 동안 게임이 다시 만든 항목은 덮어쓰지 않고 이름을 바꿔 프로필 폴더에 함께 옮겨 두었습니다. 필요한 내용이 있으면 직접 옮겨 주세요.\nmods.conflict-20261207-123456']);
 });
+
+test('옮기기를 끝내면 onMoved 를 새 폴더로 한 번 부르고, 미루거나 되돌리거나 옮길 것이 없으면 부르지 않는다', async (t) => {
+  const env = setup(t);
+  makeLegacy(env.gameRoot);
+  const calls = [];
+  const onMoved = async (dir) => { calls.push(dir); };
+
+  assert.equal((await env.migrate({ onMoved, isLegacyRunning: async () => true })).result, 'pending');
+  assert.equal((await env.migrate({ onMoved, rename: failingRename([intoStaging('options.txt'), 'EBUSY']) })).result, 'rolled-back');
+  assert.deepEqual(calls, []);
+  assert.equal((await env.migrate({ onMoved })).result, 'resumed');
+  assert.deepEqual(calls, [path.join(env.root, '1.21.4-fabric')]);
+  assert.equal((await env.migrate({ onMoved })).result, 'none');
+  assert.equal(calls.length, 1);
+
+  const moved = setup(t);
+  makeLegacy(moved.gameRoot);
+  const movedCalls = [];
+  assert.equal((await moved.migrate({ onMoved: async (dir) => { movedCalls.push(dir); } })).result, 'moved');
+  assert.deepEqual(movedCalls, [path.join(moved.root, '1.21.4-fabric')]);
+
+  const fresh = setup(t);
+  const freshCalls = [];
+  assert.equal((await fresh.migrate({ onMoved: async (dir) => { freshCalls.push(dir); } })).result, 'fresh');
+  assert.deepEqual(freshCalls, []);
+});

@@ -886,11 +886,13 @@ async function openProfiles() {
 
   try {
     // 게임이 켜져 있는지는 옮기기가 옛 폴더의 게임 실행 표지로 본다 (isLegacyRunning 의 기본값).
+    // 다 옮기면 공식 런처의 Cafeteria 프로필이 옛 폴더를 가리킬 때 새 폴더로 바꾼다 (공식 런처로 여는 방식. 바꾸지 못하면 로그만 남긴다).
     outcome = await migrateIfNeeded({
       store,
       gameRoot: paths.defaultGameDir(),
       legacyGameDir: settings.get('gameDir'),
       legacyJavaPath: settings.get('javaPath'),
+      onMoved: async (dir) => { await installer.repointProfile(paths.minecraftDir(), paths.defaultGameDir(), dir); },
     });
   } catch (error) {
     const code = errorCode(error);

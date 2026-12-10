@@ -203,14 +203,15 @@ async function writeJournal(file, plan) {
  * @param {(dir: string) => Promise<boolean>} [options.isLegacyRunning] 옛 폴더의 게임이 켜져 있는지
  * @param {(from: string, to: string) => Promise<void>} [options.rename] 항목을 옮길 때 쓰는 이름 바꾸기
  * @param {(ms: number) => Promise<void>} [options.sleep] 잠금 오류로 다시 해 보기 전에 기다리기
+ * @param {(dir: string) => Promise<void>} [options.onMoved] 옛 폴더의 항목을 모두 옮기고 끝낸 뒤 새 폴더로 한 번 부른다 (오류를 내지 않아야 한다)
  * @returns {Promise<{ result: 'none'|'fresh'|'moved'|'external'|'unreachable'|'adopted'|'pending'|'resumed'|'rolled-back',
  *   profileId: string | null, incomplete?: true, conflicts?: string[] }>}
  */
 async function migrateIfNeeded({
   store, gameRoot, legacyGameDir, legacyJavaPath,
-  isLegacyRunning = (dir) => markerSaysRunning(dir), rename = fsp.rename, sleep = delay, log = console,
+  isLegacyRunning = (dir) => markerSaysRunning(dir), rename = fsp.rename, sleep = delay, log = console, onMoved = async () => {},
 }) {
-  const ctx = { store, gameRoot, isLegacyRunning, rename, sleep, log, journalFile: path.join(store.root, JOURNAL_FILE) };
+  const ctx = { store, gameRoot, isLegacyRunning, rename, sleep, log, onMoved, journalFile: path.join(store.root, JOURNAL_FILE) };
   const javaPath = legacyJavaPath || '';
   let journal = await readJournal(ctx);
 
@@ -491,6 +492,7 @@ async function move(ctx, profile, journal, doneResult) {
   await fsp.rm(ctx.journalFile, { force: true })
     .catch((error) => log.warn(`${LOG} ${JOURNAL_FILE} 를 지우지 못했습니다(${errorCode(error)}). 다음 실행에서 뒷정리합니다`));
   log.info(`${LOG} 옛 게임 폴더의 항목 ${plan.entries.length}개를 profiles/${path.basename(plan.to)} 로 옮겼습니다`);
+  await ctx.onMoved(plan.to);
   const conflicts = plan.entries.filter((entry) => entry.from).map((entry) => entry.name);
   return conflicts.length > 0 ? { result: doneResult, profileId: profile.id, conflicts } : { result: doneResult, profileId: profile.id };
 }

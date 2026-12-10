@@ -419,4 +419,37 @@ async function removeProfile(minecraftDir) {
   return removed;
 }
 
-module.exports = { ensureInstalled, ensureMods, findBundledMod, prepareLoaderSwitch, checkStatus, writeProfile, removeProfile, javaArgs, findProfileFiles, versionJsonPath, PROFILE_FILES };
+/** 두 폴더가 같은 곳인지 (끝의 구분자는 무시하고, Windows 는 대소문자를 가리지 않는다). */
+function sameDir(a, b) {
+  const left = path.resolve(a);
+  const right = path.resolve(b);
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+/**
+ * 공식 런처의 Cafeteria 프로필이 옛 게임 폴더(from)를 가리키면 그 gameDir 만 새 폴더(to)로 바꾼다 (옛 게임 폴더를 프로필 폴더로 옮긴 뒤).
+ * 프로필이 없거나 다른 폴더를 가리키면 그대로 둔다 (새로 넣지 않는다). 읽거나 쓰지 못한 파일은 경로 없이 로그만 남기고 넘어간다.
+ * @returns {Promise<boolean>} 바꾼 프로필이 있었으면 true
+ */
+async function repointProfile(minecraftDir, from, to, log = console) {
+  let changed = false;
+
+  for (const file of await findProfileFiles(minecraftDir)) {
+    try {
+      const { json } = await readProfiles(file);
+      const profile = json.profiles[PROFILE_KEY];
+
+      if (profile && typeof profile === 'object' && typeof profile.gameDir === 'string' && sameDir(profile.gameDir, from)) {
+        profile.gameDir = to;
+        await writeFileAtomic(file, JSON.stringify(json, null, 2));
+        changed = true;
+      }
+    } catch (error) {
+      log.warn(`[installer] 공식 런처의 Cafeteria 프로필이 새 게임 폴더를 가리키게 바꾸지 못했습니다 (${path.basename(file)}, ${error.code || error.name})`);
+    }
+  }
+
+  return changed;
+}
+
+module.exports = { ensureInstalled, ensureMods, findBundledMod, prepareLoaderSwitch, checkStatus, writeProfile, removeProfile, repointProfile, javaArgs, findProfileFiles, versionJsonPath, PROFILE_FILES };

@@ -512,3 +512,86 @@ test('Cafeteria 가 없는 버전의 Fabric 프로필은 모드를 준비할 때
     }
   }
 });
+
+/** 1.x 런처가 공식 런처에 넣은 Cafeteria 프로필 (gameDir 이 옛 게임 폴더). */
+function legacyEntry(gameDir) {
+  return {
+    name: 'Cafeteria',
+    type: 'custom',
+    created: '2026-01-01T00:00:00.000Z',
+    lastUsed: '2026-01-02T00:00:00.000Z',
+    icon: 'Furnace',
+    lastVersionId: VERSION_ID,
+    gameDir,
+    javaArgs: '-Xmx4G',
+  };
+}
+
+function writeEntry(minecraftDir, name, entry) {
+  const json = readProfiles(minecraftDir, name);
+  json.profiles['cafeteria-client'] = entry;
+  fs.writeFileSync(path.join(minecraftDir, name), JSON.stringify(json, null, 2));
+}
+
+test('repointProfile: 공식 런처의 Cafeteria 프로필이 옛 게임 폴더를 가리키면 gameDir 만 새 폴더로 바꾸고, 프로필이 없거나 다른 폴더를 가리키면 그대로 둔다', async (t) => {
+  const { minecraftDir } = setup(t, { profileFiles: ['launcher_profiles.json', 'launcher_profiles_microsoft_store.json'] });
+  const oldDir = path.join(tempDir(t), '옛 폴더', '.cafeteria');
+  const newDir = path.join(oldDir, 'profiles', '1.21.4-fabric');
+  writeEntry(minecraftDir, 'launcher_profiles.json', legacyEntry(oldDir));
+  const before = readProfiles(minecraftDir);
+  const storeFile = path.join(minecraftDir, 'launcher_profiles_microsoft_store.json');
+  const storeText = fs.readFileSync(storeFile, 'utf8');
+  const logs = [];
+  const log = { warn: (line) => logs.push(line) };
+
+  assert.equal(await installer.repointProfile(minecraftDir, oldDir, newDir, log), true);
+
+  const after = readProfiles(minecraftDir);
+  assert.deepEqual(after, { ...before, profiles: { ...before.profiles, 'cafeteria-client': { ...legacyEntry(oldDir), gameDir: newDir } } });
+  assert.equal(fs.readFileSync(storeFile, 'utf8'), storeText, 'Cafeteria 프로필이 없는 파일에는 새로 넣지 않는다');
+  assert.deepEqual(logs, []);
+
+  // 옛 폴더가 아닌 곳(사용자가 공식 런처에서 바꿈)을 가리키면 그대로 둔다.
+  const elsewhere = legacyEntry(path.join(tempDir(t), '다른 폴더'));
+  writeEntry(minecraftDir, 'launcher_profiles.json', elsewhere);
+  const elsewhereText = fs.readFileSync(path.join(minecraftDir, 'launcher_profiles.json'), 'utf8');
+  assert.equal(await installer.repointProfile(minecraftDir, oldDir, newDir, log), false);
+  assert.equal(fs.readFileSync(path.join(minecraftDir, 'launcher_profiles.json'), 'utf8'), elsewhereText);
+
+  // 공식 런처가 없으면 아무것도 하지 않는다.
+  assert.equal(await installer.repointProfile(path.join(tempDir(t), '.minecraft'), oldDir, newDir, log), false);
+  assert.deepEqual(logs, []);
+});
+
+test('repointProfile: 프로필 파일을 쓰거나 읽지 못하면 경로 없이 로그만 남기고 다음 파일로 넘어간다', async (t) => {
+  const { minecraftDir } = setup(t, { profileFiles: ['launcher_profiles.json', 'launcher_profiles_microsoft_store.json'] });
+  const oldDir = path.join(tempDir(t), '옛 폴더', '.cafeteria');
+  const newDir = path.join(oldDir, 'profiles', '1.21.4-fabric');
+  const mainFile = path.join(minecraftDir, 'launcher_profiles.json');
+  const storeFile = path.join(minecraftDir, 'launcher_profiles_microsoft_store.json');
+  writeEntry(minecraftDir, 'launcher_profiles.json', legacyEntry(oldDir));
+  writeEntry(minecraftDir, 'launcher_profiles_microsoft_store.json', legacyEntry(oldDir));
+  const mainText = fs.readFileSync(mainFile, 'utf8');
+  // 임시 파일 자리에 폴더가 있으면 쓰지 못한다 (writeFileAtomic 이 쓰는 이름).
+  fs.mkdirSync(`${mainFile}.${process.pid}.tmp`);
+  const logs = [];
+  const log = { warn: (line) => logs.push(line) };
+
+  assert.equal(await installer.repointProfile(minecraftDir, oldDir, newDir, log), true);
+
+  assert.equal(fs.readFileSync(mainFile, 'utf8'), mainText);
+  assert.equal(readProfiles(minecraftDir, 'launcher_profiles_microsoft_store.json').profiles['cafeteria-client'].gameDir, newDir);
+  assert.equal(logs.length, 1, logs.join('\n'));
+
+  // 읽을 수 없는 파일(깨진 JSON)도 건드리지 않고 넘어간다.
+  fs.rmSync(`${mainFile}.${process.pid}.tmp`, { recursive: true });
+  fs.writeFileSync(mainFile, '{ 깨진');
+  writeEntry(minecraftDir, 'launcher_profiles_microsoft_store.json', legacyEntry(oldDir));
+  assert.equal(await installer.repointProfile(minecraftDir, oldDir, newDir, log), true);
+  assert.equal(fs.readFileSync(mainFile, 'utf8'), '{ 깨진');
+  assert.equal(logs.length, 2, logs.join('\n'));
+
+  for (const line of logs) {
+    assert.ok(![minecraftDir, oldDir, newDir].some((dir) => line.includes(dir)), line);
+  }
+});
