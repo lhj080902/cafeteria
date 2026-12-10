@@ -46,7 +46,6 @@
 		"ScreenMixin",
 		"ScreenshotMixin",
 		"SDLEventHandlerMixin",
-		"TextFieldHelperMixin",
 		"TextInputManagerMixin",
 		"WeatherEffectRendererMixin"
 	],

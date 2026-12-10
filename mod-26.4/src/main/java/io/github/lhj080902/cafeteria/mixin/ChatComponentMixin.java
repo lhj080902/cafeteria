@@ -335,14 +335,14 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 
 	/** 채팅 애니메이션: 새 줄이 들어온 직후에는 채팅창 전체를 아래로 내려 그렸다가 끌어올린다. */
 	@WrapMethod(
-		method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",
+		method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;ILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",
 		require = 0)
-	private void cafeteria$slideChat(GuiGraphicsExtractor graphics, Font font, int ticks, int mouseX, int mouseY, ChatComponent.DisplayMode displayMode, boolean changeCursorOnInsertions, Operation<Void> original) {
+	private void cafeteria$slideChat(GuiGraphicsExtractor graphics, Font font, int ticks, ChatComponent.DisplayMode displayMode, boolean changeCursorOnInsertions, Operation<Void> original) {
 		double lineHeight = 9.0 * (Minecraft.getInstance().options.chatLineSpacing().get() + 1.0) * getScale();
 		float offset = Modules.CHAT_ANIMATION.offset(lineHeight);
 
 		if (offset <= 0.0F) {
-			original.call(graphics, font, ticks, mouseX, mouseY, displayMode, changeCursorOnInsertions);
+			original.call(graphics, font, ticks, displayMode, changeCursorOnInsertions);
 			return;
 		}
 
@@ -350,7 +350,7 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 		graphics.pose().translate(0.0F, offset);
 
 		try {
-			original.call(graphics, font, ticks, mouseX, mouseY, displayMode, changeCursorOnInsertions);
+			original.call(graphics, font, ticks, displayMode, changeCursorOnInsertions);
 		} finally {
 			graphics.pose().popMatrix();
 		}

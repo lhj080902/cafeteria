@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(PlayerTabOverlay.class)
 public abstract class PlayerTabOverlayMixin {
 	/** 목록 한 칸의 폭에 들어가는 신호 막대 자리(13)를 숫자가 들어가게 넓힌다. */
-	@ModifyExpressionValue(method = "extractRenderState", at = @At(value = "CONSTANT", args = "intValue=13"), require = 0)
+	@ModifyExpressionValue(method = "extractContents", at = @At(value = "CONSTANT", args = "intValue=13"), require = 0)
 	private int cafeteria$widenForPing(int width) {
 		return Modules.TAB_PING.isEnabled() ? width + TabPingModule.EXTRA_WIDTH : width;
 	}

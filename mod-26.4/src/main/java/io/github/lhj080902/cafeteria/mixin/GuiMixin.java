@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.lhj080902.cafeteria.Modules;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Hud;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -37,11 +36,11 @@ public abstract class GuiMixin {
 	 * 옮기지 않았고 100%면 아무것도 걸지 않는다. 다른 모드와 겹쳐 주입에 실패해도 게임은 켜지고 타이틀만 바닐라 그대로다.
 	 */
 	@WrapMethod(method = "extractTitle", require = 0)
-	private void cafeteria$placeTitle(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, Operation<Void> original) {
+	private void cafeteria$placeTitle(GuiGraphicsExtractor graphics, Operation<Void> original) {
 		boolean transformed = title != null && titleTime > 0 && Modules.TITLE.begin(graphics, title, subtitle);
 
 		try {
-			original.call(graphics, deltaTracker);
+			original.call(graphics);
 		} finally {
 			if (transformed) {
 				graphics.pose().popMatrix();
@@ -68,20 +67,20 @@ public abstract class GuiMixin {
 	 * 옛 물건(바뀌기 직전의 것)은 휠을 돌린 방향으로 나가고 새 물건은 반대쪽에서 들어오게 세로로 옮겨 그린다 (휠 위 = 위로).
 	 * 보조손 칸은 다른 extractSlot 호출이라 건드리지 않는다. 애니메이션이 끝났거나 모듈이 꺼져 있으면 바닐라 호출 그대로다.
 	 */
-	@WrapOperation(method = "extractItemHotbar", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/client/DeltaTracker;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;I)V", ordinal = 0), require = 0)
-	private void cafeteria$slideHotbarSlot(Hud hud, GuiGraphicsExtractor graphics, int x, int y, DeltaTracker deltaTracker, Player player, ItemStack stack, int seed, Operation<Void> original) {
+	@WrapOperation(method = "extractItemHotbar", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;I)V", ordinal = 0), require = 0)
+	private void cafeteria$slideHotbarSlot(Hud hud, GuiGraphicsExtractor graphics, int x, int y, Player player, ItemStack stack, int seed, Operation<Void> original) {
 		// 바닐라는 핫바 아홉 칸에 seed 1~9 를 차례로 넘긴다.
 		int column = seed - 1;
 
 		if (!Modules.HOTBAR_CYCLE.isEnabled() || column < 0 || column >= Inventory.getSelectionSize()) {
-			original.call(hud, graphics, x, y, deltaTracker, player, stack, seed);
+			original.call(hud, graphics, x, y, player, stack, seed);
 			return;
 		}
 
 		float progress = Modules.HOTBAR_CYCLE.slideProgress(Util.getMillis());
 
 		if (progress >= 1.0F) {
-			original.call(hud, graphics, x, y, deltaTracker, player, stack, seed);
+			original.call(hud, graphics, x, y, player, stack, seed);
 			return;
 		}
 
@@ -90,8 +89,8 @@ public abstract class GuiMixin {
 		graphics.enableScissor(x, y, x + 16, y + 16);
 
 		try {
-			original.call(hud, graphics, x, y + direction * shift, deltaTracker, player, Modules.HOTBAR_CYCLE.previousStack(column), seed);
-			original.call(hud, graphics, x, y + direction * (shift - 16), deltaTracker, player, stack, seed);
+			original.call(hud, graphics, x, y + direction * shift, player, Modules.HOTBAR_CYCLE.previousStack(column), seed);
+			original.call(hud, graphics, x, y + direction * (shift - 16), player, stack, seed);
 		} finally {
 			graphics.disableScissor();
 		}
@@ -99,7 +98,7 @@ public abstract class GuiMixin {
 
 	/** 포션 효과 HUD 의 "기본 효과 아이콘 숨기기": 화면 오른쪽 위에 뜨는 바닐라 효과 아이콘을 그리지 않는다. */
 	@Inject(method = "extractEffects", at = @At("HEAD"), cancellable = true, require = 0)
-	private void cafeteria$hideVanillaEffects(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
+	private void cafeteria$hideVanillaEffects(GuiGraphicsExtractor graphics, CallbackInfo ci) {
 		if (Modules.POTIONS.hidesVanillaIcons()) {
 			ci.cancel();
 		}

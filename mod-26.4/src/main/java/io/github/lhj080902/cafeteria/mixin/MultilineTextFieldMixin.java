@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * 한글 채팅: 여러 줄 입력칸(MultiLineEditBox, 26.3 의 책 본문)의 글자를 두벌식 한글로 조합한다. 글자는 MultiLineEditBoxMixin 이 넘긴다.
- * 규칙은 표지판(TextFieldHelperMixin)과 같다: 커서 앞의 조합 중인 글자를 지우고 새 글자를 넣는다.
+ * 규칙은 EditBoxMixin(채팅창, 책 제목, 표지판)과 같다: 커서 앞의 조합 중인 글자를 지우고 새 글자를 넣는다.
  * 커서가 움직였거나 내용이 바뀌었으면(클릭, 방향키, 쪽 넘기기 등) 조합을 끝내고 새로 시작한다.
  * 다른 모드와 겹쳐 적용하지 못하면 책 본문의 한글 입력만 동작하지 않는다.
  */

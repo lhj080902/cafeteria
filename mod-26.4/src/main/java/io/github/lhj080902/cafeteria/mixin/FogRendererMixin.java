@@ -20,8 +20,8 @@ public abstract class FogRendererMixin {
 	 * 구름 흐림도(cloudEnd)도 1.21.4 처럼 멀리 보낸다. 하늘 안개(skyEnd)와 실명·어둠 효과의 안개는 건드리지 않는다.
 	 */
 	@ModifyReturnValue(method = "setupFog", at = @At("RETURN"), require = 0)
-	private FogData cafeteria$clearFog(FogData fog, Camera camera, int renderDistanceInChunks, DeltaTracker deltaTracker, float darkenWorldAmount, ClientLevel level) {
-		if (!Modules.NO_FOG.isEnabled() || !Modules.NO_FOG.clears(camera.getFluidInCamera())) {
+	private FogData cafeteria$clearFog(FogData fog, Camera camera, int renderDistanceInChunks, DeltaTracker deltaTracker, float darkenWorldAmount, ClientLevel level, boolean thickenFog) {
+		if (!Modules.NO_FOG.isEnabled() || !Modules.NO_FOG.clears(camera.getFogType())) {
 			return fog;
 		}
 

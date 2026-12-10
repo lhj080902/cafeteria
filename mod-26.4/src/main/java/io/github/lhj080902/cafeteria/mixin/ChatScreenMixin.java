@@ -69,17 +69,17 @@ public abstract class ChatScreenMixin {
 
 	/**
 	 * 채팅 검색: 검색칸이 가린 곳에 마우스가 있으면 채팅창을 마우스가 없는 것처럼 그린다 (글자의 마우스 올림 툴팁·손 모양 커서, 표시 툴팁이 없다).
-	 * 표시 툴팁은 넘기는 마우스 좌표(-1)로 막는다. 글자의 마우스 올림은 graphics 가 가진 마우스 좌표로 찾으므로, 채팅창을 그리는 동안 적힌 글자 모양을
+	 * 표시 툴팁은 마우스 없이 그리게 해서(extractWithoutMouse, 마우스 좌표가 -1) 막는다. 글자의 마우스 올림은 graphics 가 가진 마우스 좌표로 찾으므로, 채팅창을 그리는 동안 적힌 글자 모양을
 	 * 그리기 전 값으로 되돌리고, Shift 를 누를 때 바로 바꾸는 커서(changeCursorOnInsertions)는 끈다.
 	 */
 	@WrapOperation(
-		method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V"),
+		method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;ILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V"),
 		require = 0)
-	private void cafeteria$hideCoveredHover(ChatComponent chat, GuiGraphicsExtractor graphics, Font font, int ticks, int mouseX, int mouseY, ChatComponent.DisplayMode displayMode,
+	private void cafeteria$hideCoveredHover(ChatComponent chat, GuiGraphicsExtractor graphics, Font font, int ticks, ChatComponent.DisplayMode displayMode,
 		boolean changeCursorOnInsertions, Operation<Void> original) {
-		if (!Modules.CHAT_SEARCH.covers(mouseX, mouseY)) {
-			original.call(chat, graphics, font, ticks, mouseX, mouseY, displayMode, changeCursorOnInsertions);
+		if (!Modules.CHAT_SEARCH.covers(graphics.mouseX(), graphics.mouseY())) {
+			original.call(chat, graphics, font, ticks, displayMode, changeCursorOnInsertions);
 			return;
 		}
 
@@ -88,7 +88,7 @@ public abstract class ChatScreenMixin {
 		Style clickable = hover.cafeteria$clickableTextStyle();
 
 		try {
-			original.call(chat, graphics, font, ticks, -1, -1, displayMode, false);
+			graphics.extractWithoutMouse(() -> original.call(chat, graphics, font, ticks, displayMode, false));
 		} finally {
 			hover.cafeteria$setHoveredTextStyle(hovered);
 			hover.cafeteria$setClickableTextStyle(clickable);

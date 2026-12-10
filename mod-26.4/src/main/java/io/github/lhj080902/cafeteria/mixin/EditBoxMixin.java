@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * 한글 채팅: 입력창에서 영문 자판 글자를 두벌식 한글로 조합한다.
  * 커서 앞 한 글자를 조합 중인 글자로 두고, 글자를 칠 때마다 그 글자를 지우고 새로 넣는다.
  * 커서가 움직였거나 내용이 바뀌었으면(클릭, 방향키, 붙여 넣기 등) 조합을 끝내고 새로 시작한다.
- * 책 제목(BookSignScreen)도 EditBox 라서 여기서 조합한다.
+ * 책 제목(BookSignScreen)과 26.4 의 표지판 입력칸(AbstractSignEditScreen$SignLineEditBox)도 EditBox 라서 여기서 조합한다.
  * 다른 모드와 겹쳐 적용하지 못하면 한글 채팅만 동작하지 않는다.
  */
 @Mixin(EditBox.class)
@@ -136,8 +136,8 @@ public abstract class EditBoxMixin {
 	 * 한글 채팅: 글자를 치고 있는 입력칸 오른쪽 끝에 지금 한글(한)인지 영문(A)인지 작게 보여 준다. 채팅창, 매크로 편집 등 모든 입력칸.
 	 * 26.3 은 나중에 그린 것이 겹치는 것 위에 오므로, 입력칸을 다 그린 뒤(TAIL)에 그리면 입력칸 글자 위에 보인다.
 	 */
-	@Inject(method = "extractWidgetRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("TAIL"), require = 0)
-	private void cafeteria$showHangulMode(net.minecraft.client.gui.GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+	@Inject(method = "extractWidgetRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("TAIL"), require = 0)
+	private void cafeteria$showHangulMode(net.minecraft.client.gui.GuiGraphicsExtractor graphics, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
 		EditBox self = cafeteria$self();
 
 		if (!Modules.KOREAN_CHAT.isEnabled() || !self.isVisible() || !self.isFocused()) {

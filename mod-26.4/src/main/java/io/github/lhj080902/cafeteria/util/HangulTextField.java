@@ -1,7 +1,7 @@
 package io.github.lhj080902.cafeteria.util;
 
 /**
- * 한글 채팅을 표지판(TextFieldHelper, TextFieldHelperMixin 이 더한다)과 책 본문(MultilineTextField, MultilineTextFieldMixin 이 더한다)의
+ * 한글 채팅을 책 본문(MultilineTextField, MultilineTextFieldMixin 이 더한다)의
  * 입력에도 쓰기 위한 연결. 책 본문은 입력칸(MultiLineEditBox)이 글자를 받아 MultilineTextField 에 바로 넣어서,
  * MultiLineEditBoxMixin 이 이것으로 조합을 부른다.
  */
