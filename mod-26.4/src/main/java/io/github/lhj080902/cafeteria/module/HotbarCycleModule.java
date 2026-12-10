@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.module;
 
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -9,7 +10,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Inventory;
@@ -153,7 +153,7 @@ public class HotbarCycleModule extends Module {
 			return 1.0F;
 		}
 
-		return Mth.clamp((nowMillis - switchedAtMillis) / (float) SLIDE_MILLIS, 0.0F, 1.0F);
+		return MathUtil.clamp((nowMillis - switchedAtMillis) / (float) SLIDE_MILLIS, 0.0F, 1.0F);
 	}
 
 	/**

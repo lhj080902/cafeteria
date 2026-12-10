@@ -4,9 +4,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.util.Mth;
 
 /**
  * 화면에 떠 있는 HUD 요소. 위치는 "화면에서 요소 크기를 뺀 여유 공간"에 대한 비율(0~1)로 저장해서
@@ -114,8 +114,8 @@ public abstract class HudElement extends Module {
 	public void setPosition(Minecraft minecraft, double x, double y, int screenWidth, int screenHeight) {
 		int freeX = screenWidth - width(minecraft);
 		int freeY = screenHeight - height(minecraft);
-		anchorX = freeX <= 0 ? 0.0 : Mth.clamp(x / freeX, 0.0, 1.0);
-		anchorY = freeY <= 0 ? 0.0 : Mth.clamp(y / freeY, 0.0, 1.0);
+		anchorX = freeX <= 0 ? 0.0 : MathUtil.clamp(x / freeX, 0.0, 1.0);
+		anchorY = freeY <= 0 ? 0.0 : MathUtil.clamp(y / freeY, 0.0, 1.0);
 	}
 
 	/** 우클릭 설정 화면의 "위치 초기화" 버튼. 옮길 수 없는 요소(채팅)에는 없다. 크기는 그대로 둔다. */
@@ -166,6 +166,6 @@ public abstract class HudElement extends Module {
 		}
 
 		double value = json.getAsDouble();
-		return Double.isNaN(value) ? fallback : Mth.clamp(value, 0.0, 1.0);
+		return Double.isNaN(value) ? fallback : MathUtil.clamp(value, 0.0, 1.0);
 	}
 }

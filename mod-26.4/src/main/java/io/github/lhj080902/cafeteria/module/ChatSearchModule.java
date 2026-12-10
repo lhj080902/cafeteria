@@ -8,6 +8,7 @@ import io.github.lhj080902.cafeteria.gui.ChatSearchBar;
 import io.github.lhj080902.cafeteria.mixin.ChatScreenAccessor;
 import io.github.lhj080902.cafeteria.mixin.ScreenInvoker;
 import io.github.lhj080902.cafeteria.util.ChatSearchView;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
@@ -324,7 +325,7 @@ public class ChatSearchModule extends Module {
 		int freeY = Math.max(0, screenHeight - ChatSearchBar.HEIGHT);
 
 		if (Double.isNaN(anchorX) || Double.isNaN(anchorY)) {
-			return new int[] {defaultX(minecraft, screenWidth), Mth.clamp(defaultY(minecraft, screenHeight), 0, freeY)};
+			return new int[] {defaultX(minecraft, screenWidth), MathUtil.clamp(defaultY(minecraft, screenHeight), 0, freeY)};
 		}
 
 		return new int[] {(int) Math.round(anchorX * freeX), (int) Math.round(anchorY * freeY)};
@@ -334,8 +335,8 @@ public class ChatSearchModule extends Module {
 	public void setPosition(double x, double y, int screenWidth, int screenHeight) {
 		int freeX = screenWidth - ChatSearchBar.WIDTH;
 		int freeY = screenHeight - ChatSearchBar.HEIGHT;
-		anchorX = freeX <= 0 ? 0.0 : Mth.clamp(x / freeX, 0.0, 1.0);
-		anchorY = freeY <= 0 ? 0.0 : Mth.clamp(y / freeY, 0.0, 1.0);
+		anchorX = freeX <= 0 ? 0.0 : MathUtil.clamp(x / freeX, 0.0, 1.0);
+		anchorY = freeY <= 0 ? 0.0 : MathUtil.clamp(y / freeY, 0.0, 1.0);
 	}
 
 	public void resetPosition() {
@@ -378,7 +379,7 @@ public class ChatSearchModule extends Module {
 		}
 
 		double value = json.getAsDouble();
-		return Double.isNaN(value) ? Double.NaN : Mth.clamp(value, 0.0, 1.0);
+		return Double.isNaN(value) ? Double.NaN : MathUtil.clamp(value, 0.0, 1.0);
 	}
 
 	/**
@@ -391,7 +392,7 @@ public class ChatSearchModule extends Module {
 		int lineWidth = Mth.ceil(ChatComponent.getWidth(minecraft.options.chatWidth().get()) / minecraft.options.chatScale().get().floatValue());
 		// 배율을 곱한 좌표에서 오른쪽으로 4 옮겨 그리고, 배경은 줄 너비보다 4 + 4 넓다.
 		int right = Mth.floor((4 + lineWidth + 4 + 4) * scale);
-		return Mth.clamp(right - ChatSearchBar.WIDTH, DEFAULT_X, Math.max(0, screenWidth - ChatSearchBar.WIDTH));
+		return MathUtil.clamp(right - ChatSearchBar.WIDTH, DEFAULT_X, Math.max(0, screenWidth - ChatSearchBar.WIDTH));
 	}
 
 	/** 기본 자리의 위쪽: 바닐라가 채팅을 그릴 때와 같은 계산으로 구한, 초점 높이일 때 채팅창 위 끝의 바로 위. */

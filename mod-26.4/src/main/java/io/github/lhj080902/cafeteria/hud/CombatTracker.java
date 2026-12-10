@@ -1,7 +1,7 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.Minecraft;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
@@ -47,7 +47,7 @@ public final class CombatTracker {
 			reach = eye.distanceTo(hit.getLocation());
 		} else {
 			AABB box = target.getBoundingBox();
-			reach = eye.distanceTo(new Vec3(Mth.clamp(eye.x, box.minX, box.maxX), Mth.clamp(eye.y, box.minY, box.maxY), Mth.clamp(eye.z, box.minZ, box.maxZ)));
+			reach = eye.distanceTo(new Vec3(MathUtil.clamp(eye.x, box.minX, box.maxX), MathUtil.clamp(eye.y, box.minY, box.maxY), MathUtil.clamp(eye.z, box.minZ, box.maxZ)));
 		}
 
 		reachTick = tick;

@@ -2,9 +2,9 @@ package io.github.lhj080902.cafeteria.hud;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.util.Mth;
 
 import java.util.function.Supplier;
 
@@ -132,7 +132,7 @@ public abstract class VanillaHudElement extends HudElement {
 			return 0;
 		}
 
-		return (int) Math.round(Mth.clamp((double) start / free, 0.0, 1.0) * scaledFree);
+		return (int) Math.round(MathUtil.clamp((double) start / free, 0.0, 1.0) * scaledFree);
 	}
 
 	@Override

@@ -4,10 +4,10 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.setting.ModeSetting;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.util.Mth;
 
 /**
  * 360° 프리룩. 키를 누르는 동안 캐릭터가 바라보는 방향은 그대로 두고 카메라만 3인칭으로 자유롭게 돌린다.
@@ -53,7 +53,7 @@ public class FreelookModule extends Module {
 	/** 바닐라 Entity#turn 과 같은 감도(0.15)로 카메라 각도만 바꾼다. */
 	public void turn(double deltaYaw, double deltaPitch) {
 		yaw += (float) deltaYaw * 0.15F;
-		pitch = Mth.clamp(pitch + (float) deltaPitch * 0.15F, -90.0F, 90.0F);
+		pitch = MathUtil.clamp(pitch + (float) deltaPitch * 0.15F, -90.0F, 90.0F);
 	}
 
 	@Override

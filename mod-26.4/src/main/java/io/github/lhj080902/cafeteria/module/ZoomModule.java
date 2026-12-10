@@ -4,9 +4,9 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.util.Mth;
 
 /**
  * 줌. 키를 누르는 동안 시야각(FOV)을 배율만큼 나눈다.
@@ -78,7 +78,7 @@ public class ZoomModule extends Module {
 			}
 		}
 
-		double target = zooming ? Mth.clamp(factor.get() * scroll, 1.0, MAX_FACTOR) : 1.0;
+		double target = zooming ? MathUtil.clamp(factor.get() * scroll, 1.0, MAX_FACTOR) : 1.0;
 		long now = System.nanoTime();
 		double seconds = lastUpdate == 0L ? 1.0 : (now - lastUpdate) / 1.0e9;
 		lastUpdate = now;
@@ -105,7 +105,7 @@ public class ZoomModule extends Module {
 			return 0.0F;
 		}
 
-		double progress = Mth.clamp((current - 1.0) / HAND_HIDE_RANGE, 0.0, 1.0);
+		double progress = MathUtil.clamp((current - 1.0) / HAND_HIDE_RANGE, 0.0, 1.0);
 		return (float) (progress * progress * (3.0 - 2.0 * progress));
 	}
 
@@ -120,7 +120,7 @@ public class ZoomModule extends Module {
 			return false;
 		}
 
-		scroll = Mth.clamp(scroll * (amount > 0.0 ? 1.15 : 1.0 / 1.15), MIN_SCROLL, MAX_SCROLL);
+		scroll = MathUtil.clamp(scroll * (amount > 0.0 ? 1.15 : 1.0 / 1.15), MIN_SCROLL, MAX_SCROLL);
 		return true;
 	}
 }
