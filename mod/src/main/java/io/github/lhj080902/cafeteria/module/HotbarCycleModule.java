@@ -389,7 +389,7 @@ public class HotbarCycleModule extends Module {
 		if (found < 0) {
 			// 클릭을 모두 한 배치이거나 (잠깐 보인 앞부분이었다) 어느 앞부분과도 다르다.
 			tentative = -1;
-		} else if (found != tentative || stateId != seenStateId || !unchanged(inventory, touched)) {
+		} else if (found != tentative || !unchanged(inventory, touched)) {
 			// 처음 봤거나 그 사이 무엇이 바뀌었다: 지금부터 다시 센다.
 			tentative = found;
 			seenStateId = stateId;
