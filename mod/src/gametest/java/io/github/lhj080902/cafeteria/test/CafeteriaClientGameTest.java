@@ -274,6 +274,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHotbarCycleFreelookToggle(context, input, server);
 			testHotbarCycleFreelookToggleScreen(context, input, server);
 			testHotbarCycleServerRevert(context, input, server);
+			testHotbarCycleTransientPrefix(context, input, server);
 			testRain(context);
 			testClock(context);
 			testKeepSprint(context);
@@ -3109,7 +3110,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/**
 	 * 서버가 줄 바꾸기 클릭을 다 받지 않고 인벤토리를 다시 보내는 경우 (클릭 도중 GUI 가 열림, 플러그인·안티치트가 클릭을 취소하거나 막음).
 	 * 내장 서버에서 흉내 낸다: 묶음이 서버에 닿은 뒤 서버의 칸을 되돌리고 메뉴 전체를 다시 보낸다 (sendAllDataToRemote).
-	 * 모듈은 자기가 보낸 클릭만 맞춰 보고, 되돌리려고 클릭을 더 보내지 않는다.
+	 * 모듈은 자기가 보낸 클릭만 맞춰 보고, 되돌리려고 클릭을 더 보내지 않는다. 되돌린 배치는 3틱 동안 그대로여야 고치므로 (testHotbarCycleTransientPrefix)
+	 * 서버가 되돌린 뒤에는 모듈의 확인이 끝나기를 기다린다 (checking).
 	 *  a) 3→2 묶음(클릭 9번)을 모두 되돌리고, 그때 서버가 묶음이 건드린 칸 하나의 개수와 다른 칸 하나의 닳은 정도도 바꾼다 → 알아채서 줄 3 으로 돌아오고
 	 *     줄 표시를 다시 띄운다. 다음 휠 위 1칸이면 클라이언트·서버 모두 정확히 "핫바에 줄 2" 이고 물건 수는 그대로, 바닥에 떨어진 것은 없다.
 	 *  b) 앞의 5번만 받고 나머지 4번을 되돌린다 → 보이는 줄은 2 그대로. 다음 휠 위 1칸(줄 1)은 앞 다섯 열을 먼저 제자리로 되돌리고(5번) 아홉 열을 줄 1 과 바꿔서(9번)
@@ -3145,7 +3147,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				player.getInventory().getItem(cycleSlot(3, 3)).setDamageValue(31);
 				player.inventoryMenu.sendAllDataToRemote();
 			});
-			context.waitTicks(5);
+			// 모듈은 되돌린 배치가 3틱 동안 그대로여야 고치고, 고치면 확인이 끝난다 (checking). 못 알아채면 확인 시간(40틱)이 끝날 때까지 기다린다.
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
 			List<ItemStack> changed = serverStacks(server);
 			check(changed.get(cycleSlot(2, 0)).getCount() == 19 && changed.get(cycleSlot(3, 3)).getDamageValue() == 31, "a) 서버에서 바꾼 개수나 닳은 정도가 들어가지 않았습니다");
 			int[] rows = cycleRows(context);
@@ -3181,7 +3184,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 				player.inventoryMenu.sendAllDataToRemote();
 			});
-			context.waitTicks(5);
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
 			List<ItemStack> partial = swappedStacks(changed, 2, 2, 2, 2, 2, 3, 3, 3, 3);
 			checkStacksBothSides(context, server, partial, "b) 서버가 뒤의 네 번을 되돌린 뒤");
 			rows = cycleRows(context);
@@ -3258,7 +3261,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 				player.inventoryMenu.sendAllDataToRemote();
 			});
-			context.waitTicks(5);
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
 			rows = cycleRows(context);
 			check(rows[0] == 3 && rows[1] == 3, "d) 첫 열의 두 칸이 비어 있을 때 서버가 줄 2 묶음을 모두 되돌렸는데 줄 3 으로 돌아오지 않았습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
 			checkStacksBothSides(context, server, twin, "d) 서버가 모두 되돌린 뒤");
@@ -3280,6 +3283,105 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(dropped.isEmpty(), "서버가 클릭을 되돌리는 동안 바닥에 떨어진 물건이 있습니다: " + dropped.size() + "개");
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 서버가 묶음을 모두·앞부분만 되돌리면 열마다 줄을 맞추고 (보이지 않는 클릭이 있어도), 상관없는 변화는 그대로 (클릭을 더 보내지 않음)");
 		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 클라이언트가 "서버가 묶음의 앞부분만 받은" 배치를 잠깐 보는 경우와, 그런 배치가 자리 잡는 동안의 휠.
+	 *  1) 서버는 묶음을 다 받았다. 서버의 stateId 가 클라이언트가 보낸 것보다 앞서 있으면 (같은 틱의 공격으로 무기가 닳음 등) 바닐라 서버는 묶음의 클릭을
+	 *     하나씩 받을 때마다 메뉴 전체를 다시 보내고, 클라이언트는 앞의 1..n 번만 한 배치를 잇달아 받는다. 그 사이에 클라이언트 틱이 돌면 모듈은 앞부분만 받은
+	 *     것 같은 배치를 본다. 내장 서버에서 흉내 낸다: 3→2 묶음이 서버에 닿은 뒤 서버가 "앞의 5번만 받은" 배치를 다시 보내고, 클라이언트가 그것을 받은
+	 *     다음 틱에 다 받은 배치를 다시 보낸다. 모듈은 고치지 않는다 (배치와 메뉴의 stateId 가 3틱 동안 그대로여야 고친다): 확인이 끝날 때까지 줄 2, 클릭 없음,
+	 *     줄 표시 그대로다. 다음 휠 위 1칸은 클라이언트·서버 모두 정확히 "핫바에 줄 1" 이다 (줄 2 아홉 칸을 되돌리고 줄 1 아홉 칸을 바꾼다, 18번).
+	 *  2) 서버가 정말로 앞의 5번만 받았다 (그 배치가 그대로 남는다). 모듈이 그 배치를 한 번 본 뒤에 휠 위 1칸을 돌린다. 자리 잡는 동안에는 묶음을 보내지 않고
+	 *     가고 싶은 줄만 1 로 옮겨 간다. 자리 잡으면 열마다의 줄을 고친 다음 휠로 고른 줄 1 로 간다: 앞 다섯 열을 줄 2 와 바꿔 제자리로 되돌리고(5번)
+	 *     아홉 열을 줄 1 과 바꾼다(9번).
+	 * 물건 수는 그대로이고 바닥에 떨어진 것이 없다.
+	 */
+	private static void testHotbarCycleTransientPrefix(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		List<UUID> droppedBefore = droppedItems(server);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			// 1) 앞부분만 받은 배치가 한 틱 보인다.
+			List<ItemStack> home = serverStacks(server);
+			int total = itemCount(home);
+			flickHotbarRow(context, input, 1.0, 2);
+			List<ItemStack> full = swappedStacks(home, 2);
+			checkStacksBothSides(context, server, full, "1) 휠 위 1칸(줄 2) 뒤");
+			check(clicks.take().equals(swapClicks(2)), "1) 휠 위 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			long switchedAt = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis());
+			List<ItemStack> prefix = swappedStacks(home, 2, 2, 2, 2, 2, 3, 3, 3, 3);
+			sendInventory(server, prefix);
+			context.waitFor(minecraft -> sameStacks(minecraft.player.getInventory(), prefix));
+			// 다음 틱의 모듈은 앞부분만 받은 배치를 본다 (클라이언트 틱이 그 틱의 패킷 처리보다 먼저 돈다). 그 다음 틱부터는 다 받은 배치다.
+			sendInventory(server, full);
+			context.waitTick();
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			checkStacksBothSides(context, server, full, "1) 앞부분만 받은 배치가 잠깐 보인 뒤");
+			int[] rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 2, "1) 앞부분만 받은 배치가 잠깐 보인 뒤 줄이 2 가 아닙니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			check(clicks.take().isEmpty(), "1) 앞부분만 받은 배치가 잠깐 보이자 클릭을 보냈습니다");
+			check(context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis()) == switchedAt, "1) 앞부분만 받은 배치가 잠깐 보이자 줄 표시를 다시 띄웠습니다");
+			flickHotbarRow(context, input, 1.0, 1);
+			checkStacksBothSides(context, server, swappedStacks(home, 1), "1) 앞부분만 받은 배치가 잠깐 보인 뒤 다음 휠 위 1칸(줄 1) 뒤");
+			check(itemCount(serverStacks(server)) == total, "1) 앞부분만 받은 배치가 잠깐 보인 뒤 다음 휠에 물건 수가 바뀌었습니다");
+			List<String> sent = clicks.take();
+			check(sent.equals(swapClicks(2, 1)), "1) 앞부분만 받은 배치가 잠깐 보인 뒤 다음 휠 위 1칸에 보낸 클릭이 줄 2 되돌리기와 줄 1 묶음(18번)이 아닙니다 (" + sent.size() + "번): " + sent);
+			flickHotbarRow(context, input, -2.0, 3);
+			checkStacksBothSides(context, server, home, "1) 제자리로 돌아온 뒤");
+			check(clicks.take().equals(swapClicks(1)), "1) 제자리로 돌아오는 클릭이 줄 1 묶음(9번)이 아닙니다");
+
+			// 2) 앞부분만 받은 배치가 남고, 자리 잡는 동안 휠을 돌린다. 앞 묶음의 확인 시간이 끝난 뒤에 시작한다.
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			flickHotbarRow(context, input, 1.0, 2);
+			checkStacksBothSides(context, server, full, "2) 휠 위 1칸(줄 2) 뒤");
+			check(clicks.take().equals(swapClicks(2)), "2) 휠 위 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			sendInventory(server, prefix);
+			context.waitFor(minecraft -> sameStacks(minecraft.player.getInventory(), prefix));
+			context.waitTick();
+			input.holdKey(CafeteriaClient.hotbarCycleKey);
+			input.scroll(1.0);
+			input.releaseKey(CafeteriaClient.hotbarCycleKey);
+			context.waitTick();
+			rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 1, "2) 앞부분만 받은 배치가 자리 잡는 동안 휠을 돌렸는데 줄이 (2, 1) 이 아닙니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			check(clicks.take().isEmpty(), "2) 앞부분만 받은 배치가 자리 잡는 동안 묶음을 보냈습니다");
+			context.waitFor(minecraft -> Modules.HOTBAR_CYCLE.row() == 1, 20);
+			checkStacksBothSides(context, server, swappedStacks(home, 1), "2) 자리 잡은 뒤 휠로 고른 줄 1 로 간 뒤");
+			check(itemCount(serverStacks(server)) == total, "2) 자리 잡은 뒤 줄 1 로 가며 물건 수가 바뀌었습니다");
+			List<String> realign = new ArrayList<>();
+
+			for (int column = 0; column < 5; column++) {
+				realign.add("0:" + cycleSlot(2, column) + ":" + column + ":SWAP");
+			}
+
+			realign.addAll(swapClicks(1));
+			sent = clicks.take();
+			check(sent.equals(realign), "2) 자리 잡은 뒤 보낸 클릭이 앞 다섯 열 되돌리기(5번)와 줄 1 묶음(9번)이 아닙니다 (" + sent.size() + "번): " + sent);
+			flickHotbarRow(context, input, -2.0, 3);
+			checkStacksBothSides(context, server, home, "2) 제자리로 돌아온 뒤");
+			check(clicks.take().equals(swapClicks(1)), "2) 제자리로 돌아오는 클릭이 줄 1 묶음(9번)이 아닙니다");
+		}
+
+		List<UUID> dropped = new ArrayList<>(droppedItems(server));
+		dropped.removeAll(droppedBefore);
+		check(dropped.isEmpty(), "앞부분만 받은 배치를 보는 동안 바닥에 떨어진 물건이 있습니다: " + dropped.size() + "개");
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 앞부분만 받은 배치가 잠깐 보이면 고치지 않고, 자리 잡는 동안(3틱)은 묶음을 보내지 않다가 휠로 고른 줄로 감");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/** 서버 플레이어 인벤토리 36칸을 stacks 로 바꾸고 메뉴 전체를 다시 보낸다 (stateId 가 바뀐다). */
+	private static void sendInventory(TestServerContext server, List<ItemStack> stacks) {
+		server.runOnServer(minecraftServer -> {
+			var player = minecraftServer.getPlayerList().getPlayers().get(0);
+
+			for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+				player.getInventory().setItem(slot, stacks.get(slot).copy());
+			}
+
+			player.inventoryMenu.sendAllDataToRemote();
+		});
 	}
 
 	/** 서버 플레이어 인벤토리 36칸의 복사본. */
