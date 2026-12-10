@@ -206,7 +206,7 @@ async function main() {
 
       if (dismissNextDialog) {
         dismissNextDialog = false;
-        return dialog.dismiss();
+        return dialog.dismiss().catch(() => {});
       }
 
       return dialog.accept();
