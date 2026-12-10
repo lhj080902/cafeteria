@@ -11,7 +11,8 @@ Minecraft **1.21.4 (Fabric)** 용 PvP 클라이언트 모드와 Windows 런처. 
 | --- | --- |
 | `mod/` | Cafeteria Client – Fabric 모드 — Minecraft 1.21.4 (Java 21, Loom 1.13.x, Mojang 공식 매핑, Mixin + MixinExtras) |
 | `mod-26.3/` | 같은 모드의 26.3 판 (Java 25, Loom 1.19.7, 리맵 없음). `mod/` 를 복사해 26.3 에 맞게 고친 별도 빌드다. 공통 코드는 아직 나누지 않았다 (`docs/HANDOFF.md`) |
-| `launcher/` | Cafeteria 런처 – Electron. Microsoft 로그인, **프로필**(Minecraft 1.20.1 · 1.21.4 · 26.3 × 로더 Fabric · 바닐라 · 옵티파인. 프로필마다 폴더가 따로 있어 모드·설정·월드·스크린샷·FastPack 팩이 나뉨. 다른 프로필의 설정 가져오기), 스킨 탭(스킨 등록·적용, 공식 런처에 등록한 스킨 가져오기), 게임 파일 받기와 게임 바로 실행(Windows x64, 공식 Minecraft 런처 불필요), 모드 관리. 스크린샷(프로필 폴더를 탐색)·패치노트·설정은 따로 뜨는 창. 설정에서 공식 런처에 `cafeteria-client` 항목을 등록하고 여는 예전 방식도 고를 수 있음. Cafeteria 모드는 1.21.4 와 26.3 에 있다 (2.1.0 부터. 1.20.1 은 아직 없다) |
+| `mod-26.4/` | 같은 모드의 26.4 판 (Java 25, Loom 1.19.7, 리맵 없음). `mod-26.3/` 을 복사해 26.4 에 맞게 고친 별도 빌드다 (`docs/HANDOFF.md`) |
+| `launcher/` | Cafeteria 런처 – Electron. Microsoft 로그인, **프로필**(Minecraft 1.20.1 · 1.21.4 · 26.3 · 26.4 × 로더 Fabric · 바닐라 · 옵티파인. 프로필마다 폴더가 따로 있어 모드·설정·월드·스크린샷·FastPack 팩이 나뉨. 다른 프로필의 설정 가져오기), 스킨 탭(스킨 등록·적용, 공식 런처에 등록한 스킨 가져오기), 게임 파일 받기와 게임 바로 실행(Windows x64, 공식 Minecraft 런처 불필요), 모드 관리. 스크린샷(프로필 폴더를 탐색)·패치노트·설정은 따로 뜨는 창. 설정에서 공식 런처에 `cafeteria-client` 항목을 등록하고 여는 예전 방식도 고를 수 있음. Cafeteria 모드는 1.21.4, 26.3, 26.4 에 있다 (26.3 은 2.1.0, 26.4 는 2.2.0 부터. 1.20.1 은 아직 없다) |
 | `branding/`, `tools/` | 아이콘과 아이콘 생성 스크립트 |
 | `docs/` | 인수인계 문서, README 용 스크린샷 |
 
@@ -34,6 +35,15 @@ Minecraft **1.21.4 (Fabric)** 용 PvP 클라이언트 모드와 Windows 런처. 
 ./gradlew test                         # 게임 없이 도는 단위 테스트 (KeyCodesTest)
 ```
 
+모드 26.4 (`mod-26.4/` 에서, **Java 25** 필요. 명령은 26.3 과 같고 jar 이름만 `cafeteria-client-<버전>+26.4.jar`. 단위 테스트는 `KeyCodesTest` 와 `MathUtilTest`):
+
+```bash
+./gradlew build --priority low
+./gradlew runClientGameTest            # 게임 테스트는 이 PC 에서 돌리지 말고 CI 로
+./gradlew runProductionClientGameTest
+./gradlew test
+```
+
 - 화면이 없는 Linux 에서는 `xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 ./gradlew ...` 로 감싼다.
 - 다른 모드와 함께 검사: `-PextraMods=/경로/a.jar,/경로/b.jar` (`runProductionClientGameTest` 전용).
 - Gradle 이 결과를 캐시하므로 다시 돌릴 때는 `--rerun` 을 붙인다.
@@ -41,6 +51,7 @@ Minecraft **1.21.4 (Fabric)** 용 PvP 클라이언트 모드와 Windows 런처. 
 - 스크린샷: `mod/build/run/{clientGameTest,productionClientGameTest}/screenshots/`
 - GitHub Actions(`.github/workflows/gametest.yml`)가 `mod/` 가 바뀐 push 마다 두 게임 테스트를 돌린다. 먼저 Gradle 캐시를 채우는 작업(`dependencies`) 하나가 돌고(빈 캐시로 여섯이 한꺼번에 시작하면 Maven Central 이 429 로 막는다), 그 뒤에 게임 작업이 여섯 개 돈다: 개발 환경, 배포용 jar, 배포용 jar 를 Xaero's Minimap·World Map 과 함께, Sodium 과 함께, 모드 id 가 `fastpack` 인 빈 모드와 함께(FastPack 잠김 확인. 빈 모드는 `mod/tools/stub_mod.py` 가 만든다), 그리고 서버 리소스팩 작업(`serverpack`). 개발 PC 에서 게임 창을 띄울 수 없을 때(사용자가 게임 중일 때)는 작업 브랜치를 push 해서 확인한다: `gh run watch <번호>`, 스크린샷과 로그는 `gh run download <번호>`. 같은 브랜치에 `mod/` 나 이 워크플로 파일을 바꾼 push 를 다시 올리면 돌고 있던 실행은 취소된다.
 - `.github/workflows/gametest-26.3.yml` 은 `mod-26.3/` 가 바뀐 push 마다 26.3 모드의 같은 게임 테스트를 돌린다. 같은 구성(캐시 채우기 작업 하나 + 게임 작업 여섯)이고, 다른 모드를 함께 올리지 않는 작업(개발 환경, 배포용 jar, 빈 FastPack 모드)은 믹스인 엄격 검사(`-PstrictMixins`)를 켠다.
+- `.github/workflows/gametest-26.4.yml` 은 `mod-26.4/` 가 바뀐 push 마다 26.4 모드의 같은 게임 테스트를 돌린다. 구성(캐시 채우기 작업 하나 + 게임 작업 여섯)과 엄격 검사를 켜는 작업은 26.3 과 같고, 함께 올리는 모드만 26.4 판이다 (Xaero's Minimap·World Map, Sodium).
 - 서버 리소스팩 작업(`serverpack`)은 러너에 팩 서버(`mod/tools/pack_server.py`)를 띄우고 배포용 jar 로 게임을 다섯 번 켜서, 전용 서버에 드나들며 FastPack 을 검사한다 (`ServerResourcePackTest`). 이 검사는 `-PtestJvmArgs="-Dcafeteria.test.packUrl=... -Dcafeteria.test.packSha1=..."` 를 줄 때만 돌고, 평소의 게임 테스트에서는 건너뛴다. 인수의 뜻은 그 테스트 파일의 머리 주석에, 다섯 번의 순서는 `gametest.yml` 에 있다. 전용 서버가 켜지려면 실행 폴더에 `eula.txt` 가 있어야 해서 `mod/build.gradle` 이 `runProductionClientGameTest` 를 시작할 때 써 넣는다.
 - 게임 테스트 작업은 게임이 꺼질 때마다 게임 실행 표지 파일(`config/cafeteria.running`)이 지워졌는지도 확인한다.
 
@@ -48,15 +59,15 @@ Minecraft **1.21.4 (Fabric)** 용 PvP 클라이언트 모드와 Windows 런처. 
 
 ```bash
 npm install
-npm start               # 모드 jar 를 복사한 뒤 런처 실행 (먼저 mod 와 mod-26.3 를 둘 다 빌드해 둘 것)
+npm start               # 모드 jar 를 복사한 뒤 런처 실행 (먼저 mod, mod-26.3, mod-26.4 를 모두 빌드해 둘 것)
 npm test                # 단위 테스트. Modrinth·Mojang·Fabric 실제 서버 검사 포함 (CAFETERIA_OFFLINE=1 이면 건너뜀)
 node test/e2e/run.js    # 런처를 띄워 전체 흐름 검사 (Playwright 필요, Linux 에서만 확인됨)
 npm run build:win       # dist/ 에 Setup.exe, zip, latest.yml, .blockmap
 ```
 
-- GitHub Actions(`.github/workflows/launcher.yml`)가 `launcher/` 가 바뀐 push 마다 단위 테스트와 E2E 를 돌린다 (Linux, xvfb. 두 모드를 먼저 빌드해서 런처에 넣는다: JDK 25 로 `mod-26.3`, 그다음 JDK 21 로 `mod`, 그다음 `node scripts/copy-mod.js`. 이 순서다). E2E 스크린샷은 `launcher-e2e` 아티팩트로 올라간다. 런처 창을 띄울 수 없는 PC 에서는 이것으로 확인한다.
-- `npm start` 와 `npm run build:win` 은 두 jar(`+1.21.4`, `+26.3`)가 모두 있어야 한다. 하나라도 없거나 jar 의 버전이 런처 버전(`launcher/package.json`)과 다르면(빌드를 다시 하지 않은 옛 jar) `scripts/copy-mod.js` 가 `resources/mods` 를 건드리지 않고 실패한다. 런처는 프로필의 Minecraft 버전과 같은 `+<버전>` jar 만 그 프로필에 넣는다.
-- 같은 워크플로의 **`launch-smoke`** 작업은 Windows 러너에서 게임을 런처의 메인 모듈로 실제로 띄워 본다 (`launcher/test/smoke/launch-smoke.js`, 로그인 없이 오프라인 이름으로). 칸은 여덟 개다: 1.20.1 · 1.21.4 · 26.3 × Fabric · 바닐라, 그리고 1.20.1 · 1.21.4 × 옵티파인. 소프트웨어 GL(Mesa)로 띄우고, 데이터·게임 폴더 경로에 띄어쓰기와 `é` 를 넣어 실행 인수의 경로 처리도 함께 본다 (한글 경로는 영어 Windows 러너의 코드 페이지로 인수를 바꿀 수 없어 확인하지 못한다). 받은 게임 파일은 버전마다 한 벌만 캐시하고(Fabric 칸이 저장), 캐시 키는 받는 파일을 정하는 값(`versionJson`, `javaRuntime`, `fabricLibraries`)만의 해시다. Fabric API 는 저장하지 않는 프로필 폴더로 받으므로 키에 넣지 않는다 (Fabric API 만 올려도 약 1.7 GB 캐시가 새로 생기지 않게). 옵티파인 칸은 그 안에서 optifine.net 에서 받고 sha1 을 확인하며, 저장소·캐시·아티팩트에는 넣지 않는다. Cafeteria 가 있는 버전(1.21.4, 26.3)의 Fabric 칸은 두 모드를 모두 빌드한 뒤 `copy-mod.js` 를 돌리고, 모드 목록에 `cafeteria` 가 있어야 통과한다 (1.20.1 Fabric 칸은 `fabric-api` 만 본다). 캐시 키는 그대로 `versionJson`·`javaRuntime`·`fabricLibraries` 의 해시만이다.
+- GitHub Actions(`.github/workflows/launcher.yml`)가 `launcher/` 가 바뀐 push 마다 단위 테스트와 E2E 를 돌린다 (Linux, xvfb. 세 모드를 먼저 빌드해서 런처에 넣는다: JDK 25 로 `mod-26.3`, 같은 JDK 25 로 `mod-26.4`, 그다음 JDK 21 로 `mod`, 그다음 `node scripts/copy-mod.js`. 이 순서다. `mod-26.4` 의 Gradle 캐시 열쇠는 `gametest-26.4.yml` 의 캐시 채우기 작업과 같게 `mod-26.4` 의 Gradle 파일로 만든다). E2E 스크린샷은 `launcher-e2e` 아티팩트로 올라간다. 런처 창을 띄울 수 없는 PC 에서는 이것으로 확인한다.
+- `npm start` 와 `npm run build:win` 은 세 jar(`+1.21.4`, `+26.3`, `+26.4`)가 모두 있어야 한다. 하나라도 없거나 jar 의 버전이 런처 버전(`launcher/package.json`)과 다르면(빌드를 다시 하지 않은 옛 jar) `scripts/copy-mod.js` 가 `resources/mods` 를 건드리지 않고 실패한다. 런처는 프로필의 Minecraft 버전과 같은 `+<버전>` jar 만 그 프로필에 넣는다.
+- 같은 워크플로의 **`launch-smoke`** 작업은 Windows 러너에서 게임을 런처의 메인 모듈로 실제로 띄워 본다 (`launcher/test/smoke/launch-smoke.js`, 로그인 없이 오프라인 이름으로). 칸은 열 개다: 1.20.1 · 1.21.4 · 26.3 · 26.4 × Fabric · 바닐라, 그리고 1.20.1 · 1.21.4 × 옵티파인. 소프트웨어 GL(Mesa)로 띄우고, 데이터·게임 폴더 경로에 띄어쓰기와 `é` 를 넣어 실행 인수의 경로 처리도 함께 본다 (한글 경로는 영어 Windows 러너의 코드 페이지로 인수를 바꿀 수 없어 확인하지 못한다). 받은 게임 파일은 버전마다 한 벌만 캐시하고(Fabric 칸이 저장), 캐시 키는 받는 파일을 정하는 값(`versionJson`, `javaRuntime`, `fabricLibraries`)만의 해시다. Fabric API 는 저장하지 않는 프로필 폴더로 받으므로 키에 넣지 않는다 (Fabric API 만 올려도 약 1.7 GB 캐시가 새로 생기지 않게). 옵티파인 칸은 그 안에서 optifine.net 에서 받고 sha1 을 확인하며, 저장소·캐시·아티팩트에는 넣지 않는다. Cafeteria 가 있는 버전(1.21.4, 26.3, 26.4)의 Fabric 칸은 세 모드를 모두 빌드한 뒤 `copy-mod.js` 를 돌리고, 모드 목록에 `cafeteria` 가 있어야 통과한다 (1.20.1 Fabric 칸은 `fabric-api` 만 본다). 캐시 키는 그대로 `versionJson`·`javaRuntime`·`fabricLibraries` 의 해시만이다.
 - 단위 테스트와 E2E 는 Modrinth·Fabric 실제 서버에 묻는다 (단위 테스트는 Mojang 에도). 네트워크나 그쪽 서버 문제로 가끔 실패할 수 있다. 그럴 때는 코드를 고치지 말고 다시 돌린다. E2E 의 맨 마지막 단계(창 닫기 버튼)는 창이 닫히는 것과 클릭이 엇갈려 한 번 실패한 뒤 고쳤다. 이제 그 단계의 실패는 다시 돌릴 일이 아니라 버튼을 누를 수 없거나 런처가 꺼지지 않은 것이다 (`docs/HANDOFF.md` 3번).
 - E2E 의 `CAFETERIA_E2E_REAL_MOD` 구간(그 환경 변수에 실제 모드 jar 의 경로를 주면, 이름을 바꿔 넣은 모드도 이름·아이콘이 나오는지 더 검사한다)은 CI 에서 돌지 않는다.
 
@@ -64,8 +75,9 @@ npm run build:win       # dist/ 에 Setup.exe, zip, latest.yml, .blockmap
 
 - **전달 전에 실제로 돌려서 확인한다.** 사용자는 "오류 점검 후 작동까지 확인하고 전달"을 원한다. 모드를 고쳤으면 게임 테스트를, 런처를 고쳤으면 단위 테스트(화면이 바뀌면 E2E 도)를 돌린다. 확인하지 못한 것(특히 Windows 실제 동작)은 못 했다고 분명히 말한다.
 - **새 기능에는 게임 테스트를 같이 넣는다.** `mod/src/gametest/.../CafeteriaClientGameTest.java` 는 스크린샷 픽셀까지 재서 검사한다. 배포 환경에서는 클래스·필드 이름이 난독화돼 있으니 리플렉션은 이름이 아니라 형식으로 찾는다.
-- **모드 고침은 두 트리에 함께 한다.** `mod/` 와 `mod-26.3/` 는 공통 코드를 나누기 전까지 따로 있는 복사본이다. 한쪽을 고치면 다른 쪽에도 같은 고침을 옮기고(26.3 의 이름·API 에 맞게), 게임 테스트도 양쪽에 둔다. 복사한 기준은 커밋 `0c3d8ae`(`mod/` 의 `b89198b`)다. 그 뒤 `mod/` 에서 바뀐 것은 `git diff b89198b <커밋> -- mod` 로 본다 (`docs/HANDOFF.md`).
-- **26.3 모드의 조용히 틀리기 쉬운 것**: `cafeteria.json` 에 적는 키 값은 **GLFW 코드**다. 26.3 은 SDL 번호를 쓰므로 읽고 쓸 때 `util/KeyCodes` 가 바꾼다 (1.21.4 에서 만든 설정을 그대로 가져와도 같은 키가 된다). 마우스 버튼은 숫자 리터럴이 아니라 `InputConstants.MOUSE_BUTTON_*` 로 쓴다 (26.3 은 왼쪽 1, 가운데 2, 오른쪽 3). 글자 색은 알파를 넣은 8자리(`0xAARRGGBB`)로 쓴다 (26.3 의 `text()` 는 알파가 0 이면 아무것도 그리지 않는다. RGB 만 주는 값은 `ARGB.opaque(...)`).
+- **모드 고침은 세 트리에 함께 한다.** `mod/`, `mod-26.3/`, `mod-26.4/` 는 공통 코드를 나누기 전까지 따로 있는 복사본이다. 한쪽을 고치면 다른 쪽에도 같은 고침을 옮기고(26.3·26.4 의 이름·API 에 맞게), 게임 테스트도 모두에 둔다. 복사한 기준은 `mod-26.3/` 이 커밋 `0c3d8ae`(`mod/` 의 `b89198b`), `mod-26.4/` 가 `mod-26.3/` 의 `3a5261d` 다. 그 뒤 `mod/` 에서 바뀐 것은 `git diff b89198b <커밋> -- mod`, `mod-26.3/` 에서 바뀐 것은 `git diff 3a5261d <커밋> -- mod-26.3` 으로 본다 (`docs/HANDOFF.md`).
+- **26.x 모드(26.3, 26.4)의 조용히 틀리기 쉬운 것**: `cafeteria.json` 에 적는 키 값은 **GLFW 코드**다. 26.x 는 SDL 번호를 쓰므로 읽고 쓸 때 `util/KeyCodes` 가 바꾼다 (1.21.4 에서 만든 설정을 그대로 가져와도 같은 키가 된다). 마우스 버튼은 숫자 리터럴이 아니라 `InputConstants.MOUSE_BUTTON_*` 로 쓴다 (26.x 는 왼쪽 1, 가운데 2, 오른쪽 3). 글자 색은 알파를 넣은 8자리(`0xAARRGGBB`)로 쓴다 (26.x 의 `text()` 는 알파가 0 이면 아무것도 그리지 않는다. RGB 만 주는 값은 `ARGB.opaque(...)`).
+- **26.4 모드만의 조용히 틀리기 쉬운 것**: `Mth.clamp` 가 없어졌다. `Math.clamp` 로 바꾸지 않는다 (최솟값이 최댓값보다 크면 예외를 던진다. 화면보다 큰 HUD 요소나 화면보다 짧은 목록의 스크롤에서 난다). 26.3 의 `Mth.clamp` 와 같은 결과를 내는 `util/MathUtil.clamp` 를 쓴다 (`MathUtilTest` 가 결과를 고정한다). `GuiGraphicsExtractor.partialTicks()` 는 위치 보간 값이 아니라 지난 프레임 뒤에 지난 틱 수다 (화면의 `extractRenderState` 가 26.3 에서 받던 float 와 같은 값). 엔티티 위치 보간(체력바)에는 `graphics.deltaTracker().getGameTimeDeltaPartialTick(...)` 을 쓴다. `require = 0` 믹스인은 대상이 옮겨 가도 오류 없이 꺼진다 (탭 목록의 칸 폭 상수가 `extractRenderState` 에서 `extractContents` 로 옮겨 갔다). 믹스인을 바꾼 뒤에는 믹스인 엄격 검사가 있는 CI 작업으로 확인한다 (`-PstrictMixins`. 클래스가 올라올 때 주입이 0 이면 게임이 시작하다 실패한다).
 - **믹스인**: 핵심 기능(줌, 프리룩, 히트박스, 키 입력)은 필수, 부가 기능(채팅, 채팅 검색, 메뉴 배경, 스크린샷, 손 숨기기, 포션 아이콘, 안개 제거, 컨테이너 미리보기, 핫바 빠른 변경의 핫바 그리기 애니메이션, 조작 설정 화면의 키 겹침 표시 예외(`KeyBindsListKeyEntryMixin`), FastPack 의 서버 리소스팩 유지·나눠 받기·완료 처리·서버 팩 순서)은 `require = 0` 으로 둬서 다른 모드와 겹쳐도 게임이 꺼지지 않게 한다. `@Redirect`·`@ModifyConstant` 대신 MixinExtras(`@WrapOperation`, `@ModifyExpressionValue` 등)를 쓴다. 체력바와 멘션 알림은 믹스인 없이 Fabric API 의 이벤트로 만들었다 (26.3 의 체력바는 화면 흔들림 행렬을 얻으려고 `GameRendererInvoker` 접근자를 쓴다).
 - **FastPack 내장 기능**: 독립 FastPack 모드(Fabric 모드 id `fastpack`)가 함께 올라오면 내장 기능은 잠기고 아무것도 하지 않는다. 모듈 밖의 코드(믹스인 포함)는 모듈의 켜짐 값을 직접 보지 말고 `FastPack.active()`, `rejoin()`, `restart()`, `parallel()`, `serverOrder()` 를 묻는다. 바닐라 클래스에 더하는 필드와 메서드 이름은 `cafeteria$` 로 시작한다 (독립 모드가 같은 클래스에 같은 일을 하는 것들을 더한다). 마지막 서버 팩 기록(`config/fastpack-lastpack.properties`)은 독립 모드와 같은 파일·같은 형식이므로 형식을 바꾸지 않는다. FastPack 이 리소스를 다시 읽을 때는 바닐라의 호출 도중(팩 물음의 콜백, 월드 열기 등)에 시작하지 않는다. 그 자리에서는 상태만 정리하고 다시 읽기는 틱 끝의 `FastPack.reloadIfDeferred()` 에 맡긴다 (`docs/HANDOFF.md` 5번 "리소스를 다시 읽는 곳"). 로그에는 팩 주소의 호스트만 남긴다 (`FastPack.host`, `safeText`).
 - **게임 실행 표지 파일**: 모드가 `config/cafeteria.running` 을 5초마다 갱신하고(`RunningMarker.java`), 런처는 20초 안에 갱신된 것이면 게임이 켜져 있다고 본다(`game-running.js`). 두 숫자는 함께 바꾼다. 런처에서 게임이 꺼져 있어야 하는 일(Cafeteria 설정 가져오기, 모드 묶음 적용, 프로필 설정 가져오기 등)을 더할 때는 `game-running.js` 로 확인한다. 표지 파일은 프로필마다 그 프로필 폴더의 `config/` 에 생기므로, "게임이 켜져 있나"는 런처가 띄운 게임과 **모든 프로필 폴더**의 표지를 본다 (프로필 하나만 다루는 일, 예를 들어 지우기는 그 프로필 폴더의 표지와 런처가 띄운 게임의 프로필만 본다). 바닐라·옵티파인과 Cafeteria 가 없는 버전은 모드가 없어 표지를 쓰지 않으므로, 그 게임은 런처가 띄운 것만 알 수 있다.
@@ -84,15 +96,15 @@ npm run build:win       # dist/ 에 Setup.exe, zip, latest.yml, .blockmap
 - **설정 창은 초안이다**: 값은 저장할 때까지 메인에 가지 않는다. 메인의 저장된 값(실행 방식 등)으로 바로 일하는 버튼을 설정 창에 더하면 `data-needs-saved` 를 달아 초안이 저장값과 다를 때 막는다. 설정 창에 저장하지 않은 변경 사항이 있는 동안 자동 업데이트는 기다리고, 플레이와 업데이트 설치는 거절하고 설정 창을 보여 준다 (`unsaved-settings.js`). 저장하면 `settings-saved` 알림으로 다른 창이 따라 바뀐다.
 - **Cafeteria 에 내장한 기능과 겹치는 모드**는 `constants.js` 의 `SUPERSEDED_MOD_IDS` 에 모드 id 를 넣는다 (지금은 `fastpack`). 런처가 플레이할 때 그 모드를 꺼 두고, 켜기·추가·프로필에 넣기를 거절한다.
 - **Minecraft·Fabric 로더·Java 버전을 올릴 때**는 `constants.js` 의 버전 표(`VERSIONS`)에서 그 버전의 항목을 고친다: `versionJson`, `javaRuntime`, `fabricLibraries`(Fabric 라이브러리의 이름과 sha1 포함), `fabricApi`. 버전 하나를 올릴 때 다른 버전의 항목은 건드리지 않는다. 새 Minecraft 버전을 더할 때는 `SUPPORTED_MINECRAFT` 에도 넣는다. 그리고 `constants.test.js` 가 실제 서버(Mojang, Fabric 메타, Fabric Maven)와 맞는지 확인한다.
-- **옵티파인 새 판을 더할 때**는 버전 표의 그 버전 `optifine` 항목(`build`, `fileName`, `size`, `sha1`, `libraryDigest`)을 고친다. 값은 optifine.net 에서 파일을 받아 진짜 Patcher(`java -cp <옵티파인 jar> optifine.Patcher <바닐라 client.jar> <옵티파인 jar> <결과 jar>`)를 한 번 돌려 얻는다. sha1 과 크기는 받은 jar 에서, `libraryDigest`(결과 jar 의 항목 이름·CRC32·크기로 만든 내용 지문)는 결과 jar 에서 얻고 (결과 jar 자체의 sha1 은 실행할 때마다 다르다), `optifine.js` 의 `contentDigest` 로 계산한다. 26.3 은 정식판이 나오기 전까지 `null`. 새 판은 런처 업데이트로 더한다.
-- **버전을 올릴 때 고칠 곳**: `mod/gradle.properties`(`mod_version`)와 `mod-26.3/gradle.properties`(`mod_version`. 둘은 같은 번호를 쓰고, 런처만 바뀐 릴리스에도 올린다), `launcher/package.json` 과 `package-lock.json`(맨 위 두 군데), `launcher/src/main/constants.js`(`USER_AGENT`), `launcher/test/unit/http.test.js`, (Minecraft 판을 바꿀 때만) 버전 표의 그 버전 항목과 `constants.test.js`, `launcher/src/main/patch-notes.json`(맨 위에 새 버전 항목을 더한다. 첫 항목의 버전이 `package.json` 과 다르면 `patch-notes.test.js` 가 실패한다), `README.md` 의 파일 이름.
+- **옵티파인 새 판을 더할 때**는 버전 표의 그 버전 `optifine` 항목(`build`, `fileName`, `size`, `sha1`, `libraryDigest`)을 고친다. 값은 optifine.net 에서 파일을 받아 진짜 Patcher(`java -cp <옵티파인 jar> optifine.Patcher <바닐라 client.jar> <옵티파인 jar> <결과 jar>`)를 한 번 돌려 얻는다. sha1 과 크기는 받은 jar 에서, `libraryDigest`(결과 jar 의 항목 이름·CRC32·크기로 만든 내용 지문)는 결과 jar 에서 얻고 (결과 jar 자체의 sha1 은 실행할 때마다 다르다), `optifine.js` 의 `contentDigest` 로 계산한다. 26.3 과 26.4 는 정식판이 나오기 전까지 `null`. 새 판은 런처 업데이트로 더한다.
+- **버전을 올릴 때 고칠 곳**: `mod/gradle.properties`, `mod-26.3/gradle.properties`, `mod-26.4/gradle.properties`(모두 `mod_version`. 셋은 같은 번호를 쓰고, 런처만 바뀐 릴리스에도 올린다), `launcher/package.json` 과 `package-lock.json`(맨 위 두 군데), `launcher/src/main/constants.js`(`USER_AGENT`), `launcher/test/unit/http.test.js`, (Minecraft 판을 바꿀 때만) 버전 표의 그 버전 항목과 `constants.test.js`, `launcher/src/main/patch-notes.json`(맨 위에 새 버전 항목을 더한다. 첫 항목의 버전이 `package.json` 과 다르면 `patch-notes.test.js` 가 실패한다), `README.md` 의 파일 이름.
 - **electron-builder 버전은 고정**돼 있다. `scripts/build-win.js` 가 내부 모듈을 건드려 Wine 없이 설치 파일을 만들기 때문이다. 올리려면 빌드 스크립트를 함께 확인한다.
-- **Loom**: `mod/` 는 1.13.x 를 쓴다. 더 새 Loom 은 Java 25 를 요구한다. `mod-26.3/` 는 Java 25 로 Loom 1.19.7 을 쓴다.
+- **Loom**: `mod/` 는 1.13.x 를 쓴다. 더 새 Loom 은 Java 25 를 요구한다. `mod-26.3/` 와 `mod-26.4/` 는 Java 25 로 Loom 1.19.7 을 쓴다.
 
 ## 새 버전 내기
 
 1. 패치노트(`patch-notes.json`)를 먼저 쓰고, 위 "버전을 올릴 때 고칠 곳"을 모두 고친다.
-2. `mod/` (JDK 21)와 `mod-26.3/` (JDK 25)에서 각각 `./gradlew build`, 게임 테스트(CI) 통과 확인.
+2. `mod/` (JDK 21), `mod-26.3/` 과 `mod-26.4/` (JDK 25)에서 각각 `./gradlew build`, 게임 테스트(CI) 통과 확인.
 3. `launcher/` 에서 `npm test`, `npm run build:win`.
 4. GitHub 저장소 `lhj080902/cafeteria` 에 `v<버전>` 태그로 릴리스를 만들고 `launcher/dist/` 의 세 파일을 **이름 그대로** 올린다:
    `Cafeteria-Setup-<버전>.exe`, `Cafeteria-Setup-<버전>.exe.blockmap`, `latest.yml`

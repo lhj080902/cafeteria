@@ -1,14 +1,14 @@
 'use strict';
 
 /** 런처가 고르게 해 주는 Minecraft 버전 (화면 순서), 처음에 쓰는 버전, 로더. 버전마다의 고정값은 아래 VERSIONS. */
-const SUPPORTED_MINECRAFT = ['1.20.1', '1.21.4', '26.3'];
+const SUPPORTED_MINECRAFT = ['1.20.1', '1.21.4', '26.3', '26.4'];
 const DEFAULT_MINECRAFT = '1.21.4';
 const LOADERS = ['fabric', 'vanilla', 'optifine'];
 
-/** 세 버전이 함께 쓰는 Fabric 로더. 모드(mod/gradle.properties)와 같은 로더 버전으로 맞춰 둔다. */
+/** 네 버전이 함께 쓰는 Fabric 로더. 모드(mod/gradle.properties)와 같은 로더 버전으로 맞춰 둔다. */
 const LOADER_VERSION = '0.20.1';
 
-/** 버전마다 다른 Fabric 라이브러리는 intermediary 뿐이고 (26.3 은 아예 없다), 나머지는 같다. */
+/** 버전마다 다른 Fabric 라이브러리는 intermediary 뿐이고 (26.3 과 26.4 는 아예 없다), 나머지는 같다. */
 const FABRIC_COMMON_LIBRARIES = [
   { name: 'org.ow2.asm:asm:9.10.1', sha1: 'ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236', size: 126151 },
   { name: 'org.ow2.asm:asm-analysis:9.10.1', sha1: '8d49f14d51f632cb1d87c88d1ceaf50db0d8af1b', size: 35140 },
@@ -112,6 +112,31 @@ const VERSIONS = {
     /** 26.3 용 옵티파인은 미리보기판(HD U K3 pre)만 있다. 정식판이 나오면 더한다. */
     optifine: null,
   },
+
+  '26.4': {
+    minecraft: '26.4',
+    cafeteria: true,
+    versionJson: {
+      url: 'https://piston-meta.mojang.com/v1/packages/3a6156214e8e872d28b5b9e8a0ec6d668db7508c/26.4.json',
+      sha1: '3a6156214e8e872d28b5b9e8a0ec6d668db7508c',
+    },
+    javaRuntime: {
+      component: 'java-runtime-epsilon',
+      version: '25.0.5.1-1',
+      manifestUrl: 'https://piston-meta.mojang.com/v1/packages/d441e0e6d05f3cb87d3c522fa257734ea3c4260c/manifest.json',
+      sha1: 'd441e0e6d05f3cb87d3c522fa257734ea3c4260c',
+    },
+    /** 26.4 도 intermediary 가 없다 (난독화되지 않은 버전). */
+    fabricLibraries: [...FABRIC_COMMON_LIBRARIES, FABRIC_LOADER_LIBRARY],
+    /** 0.169.3+26.4.1 은 Modrinth 에서 beta 라서 release 인 0.169.3+26.4 를 쓴다. */
+    fabricApi: mavenFabricApi(
+      '0.169.3+26.4',
+      'ede5bb9554c0e693211e94fd600bc047c40cc0f4',
+      '4c9ff353ab454881448714bbbeceff68578822fb18455b6f2cd980ab43b3398b00a4bae06957c7f9bdc9ae3b800f27968530100f810eb194cb45cb32245b2f55',
+    ),
+    /** 26.4 용 옵티파인 정식판은 아직 없다. */
+    optifine: null,
+  },
 };
 
 module.exports = {
@@ -122,7 +147,7 @@ module.exports = {
   VERSIONS,
 
   /**
-   * Fabric 로더 실행 구성 (세 버전 공통). 각 버전의 Fabric 메타(versions.js 의 fabricProfileUrl)의 내용을 옮겨 고정한 것이다
+   * Fabric 로더 실행 구성 (네 버전 공통). 각 버전의 Fabric 메타(versions.js 의 fabricProfileUrl)의 내용을 옮겨 고정한 것이다
    * (그 JSON 은 고정할 해시가 없다). LOADER_VERSION 을 바꾸면 여기와 VERSIONS 의 라이브러리도 같이 바꾼다.
    */
   FABRIC_LOADER: {
@@ -164,7 +189,7 @@ module.exports = {
    */
   SUPERSEDED_MOD_IDS: ['fastpack'],
 
-  USER_AGENT: 'CafeteriaLauncher/2.1.0',
+  USER_AGENT: 'CafeteriaLauncher/2.2.0',
 
   /** 새 버전 설치 파일이 올라오는 곳 (자동 업데이트를 지원하지 않는 실행 방식에서 안내하는 페이지). */
   RELEASES_URL: 'https://github.com/lhj080902/cafeteria/releases/latest',

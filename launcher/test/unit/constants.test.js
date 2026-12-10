@@ -11,7 +11,7 @@ const { fabricProfileUrl } = require('../../src/main/versions');
 const { live, tempDir } = require('./helpers');
 
 test('버전 표는 지원 버전마다 항목이 있고 기본 버전은 그 안에 있다', () => {
-  assert.deepEqual(SUPPORTED_MINECRAFT, ['1.20.1', '1.21.4', '26.3']);
+  assert.deepEqual(SUPPORTED_MINECRAFT, ['1.20.1', '1.21.4', '26.3', '26.4']);
   assert.deepEqual(LOADERS, ['fabric', 'vanilla', 'optifine']);
   assert.ok(SUPPORTED_MINECRAFT.includes(DEFAULT_MINECRAFT));
   assert.deepEqual(Object.keys(VERSIONS), SUPPORTED_MINECRAFT);
@@ -37,7 +37,7 @@ test('1.21.4 항목은 이 표로 옮기기 전의 고정값과 같다', () => {
   assert.deepEqual(entry.fabricLibraries.find((library) => library.name === 'net.fabricmc:intermediary:1.21.4'), { name: 'net.fabricmc:intermediary:1.21.4', sha1: 'de610a8c6216662541bf345ba07ab8d099e1ec25', size: 701826 });
 });
 
-test('옵티파인 표: 1.21.4 는 HD U J3, 1.20.1 은 HD U I6, 26.3 은 정식판이 없어 null', () => {
+test('옵티파인 표: 1.21.4 는 HD U J3, 1.20.1 은 HD U I6, 26.3 과 26.4 는 정식판이 없어 null', () => {
   assert.deepEqual(VERSIONS['1.21.4'].optifine, {
     build: 'HD_U_J3', fileName: 'OptiFine_1.21.4_HD_U_J3.jar', size: 7423659, sha1: 'bcc6a7a140320566a985b1499a59fcb085255d14', libraryDigest: '8201ba68c2f72bb53824b941188906559b99320e',
   });
@@ -45,6 +45,7 @@ test('옵티파인 표: 1.21.4 는 HD U J3, 1.20.1 은 HD U I6, 26.3 은 정식�
     build: 'HD_U_I6', fileName: 'OptiFine_1.20.1_HD_U_I6.jar', size: 7145205, sha1: '227914ab1037762eae44a2e66a568b87d7a02365', libraryDigest: '591ff04f5db0f1bd2245169257df9e2f005721b2',
   });
   assert.equal(VERSIONS['26.3'].optifine, null);
+  assert.equal(VERSIONS['26.4'].optifine, null);
   assert.deepEqual(OPTIFINE, {
     mainClass: 'net.minecraft.launchwrapper.Launch',
     tweakClass: 'optifine.OptiFineTweaker',
@@ -77,7 +78,7 @@ for (const minecraft of SUPPORTED_MINECRAFT) {
     assert.deepEqual(profile.arguments.jvm, FABRIC_LOADER.jvmArgs);
     assert.deepEqual(profile.arguments.game, []);
     assert.deepEqual(profile.libraries.map((library) => library.name), entry.fabricLibraries.map((library) => library.name));
-    assert.equal(entry.fabricLibraries.some((library) => library.name === `net.fabricmc:intermediary:${minecraft}`), minecraft !== '26.3');
+    assert.equal(entry.fabricLibraries.some((library) => library.name === `net.fabricmc:intermediary:${minecraft}`), minecraft !== '26.3' && minecraft !== '26.4');
 
     for (const [index, library] of profile.libraries.entries()) {
       assert.equal(library.url, FABRIC_LOADER.mavenUrl);
@@ -105,8 +106,9 @@ for (const minecraft of SUPPORTED_MINECRAFT) {
   });
 }
 
-test('Cafeteria 모드가 있는 버전은 1.21.4 와 26.3 이다', () => {
+test('Cafeteria 모드가 있는 버전은 1.21.4, 26.3, 26.4 이다', () => {
   assert.equal(VERSIONS['1.21.4'].cafeteria, true);
   assert.equal(VERSIONS['26.3'].cafeteria, true);
+  assert.equal(VERSIONS['26.4'].cafeteria, true);
   assert.equal(VERSIONS['1.20.1'].cafeteria, false);
 });
