@@ -3115,6 +3115,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 *  b) 앞의 5번만 받고 나머지 4번을 되돌린다 → 보이는 줄은 2 그대로. 다음 휠 위 1칸(줄 1)은 앞 다섯 열을 먼저 제자리로 되돌리고(5번) 아홉 열을 줄 1 과 바꿔서(9번)
 	 *     모든 물건이 "핫바에 줄 1" 의 자리에 간다 (양쪽 36칸 전체). 물건 수 그대로.
 	 *  c) 묶음과 상관없는 변화: 묶음이 비운 핫바 칸에 서버가 물건을 넣고 다시 보낸다 (되돌림 아님) → 고치지 않고 (확인 시간 40틱이 지나도 줄 2), 다음 칸도 맞다.
+	 *  d) 첫 열의 두 칸(핫바 0번, 줄 2 의 0번)이 모두 비어 있어서 그 열의 클릭이 보이지 않을 때 묶음을 모두 되돌린다 → "모두 되돌림" 과 "앞의 1번만 받음" 이
+	 *     구별되지 않는다. 모든 열이 같은 줄이 되는 쪽(모두 되돌림)으로 보고 줄 3 으로 돌아와 줄 표시를 다시 띄운다. 다음 휠도 맞다.
 	 */
 	private static void testHotbarCycleServerRevert(ClientGameTestContext context, TestInput input, TestServerContext server) {
 		HotbarCycleStart start = startHotbarCycle(context, server);
@@ -3232,6 +3234,43 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			checkStacksBothSides(context, server, back, "c) 다음 휠 아래 1칸(제자리) 뒤");
 			check(clicks.take().equals(swapClicks(2)), "c) 다음 휠 아래 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
 			check(itemCount(serverStacks(server)) == gapTotal, "c) 다음 휠에 물건 수가 바뀌었습니다");
+
+			// d) 첫 열의 두 칸이 모두 비어 있을 때 모두 되돌림. 앞 묶음들의 확인 시간이 끝난 뒤에 두 칸을 비운다.
+			context.waitTicks(45);
+			server.runOnServer(minecraftServer -> {
+				Inventory inventory = minecraftServer.getPlayerList().getPlayers().get(0).getInventory();
+				inventory.setItem(cycleSlot(3, 0), ItemStack.EMPTY);
+				inventory.setItem(cycleSlot(2, 0), ItemStack.EMPTY);
+			});
+			context.waitFor(minecraft -> minecraft.player.getInventory().getItem(cycleSlot(3, 0)).isEmpty() && minecraft.player.getInventory().getItem(cycleSlot(2, 0)).isEmpty());
+			List<ItemStack> twin = serverStacks(server);
+			int twinTotal = itemCount(twin);
+			flickHotbarRow(context, input, 1.0, 2);
+			checkStacksBothSides(context, server, swappedStacks(twin, 2), "d) 휠 위 1칸(줄 2) 뒤");
+			check(clicks.take().equals(swapClicks(2)), "d) 휠 위 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			long twinRevertedAt = context.computeOnClient(minecraft -> Util.getMillis());
+			server.runOnServer(minecraftServer -> {
+				var player = minecraftServer.getPlayerList().getPlayers().get(0);
+
+				for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+					player.getInventory().setItem(slot, twin.get(slot).copy());
+				}
+
+				player.inventoryMenu.sendAllDataToRemote();
+			});
+			context.waitTicks(5);
+			rows = cycleRows(context);
+			check(rows[0] == 3 && rows[1] == 3, "d) 첫 열의 두 칸이 비어 있을 때 서버가 줄 2 묶음을 모두 되돌렸는데 줄 3 으로 돌아오지 않았습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			checkStacksBothSides(context, server, twin, "d) 서버가 모두 되돌린 뒤");
+			check(clicks.take().isEmpty(), "d) 되돌린 것을 알아채고 클릭을 보냈습니다");
+			check(context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis()) >= twinRevertedAt, "d) 되돌린 것을 알아챘는데 줄 표시를 다시 띄우지 않았습니다");
+			flickHotbarRow(context, input, 1.0, 2);
+			checkStacksBothSides(context, server, swappedStacks(twin, 2), "d) 되돌린 뒤 다음 휠 위 1칸(줄 2) 뒤");
+			check(clicks.take().equals(swapClicks(2)), "d) 되돌린 뒤 다음 휠 위 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			check(itemCount(serverStacks(server)) == twinTotal, "d) 되돌린 뒤 다음 휠에 물건 수가 바뀌었습니다");
+			flickHotbarRow(context, input, -1.0, 3);
+			checkStacksBothSides(context, server, twin, "d) 제자리로 돌아온 뒤");
+			check(clicks.take().equals(swapClicks(2)), "d) 제자리로 돌아오는 클릭이 줄 2 묶음(9번)이 아닙니다");
 		} finally {
 			context.runOnClient(minecraft -> shown.forEach(element -> element.setEnabled(true)));
 		}
@@ -3239,7 +3278,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		List<UUID> dropped = new ArrayList<>(droppedItems(server));
 		dropped.removeAll(droppedBefore);
 		check(dropped.isEmpty(), "서버가 클릭을 되돌리는 동안 바닥에 떨어진 물건이 있습니다: " + dropped.size() + "개");
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 서버가 묶음을 모두·앞부분만 되돌리면 열마다 줄을 맞추고, 상관없는 변화는 그대로 (클릭을 더 보내지 않음)");
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 서버가 묶음을 모두·앞부분만 되돌리면 열마다 줄을 맞추고 (보이지 않는 클릭이 있어도), 상관없는 변화는 그대로 (클릭을 더 보내지 않음)");
 		finishHotbarCycle(context, input, server, start);
 	}
 
