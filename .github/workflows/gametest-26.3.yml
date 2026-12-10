@@ -56,6 +56,18 @@ jobs:
             xvfb xauth xclip libgl1-mesa-dri libglx-mesa0 \
             libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1
 
+      # 26.3 의 OpenGL 백엔드는 sRGB 를 지원하는 화면 버퍼를 요구한다 (GlBackend 가 SDL_GL_FRAMEBUFFER_SRGB_CAPABLE 을 켠다).
+      # 24.04 의 지금 Mesa(25.x)로는 Xvfb 가 sRGB 를 지원하는 GLX visual 을 하나도 주지 않아서, SDL3 가 "Couldn't find matching GLX visual" 로
+      # 창을 만들지 못하고 OpenGL 백엔드가 실패한다. Mesa 24.2 부터 X 서버가 불러오는 swrast_dri.so 가 dril 로 바뀌었는데,
+      # dril 은 GPU 가 없으면 sRGB 가 빠진 고정 목록을 준다.
+      # 그래서 Mesa 를 24.04 출시 때 버전(24.0.5, dril 이전)으로 내린다. 이 버전에서는 Xvfb 가 sRGB visual 을 주고,
+      # 26.3 과 같은 속성으로 OpenGL 4.5 core 컨텍스트가 만들어지는 것을 확인했다 (xvfb-run 의 기본 화면과 24비트 화면 모두).
+      - name: Mesa 를 24.04 출시 버전으로 내리기 (Xvfb 의 sRGB visual)
+        run: |
+          MESA=24.0.5-1ubuntu1
+          sudo apt-get install -y --no-install-recommends --allow-downgrades \
+            libgl1-mesa-dri=$MESA libglx-mesa0=$MESA libglapi-mesa=$MESA libgbm1=$MESA libegl-mesa0=$MESA
+
       - name: 게임 테스트
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
