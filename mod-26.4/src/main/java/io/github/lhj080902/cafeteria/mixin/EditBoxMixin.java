@@ -37,7 +37,9 @@ public abstract class EditBoxMixin {
 
 	@Inject(method = "charTyped(Lnet/minecraft/client/input/CharacterEvent;)Z", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$composeHangul(CharacterEvent event, CallbackInfoReturnable<Boolean> cir) {
-		if (!Modules.KOREAN_CHAT.active() || !cafeteria$self().canConsumeInput()) {
+		// 26.4 바닐라가 글자를 받는 조건(capturesInput: 초점이 있고 편집할 수 있고 편집 중)과 같게 본다.
+		// 방향키로 초점만 옮겨 온 입력칸은 Enter·Space·클릭으로 편집을 시작하기 전까지 글자를 받지 않는다.
+		if (!Modules.KOREAN_CHAT.active() || !cafeteria$self().capturesInput()) {
 			return;
 		}
 
@@ -70,7 +72,8 @@ public abstract class EditBoxMixin {
 
 	@Inject(method = "keyPressed(Lnet/minecraft/client/input/KeyEvent;)Z", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$hangulKeys(KeyEvent event, CallbackInfoReturnable<Boolean> cir) {
-		if (!Modules.KOREAN_CHAT.isEnabled() || !cafeteria$self().canConsumeInput()) {
+		// 글자 입력과 같은 조건(capturesInput)일 때만 본다. 26.4 바닐라는 편집 중이 아닌 입력칸에서는 지우기로 글자를 지우지 않는다.
+		if (!Modules.KOREAN_CHAT.isEnabled() || !cafeteria$self().capturesInput()) {
 			return;
 		}
 
@@ -122,8 +125,11 @@ public abstract class EditBoxMixin {
 		cafeteria$self().insertText(edit.insert());
 
 		// 길이 제한 등으로 넣지 못했으면 조합을 끝낸다 (입력창의 글자와 조합기가 어긋나지 않게).
+		// 폭 제한(26.4 의 표지판 줄)으로 거절되면 바닐라는 위에서 골라 둔 글자를 선택된 채로 둔다. 그러면 다음 글자가 그 글자를 덮어쓰므로 선택을 푼다
+		// (조합 중이던 글자는 보통 글자로 남는다).
 		if (cafeteria$self().getValue().length() != before.length() - edit.delete() + edit.insert().length()) {
 			cafeteria$composer.reset();
+			cafeteria$self().setHighlightPos(cafeteria$self().getCursorPosition());
 		}
 
 		cafeteria$generation = Modules.KOREAN_CHAT.generation();
@@ -134,13 +140,16 @@ public abstract class EditBoxMixin {
 
 	/**
 	 * 한글 채팅: 글자를 치고 있는 입력칸 오른쪽 끝에 지금 한글(한)인지 영문(A)인지 작게 보여 준다. 채팅창, 매크로 편집 등 모든 입력칸.
+	 * 글자를 받는 입력칸(capturesInput, 위 글자 입력과 같은 조건)에만 그린다.
+	 * 표지판 줄에는 그리지 않는다 (26.3 처럼). 26.4 의 표지판 줄은 EditBox 라서 여기 오는데, 줄 오른쪽 끝의 표시가 긴 줄의 글자를 가린다.
 	 * 26.3 은 나중에 그린 것이 겹치는 것 위에 오므로, 입력칸을 다 그린 뒤(TAIL)에 그리면 입력칸 글자 위에 보인다.
 	 */
 	@Inject(method = "extractWidgetRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("TAIL"), require = 0)
 	private void cafeteria$showHangulMode(net.minecraft.client.gui.GuiGraphicsExtractor graphics, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
 		EditBox self = cafeteria$self();
 
-		if (!Modules.KOREAN_CHAT.isEnabled() || !self.isVisible() || !self.isFocused()) {
+		if (!Modules.KOREAN_CHAT.isEnabled() || !self.isVisible() || !self.capturesInput()
+			|| net.minecraft.client.Minecraft.getInstance().gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen) {
 			return;
 		}
 

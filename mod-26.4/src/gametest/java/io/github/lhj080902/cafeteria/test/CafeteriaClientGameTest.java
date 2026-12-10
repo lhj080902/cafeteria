@@ -839,9 +839,20 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(!Modules.KOREAN_CHAT.isKorean(), "게임 중에 오른쪽 Alt 로 영문으로 바뀌지 않았습니다");
 	}
 
-	/** 한글 채팅: 표지판과 책(본문, 제목)에도 한글로 친다. 바닐라는 이 둘에 채팅창과 다른 입력을 쓴다 (26.4 의 표지판 칸은 EditBox 의 하위 클래스, 책은 별도 입력). */
+	/**
+	 * 한글 채팅: 표지판과 책(본문, 제목)에도 한글로 친다. 바닐라는 이 둘에 채팅창과 다른 입력을 쓴다 (26.4 의 표지판 칸은 EditBox 의 하위 클래스, 책은 별도 입력).
+	 * 표지판 줄에는 한/영 표시를 그리지 않고, 꽉 찬 줄에서 키를 넣지 못해도 조합 중이던 글자가 남는다 (다음 키가 덮어쓰지 않는다).
+	 */
 	private static void testKoreanSignAndBook(ClientGameTestContext context, TestInput input) {
 		Modules.KOREAN_CHAT.setKorean(true);
+
+		// 한/영 표시를 재는 방법(hangulModeBadge 의 자리, 그 안의 흰 글자 픽셀)이 표시를 찾는지 채팅 입력칸에서 먼저 본다.
+		// 찾지 못하는 방법이면 아래 표지판 검사(표시가 없어야 한다)가 그냥 통과한다.
+		context.setScreen(() -> new ChatScreen("", false));
+		context.waitTicks(2);
+		int[] chatBadge = context.computeOnClient(minecraft -> hangulModeBadge(minecraft, chatInputBox(minecraft)));
+		int chatBadgeWhite = whitePixels(context, readImage(context.takeScreenshot("korean-mode-badge-chat")), chatBadge);
+		check(chatBadgeWhite > 0, "채팅 입력칸 오른쪽 끝에 한/영 표시가 보이지 않습니다: 표시 자리 " + Arrays.toString(chatBadge));
 
 		// 표지판: 글자는 화면의 String[] 칸에 들어간다 (형식으로 찾는다. 표지판 화면에 String[] 칸은 이것 하나다).
 		// 바닐라는 표지판 글자가 바뀔 때마다 월드에 알리고, 플레이어가 멀면 화면을 닫으므로 표지판을 클라이언트 월드의 플레이어 자리에 둔다.
@@ -854,7 +865,41 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		input.pressKey(InputConstants.KEY_BACKSPACE);
 		String sign = context.computeOnClient(minecraft -> ((String[]) fieldOfType(minecraft.gui.screen(), String[].class))[0]);
 		check(sign.equals("안녀"), "표지판에 한글이 들어가지 않았습니다: " + sign);
-		context.takeScreenshot("korean-sign");
+		Path signShot = context.takeScreenshot("korean-sign");
+
+		// 표지판 줄에는 한/영 표시를 그리지 않는다 (26.3 처럼). 26.4 의 표지판 줄은 EditBox 라서 표시가 줄 오른쪽 끝에 그려질 수 있는데, 그러면 긴 줄의 글자를 가린다.
+		// 그 자리에는 표지판 나무(갈색)와 검은 글자뿐이라 흰 픽셀이 없다. 표시가 그려지면 그 흰 글자(한)가 보인다.
+		int[] signBadge = context.computeOnClient(minecraft -> hangulModeBadge(minecraft, focusedEditBox(minecraft)));
+		int signBadgeWhite = whitePixels(context, readImage(signShot), signBadge);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 한/영 표시 자리의 흰 픽셀 — 채팅 입력칸 {} {}, 표지판 줄 {} {}", Arrays.toString(chatBadge), chatBadgeWhite, Arrays.toString(signBadge), signBadgeWhite);
+		check(signBadgeWhite == 0, "표지판 줄에 한/영 표시가 그려졌습니다 (26.3 처럼 그리지 않아야 합니다): 표시 자리 " + Arrays.toString(signBadge) + ", 흰 픽셀 " + signBadgeWhite);
+
+		// 꽉 찬 표지판 줄: 바닐라는 줄 폭을 넘기는 글자를 넣지 않는다 (insertText 가 거절한다). 그때 조합 중이던 글자는 선택된 채로 남지 않고 보통 글자로 남는다.
+		// 선택이 남으면 다음 글자가 그 글자를 덮어쓴다 (26.3 은 표지판이 TextFieldHelper 라서 그 글자를 바로 지웠다).
+		// "rk" 를 되풀이해 치면 받침이 다음 글자로 넘어갈 때마다(각 → 가가) 한 글자가 두 글자로 늘어나므로, 줄이 차면 그 키가 거절된다.
+		context.runOnClient(minecraft -> focusedEditBox(minecraft).setValue(""));
+		String full = null;
+		String typed = "";
+		int keys = 0;
+
+		while (full == null && keys < 60) {
+			String before = context.computeOnClient(minecraft -> focusedEditBox(minecraft).getValue());
+			input.typeChar(keys % 2 == 0 ? 'r' : 'k');
+			keys++;
+			typed = context.computeOnClient(minecraft -> focusedEditBox(minecraft).getValue());
+
+			if (typed.equals(before)) {
+				full = before;
+			}
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 꽉 찬 표지판 줄 \"{}\" ({}번째 키를 넣지 못함)", full, keys);
+		check(full != null, "표지판 줄에 한글을 60 번 치는 동안 넣지 못한 키가 없었습니다 (줄이 차지 않았거나, 넣지 못한 키가 다른 글자를 바꿨습니다): " + typed);
+		check(context.computeOnClient(minecraft -> focusedEditBox(minecraft).getHighlighted().isEmpty()),
+			"꽉 찬 표지판 줄에서 넣지 못한 키 뒤에 조합 중이던 글자가 선택된 채로 남았습니다 (다음 글자가 그 글자를 덮어씁니다): " + full);
+		input.typeChar('r');
+		String next = context.computeOnClient(minecraft -> focusedEditBox(minecraft).getValue());
+		check(next.startsWith(full), "꽉 찬 표지판 줄에서 다음 키가 마지막 글자를 지웠습니다: " + full + " → " + next);
 
 		// 책 본문: 바닐라가 글자를 charTyped 없이 바로 넣는 곳. 쪽 글자는 화면의 List 칸에 있다.
 		context.setScreen(() -> new net.minecraft.client.gui.screens.inventory.BookEditScreen(Minecraft.getInstance().player, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WRITABLE_BOOK), net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.component.WritableBookContent.EMPTY));
@@ -871,6 +916,28 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		Modules.KOREAN_CHAT.setKorean(false);
+	}
+
+	/**
+	 * 한글 채팅의 한/영 표시가 이 입력칸에 그려질 자리 {x, y, 너비, 높이} (화면 좌표). EditBoxMixin.cafeteria$showHangulMode 와 같은 계산이다.
+	 * 표시는 그 자리를 반투명한 바탕(한: 주황, A: 짙은 회색)으로 칠하고 그 위에 흰 글자를 쓴다.
+	 */
+	private static int[] hangulModeBadge(Minecraft minecraft, net.minecraft.client.gui.components.EditBox box) {
+		Component label = Component.translatable(Modules.KOREAN_CHAT.isKorean() ? "cafeteria.korean_chat.korean" : "cafeteria.korean_chat.english");
+		int width = minecraft.font.width(label) + 4;
+		int right = box.getX() + box.getWidth() - (box.isBordered() ? 2 : 0);
+		return new int[] {right - width, box.getY() + (box.getHeight() - 10) / 2, width, 10};
+	}
+
+	/** 열린 화면에서 초점이 있는 입력칸 (표지판 화면에서는 지금 쓰는 줄). */
+	private static net.minecraft.client.gui.components.EditBox focusedEditBox(Minecraft minecraft) {
+		for (var child : minecraft.gui.screen().children()) {
+			if (child instanceof net.minecraft.client.gui.components.EditBox box && box.isFocused()) {
+				return box;
+			}
+		}
+
+		throw new AssertionError("열린 화면에 초점이 있는 입력칸이 없습니다: " + minecraft.gui.screen());
 	}
 
 	/**
