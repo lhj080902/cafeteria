@@ -28,7 +28,7 @@ public final class KeyState {
 	public static boolean isHeld(KeyMapping mapping) {
 		Minecraft minecraft = Minecraft.getInstance();
 
-		if (mapping == null || minecraft.screen != null || minecraft.getOverlay() != null || !minecraft.isWindowActive()) {
+		if (mapping == null || !canReadKeys()) {
 			return false;
 		}
 
@@ -45,6 +45,15 @@ public final class KeyState {
 			// 스캔 코드로만 지정된 키는 직접 읽을 방법이 없어 바닐라 상태를 따른다.
 			case SCANCODE -> mapping.isDown();
 		};
+	}
+
+	/**
+	 * 키가 눌려 있는지 읽을 수 있는 상태인지: 열린 화면·오버레이가 없고 창이 활성이다. 아니면 isHeld 는 키를 누르고 있어도 false 다
+	 * (화면이 열리거나 창이 포커스를 잃은 것이지 키를 뗀 것이 아니다).
+	 */
+	public static boolean canReadKeys() {
+		Minecraft minecraft = Minecraft.getInstance();
+		return minecraft.screen == null && minecraft.getOverlay() == null && minecraft.isWindowActive();
 	}
 
 	/**

@@ -12,7 +12,7 @@ import net.minecraft.util.Mth;
 /**
  * 360° 프리룩. 키를 누르는 동안 캐릭터가 바라보는 방향은 그대로 두고 카메라만 3인칭으로 자유롭게 돌린다.
  * 마우스 입력은 MouseHandlerMixin 이 가로채서 turn() 으로 넘기고, CameraMixin 이 yaw()/pitch() 를 카메라에 적용한다.
- * 토글 방식은 키를 누를 때 켜고 끈다. 단, 핫바 빠른 변경이 켜져 있고 키가 같으면 뗄 때 바꾼다 (tick 참고).
+ * 토글 방식은 키를 누를 때 켜고 끈다. 단, 핫바 빠른 변경이 켜져 있고 키가 같으면 뗄 때 바꾼다 (tick 참고). 이때 누른 채 화면이 열리거나 창이 비활성이 되면 바꾸지 않는다.
  */
 public class FreelookModule extends Module {
 	public final ModeSetting mode = add(new ModeSetting("freelook_mode", "hold", "hold", "toggle"));
@@ -94,7 +94,9 @@ public class FreelookModule extends Module {
 				if (pressPending && !KeyState.isHeld(key)) {
 					pressPending = false;
 
-					if (Modules.HOTBAR_CYCLE.wheelTakes() == wheelTakesAtPress) {
+					// 키를 뗀 것이 아니라 화면이 열렸거나(채팅·메뉴, 창이 포커스를 잃어 뜬 일시 정지 화면) 창이 비활성이 되어 눌림을 읽을 수 없게 된 것이면
+					// 바꾸지 않는다 (Alt+Tab 으로 프리룩이 바뀌지 않게). 그 누름은 버린다.
+					if (KeyState.canReadKeys() && Modules.HOTBAR_CYCLE.wheelTakes() == wheelTakesAtPress) {
 						wanted = !wanted;
 					}
 				}
