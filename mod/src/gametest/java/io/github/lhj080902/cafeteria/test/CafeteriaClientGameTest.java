@@ -289,6 +289,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testElytraSwapCreative(context, input, server);
 			testElytraSwapToughnessTieBreak(context, input, server);
 			testElytraSwapEnchantedTieBreak(context, input, server);
+			testElytraSwapFullHotbarWearable(context, input, server);
 			testRain(context);
 			testClock(context);
 			testKeepSprint(context);
@@ -3636,6 +3637,54 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapEnchantedTieBreak — 방어와 방어 강도가 같으면 마법이 부여된 흉갑");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 핫바가 꽉 차고 고른 칸의 물건이 가슴 칸에 입는 물건이면 그 칸을 거치지 않는다. 서버가 첫 클릭만 거절하면 두 번째 클릭이 거쳐 가는 칸의 물건을 입히는데,
+	 * 귀속 저주가 걸린 것이면 다시 벗지 못하기 때문이다.
+	 *  1) 다이아 흉갑을 입고 하나뿐인 겉날개가 인벤토리 25 에 있고, 핫바가 금 흉갑(0), 다이아 칼 2개(1, 최대 1개), 귀속 저주 철 흉갑(2, 고른 칸), 돌(3~8)로
+	 *     꽉 찼으면, 가슴 칸에 입지 않고 최대보다 많이 들지 않은 물건이 든 핫바 칸 중 첫째인 3 을 거쳐 SWAP 세 번. 고른 칸 2 의 물건은 그대로다.
+	 *  2) 핫바가 모두 가슴 칸에 입는 물건이나 최대보다 많이 든 묶음이면 클릭을 보내지 않는다: 인벤토리·결과(lastResult) 그대로, 안내 없음.
+	 * 두 경우 모두 플레이어 둘레에 떨어진 물건이 없다.
+	 */
+	private static void testElytraSwapFullHotbarWearable(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		ItemStack cursed = server.computeOnServer(minecraftServer -> bindingCursed(minecraftServer, Items.IRON_CHESTPLATE));
+		Map<Integer, ItemStack> items = new java.util.HashMap<>();
+		items.put(0, new ItemStack(Items.GOLDEN_CHESTPLATE));
+		items.put(1, new ItemStack(Items.DIAMOND_SWORD, 2));
+		items.put(2, cursed);
+
+		for (int column = 3; column < Inventory.getSelectionSize(); column++) {
+			items.put(column, new ItemStack(Items.STONE, column + 1));
+		}
+
+		items.put(25, new ItemStack(Items.ELYTRA));
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), items);
+		context.runOnClient(minecraft -> minecraft.player.getInventory().selected = 2);
+		int droppedBefore = itemEntitiesNearPlayer(server);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "핫바가 꽉 차고 고른 칸(2)이 귀속 저주 철 흉갑일 때 인벤토리 25번 칸의 겉날개 입기", 25, ElytraSwapModule.Result.ELYTRA,
+				"0:25:3:SWAP", "0:6:3:SWAP", "0:25:3:SWAP");
+
+			// 2) 핫바의 나머지 칸(3~8)도 가슴 칸에 입는 물건(철 흉갑)과 최대보다 많이 든 묶음(다이아 칼 2개)으로 바꾼다.
+			for (int column = 3; column < Inventory.getSelectionSize(); column++) {
+				items.put(column, column % 2 == 0 ? new ItemStack(Items.IRON_CHESTPLATE) : new ItemStack(Items.DIAMOND_SWORD, 2));
+			}
+
+			elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), items);
+			Map<Integer, String> before = serverSwapSlots(server);
+			ElytraSwapModule.Result last = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+			input.pressKey(CafeteriaClient.elytraSwapKey);
+			context.waitTicks(5);
+			checkElytraSwapIgnored(context, server, clicks, before, last, "핫바가 모두 가슴 칸에 입는 물건이나 최대보다 많이 든 묶음인데");
+		}
+
+		int dropped = itemEntitiesNearPlayer(server);
+		check(dropped == droppedBefore, "핫바가 꽉 찼을 때 물건이 땅에 떨어졌습니다: 둘레의 물건 " + droppedBefore + " → " + dropped);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapFullHotbarWearable — 핫바가 꽉 차면 가슴 칸에 입는 물건이 든 칸은 거치지 않고, 거칠 칸이 없으면 누름을 버림");
 		finishElytraSwap(context, server, start);
 	}
 
