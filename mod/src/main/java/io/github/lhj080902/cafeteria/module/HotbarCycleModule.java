@@ -316,6 +316,8 @@ public class HotbarCycleModule extends Module {
 	 * 확인 중인 클릭(pending)이 서버에서 그대로 받아들여졌는지 본다 (마지막 묶음부터 CHECK_TICKS 동안 매 틱). 묶음이 건드린 칸(핫바와 그 인벤토리 칸)이
 	 * 첫 묶음 직전의 배치(base)에 클릭을 모두 한 배치와 다르면, 서버가 앞의 k 번만 받아들이고 나머지를 되돌린 것인지 찾는다: base 에 앞의 k 번만 한
 	 * 배치가 지금과 같은 k 가운데 가장 큰 것 (k 는 클릭 수보다 작다, 0 이면 모두 되돌림, 차례는 보낸 차례이고 이어 보낸 묶음에 걸친다).
+	 * 빈 칸끼리나 같은 물건끼리 바꾼 클릭은 보이지 않아서 맞는 k 가 여럿일 수 있다. 그때는 모든 열이 같은 줄이 되는 k 가 있으면 그 가운데 가장 큰 것을 고른다
+	 * (첫 열의 두 칸이 비어 있으면 모두 되돌림과 앞의 1번만 받음이 구별되지 않는데, 둘은 실제로 같은 배치이고 앞의 것이라야 줄이 맞는다).
 	 * 찾으면 열마다의 줄을 그 k 번까지로 고치고 확인을 끝낸다. 모든 열이 같은 줄이 되면 그 줄을 보이는 줄로 하고 줄 표시를 다시 띄워서 줄 바꾸기가
 	 * 되지 않았음을 보인다. 열마다 다르면 보이는 줄은 그대로 두고 다음 줄 바꾸기가 모든 열을 맞춘다.
 	 * 맞는 k 가 없으면(빈 칸에 물건을 주움, 마지막 하나를 먹음 등) 계속 보다가 시간이 다 되면 예상대로 된 것으로 본다. 되돌리려고 클릭을 더 보내지는 않는다.
@@ -333,18 +335,26 @@ public class HotbarCycleModule extends Module {
 
 		if (!matches(layout, inventory, touched)) {
 			int accepted = -1;
+			int agreed = -1;
+			int[] rows = baseColumnRows.clone();
 			System.arraycopy(base, 0, layout, 0, base.length);
 
 			for (int k = 0; k < pending.size(); k++) {
 				if (matches(layout, inventory, touched)) {
 					accepted = k;
+
+					if (allSame(rows)) {
+						agreed = k;
+					}
 				}
 
-				swapInLayout(layout, pending.getInt(k));
+				int slot = pending.getInt(k);
+				swapInLayout(layout, slot);
+				moveColumn(rows, slot);
 			}
 
 			if (accepted >= 0) {
-				accept(accepted);
+				accept(agreed >= 0 ? agreed : accepted);
 				return;
 			}
 		}
@@ -367,11 +377,22 @@ public class HotbarCycleModule extends Module {
 		targetRow = row;
 		steps = 0;
 
-		if (Arrays.stream(columnRows).allMatch(columnRow -> columnRow == columnRows[0])) {
+		if (allSame(columnRows)) {
 			row = columnRows[0];
 			targetRow = row;
 			indicatorAtMillis = Util.getMillis();
 		}
+	}
+
+	/** 모든 열이 같은 줄인지. */
+	private static boolean allSame(int[] rows) {
+		for (int columnRow : rows) {
+			if (columnRow != rows[0]) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/** 확인할 클릭이 MAX_PENDING 보다 많으면 오래된 것부터 서버가 받아들인 것으로 보고 첫 묶음 직전 배치(base)와 그때의 줄에 넣는다. */
