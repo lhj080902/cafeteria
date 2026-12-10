@@ -21,6 +21,7 @@ import io.github.lhj080902.cafeteria.hud.CombatTracker;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.hud.InventoryHud;
 import io.github.lhj080902.cafeteria.module.ContainerPreviewModule;
+import io.github.lhj080902.cafeteria.module.ElytraSwapModule;
 import io.github.lhj080902.cafeteria.module.FastPackModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import io.github.lhj080902.cafeteria.module.HotbarCycleModule;
@@ -64,6 +65,7 @@ import net.minecraft.client.GuiMessage;
 import net.minecraft.client.GuiMessageTag;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -81,12 +83,14 @@ import net.minecraft.client.renderer.FogParameters;
 import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MessageSignature;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.server.packs.PackLocationInfo;
 import net.minecraft.server.packs.PackResources;
@@ -104,6 +108,7 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -124,6 +129,7 @@ import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.component.SeededContainerLoot;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -275,6 +281,27 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHotbarCycleFreelookToggleScreen(context, input, server);
 			testHotbarCycleServerRevert(context, input, server);
 			testHotbarCycleTransientPrefix(context, input, server);
+			// 겉날개 스왑의 기억(마지막으로 벗긴 흉갑·겉날개)은 검사 사이에 남는다. 검사의 기대값이 이 순서를 전제로 하므로 순서를 바꾸지 않는다.
+			testElytraSwapDefaults();
+			testElytraSwapFromHotbar(context, input, server);
+			testElytraSwapFromInventory(context, input, server);
+			testElytraSwapFromInventoryFullHotbar(context, input, server);
+			testElytraSwapEmptyChest(context, input, server);
+			testElytraSwapBestChestplate(context, input, server);
+			testElytraSwapReturnsSameChestplate(context, input, server);
+			testElytraSwapSkipsBrokenElytra(context, input, server);
+			testElytraSwapSkipsCursedCandidate(context, input, server);
+			testElytraSwapBinding(context, input, server);
+			testElytraSwapBlocked(context, input, server);
+			testElytraSwapOversizedStack(context, input, server);
+			testElytraSwapStackedChestplate(context, input, server);
+			testElytraSwapStackedElytra(context, input, server);
+			testElytraSwapSharedKey(context, input, server);
+			testElytraSwapDoublePress(context, input, server);
+			testElytraSwapCreative(context, input, server);
+			testElytraSwapToughnessTieBreak(context, input, server);
+			testElytraSwapEnchantedTieBreak(context, input, server);
+			testElytraSwapFullHotbarWearable(context, input, server);
 			testRain(context);
 			testClock(context);
 			testKeepSprint(context);
@@ -2008,7 +2035,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/**
 	 * 모드 설정 화면의 키 버튼 (1.9.1): 누르고 새 키를 누르면 조작 설정의 그 키가 바뀌고(같은 값, options.txt 에 저장), Esc 는 키 없음,
 	 * 마우스 가운데·엄지 버튼도 된다. 다른 키 설정과 겹치면 바닐라 조작 설정처럼 빨간 [ ] 와 툴팁. "기본값으로"는 키도 되돌린다.
-	 * 키가 있는 다른 모듈(줌·프리룩·풀브라이트·히트박스·매크로)에도 같은 버튼이 있고, 키가 없는 모듈에는 없다.
+	 * 키가 있는 다른 모듈(줌·프리룩·풀브라이트·히트박스·매크로·핫바 빠른 변경·겉날개 스왑)에도 같은 버튼이 있고, 키가 없는 모듈에는 없다.
 	 */
 	private static void testModuleKeyButton(ClientGameTestContext context, TestInput input) {
 		KeyMapping key = CafeteriaClient.chatSearchKey;
@@ -2106,6 +2133,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		keyed.put(Modules.HITBOX, CafeteriaClient.hitboxKey);
 		keyed.put(Modules.MACRO, CafeteriaClient.macroKey);
 		keyed.put(Modules.HOTBAR_CYCLE, CafeteriaClient.hotbarCycleKey);
+		keyed.put(Modules.ELYTRA_SWAP, CafeteriaClient.elytraSwapKey);
 
 		for (Map.Entry<Module, KeyMapping> entry : keyed.entrySet()) {
 			context.setScreen(() -> new ModuleSettingsScreen(null, entry.getKey()));
@@ -4017,6 +4045,746 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		public void close() {
 			channel.pipeline().remove(this);
 		}
+	}
+
+	/** 겉날개 스왑: 기본으로 켜져 있지만 키는 정해져 있지 않다 (키를 정하기 전에는 아무 일도 하지 않는다). 키 버튼 목록은 testModuleKeyButton 이 본다. */
+	private static void testElytraSwapDefaults() {
+		check(new ElytraSwapModule().isEnabled(), "겉날개 스왑은 기본으로 켜져 있어야 합니다");
+		check(CafeteriaClient.elytraSwapKey.getDefaultKey().equals(InputConstants.UNKNOWN),
+			"겉날개 스왑 키는 기본으로 정해지지 않아야 합니다: " + CafeteriaClient.elytraSwapKey.getDefaultKey().getName());
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapDefaults — 기본 켜짐, 키 없음");
+	}
+
+	/**
+	 * 핫바에서: 다이아 흉갑을 입고 겉날개가 핫바 3번 칸에 있으면, 한 번 누름에 가슴 칸(메뉴 칸 6)을 버튼 3 으로 SWAP 하는 클릭 한 번으로 겉날개를 입는다 (핫바 3 = 흉갑).
+	 * 다시 누르면 같은 클릭으로 흉갑을 다시 입어 처음 상태가 된다.
+	 */
+	private static void testElytraSwapFromHotbar(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), Map.of(3, new ItemStack(Items.ELYTRA)));
+		Map<Integer, String> initial = serverSwapSlots(server);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "핫바 3번 칸의 겉날개 입기", 3, ElytraSwapModule.Result.ELYTRA, "0:6:3:SWAP");
+			swapElytra(context, input, server, clicks, "다시 눌러 핫바 3번 칸의 흉갑 입기", 3, ElytraSwapModule.Result.CHESTPLATE, "0:6:3:SWAP");
+		}
+
+		check(serverSwapSlots(server).equals(initial), "두 번 눌렀는데 처음 상태가 아닙니다: " + serverSwapSlots(server) + " (처음 " + initial + ")");
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapFromHotbar — 핫바에서 클릭 한 번, 다시 누르면 처음 상태");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 인벤토리에서: 다이아 흉갑을 입고 겉날개가 인벤토리 20번 칸, 핫바 0~4 가 찬 칸이면 첫 빈 핫바 칸 5 를 거쳐 SWAP 세 번 (20↔핫바 5, 가슴 칸↔핫바 5, 20↔핫바 5).
+	 * 끝나면 가슴 칸 = 겉날개, 20 = 흉갑이고 핫바 5 는 처음처럼 비어 있다. 고른 칸은 찬 칸(0)으로 해서, 거쳐 가는 칸이 고른 칸이 아니라 첫 빈 칸인지도 본다.
+	 */
+	private static void testElytraSwapFromInventory(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		Map<Integer, ItemStack> items = new java.util.HashMap<>();
+
+		for (int slot = 0; slot < 5; slot++) {
+			items.put(slot, new ItemStack(Items.STONE, slot + 1));
+		}
+
+		items.put(20, new ItemStack(Items.ELYTRA));
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), items);
+		context.runOnClient(minecraft -> minecraft.player.getInventory().selected = 0);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "인벤토리 20번 칸의 겉날개 입기", 20, ElytraSwapModule.Result.ELYTRA, "0:20:5:SWAP", "0:6:5:SWAP", "0:20:5:SWAP");
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapFromInventory — 인벤토리에서 첫 빈 핫바 칸을 거쳐 클릭 세 번");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 핫바가 꽉 찼을 때: 핫바 아홉 칸이 모두 다른 물건이고 고른 칸이 2, 겉날개가 인벤토리 30번 칸이면 고른 칸 2 를 거쳐 SWAP 세 번.
+	 * 끝나면 핫바 2 의 물건이 처음과 개수·구성요소까지 같다 (ItemStack.matches).
+	 */
+	private static void testElytraSwapFromInventoryFullHotbar(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		List<ItemStack> hotbar = List.of(new ItemStack(Items.STONE, 1), new ItemStack(Items.DIRT, 2), new ItemStack(Items.ARROW, 23), new ItemStack(Items.COBBLESTONE, 4),
+			new ItemStack(Items.OAK_PLANKS, 5), new ItemStack(Items.TORCH, 6), new ItemStack(Items.BREAD, 7), new ItemStack(Items.APPLE, 8), new ItemStack(Items.STICK, 9));
+		Map<Integer, ItemStack> items = new java.util.HashMap<>();
+
+		for (int slot = 0; slot < hotbar.size(); slot++) {
+			items.put(slot, hotbar.get(slot));
+		}
+
+		items.put(30, new ItemStack(Items.ELYTRA));
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), items);
+		context.runOnClient(minecraft -> minecraft.player.getInventory().selected = 2);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "핫바가 꽉 찼을 때 인벤토리 30번 칸의 겉날개 입기", 30, ElytraSwapModule.Result.ELYTRA, "0:30:2:SWAP", "0:6:2:SWAP", "0:30:2:SWAP");
+		}
+
+		boolean serverSame = server.computeOnServer(minecraftServer -> ItemStack.matches(minecraftServer.getPlayerList().getPlayers().get(0).getInventory().getItem(2), hotbar.get(2)));
+		boolean clientSame = context.computeOnClient(minecraft -> ItemStack.matches(minecraft.player.getInventory().getItem(2), hotbar.get(2)));
+		check(serverSame && clientSame, "핫바가 꽉 찼을 때 거쳐 간 고른 칸(2)의 물건이 처음과 다릅니다 (서버 같음, 클라이언트 같음): " + serverSame + ", " + clientSame);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapFromInventoryFullHotbar — 핫바가 꽉 차면 고른 칸을 거치고 그 칸의 물건은 그대로");
+		finishElytraSwap(context, server, start);
+	}
+
+	/** 가슴 칸이 비어 있으면: 겉날개가 핫바 0 에 있을 때 가슴 칸(6)을 버튼 0 으로 SWAP 한 번에 겉날개를 입는다 (핫바 0 은 빈다). */
+	private static void testElytraSwapEmptyChest(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		elytraSwapItems(context, server, ItemStack.EMPTY, Map.of(0, new ItemStack(Items.ELYTRA)));
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "빈 가슴 칸에 핫바 0번 칸의 겉날개 입기", 0, ElytraSwapModule.Result.ELYTRA, "0:6:0:SWAP");
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapEmptyChest — 빈 가슴 칸에 클릭 한 번");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 되돌릴 흉갑을 점수로 고르기: 겉날개를 입고(서버 명령으로 입힘) 철 흉갑이 핫바 1, 네더라이트 흉갑이 인벤토리 15 에 있으면 방어가 높은 네더라이트를 입는다
+	 * (첫 빈 핫바 칸 0 을 거쳐 SWAP 세 번). 핫바의 철 흉갑이 클릭은 적지만 점수가 먼저다.
+	 * 앞 검사들이 기억시킨(마지막으로 벗긴) 다이아 흉갑은 없으므로 기억이 아니라 점수로 고른 것이다.
+	 */
+	private static void testElytraSwapBestChestplate(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		elytraSwapItems(context, server, ItemStack.EMPTY, Map.of(1, new ItemStack(Items.IRON_CHESTPLATE), 15, new ItemStack(Items.NETHERITE_CHESTPLATE)));
+		server.runCommand("item replace entity @a armor.chest with minecraft:elytra");
+		context.waitFor(minecraft -> minecraft.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA));
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "철 흉갑(핫바 1)과 네더라이트 흉갑(인벤토리 15)이 있을 때 흉갑 입기", 15, ElytraSwapModule.Result.CHESTPLATE,
+				"0:15:0:SWAP", "0:6:0:SWAP", "0:15:0:SWAP");
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapBestChestplate — 기억한 흉갑이 없으면 방어가 높은 흉갑");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 방금 벗은 흉갑으로 되돌리기: 철 흉갑을 입고 겉날개가 핫바 0, 더 좋은 다이아 흉갑이 인벤토리 15 에 있을 때 누르면 겉날개 (핫바 0 = 철 흉갑),
+	 * 다시 누르면 다이아가 아니라 방금 벗은 철 흉갑을 다시 입는다.
+	 */
+	private static void testElytraSwapReturnsSameChestplate(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		elytraSwapItems(context, server, new ItemStack(Items.IRON_CHESTPLATE), Map.of(0, new ItemStack(Items.ELYTRA), 15, new ItemStack(Items.DIAMOND_CHESTPLATE)));
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "철 흉갑을 입고 핫바 0번 칸의 겉날개 입기", 0, ElytraSwapModule.Result.ELYTRA, "0:6:0:SWAP");
+			swapElytra(context, input, server, clicks, "다시 눌러 방금 벗은 철 흉갑(핫바 0) 입기", 0, ElytraSwapModule.Result.CHESTPLATE, "0:6:0:SWAP");
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapReturnsSameChestplate — 더 좋은 흉갑이 있어도 방금 벗은 흉갑");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 부서지기 직전 겉날개: 피해가 최대 − 1 인 겉날개(한 번 더 쓰면 부서진다, 바닐라도 활공을 허락하지 않는다)만 핫바 0 에 있으면 클릭 없이 "쓸 수 있는 겉날개가 없습니다".
+	 * 멀쩡한 겉날개를 인벤토리 12 에 더하면 그것을 입는다 (핫바 0 이 차 있으므로 첫 빈 핫바 칸 1 을 거쳐 SWAP 세 번).
+	 */
+	private static void testElytraSwapSkipsBrokenElytra(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		ItemStack broken = new ItemStack(Items.ELYTRA);
+		broken.setDamageValue(broken.getMaxDamage() - 1);
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), Map.of(0, broken));
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "부서지기 직전 겉날개만 있을 때", -1, ElytraSwapModule.Result.NO_ELYTRA);
+			server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().get(0).getInventory().setItem(12, new ItemStack(Items.ELYTRA)));
+			context.waitFor(minecraft -> minecraft.player.getInventory().getItem(12).is(Items.ELYTRA));
+			swapElytra(context, input, server, clicks, "멀쩡한 겉날개(인벤토리 12)를 더했을 때", 12, ElytraSwapModule.Result.ELYTRA, "0:12:1:SWAP", "0:6:1:SWAP", "0:12:1:SWAP");
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapSkipsBrokenElytra — 부서지기 직전 겉날개는 입지 않음");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 귀속 저주가 걸린 흉갑은 입지 않는다 (입으면 다시 벗지 못한다): 겉날개를 입고 귀속 저주 다이아 흉갑이 핫바 0, 철 흉갑이 인벤토리 10 에 있으면
+	 * 방어가 더 높은 다이아가 아니라 철 흉갑을 입는다 (첫 빈 핫바 칸 1 을 거쳐 SWAP 세 번). 철 흉갑을 치우고 벗었던 겉날개를 다시 입힌 뒤 누르면 클릭 없이 "흉갑이 없습니다".
+	 */
+	private static void testElytraSwapSkipsCursedCandidate(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		ItemStack cursed = server.computeOnServer(minecraftServer -> bindingCursed(minecraftServer, Items.DIAMOND_CHESTPLATE));
+		elytraSwapItems(context, server, new ItemStack(Items.ELYTRA), Map.of(0, cursed, 10, new ItemStack(Items.IRON_CHESTPLATE)));
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "귀속 저주 다이아 흉갑(핫바 0)과 철 흉갑(인벤토리 10)이 있을 때", 10, ElytraSwapModule.Result.CHESTPLATE,
+				"0:10:1:SWAP", "0:6:1:SWAP", "0:10:1:SWAP");
+			// 입은 철 흉갑을 치우고, 벗어서 인벤토리 10 에 간 겉날개를 다시 입힌다.
+			server.runOnServer(minecraftServer -> {
+				Inventory inventory = minecraftServer.getPlayerList().getPlayers().get(0).getInventory();
+				inventory.setItem(ELYTRA_SWAP_CHEST, inventory.getItem(10));
+				inventory.setItem(10, ItemStack.EMPTY);
+			});
+			context.waitFor(minecraft -> minecraft.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) && minecraft.player.getInventory().getItem(10).isEmpty());
+			swapElytra(context, input, server, clicks, "귀속 저주 흉갑만 있을 때", -1, ElytraSwapModule.Result.NO_CHESTPLATE);
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapSkipsCursedCandidate — 귀속 저주 흉갑은 입지 않음");
+		finishElytraSwap(context, server, start);
+	}
+
+	/** 귀속 저주가 걸린 흉갑을 입고 있으면 벗을 수 없으므로, 겉날개가 핫바 0 에 있어도 클릭 없이 "귀속 저주 때문에 벗을 수 없습니다". 가슴 칸은 그대로다. */
+	private static void testElytraSwapBinding(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		ItemStack cursed = server.computeOnServer(minecraftServer -> bindingCursed(minecraftServer, Items.DIAMOND_CHESTPLATE));
+		elytraSwapItems(context, server, cursed, Map.of(0, new ItemStack(Items.ELYTRA)));
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "귀속 저주 흉갑을 입고 있을 때", -1, ElytraSwapModule.Result.BINDING);
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapBinding — 귀속 저주 흉갑을 입었으면 벗지 않음");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 동작하지 않을 때: 인벤토리 화면을 연 채 누르거나, 누른 틱에 인벤토리 화면이 열리거나 (같은 틱에 인벤토리 키), 모듈이 꺼져 있으면
+	 * 클릭이 없고 인벤토리와 결과(lastResult)가 그대로다. 모듈을 다시 켠 뒤에도 꺼져 있을 때의 누름으로 바꿔 입지 않는다 (쌓이지 않는다).
+	 */
+	private static void testElytraSwapBlocked(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), Map.of(0, new ItemStack(Items.ELYTRA)));
+		Map<Integer, String> before = serverSwapSlots(server);
+		ElytraSwapModule.Result last = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			// 1) 인벤토리 화면을 연 채 누름.
+			context.setScreen(() -> new InventoryScreen(Minecraft.getInstance().player));
+			input.pressKey(CafeteriaClient.elytraSwapKey);
+			context.waitTicks(5);
+			checkElytraSwapIgnored(context, server, clicks, before, last, "인벤토리 화면을 연 채 눌렀는데");
+			context.setScreen(() -> null);
+			context.waitTicks(5);
+			checkElytraSwapIgnored(context, server, clicks, before, last, "인벤토리 화면을 연 채 누르고 닫았는데");
+
+			// 2) 같은 틱에 인벤토리 키도 누름 (pressKey 가 그 틱을 보낸다): 누름은 세어졌지만 그 틱 끝(모듈의 틱)에는 화면이 열려 있다.
+			input.holdKey(CafeteriaClient.elytraSwapKey);
+			input.pressKey(options -> options.keyInventory);
+			input.releaseKey(CafeteriaClient.elytraSwapKey);
+			check(context.computeOnClient(minecraft -> minecraft.screen instanceof InventoryScreen), "인벤토리 키를 눌렀는데 그 틱에 인벤토리가 열리지 않았습니다");
+			context.waitTicks(5);
+			checkElytraSwapIgnored(context, server, clicks, before, last, "누른 틱에 인벤토리 화면이 열렸는데");
+			context.setScreen(() -> null);
+			context.waitTicks(5);
+			checkElytraSwapIgnored(context, server, clicks, before, last, "누른 틱에 연 인벤토리 화면을 닫았는데");
+
+			// 3) 모듈을 끄고 누름. 다시 켠 뒤 누르지 않고 기다려도 바꿔 입지 않는다.
+			context.runOnClient(minecraft -> Modules.ELYTRA_SWAP.setEnabled(false));
+			input.pressKey(CafeteriaClient.elytraSwapKey);
+			context.waitTicks(5);
+			checkElytraSwapIgnored(context, server, clicks, before, last, "모듈이 꺼져 있는데");
+			context.runOnClient(minecraft -> Modules.ELYTRA_SWAP.setEnabled(true));
+			context.waitTicks(5);
+			checkElytraSwapIgnored(context, server, clicks, before, last, "꺼져 있을 때 누르고 모듈을 다시 켰는데");
+		} finally {
+			context.runOnClient(minecraft -> Modules.ELYTRA_SWAP.setEnabled(true));
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapBlocked — 화면이 열렸거나 모듈이 꺼져 있으면 동작하지 않고 누름이 쌓이지 않음 (결과 {})", last);
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 최대 묶음 수보다 많이 든 물건 (서버·플러그인이 만들 수 있다). 바닐라 SWAP 은 그런 묶음을 나누고, 인벤토리가 차 있으면 밀려난 물건을 땅에 떨어뜨린다.
+	 *  1) 인벤토리 36칸이 다 찼고 고른 칸(거쳐 갈 핫바 칸) 2 에 다이아 칼 2개(최대 1개)가 한 칸에 있으면, 다이아 흉갑을 입고 겉날개가 인벤토리 20 에 있어도
+	 *     클릭을 보내지 않는다: 인벤토리·결과(lastResult) 그대로, 안내 없음, 플레이어 둘레에 떨어진 물건 없음.
+	 *  2) 입은 가슴 칸 물건이 그런 묶음(다이아 흉갑 2개)이어도 클릭을 보내지 않는다 (겉날개가 핫바 0 에 있어도).
+	 *  3) 그런 묶음의 겉날개(2개)는 후보가 아니다: 그것만 있으면 클릭 없이 "쓸 수 있는 겉날개가 없습니다".
+	 */
+	private static void testElytraSwapOversizedStack(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		Map<Integer, ItemStack> full = new java.util.HashMap<>();
+
+		for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+			full.put(slot, new ItemStack(Items.STONE, slot + 1));
+		}
+
+		full.put(2, new ItemStack(Items.DIAMOND_SWORD, 2));
+		full.put(20, new ItemStack(Items.ELYTRA));
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), full);
+		context.runOnClient(minecraft -> minecraft.player.getInventory().selected = 2);
+		ElytraSwapModule.Result last = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+		int droppedBefore = itemEntitiesNearPlayer(server);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			Map<Integer, String> before = serverSwapSlots(server);
+			input.pressKey(CafeteriaClient.elytraSwapKey);
+			context.waitTicks(5);
+			checkElytraSwapIgnored(context, server, clicks, before, last, "거쳐 갈 고른 칸에 최대보다 많이 든 묶음이 있는데");
+			int dropped = itemEntitiesNearPlayer(server);
+			check(dropped == droppedBefore, "거쳐 갈 고른 칸에 최대보다 많이 든 묶음이 있을 때 물건이 땅에 떨어졌습니다: 둘레의 물건 " + droppedBefore + " → " + dropped);
+
+			elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE, 2), Map.of(0, new ItemStack(Items.ELYTRA)));
+			Map<Integer, String> wornBefore = serverSwapSlots(server);
+			input.pressKey(CafeteriaClient.elytraSwapKey);
+			context.waitTicks(5);
+			checkElytraSwapIgnored(context, server, clicks, wornBefore, last, "입은 가슴 칸 물건이 최대보다 많이 든 묶음인데");
+
+			elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), Map.of(0, new ItemStack(Items.ELYTRA, 2)));
+			swapElytra(context, input, server, clicks, "최대보다 많이 든 겉날개 묶음만 있을 때", -1, ElytraSwapModule.Result.NO_ELYTRA);
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapOversizedStack — 최대보다 많이 든 묶음은 나누지 않음 (클릭 없음, 떨어진 물건 없음)");
+		finishElytraSwap(context, server, start);
+	}
+
+	/** 서버에서 플레이어 둘레 8칸 안에 떨어져 있는 물건(아이템 엔티티)의 수. */
+	private static int itemEntitiesNearPlayer(TestServerContext server) {
+		return server.computeOnServer(minecraftServer -> {
+			var player = minecraftServer.getPlayerList().getPlayers().get(0);
+			return player.level().getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(8.0)).size();
+		});
+	}
+
+	/**
+	 * 개수가 2 이상인 후보 (최대 묶음 수를 바꿔 겹쳐 든 흉갑·겉날개, 서버·데이터팩이 만들 수 있다): 가슴 칸에는 하나만 들어가므로 그런 묶음을 SWAP 하면
+	 * 바닐라가 하나만 입히고, 입고 있던 물건을 인벤토리에 넣거나 인벤토리가 차 있으면 땅에 떨어뜨린다. 그래서 최대보다 많지 않아도 후보가 아니다.
+	 * 겉날개를 입고, 하나뿐인 흉갑이 최대 2개까지 겹치는 다이아 흉갑 2개 묶음으로 핫바 0 에 있고 인벤토리의 나머지 칸이 다 찼으면
+	 * 누름에 클릭 없이 "흉갑이 없습니다": 인벤토리·가슴 칸 그대로, 플레이어 둘레에 떨어진 물건 없음.
+	 */
+	private static void testElytraSwapStackedChestplate(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		// 바닐라는 내구도가 있는 물건을 겹치지 못하게 한다 (/give 도 거절한다). 서버가 만들 수 있는 모양대로 내구도를 빼고 최대 묶음 수를 2 로 한다.
+		ItemStack stacked = new ItemStack(Items.DIAMOND_CHESTPLATE, 2);
+		stacked.remove(DataComponents.MAX_DAMAGE);
+		stacked.set(DataComponents.MAX_STACK_SIZE, 2);
+		Map<Integer, ItemStack> full = new java.util.HashMap<>();
+
+		for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+			full.put(slot, new ItemStack(Items.STONE, slot + 1));
+		}
+
+		full.put(0, stacked);
+		elytraSwapItems(context, server, new ItemStack(Items.ELYTRA), full);
+		int droppedBefore = itemEntitiesNearPlayer(server);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "하나뿐인 흉갑이 최대 2개까지 겹치는 2개 묶음일 때", -1, ElytraSwapModule.Result.NO_CHESTPLATE);
+		}
+
+		int dropped = itemEntitiesNearPlayer(server);
+		check(dropped == droppedBefore, "하나뿐인 흉갑이 2개 묶음일 때 물건이 땅에 떨어졌습니다: 둘레의 물건 " + droppedBefore + " → " + dropped);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapStackedChestplate — 2개 이상 겹친 흉갑은 입지 않음 (클릭 없음, 떨어진 물건 없음)");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 개수가 2 이상인 겉날개도 후보가 아니다 (2개 이상 겹친 흉갑과 같은 까닭): 다이아 흉갑을 입고, 하나뿐인 겉날개가 최대 2개까지 겹치는 2개 묶음으로
+	 * 핫바 0 에 있으면 누름에 클릭 없이 "쓸 수 있는 겉날개가 없습니다". 이 규칙이 없으면 핫바에서 입는 클릭 한 번을 보낸다.
+	 */
+	private static void testElytraSwapStackedElytra(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		// 2개 이상 겹친 흉갑 검사와 같이, 서버가 만들 수 있는 모양대로 내구도를 빼고 최대 묶음 수를 2 로 한다.
+		ItemStack stacked = new ItemStack(Items.ELYTRA, 2);
+		stacked.remove(DataComponents.MAX_DAMAGE);
+		stacked.set(DataComponents.MAX_STACK_SIZE, 2);
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), Map.of(0, stacked));
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "하나뿐인 겉날개가 최대 2개까지 겹치는 2개 묶음일 때", -1, ElytraSwapModule.Result.NO_ELYTRA);
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapStackedElytra — 2개 이상 겹친 겉날개는 입지 않음 (클릭 없음)");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 다른 키 설정과 같은 키여도: 겉날개 스왑 키와 바닐라 "핫바 저장"(key.saveToolbarActivator, 혼자 누르면 아무 일도 하지 않음)을 같은 키에 묶고 누르면 바꿔 입는다.
+	 * 바닐라는 키 하나에 키 설정 하나만 이어 주므로 겹친 쪽은 눌림을 받지 못할 수 있다. 끝나면 두 키를 기본으로 되돌린다.
+	 */
+	private static void testElytraSwapSharedKey(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), Map.of(0, new ItemStack(Items.ELYTRA)));
+		context.runOnClient(minecraft -> {
+			minecraft.options.keySaveHotbarActivator.setKey(KeyBindingHelper.getBoundKeyOf(CafeteriaClient.elytraSwapKey));
+			KeyMapping.resetMapping();
+		});
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "핫바 저장과 같은 키로 겉날개 입기", 0, ElytraSwapModule.Result.ELYTRA, "0:6:0:SWAP");
+		} finally {
+			context.runOnClient(minecraft -> {
+				minecraft.options.keySaveHotbarActivator.setKey(minecraft.options.keySaveHotbarActivator.getDefaultKey());
+				KeyMapping.resetMapping();
+			});
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapSharedKey — 핫바 저장과 같은 키여도 동작");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 한 틱에 두 번 누르면 두 번 바꾼다 (클라이언트가 클릭 결과를 바로 반영하므로 두 번째는 되돌리기다): 다이아 흉갑을 입고 겉날개가 인벤토리 20 에 있을 때
+	 * 같은 틱에 두 번 누르면 첫 빈 핫바 칸 0 을 거쳐 겉날개를 입는 SWAP 세 번과 방금 벗은 흉갑을 다시 입는 SWAP 세 번을 보낸다.
+	 * 누른 틱이 끝났을 때 이미 처음 상태이고 (두 누름을 그 틱에 모두 처리했다), 서버도 처음 상태가 된다.
+	 */
+	private static void testElytraSwapDoublePress(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), Map.of(20, new ItemStack(Items.ELYTRA)));
+		Map<Integer, String> initial = serverSwapSlots(server);
+		int count = server.computeOnServer(minecraftServer -> itemCount(minecraftServer.getPlayerList().getPlayers().get(0).getInventory()));
+		context.runOnClient(minecraft -> minecraft.gui.setOverlayMessage(Component.empty(), false));
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			// pressKey 는 누를 때마다 한 틱을 보내므로, 키를 두 번 눌렀다 뗀 뒤 한 틱만 보낸다.
+			input.holdKey(CafeteriaClient.elytraSwapKey);
+			input.releaseKey(CafeteriaClient.elytraSwapKey);
+			input.holdKey(CafeteriaClient.elytraSwapKey);
+			input.releaseKey(CafeteriaClient.elytraSwapKey);
+			context.waitTick();
+			Map<Integer, String> afterTick = clientSwapSlots(context);
+			ElytraSwapModule.Result result = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+			check(afterTick.equals(initial) && result == ElytraSwapModule.Result.CHESTPLATE,
+				"한 틱에 두 번 눌렀는데 그 틱에 두 번 바꾸지 않았습니다: 클라이언트 " + afterTick + " (처음 " + initial + "), 결과 " + result);
+			// 끝 상태가 처음과 같아서 인벤토리로는 서버가 처리한 때를 알 수 없다. 넉넉히 기다린다.
+			context.waitTicks(10);
+			List<String> sent = clicks.take();
+			List<String> want = List.of("0:20:0:SWAP", "0:6:0:SWAP", "0:20:0:SWAP", "0:20:0:SWAP", "0:6:0:SWAP", "0:20:0:SWAP");
+			check(sent.equals(want), "한 틱에 두 번 눌렀을 때 서버로 보낸 클릭이 다릅니다: " + sent + " (기대 " + want + ")");
+		}
+
+		Map<Integer, String> serverShown = serverSwapSlots(server);
+		Map<Integer, String> clientShown = clientSwapSlots(context);
+		check(serverShown.equals(initial) && clientShown.equals(initial),
+			"한 틱에 두 번 누른 뒤 처음 상태가 아닙니다: 서버 " + serverShown + ", 클라이언트 " + clientShown + " (처음 " + initial + ")");
+		boolean clientCarried = context.computeOnClient(minecraft -> minecraft.player.inventoryMenu.getCarried().isEmpty());
+		boolean serverCarried = server.computeOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().get(0).inventoryMenu.getCarried().isEmpty());
+		check(clientCarried && serverCarried, "한 틱에 두 번 누른 뒤 커서에 물건이 남았습니다 (클라이언트 빔, 서버 빔): " + clientCarried + ", " + serverCarried);
+		int after = server.computeOnServer(minecraftServer -> itemCount(minecraftServer.getPlayerList().getPlayers().get(0).getInventory()));
+		check(after == count, "한 틱에 두 번 누른 뒤 물건 개수 합(가슴 칸 포함)이 달라졌습니다: " + count + " → " + after);
+		String notice = elytraSwapNotice(context);
+		check(notice == null, "한 틱에 두 번 바꿔 입었는데 안내가 떴습니다: " + notice);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapDoublePress — 한 틱에 두 번 누르면 그 틱에 두 번 바꿔 처음 상태");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 크리에이티브에서는 귀속 저주가 걸린 흉갑도 벗고 입는다 (바닐라 갑옷 칸과 같다): 귀속 저주 다이아 흉갑을 입고 겉날개가 핫바 0 에 있으면
+	 * 안내 없이 겉날개를 입고 (클릭 한 번), 다시 누르면 그 흉갑을 후보로 보고 다시 입는다. 끝나면 서바이벌로 되돌린다.
+	 */
+	private static void testElytraSwapCreative(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		ItemStack cursed = server.computeOnServer(minecraftServer -> bindingCursed(minecraftServer, Items.DIAMOND_CHESTPLATE));
+		elytraSwapItems(context, server, cursed, Map.of(0, new ItemStack(Items.ELYTRA)));
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			server.runCommand("gamemode creative @a");
+			// 클라이언트는 크리에이티브인지를 플레이어 목록의 게임 모드로 본다. 게임 모드 알림과 따로 오므로 둘 다 기다린다 (startElytraSwap 과 같다).
+			context.waitFor(minecraft -> minecraft.gameMode.getPlayerMode() == GameType.CREATIVE && minecraft.player.isCreative());
+			swapElytra(context, input, server, clicks, "크리에이티브에서 귀속 저주 흉갑을 입고 핫바 0번 칸의 겉날개 입기", 0, ElytraSwapModule.Result.ELYTRA, "0:6:0:SWAP");
+			swapElytra(context, input, server, clicks, "크리에이티브에서 다시 눌러 귀속 저주 흉갑(핫바 0) 입기", 0, ElytraSwapModule.Result.CHESTPLATE, "0:6:0:SWAP");
+		} finally {
+			server.runCommand("gamemode survival @a");
+			context.waitFor(minecraft -> minecraft.gameMode.getPlayerMode() == GameType.SURVIVAL && !minecraft.player.isCreative());
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapCreative — 크리에이티브에서는 귀속 저주 흉갑도 벗고 입음");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 흉갑의 방어가 같으면 방어 강도가 높은 것: 겉날개를 입고 다이아 흉갑(방어 8, 강도 2)이 핫바 1, 네더라이트 흉갑(방어 8, 강도 3)이 인벤토리 15 에 있으면
+	 * 네더라이트를 입는다 (첫 빈 핫바 칸 0 을 거쳐 SWAP 세 번). 강도를 보지 않으면 점수가 같아 핫바의 다이아가 먼저다.
+	 * 앞 검사들이 기억시킨(마지막으로 벗긴) 흉갑이 고르기에 끼지 않게, 먼저 가죽 흉갑을 입고 겉날개로 바꿔 기억을 가죽 흉갑으로 한다.
+	 */
+	private static void testElytraSwapToughnessTieBreak(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		elytraSwapItems(context, server, new ItemStack(Items.LEATHER_CHESTPLATE), Map.of(0, new ItemStack(Items.ELYTRA)));
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "기억을 가죽 흉갑으로 하려고 겉날개 입기", 0, ElytraSwapModule.Result.ELYTRA, "0:6:0:SWAP");
+			elytraSwapItems(context, server, new ItemStack(Items.ELYTRA), Map.of(1, new ItemStack(Items.DIAMOND_CHESTPLATE), 15, new ItemStack(Items.NETHERITE_CHESTPLATE)));
+			swapElytra(context, input, server, clicks, "다이아 흉갑(핫바 1, 강도 2)과 네더라이트 흉갑(인벤토리 15, 강도 3)이 있을 때 흉갑 입기", 15,
+				ElytraSwapModule.Result.CHESTPLATE, "0:15:0:SWAP", "0:6:0:SWAP", "0:15:0:SWAP");
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapToughnessTieBreak — 방어가 같으면 방어 강도가 높은 흉갑");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 흉갑의 방어와 방어 강도가 같으면 마법이 부여된 것: 겉날개를 입고 철 흉갑이 핫바 1, 내구성 I 철 흉갑이 인벤토리 15 에 있으면 마법이 부여된 쪽을 입는다
+	 * (첫 빈 핫바 칸 0 을 거쳐 SWAP 세 번). 마법 부여를 보지 않으면 점수가 같아 핫바의 철 흉갑이 먼저다. 기억은 방어 강도 검사처럼 가죽 흉갑으로 해 둔다.
+	 */
+	private static void testElytraSwapEnchantedTieBreak(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		ItemStack enchanted = server.computeOnServer(minecraftServer -> {
+			ItemStack stack = new ItemStack(Items.IRON_CHESTPLATE);
+			stack.enchant(minecraftServer.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.UNBREAKING), 1);
+			return stack;
+		});
+		elytraSwapItems(context, server, new ItemStack(Items.LEATHER_CHESTPLATE), Map.of(0, new ItemStack(Items.ELYTRA)));
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "기억을 가죽 흉갑으로 하려고 겉날개 입기", 0, ElytraSwapModule.Result.ELYTRA, "0:6:0:SWAP");
+			elytraSwapItems(context, server, new ItemStack(Items.ELYTRA), Map.of(1, new ItemStack(Items.IRON_CHESTPLATE), 15, enchanted));
+			swapElytra(context, input, server, clicks, "철 흉갑(핫바 1)과 내구성 I 철 흉갑(인벤토리 15)이 있을 때 흉갑 입기", 15, ElytraSwapModule.Result.CHESTPLATE,
+				"0:15:0:SWAP", "0:6:0:SWAP", "0:15:0:SWAP");
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapEnchantedTieBreak — 방어와 방어 강도가 같으면 마법이 부여된 흉갑");
+		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 핫바가 꽉 차고 고른 칸의 물건이 가슴 칸에 입는 물건이면 그 칸을 거치지 않는다. 서버가 첫 클릭만 거절하면 두 번째 클릭이 거쳐 가는 칸의 물건을 입히는데,
+	 * 귀속 저주가 걸린 것이면 다시 벗지 못하기 때문이다.
+	 *  1) 다이아 흉갑을 입고 하나뿐인 겉날개가 인벤토리 25 에 있고, 핫바가 금 흉갑(0), 다이아 칼 2개(1, 최대 1개), 귀속 저주 철 흉갑(2, 고른 칸), 돌(3~8)로
+	 *     꽉 찼으면, 가슴 칸에 입지 않고 최대보다 많이 들지 않은 물건이 든 핫바 칸 중 첫째인 3 을 거쳐 SWAP 세 번. 고른 칸 2 의 물건은 그대로다.
+	 *  2) 핫바가 모두 가슴 칸에 입는 물건이나 최대보다 많이 든 묶음이면 클릭을 보내지 않는다: 인벤토리·결과(lastResult) 그대로, 안내 없음.
+	 * 두 경우 모두 플레이어 둘레에 떨어진 물건이 없다.
+	 */
+	private static void testElytraSwapFullHotbarWearable(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		ElytraSwapStart start = startElytraSwap(context, server);
+		ItemStack cursed = server.computeOnServer(minecraftServer -> bindingCursed(minecraftServer, Items.IRON_CHESTPLATE));
+		Map<Integer, ItemStack> items = new java.util.HashMap<>();
+		items.put(0, new ItemStack(Items.GOLDEN_CHESTPLATE));
+		items.put(1, new ItemStack(Items.DIAMOND_SWORD, 2));
+		items.put(2, cursed);
+
+		for (int column = 3; column < Inventory.getSelectionSize(); column++) {
+			items.put(column, new ItemStack(Items.STONE, column + 1));
+		}
+
+		items.put(25, new ItemStack(Items.ELYTRA));
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), items);
+		context.runOnClient(minecraft -> minecraft.player.getInventory().selected = 2);
+		int droppedBefore = itemEntitiesNearPlayer(server);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			swapElytra(context, input, server, clicks, "핫바가 꽉 차고 고른 칸(2)이 귀속 저주 철 흉갑일 때 인벤토리 25번 칸의 겉날개 입기", 25, ElytraSwapModule.Result.ELYTRA,
+				"0:25:3:SWAP", "0:6:3:SWAP", "0:25:3:SWAP");
+
+			// 2) 핫바의 나머지 칸(3~8)도 가슴 칸에 입는 물건(철 흉갑)과 최대보다 많이 든 묶음(다이아 칼 2개)으로 바꾼다.
+			for (int column = 3; column < Inventory.getSelectionSize(); column++) {
+				items.put(column, column % 2 == 0 ? new ItemStack(Items.IRON_CHESTPLATE) : new ItemStack(Items.DIAMOND_SWORD, 2));
+			}
+
+			elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), items);
+			Map<Integer, String> before = serverSwapSlots(server);
+			ElytraSwapModule.Result last = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+			input.pressKey(CafeteriaClient.elytraSwapKey);
+			context.waitTicks(5);
+			checkElytraSwapIgnored(context, server, clicks, before, last, "핫바가 모두 가슴 칸에 입는 물건이나 최대보다 많이 든 묶음인데");
+		}
+
+		int dropped = itemEntitiesNearPlayer(server);
+		check(dropped == droppedBefore, "핫바가 꽉 찼을 때 물건이 땅에 떨어졌습니다: 둘레의 물건 " + droppedBefore + " → " + dropped);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapFullHotbarWearable — 핫바가 꽉 차면 가슴 칸에 입는 물건이 든 칸은 거치지 않고, 거칠 칸이 없으면 누름을 버림");
+		finishElytraSwap(context, server, start);
+	}
+
+	/** Inventory 기준 가슴 칸 번호: 핫바·인벤토리 36칸 다음의 갑옷 칸(발·다리·가슴·머리) 가운데 가슴 = 38. InventoryMenu 에서는 칸 6 이다. */
+	private static final int ELYTRA_SWAP_CHEST = Inventory.INVENTORY_SIZE + EquipmentSlot.CHEST.getIndex();
+
+	/** 겉날개 스왑 검사 전의 게임 모드와 고른 핫바 칸. 검사가 끝나면 되돌린다. */
+	private record ElytraSwapStart(GameType mode, int selected) {
+	}
+
+	/**
+	 * 겉날개 스왑 검사 준비: 화면을 닫고, 서바이벌로 바꾸고 (귀속 저주가 먹히는 실제 상황), 겉날개 스왑 키를 아무도 쓰지 않는 키에 묶는다.
+	 * 모듈은 켜져 있어야 한다 (기본 켜짐). 앞 검사가 끈 채로 끝났으면 여기서 걸린다.
+	 */
+	private static ElytraSwapStart startElytraSwap(ClientGameTestContext context, TestServerContext server) {
+		context.setScreen(() -> null);
+		check(Modules.ELYTRA_SWAP.isEnabled(), "앞 검사가 겉날개 스왑을 끈 채로 끝났습니다");
+		ElytraSwapStart start = context.computeOnClient(minecraft -> new ElytraSwapStart(minecraft.gameMode.getPlayerMode(), minecraft.player.getInventory().selected));
+
+		if (start.mode() != GameType.SURVIVAL) {
+			server.runCommand("gamemode survival @a");
+		}
+
+		// 클라이언트는 크리에이티브인지(귀속 저주를 무시하는지)를 플레이어 목록의 게임 모드로 본다. 게임 모드 알림과 따로 오므로 둘 다 기다린다.
+		context.waitFor(minecraft -> minecraft.gameMode.getPlayerMode() == GameType.SURVIVAL && !minecraft.player.isCreative());
+		int free = freeKey(context);
+		context.runOnClient(minecraft -> {
+			CafeteriaClient.elytraSwapKey.setKey(InputConstants.Type.KEYSYM.getOrCreate(free));
+			KeyMapping.resetMapping();
+		});
+		return start;
+	}
+
+	/** 겉날개 스왑 검사 정리: 키를 기본(없음)으로, 고른 칸과 게임 모드를 검사 전으로 되돌리고, 인벤토리와 핫바 위 알림을 비운다. */
+	private static void finishElytraSwap(ClientGameTestContext context, TestServerContext server, ElytraSwapStart start) {
+		context.setScreen(() -> null);
+		context.runOnClient(minecraft -> {
+			CafeteriaClient.elytraSwapKey.setKey(CafeteriaClient.elytraSwapKey.getDefaultKey());
+			KeyMapping.resetMapping();
+			minecraft.player.getInventory().selected = start.selected();
+			minecraft.gui.setOverlayMessage(Component.empty(), false);
+		});
+		server.runCommand("clear @a");
+
+		if (start.mode() != GameType.SURVIVAL) {
+			server.runCommand("gamemode " + start.mode().getName() + " @a");
+		}
+
+		context.waitFor(minecraft -> minecraft.player.getInventory().isEmpty() && minecraft.gameMode.getPlayerMode() == start.mode());
+	}
+
+	/**
+	 * 서버에서 인벤토리를 비우고 가슴 칸에 chest 를, slots 의 칸(Inventory 기준: 핫바 0~8, 인벤토리 9~35)에 그 물건을 복사해 넣는다.
+	 * 클라이언트 인벤토리가 서버와 같아질 때까지 기다린다.
+	 */
+	private static void elytraSwapItems(ClientGameTestContext context, TestServerContext server, ItemStack chest, Map<Integer, ItemStack> slots) {
+		server.runOnServer(minecraftServer -> {
+			Inventory inventory = minecraftServer.getPlayerList().getPlayers().get(0).getInventory();
+			inventory.clearContent();
+			inventory.setItem(ELYTRA_SWAP_CHEST, chest.copy());
+			slots.forEach((slot, stack) -> inventory.setItem(slot, stack.copy()));
+		});
+		Map<Integer, String> placed = serverSwapSlots(server);
+		context.waitFor(minecraft -> swapSlots(minecraft.player.getInventory()).equals(placed));
+	}
+
+	/** 귀속 저주를 건 물건. 마법 부여는 서버의 목록에서 가져온다 (서버 스레드에서 부른다). */
+	private static ItemStack bindingCursed(MinecraftServer minecraftServer, Item item) {
+		ItemStack stack = new ItemStack(item);
+		stack.enchant(minecraftServer.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.BINDING_CURSE), 1);
+		return stack;
+	}
+
+	/**
+	 * 겉날개 스왑 키를 한 번 누른다 (누른 틱에 처리된다). 그 뒤
+	 *  - 서버로 보낸 클릭이 expectedClicks ("메뉴:칸:버튼:종류") 그대로다.
+	 *  - 서버와 클라이언트의 인벤토리는 누르기 전에서 가슴 칸과 slot 칸(Inventory 기준, -1 이면 아무것도 바뀌지 않음)의 물건만 서로 바뀌었다.
+	 *  - 커서(들고 있는 물건)가 양쪽 모두 비어 있고, 물건 개수 합(가슴 칸 포함)이 누르기 전과 같다.
+	 *  - 모듈이 알려 주는 결과(lastResult)가 result 이고, 실패 결과면 핫바 위 알림이 같은 이름의 안내, 성공이면 겉날개 스왑의 안내가 없다.
+	 */
+	private static void swapElytra(ClientGameTestContext context, TestInput input, TestServerContext server, ClickRecorder clicks, String when, int slot,
+		ElytraSwapModule.Result result, String... expectedClicks) {
+		Map<Integer, String> before = serverSwapSlots(server);
+		Map<Integer, String> clientBefore = clientSwapSlots(context);
+		check(before.equals(clientBefore), when + ": 누르기 전에 클라이언트와 서버의 인벤토리가 다릅니다: 클라이언트 " + clientBefore + ", 서버 " + before);
+		Map<Integer, String> expected = new java.util.TreeMap<>(before);
+
+		if (slot >= 0) {
+			String chest = expected.remove(ELYTRA_SWAP_CHEST);
+			String other = expected.remove(slot);
+
+			if (other != null) {
+				expected.put(ELYTRA_SWAP_CHEST, other);
+			}
+
+			if (chest != null) {
+				expected.put(slot, chest);
+			}
+		}
+
+		int count = server.computeOnServer(minecraftServer -> itemCount(minecraftServer.getPlayerList().getPlayers().get(0).getInventory()));
+		context.runOnClient(minecraft -> minecraft.gui.setOverlayMessage(Component.empty(), false));
+		input.pressKey(CafeteriaClient.elytraSwapKey);
+
+		// 클릭이 서버에 닿아 처리되는 데 몇 틱 걸린다. 그 뒤로 더 보낸 클릭이 없는지도 보려고 조금 더 기다린다.
+		for (int tick = 0; tick < 40 && !serverSwapSlots(server).equals(expected); tick++) {
+			context.waitTick();
+		}
+
+		context.waitTicks(3);
+		List<String> sent = clicks.take();
+		check(sent.equals(List.of(expectedClicks)), when + ": 서버로 보낸 클릭이 다릅니다: " + sent + " (기대 " + List.of(expectedClicks) + ")");
+		Map<Integer, String> serverShown = serverSwapSlots(server);
+		Map<Integer, String> clientShown = clientSwapSlots(context);
+		check(serverShown.equals(expected) && clientShown.equals(expected),
+			when + ": 인벤토리가 다릅니다: 서버 " + serverShown + ", 클라이언트 " + clientShown + " (기대 " + expected + ")");
+		boolean clientCarried = context.computeOnClient(minecraft -> minecraft.player.inventoryMenu.getCarried().isEmpty());
+		boolean serverCarried = server.computeOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().get(0).inventoryMenu.getCarried().isEmpty());
+		check(clientCarried && serverCarried, when + ": 커서에 물건이 남았습니다 (클라이언트 빔, 서버 빔): " + clientCarried + ", " + serverCarried);
+		int after = server.computeOnServer(minecraftServer -> itemCount(minecraftServer.getPlayerList().getPlayers().get(0).getInventory()));
+		check(after == count, when + ": 물건 개수 합(가슴 칸 포함)이 달라졌습니다: " + count + " → " + after);
+		ElytraSwapModule.Result shownResult = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+		check(shownResult == result, when + ": 결과가 다릅니다: " + shownResult + " (기대 " + result + ")");
+		String notice = elytraSwapNotice(context);
+		String wantNotice = switch (result) {
+			case NO_ELYTRA -> "cafeteria.message.elytra_swap.no_elytra";
+			case NO_CHESTPLATE -> "cafeteria.message.elytra_swap.no_chestplate";
+			case BINDING -> "cafeteria.message.elytra_swap.binding";
+			case ELYTRA, CHESTPLATE -> null;
+		};
+		check(java.util.Objects.equals(notice, wantNotice), when + ": 핫바 위 알림이 다릅니다: " + notice + " (기대 " + wantNotice + ")");
+	}
+
+	/** 겉날개 스왑이 아무것도 하지 않았다: 서버로 보낸 클릭이 없고, 서버·클라이언트 인벤토리가 before 그대로이며, 결과(lastResult)가 last 그대로이고 안내가 없다. */
+	private static void checkElytraSwapIgnored(ClientGameTestContext context, TestServerContext server, ClickRecorder clicks, Map<Integer, String> before,
+		ElytraSwapModule.Result last, String when) {
+		List<String> sent = clicks.take();
+		Map<Integer, String> serverShown = serverSwapSlots(server);
+		Map<Integer, String> clientShown = clientSwapSlots(context);
+		ElytraSwapModule.Result result = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+		String notice = elytraSwapNotice(context);
+		check(sent.isEmpty() && serverShown.equals(before) && clientShown.equals(before) && result == last && notice == null,
+			when + " 겉날개 스왑이 동작했습니다: 클릭 " + sent + ", 서버 " + serverShown + ", 클라이언트 " + clientShown + " (처음 " + before + "), 결과 " + result
+				+ " (기대 " + last + "), 안내 " + notice);
+	}
+
+	/**
+	 * 핫바 위 알림이 겉날개 스왑의 안내이면 그 번역 키, 아니면 null. 알림 글자는 Gui 의 비공개 필드이고 배포 환경에서는 이름이 바뀌므로,
+	 * Component 형식의 필드(알림, 제목, 부제목) 가운데 안내와 같은 것이 있는지 본다.
+	 */
+	private static String elytraSwapNotice(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> {
+			for (String key : List.of("cafeteria.message.elytra_swap.no_elytra", "cafeteria.message.elytra_swap.no_chestplate", "cafeteria.message.elytra_swap.binding")) {
+				for (Field field : Gui.class.getDeclaredFields()) {
+					if (field.getType() == Component.class && !java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+						try {
+							field.setAccessible(true);
+
+							if (Component.translatable(key).equals(field.get(minecraft.gui))) {
+								return key;
+							}
+						} catch (IllegalAccessException e) {
+							throw new AssertionError("핫바 위 알림을 읽을 수 없습니다", e);
+						}
+					}
+				}
+			}
+
+			return null;
+		});
+	}
+
+	/** 인벤토리에서 물건이 있는 칸(Inventory 기준: 핫바 0~8, 인벤토리 9~35, 갑옷 36~39, 보조손 40) → 물건을 알아보는 글자(itemLabel). */
+	private static Map<Integer, String> swapSlots(Inventory inventory) {
+		Map<Integer, String> slots = new java.util.TreeMap<>();
+
+		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+			if (!inventory.getItem(slot).isEmpty()) {
+				slots.put(slot, itemLabel(inventory.getItem(slot)));
+			}
+		}
+
+		return slots;
+	}
+
+	private static Map<Integer, String> serverSwapSlots(TestServerContext server) {
+		return server.computeOnServer(minecraftServer -> swapSlots(minecraftServer.getPlayerList().getPlayers().get(0).getInventory()));
+	}
+
+	private static Map<Integer, String> clientSwapSlots(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> swapSlots(minecraft.player.getInventory()));
+	}
+
+	/**
+	 * 물건을 알아보는 글자: 아이템 id, 개수(1 이 아니면), 피해(있으면), 마법 부여 이름. 클라이언트와 서버의 물건을 견줄 때 쓴다
+	 * (마법 부여는 클라이언트와 서버의 목록이 따로라서 ItemStack 끼리 바로 견줄 수 없다).
+	 */
+	private static String itemLabel(ItemStack stack) {
+		StringBuilder text = new StringBuilder(stack.getItem().toString());
+
+		if (stack.getCount() != 1) {
+			text.append(" x").append(stack.getCount());
+		}
+
+		if (stack.getDamageValue() != 0) {
+			text.append(" 피해 ").append(stack.getDamageValue());
+		}
+
+		for (var enchantment : stack.getEnchantments().keySet()) {
+			text.append(" ").append(enchantment.getRegisteredName());
+		}
+
+		return text.toString();
 	}
 
 	/** 시계: 기본은 꺼져 있고, 형식 글자대로 보이며, 틀린 형식은 "형식 오류"로 알려 준다. */
