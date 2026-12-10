@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import io.github.lhj080902.cafeteria.RunningMarker;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
@@ -371,7 +372,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		// 모드가 들어간 클라이언트는 바닐라가 "Minecraft*" 로 표시한다.
-		check(title.startsWith("Cafeteria Client | Minecraft") && title.contains("26.3"), "창 제목이 바뀌지 않았습니다: " + title);
+		check(title.startsWith("Cafeteria Client | Minecraft") && title.contains("26.4"), "창 제목이 바뀌지 않았습니다: " + title);
 	}
 
 	private static void testHitbox(ClientGameTestContext context) {
@@ -838,7 +839,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(!Modules.KOREAN_CHAT.isKorean(), "게임 중에 오른쪽 Alt 로 영문으로 바뀌지 않았습니다");
 	}
 
-	/** 한글 채팅: 표지판과 책(본문, 제목)에도 한글로 친다. 바닐라는 이 둘에 채팅창과 다른 입력(TextFieldHelper)을 쓴다. */
+	/** 한글 채팅: 표지판과 책(본문, 제목)에도 한글로 친다. 바닐라는 이 둘에 채팅창과 다른 입력을 쓴다 (26.4 의 표지판 칸은 EditBox 의 하위 클래스, 책은 별도 입력). */
 	private static void testKoreanSignAndBook(ClientGameTestContext context, TestInput input) {
 		Modules.KOREAN_CHAT.setKorean(true);
 
@@ -1626,7 +1627,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 */
 	private static Style hoveredStyleAt(Minecraft minecraft, double x, double y) {
 		GuiGraphicsExtractor graphics = new GuiGraphicsExtractor(minecraft, new GuiRenderState(), (int) x, (int) y);
-		minecraft.gui.screen().extractRenderState(graphics, (int) x, (int) y, 0.0F);
+		minecraft.gui.screen().extractRenderState(graphics);
 		return ((GuiGraphicsExtractorAccessor) graphics).cafeteria$hoveredTextStyle();
 	}
 
@@ -6355,7 +6356,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void testKeysWorkDespiteConflicts(ClientGameTestContext context, TestInput input) {
 		context.runOnClient(minecraft -> {
 			// 바닐라 키 두 개를 Cafeteria 메뉴 키·풀브라이트 키와 같은 키로 바꿔 놓는다.
-			minecraft.options.keySocialInteractions.setKey(KeyMappingHelper.getBoundKeyOf(CafeteriaClient.menuKey));
+			minecraft.options.keyOtherPlayers.setKey(KeyMappingHelper.getBoundKeyOf(CafeteriaClient.menuKey));
 			minecraft.options.keyAdvancements.setKey(KeyMappingHelper.getBoundKeyOf(CafeteriaClient.fullbrightKey));
 			KeyMapping.resetMapping();
 		});
@@ -6376,7 +6377,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> null);
 
 		context.runOnClient(minecraft -> {
-			minecraft.options.keySocialInteractions.setKey(minecraft.options.keySocialInteractions.getDefaultKey());
+			minecraft.options.keyOtherPlayers.setKey(minecraft.options.keyOtherPlayers.getDefaultKey());
 			minecraft.options.keyAdvancements.setKey(minecraft.options.keyAdvancements.getDefaultKey());
 			KeyMapping.resetMapping();
 		});
@@ -6988,7 +6989,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		for (int dy = -1; dy <= 1; dy++) {
 			for (int dx = -1; dx <= 1; dx++) {
-				sum += luminance(image.getRGB(Mth.clamp(centerX + dx, 0, image.getWidth() - 1), Mth.clamp(centerY + dy, 0, image.getHeight() - 1)));
+				sum += luminance(image.getRGB(MathUtil.clamp(centerX + dx, 0, image.getWidth() - 1), MathUtil.clamp(centerY + dy, 0, image.getHeight() - 1)));
 			}
 		}
 
@@ -7981,7 +7982,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 */
 	private static FogData fog(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> ((FogRenderer) fieldOfType(minecraft.gameRenderer, FogRenderer.class))
-			.setupFog(minecraft.gameRenderer.mainCamera(), 12, minecraft.getDeltaTracker(), 0.0F, minecraft.level));
+			.setupFog(minecraft.gameRenderer.mainCamera(), 12, minecraft.getDeltaTracker(), 0.0F, minecraft.level, false));
 	}
 
 	private static String fogText(FogData fog) {
@@ -8245,7 +8246,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		hiddenAdditional.set(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay.DEFAULT.withHidden(DataComponents.CONTAINER, true));
 		check(tooltipImage(context, hiddenAdditional).isEmpty(), "추가 툴팁 숨김 표시가 붙은 셜커 상자에 미리보기가 나옵니다");
 		ItemStack hidden = shulker.copy();
-		hidden.set(DataComponents.TOOLTIP_DISPLAY, new TooltipDisplay(true, TooltipDisplay.DEFAULT.hiddenComponents()));
+		hidden.set(DataComponents.TOOLTIP_DISPLAY, new TooltipDisplay(true, true, TooltipDisplay.DEFAULT.hiddenComponents()));
 		check(tooltipImage(context, hidden).isEmpty(), "툴팁 숨김 표시가 붙은 셜커 상자에 미리보기가 나옵니다");
 		check(tooltipImage(context, loot).isEmpty(), "아직 열지 않은 전리품 셜커 상자에 미리보기가 나옵니다");
 		check(tooltipLineCount(context, loot) == lootLines, "전리품 셜커 상자의 글자 줄이 Shift 를 누르자 바뀌었습니다: " + lootLines + " → " + tooltipLineCount(context, loot));
@@ -8942,7 +8943,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 스크린샷에서 GUI 좌표 (x, y) 에 있는 픽셀의 색 (빨강, 초록, 파랑). */
 	private static int[] colorAt(ClientGameTestContext context, BufferedImage image, double x, double y) {
 		double scale = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScale());
-		int rgb = image.getRGB(Mth.clamp((int) (x * scale), 0, image.getWidth() - 1), Mth.clamp((int) (y * scale), 0, image.getHeight() - 1));
+		int rgb = image.getRGB(MathUtil.clamp((int) (x * scale), 0, image.getWidth() - 1), MathUtil.clamp((int) (y * scale), 0, image.getHeight() - 1));
 		return new int[] {rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF};
 	}
 
@@ -10265,7 +10266,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 * TestInput 이 키를 누를 때와 같은 방법으로 구한다. 클라이언트 스레드에서 부른다.
 	 */
 	private static KeyEvent key(int key, int modifiers) {
-		return new KeyEvent(key, SDLKeyboard.SDL_GetKeyFromScancode(key, (short) 0, false), modifiers);
+		return new KeyEvent(key, SDLKeyboard.SDL_GetKeyFromScancode(key, (short) 0, false), modifiers, false);
 	}
 
 	/**
