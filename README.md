@@ -8,6 +8,7 @@ PvP에 필요한 기능만 기본으로 넣고, 나머지는 런처에서 원하
 | 폴더 | 내용 |
 | --- | --- |
 | `mod/` | **Cafeteria Client** – 프리룩, 줌, 히트박스, HUD 가 들어 있는 Fabric 모드 |
+| `mod-26.3/` | 같은 모드의 Minecraft 26.3 판 (Java 25). `mod/` 와 따로 빌드합니다 |
 | `launcher/` | **Cafeteria 런처** – 프로필(버전·로더), 설치, 모드 관리, Modrinth/CurseForge 모드 다운로드, 스킨 탭, 패치노트 (Electron) |
 | `branding/`, `tools/` | 아이콘과 아이콘 생성 스크립트 |
 | `docs/screenshots/` | 테스트에서 찍은 실제 화면 |
@@ -320,7 +321,7 @@ cd mod-26.3       # 26.3, JDK 25
 
 아래 게임 테스트 명령은 두 폴더에서 같습니다 (`mod-26.3` 도 `runClientGameTest`, `runProductionClientGameTest`, 게임 없이 도는 `test`). 스크린샷 경로는 각 폴더의 `build/run/*/screenshots/` 입니다.
 
-실제 게임을 띄워서 모듈 동작을 확인하는 자동 테스트가 있습니다. 화면이 없는 환경(서버, CI)에서는 `xvfb-run` 으로 감쌉니다. 저장소에 `mod/` 가 바뀐 커밋을 올리면 GitHub Actions 가 같은 테스트를 돌립니다 (`.github/workflows/gametest.yml`). 개발 환경, 배포용 jar, 배포용 jar + Xaero's Minimap·World Map, 배포용 jar + Sodium, 배포용 jar + 모드 id 가 `fastpack` 인 빈 모드(내장 FastPack 이 잠긴 상태), 그리고 서버 리소스팩 작업(`serverpack`)까지 여섯 작업입니다.
+실제 게임을 띄워서 모듈 동작을 확인하는 자동 테스트가 있습니다. 화면이 없는 환경(서버, CI)에서는 `xvfb-run` 으로 감쌉니다. 저장소에 `mod/` 가 바뀐 커밋을 올리면 GitHub Actions 가 같은 테스트를 돌립니다 (`.github/workflows/gametest.yml`. 먼저 Gradle 캐시를 채우는 작업이 한 번 돌고, 그 뒤에 아래 게임 작업들이 돕니다). `mod-26.3/` 가 바뀐 커밋은 `.github/workflows/gametest-26.3.yml` 이 같은 구성(캐시 채우기 작업 + 게임 작업 여섯, 믹스인 엄격 검사 포함)으로 돌립니다. 개발 환경, 배포용 jar, 배포용 jar + Xaero's Minimap·World Map, 배포용 jar + Sodium, 배포용 jar + 모드 id 가 `fastpack` 인 빈 모드(내장 FastPack 이 잠긴 상태), 그리고 서버 리소스팩 작업(`serverpack`)까지 여섯 작업입니다.
 
 ```bash
 ./gradlew runClientGameTest
@@ -377,7 +378,7 @@ npm run build:win
 
 런처는 GitHub 저장소 [`lhj080902/cafeteria`](https://github.com/lhj080902/cafeteria) 의 최신 릴리스에서 새 버전을 찾습니다. 로그인 없이 받을 수 있어야 하므로 **저장소가 공개(public)여야 합니다.**
 
-1. 패치노트(`launcher/src/main/patch-notes.json`)의 맨 위에 새 버전 항목을 먼저 씁니다 (런처 단위 테스트가 첫 항목의 버전이 `package.json` 과 같은지 확인합니다). `mod/gradle.properties` 의 `mod_version` 과 `launcher/package.json` 의 `version` 을 올립니다. (마인크래프트·Fabric 버전을 바꿀 때는 `launcher/src/main/constants.js` 도 함께)
+1. 패치노트(`launcher/src/main/patch-notes.json`)의 맨 위에 새 버전 항목을 먼저 씁니다 (런처 단위 테스트가 첫 항목의 버전이 `package.json` 과 같은지 확인합니다). `mod/gradle.properties` 와 `mod-26.3/gradle.properties` 의 `mod_version` 과 `launcher/package.json` 의 `version` 을 올립니다. (마인크래프트·Fabric 버전을 바꿀 때는 `launcher/src/main/constants.js` 도 함께)
 2. 두 모드를 빌드하고(`mod/` 와 `mod-26.3/` 에서 각각 `./gradlew build`) 런처를 빌드합니다(`npm run build:win`).
 3. GitHub 에서 `v버전` 태그(예: `v1.2.0`)로 릴리스를 만들고 `launcher/dist/` 의 세 파일을 올립니다:
    `Cafeteria-Setup-버전.exe`, `Cafeteria-Setup-버전.exe.blockmap`, `latest.yml`
