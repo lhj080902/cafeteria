@@ -24,8 +24,9 @@ import java.util.Arrays;
  * 서로 바뀌고 다른 줄은 그대로다. 3 으로 돌아오면 처음 배치가 된다. 물건을 따라다니지 않고 자리로만 센다 (접속·리스폰·월드가 바뀌면 그때 놓인 상태가 3).
  * 휠(MouseHandlerMixin)은 가고 싶은 줄만 옮기고, 실제 자리 바꾸기는 틱 끝(tick)에서 한 틱에 한 번, 지금 줄에서 가고 싶은 줄로 곧장 한다.
  * 그래서 휠을 빨리 여러 칸 돌려도 클릭이 쌓이지 않는다. 자리 바꾸기는 인벤토리 화면에서 칸에 커서를 두고 숫자 키를 누른 것과 같은 SWAP 클릭으로 서버에 보낸다.
- * 보낸 뒤 CHECK_TICKS 동안 서버가 클릭을 그대로 받아들였는지 본다 (checkPending). 서버가 묶음을 되돌렸으면 (클릭 도중 GUI 가 열림, 플러그인·안티치트가
- * 클릭을 취소함) 줄을 되돌린다. 되돌리려고 클릭을 더 보내지는 않는다.
+ * 핫바의 열마다 지금 와 있는 줄을 따로 센다 (columnRows, 보통 모두 같다). 줄을 바꿀 때는 열마다 그 열의 줄에서 가고 싶은 줄로 간다.
+ * 보낸 뒤 CHECK_TICKS 동안 서버가 클릭을 그대로 받아들였는지 본다 (checkPending). 서버가 묶음을 모두나 뒷부분을 되돌렸으면 (클릭 도중 GUI 가 열림,
+ * 플러그인·안티치트가 클릭을 취소하거나 막음) 열마다의 줄을 실제에 맞춘다. 되돌리려고 클릭을 더 보내지는 않는다.
  */
 public class HotbarCycleModule extends Module {
 	/** 핫바 자리의 줄 번호. */
@@ -38,6 +39,8 @@ public class HotbarCycleModule extends Module {
 	private static final long FADE_MILLIS = 200;
 	/** 묶음을 보낸 뒤 서버가 그대로 받아들였는지 지켜보는 틱 수 (마지막 묶음부터). */
 	private static final int CHECK_TICKS = 40;
+	/** 한 번에 확인하는 클릭 수의 한도 (꽉 찬 묶음 여덟 개). 휠을 쉬지 않고 돌려도 확인하는 일이 한없이 늘지 않게 한다. */
+	private static final int MAX_PENDING = 144;
 
 	private int row = HOTBAR_ROW;
 	private int targetRow = HOTBAR_ROW;
@@ -55,9 +58,11 @@ public class HotbarCycleModule extends Module {
 	private int switchDirection;
 	/** 줄 표시를 마지막으로 띄운 시각 (Util.getMillis). 줄을 바꿀 때와, 서버가 줄 바꾸기를 되돌린 것을 알아챘을 때 띄운다. */
 	private long indicatorAtMillis = Long.MIN_VALUE;
-	/** 확인 중인 첫 묶음을 보내기 직전의 인벤토리 36칸(핫바 0~8, 인벤토리 9~35)과 그때의 줄. */
+	/** 핫바의 열마다 지금 와 있는 줄 (0~2, 3 제자리). 보통 모두 row 와 같고, 서버가 묶음의 앞부분만 받아들이면 열마다 다를 수 있다. */
+	private final int[] columnRows = new int[Inventory.getSelectionSize()];
+	/** 확인 중인 첫 묶음을 보내기 직전의 인벤토리 36칸(핫바 0~8, 인벤토리 9~35)과 그때 열마다의 줄. */
 	private final ItemStack[] base = new ItemStack[Inventory.INVENTORY_SIZE];
-	private int baseRow = HOTBAR_ROW;
+	private final int[] baseColumnRows = new int[Inventory.getSelectionSize()];
 	/** 서버가 받아들였는지 확인 중인 클릭 (보낸 차례대로): 같은 열의 핫바 칸과 바꾼 인벤토리 칸 (9~35, 열은 칸 % 9). */
 	private final IntArrayList pending = new IntArrayList();
 	/** 확인을 끝낼 때까지 남은 틱. */
@@ -66,6 +71,7 @@ public class HotbarCycleModule extends Module {
 	public HotbarCycleModule() {
 		super("hotbar_cycle", false);
 		Arrays.fill(previous, ItemStack.EMPTY);
+		Arrays.fill(columnRows, HOTBAR_ROW);
 	}
 
 	/** 모드 설정 화면의 키 버튼이 바꾸는 키. */
@@ -196,6 +202,7 @@ public class HotbarCycleModule extends Module {
 			lastLevel = minecraft.level;
 			row = HOTBAR_ROW;
 			targetRow = HOTBAR_ROW;
+			Arrays.fill(columnRows, HOTBAR_ROW);
 			steps = 0;
 			switchedAtMillis = Long.MIN_VALUE;
 			indicatorAtMillis = Long.MIN_VALUE;
@@ -233,7 +240,7 @@ public class HotbarCycleModule extends Module {
 				base[slot] = inventory.getItem(slot).copy();
 			}
 
-			baseRow = row;
+			System.arraycopy(columnRows, 0, baseColumnRows, 0, columnRows.length);
 		}
 
 		for (int column = 0; column < previous.length; column++) {
@@ -246,15 +253,24 @@ public class HotbarCycleModule extends Module {
 			}
 		}
 
-		// 지금 줄을 핫바와 바꿔 제자리로 되돌린 다음, 가고 싶은 줄을 핫바와 바꾼다 (한 번에 클릭 9~18번).
-		if (row != HOTBAR_ROW) {
-			swapWithHotbar(minecraft, player, row);
+		// 열마다: 다른 줄이 와 있으면 그 줄과 바꿔 제자리로 되돌린 다음, 가고 싶은 줄을 핫바와 바꾼다 (열마다 0~2번, 한 번에 많아야 18번).
+		// 모든 열이 같은 줄이면 지금 줄의 아홉 칸, 가고 싶은 줄의 아홉 칸 차례다.
+		for (int column = 0; column < columnRows.length; column++) {
+			if (columnRows[column] != HOTBAR_ROW && columnRows[column] != targetRow) {
+				swap(minecraft, player, columnRows[column], column);
+			}
 		}
 
 		if (targetRow != HOTBAR_ROW) {
-			swapWithHotbar(minecraft, player, targetRow);
+			for (int column = 0; column < columnRows.length; column++) {
+				if (columnRows[column] != targetRow) {
+					swap(minecraft, player, targetRow, column);
+				}
+			}
 		}
 
+		Arrays.fill(columnRows, targetRow);
+		trimPending();
 		checkTicks = CHECK_TICKS;
 		switchDirection = steps > 0 ? -1 : 1;
 		switchedAtMillis = Util.getMillis();
@@ -289,41 +305,91 @@ public class HotbarCycleModule extends Module {
 		return false;
 	}
 
-	/** 줄 row 의 아홉 칸을 같은 열의 핫바 칸과 바꾼다. 보낸 클릭은 확인할 클릭(pending)에 더한다. */
-	private void swapWithHotbar(Minecraft minecraft, LocalPlayer player, int row) {
-		for (int column = 0; column < Inventory.getSelectionSize(); column++) {
-			int slot = 9 + 9 * row + column;
-			minecraft.gameMode.handleInventoryMouseClick(player.inventoryMenu.containerId, slot, column, ClickType.SWAP, player);
-			pending.add(slot);
-		}
+	/** 줄 row 의 column 번 칸을 같은 열의 핫바 칸과 바꾼다. 보낸 클릭은 확인할 클릭(pending)에 더한다. */
+	private void swap(Minecraft minecraft, LocalPlayer player, int row, int column) {
+		int slot = 9 + 9 * row + column;
+		minecraft.gameMode.handleInventoryMouseClick(player.inventoryMenu.containerId, slot, column, ClickType.SWAP, player);
+		pending.add(slot);
 	}
 
 	/**
-	 * 확인 중인 클릭(pending)이 서버에서 그대로 받아들여졌는지 본다 (마지막 묶음부터 CHECK_TICKS 동안 매 틱). 묶음이 건드린 칸(핫바와 그 인벤토리 칸)을
-	 * 첫 묶음 직전의 배치(base)에 클릭을 모두 한 배치와 비교해서, 다르고 base 그대로이면 서버가 묶음을 모두 되돌린 것이다: 줄을 base 때로 되돌리고
-	 * 줄 표시를 다시 띄워서 줄이 바뀌지 않았음을 보인다. 그 밖의 다름(빈 칸에 물건을 주움, 마지막 하나를 먹음 등)이면 계속 보다가, 시간이 다 되면
-	 * 예상대로 된 것으로 본다. 되돌리려고 클릭을 더 보내지는 않는다.
+	 * 확인 중인 클릭(pending)이 서버에서 그대로 받아들여졌는지 본다 (마지막 묶음부터 CHECK_TICKS 동안 매 틱). 묶음이 건드린 칸(핫바와 그 인벤토리 칸)이
+	 * 첫 묶음 직전의 배치(base)에 클릭을 모두 한 배치와 다르면, 서버가 앞의 k 번만 받아들이고 나머지를 되돌린 것인지 찾는다: base 에 앞의 k 번만 한
+	 * 배치가 지금과 같은 k 가운데 가장 큰 것 (k 는 클릭 수보다 작다, 0 이면 모두 되돌림, 차례는 보낸 차례이고 이어 보낸 묶음에 걸친다).
+	 * 찾으면 열마다의 줄을 그 k 번까지로 고치고 확인을 끝낸다. 모든 열이 같은 줄이 되면 그 줄을 보이는 줄로 하고 줄 표시를 다시 띄워서 줄 바꾸기가
+	 * 되지 않았음을 보인다. 열마다 다르면 보이는 줄은 그대로 두고 다음 줄 바꾸기가 모든 열을 맞춘다.
+	 * 맞는 k 가 없으면(빈 칸에 물건을 주움, 마지막 하나를 먹음 등) 계속 보다가 시간이 다 되면 예상대로 된 것으로 본다. 되돌리려고 클릭을 더 보내지는 않는다.
 	 */
 	private void checkPending(Inventory inventory) {
+		boolean[] touched = new boolean[base.length];
 		ItemStack[] layout = base.clone();
 
 		for (int i = 0; i < pending.size(); i++) {
-			swapInLayout(layout, pending.getInt(i));
+			int slot = pending.getInt(i);
+			touched[slot] = true;
+			touched[slot % 9] = true;
+			swapInLayout(layout, slot);
 		}
 
-		if (!matches(layout, inventory) && matches(base, inventory)) {
-			pending.clear();
-			row = baseRow;
-			// 받아들여지지 않은 줄 바꾸기를 다시 보내지 않는다.
-			targetRow = baseRow;
-			steps = 0;
-			indicatorAtMillis = Util.getMillis();
-			return;
+		if (!matches(layout, inventory, touched)) {
+			int accepted = -1;
+			System.arraycopy(base, 0, layout, 0, base.length);
+
+			for (int k = 0; k < pending.size(); k++) {
+				if (matches(layout, inventory, touched)) {
+					accepted = k;
+				}
+
+				swapInLayout(layout, pending.getInt(k));
+			}
+
+			if (accepted >= 0) {
+				accept(accepted);
+				return;
+			}
 		}
 
 		if (--checkTicks <= 0) {
 			pending.clear();
 		}
+	}
+
+	/** 서버가 확인 중인 클릭 가운데 앞의 accepted 번만 받아들였다: 열마다의 줄을 그만큼으로 고치고 확인을 끝낸다 (checkPending). */
+	private void accept(int accepted) {
+		System.arraycopy(baseColumnRows, 0, columnRows, 0, columnRows.length);
+
+		for (int i = 0; i < accepted; i++) {
+			moveColumn(columnRows, pending.getInt(i));
+		}
+
+		pending.clear();
+		// 받아들여지지 않은 줄 바꾸기를 다시 보내지 않는다.
+		targetRow = row;
+		steps = 0;
+
+		if (Arrays.stream(columnRows).allMatch(columnRow -> columnRow == columnRows[0])) {
+			row = columnRows[0];
+			targetRow = row;
+			indicatorAtMillis = Util.getMillis();
+		}
+	}
+
+	/** 확인할 클릭이 MAX_PENDING 보다 많으면 오래된 것부터 서버가 받아들인 것으로 보고 첫 묶음 직전 배치(base)와 그때의 줄에 넣는다. */
+	private void trimPending() {
+		while (pending.size() > MAX_PENDING) {
+			int slot = pending.removeInt(0);
+			swapInLayout(base, slot);
+			moveColumn(baseColumnRows, slot);
+		}
+	}
+
+	/**
+	 * 클릭 하나(인벤토리 칸 slot)가 그 열의 줄을 바꾼다: 제자리(3)면 그 칸의 줄로, 아니면 제자리로.
+	 * 묶음은 다른 줄이 와 있는 열을 먼저 제자리로 되돌리므로 클릭은 언제나 열을 제자리와 한 줄 사이로 오가게 한다.
+	 */
+	private static void moveColumn(int[] rows, int slot) {
+		int column = slot % 9;
+		rows[column] = rows[column] == HOTBAR_ROW ? slot / 9 - 1 : HOTBAR_ROW;
 	}
 
 	/** layout 에서 클릭 하나(인벤토리 칸 slot 과 같은 열의 핫바 칸을 바꿈)를 한다. */
@@ -333,12 +399,10 @@ public class HotbarCycleModule extends Module {
 		layout[slot % 9] = stack;
 	}
 
-	/** 확인 중인 클릭이 건드린 칸에서 inventory 가 layout 과 같은 물건인지 (sameStack). */
-	private boolean matches(ItemStack[] layout, Inventory inventory) {
-		for (int i = 0; i < pending.size(); i++) {
-			int slot = pending.getInt(i);
-
-			if (!sameStack(layout[slot], inventory.getItem(slot)) || !sameStack(layout[slot % 9], inventory.getItem(slot % 9))) {
+	/** 확인 중인 클릭이 건드린 칸(touched)에서 inventory 가 layout 과 같은 물건인지 (sameStack). */
+	private static boolean matches(ItemStack[] layout, Inventory inventory, boolean[] touched) {
+		for (int slot = 0; slot < layout.length; slot++) {
+			if (touched[slot] && !sameStack(layout[slot], inventory.getItem(slot))) {
 				return false;
 			}
 		}
