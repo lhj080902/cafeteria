@@ -2726,10 +2726,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 * 인벤토리 유지(keepInventory)를 켜고 핫바를 줄 2 로 옮긴 다음 /kill 로 죽인다. 죽은 것이 클라이언트에 닿은 틱(사망 화면이 떠 있고, 모듈은 아직 그 틱을 돌지 않았다)에
 	 * 키를 누른 채 휠을 돌려도 클릭은 없고 그 틱 끝에 줄이 3 으로 돌아온다. 사망 화면의 [리스폰]을 누르면 줄은 3 그대로이고 인벤토리는 죽을 때 놓인 그대로다
 	 * (되돌리는 클릭을 보내지 않는다). 그 배치가 새 제자리라서 위 1칸이면 줄 2(칼)와 핫바(포션)가 바뀌어 처음 배치가 된다.
-	 * 규칙은 검사 전 값으로 되돌리고, 리스폰한 자리에서 죽기 전 자리로 옮긴다.
+	 * 규칙은 검사 전 값으로 되돌리고, 리스폰한 자리에서 죽기 전 자리로 옮기고, 고른 핫바 칸도 되돌린다.
 	 */
 	private static void testHotbarCycleDeathReset(ClientGameTestContext context, TestInput input, TestServerContext server, TestClientWorldContext clientWorld) {
 		HotbarCycleStart start = startHotbarCycle(context, server);
+		int slot = selectedSlot(context);
 		double[] home = context.computeOnClient(minecraft -> new double[] {
 			minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ(), minecraft.player.getYRot(), minecraft.player.getXRot()
 		});
@@ -2774,6 +2775,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		server.runCommand(String.format(Locale.ROOT, "tp @a %.6f %.6f %.6f %.3f %.3f", home[0], home[1], home[2], home[3], home[4]));
 		context.waitFor(minecraft -> minecraft.player.distanceToSqr(home[0], home[1], home[2]) < 0.01);
 		clientWorld.waitForChunksRender(true, 600);
+		// 리스폰한 플레이어는 0번 칸을 고른 채로 시작하고 서버도 그것을 따른다 (바닐라는 인벤토리 유지여도 고른 칸을 알려 주지 않는다).
+		// 다음 검사가 검사 전과 같은 칸에서 시작하게 되돌린다. 바꾼 칸은 클라이언트가 다음 틱에 서버로 보낸다.
+		context.runOnClient(minecraft -> minecraft.player.getInventory().setSelectedHotbarSlot(slot));
+
+		for (int tick = 0; tick < 40 && serverSelectedSlot(server) != slot; tick++) {
+			context.waitTick();
+		}
+
+		check(selectedSlot(context) == slot && serverSelectedSlot(server) == slot,
+			"리스폰한 뒤 고른 핫바 칸을 되돌리지 못했습니다: 클라이언트 " + selectedSlot(context) + ", 서버 " + serverSelectedSlot(server) + " (기대 " + slot + ")");
 		// 죽음 메시지(채팅 한 줄)가 다음 검사의 스크린샷에 남지 않게 지운다.
 		context.runOnClient(minecraft -> {
 			minecraft.getToastManager().clear();
@@ -8113,6 +8124,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	private static int selectedSlot(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> minecraft.player.getInventory().selected);
+	}
+
+	/** 서버가 아는 플레이어의 고른 핫바 칸. */
+	private static int serverSelectedSlot(TestServerContext server) {
+		return server.computeOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().get(0).getInventory().selected);
 	}
 
 	private static float playerYaw(ClientGameTestContext context) {
