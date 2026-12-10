@@ -9,6 +9,8 @@
  * - 게임 파일·Java 받기(ensureGameFiles), Fabric API·Cafeteria 모드 넣기(ensureMods), 옵티파인 라이브러리 만들기(ensureOptiFine),
  *   실행 인수(launchLibraries, buildArgs, versionId)와 실행(launchGame)은 런처의 플레이와 같은 playDirect 로 한다. 로그인 대신 오프라인 세션을 쓴다.
  * - 프로필 폴더는 없거나 비어 있어야 한다: 지난 실행의 로그로 판단하지 않게, 쓰던 프로필 폴더를 건드리지 않게.
+ *   새 프로필의 첫 화면은 접근성 안내 화면이라 누르기 전에는 타이틀 화면으로 넘어가지 않으므로,
+ *   한 번 켠 프로필처럼 options.txt 에 onboardAccessibility:false 만 써 두고 켠다.
  * - 옵티파인 jar 는 공식 미러 페이지에서 받아 constants.js 의 sha1 과 맞춘 뒤, 사용자가 고른 파일처럼 importInstaller 로 넣는다.
  *   런처는 옵티파인을 받지 않는다. 받는 것은 이 검사뿐이고, CI 캐시·아티팩트에는 넣지 않는다 (launcher.yml).
  * - logs/latest.log 를 최대 180초 본다. 게임이 꺼지거나 타이틀 화면 줄이 나오면 그때 판단하고, 켜져 있으면 끈다. 통과 조건:
@@ -16,6 +18,7 @@
  *   - Fabric: Fabric 로더의 모드 목록("Loading N mods:")에 fabric-api, Cafeteria 가 있는 버전이면 cafeteria 도
  *   - 옵티파인: 옵티파인이 올라온 줄과 타이틀 화면 줄
  *   - latest.log·표준 오류(logs/launcher-stderr.log)·크래시 리포트에 클래스를 못 찾거나 Java 버전이 안 맞는 오류가 없음
+ *     (옵티파인의 Reflector 가 있는지 찾아본 클래스가 없다는 경고는 오류가 아니다)
  *   그래픽 카드가 없는 러너에서 게임 창을 못 만들고 꺼지는 것은 실패로 보지 않는다 (로그 줄로만 판단한다).
  * - 실행 인수는 찍지 않는다 (가짜라도 토큰 자리가 들어 있다).
  */
@@ -44,6 +47,8 @@ const OPTIFINE_HEADERS = { 'User-Agent': 'CafeteriaCI' };
 
 /** 클래스패스에 빠진 라이브러리, 맞지 않는 Java 로 나는 오류 */
 const FATAL = /NoClassDefFoundError|ClassNotFoundException|UnsupportedClassVersionError|Could not find or load main class/;
+/** 옵티파인의 Reflector 가 JDK 내부 클래스·Forge 클래스가 있는지 찾아보다 없을 때 남기는 경고 (어느 Java 에서나 나온다) */
+const OPTIFINE_PROBE = /\[OptiFine\] \(Reflector\) /;
 /** 타이틀 화면이 열려 Realms 서버에 처음 물을 때 나오는 줄 (오프라인 세션이라 거절된다) */
 const TITLE_SCREEN = /Could not authorize you against Realms server/;
 
@@ -120,7 +125,7 @@ function evaluate(logs, { minecraft, loader, optifine }) {
     checks.push(found('타이틀 화면', findLine(logs.latest, TITLE_SCREEN)));
   }
 
-  const fatal = [logs.latest, logs.stderr, ...logs.crashes].flatMap(lines).filter((line) => FATAL.test(line));
+  const fatal = [logs.latest, logs.stderr, ...logs.crashes].flatMap(lines).filter((line) => FATAL.test(line) && !OPTIFINE_PROBE.test(line));
   checks.push({ name: '클래스·Java 버전 오류 없음', ok: fatal.length === 0, line: fatal[0] || null });
   return checks;
 }
@@ -240,6 +245,7 @@ async function main() {
   }
 
   fs.mkdirSync(gameDir, { recursive: true });
+  fs.writeFileSync(path.join(gameDir, 'options.txt'), 'onboardAccessibility:false\n');
   console.log(`실행 확인: Minecraft ${minecraft} ${loader}`);
 
   if (pins.optifine) {
