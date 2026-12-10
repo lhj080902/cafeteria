@@ -289,17 +289,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void testWindowTitle(ClientGameTestContext context) {
 		String title;
 
+		// 26.3 은 난독화되지 않아 배포 환경에서도 이름으로 찾는다. 메서드 이름이 바뀌면 건너뛰지 않고 실패한다.
 		try {
 			title = context.computeOnClient(minecraft -> {
 				Method createTitle = Minecraft.class.getDeclaredMethod("createTitle");
 				createTitle.setAccessible(true);
 				return (String) createTitle.invoke(minecraft);
 			});
-		} catch (NoSuchMethodException e) {
-			// 배포 환경에서는 메서드 이름이 난독화돼 있어 이름으로 찾을 수 없다.
-			// 창 제목 믹스인은 필수(required)라서 적용에 실패했다면 게임이 여기까지 오지 못한다.
-			CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 배포 환경이라 창 제목 문자열 검사는 건너뜁니다");
-			return;
 		} catch (ReflectiveOperationException e) {
 			throw new AssertionError("창 제목을 확인할 수 없습니다", e);
 		}
@@ -561,7 +557,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return Math.round(value * 100.0) / 100.0;
 	}
 
-	/** 채팅창에 쌓인 메시지를 최근 것부터 글자로 돌려준다. (필드 이름이 환경마다 달라서 형식으로 찾는다.) */
+	/** 채팅창에 쌓인 메시지를 최근 것부터 글자로 돌려준다. (필드는 형식으로 찾는다.) */
 	private static List<String> chatMessages(ClientGameTestContext context) {
 		return context.computeOnClient(CafeteriaClientGameTest::readChat);
 	}
@@ -776,7 +772,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void testKoreanSignAndBook(ClientGameTestContext context, TestInput input) {
 		Modules.KOREAN_CHAT.setKorean(true);
 
-		// 표지판: 글자는 화면의 String[] 칸에 들어간다 (배포 환경에서는 이름이 바뀌어 형식으로 찾는다).
+		// 표지판: 글자는 화면의 String[] 칸에 들어간다 (형식으로 찾는다. 표지판 화면에 String[] 칸은 이것 하나다).
 		// 바닐라는 표지판 글자가 바뀔 때마다 월드에 알리고, 플레이어가 멀면 화면을 닫으므로 표지판을 클라이언트 월드의 플레이어 자리에 둔다.
 		context.setScreen(() -> {
 			var signEntity = new net.minecraft.world.level.block.entity.SignBlockEntity(Minecraft.getInstance().player.blockPosition(), net.minecraft.world.level.block.Blocks.OAK_SIGN.defaultBlockState());
@@ -1536,7 +1532,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return context.computeOnClient(minecraft -> Component.translatable("cafeteria.chat_search.count", count).getString());
 	}
 
-	/** 열린 채팅 화면의 채팅 입력칸. (필드 이름이 환경마다 달라서 형식으로 찾는다.) */
+	/** 열린 채팅 화면의 채팅 입력칸. (필드는 형식으로 찾는다.) */
 	private static net.minecraft.client.gui.components.EditBox chatInputBox(Minecraft minecraft) {
 		return (net.minecraft.client.gui.components.EditBox) fieldOfType(minecraft.gui.screen(), net.minecraft.client.gui.components.EditBox.class);
 	}
@@ -1564,7 +1560,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return ((GuiGraphicsExtractorAccessor) graphics).cafeteria$hoveredTextStyle();
 	}
 
-	/** 채팅창에 보이는 줄(줄바꿈된 줄 단위). 맨 아래 줄부터. (필드 이름이 환경마다 달라서 형식으로 찾는다.) */
+	/** 채팅창에 보이는 줄(줄바꿈된 줄 단위). 맨 아래 줄부터. (필드는 형식으로 찾는다.) */
 	private static List<GuiMessage.Line> chatLines(Minecraft minecraft) {
 		List<GuiMessage.Line> result = new ArrayList<>();
 
@@ -4544,7 +4540,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 	}
 
-	/** 채팅창을 비우고 메시지 하나를 넣은 뒤, 그 메시지가 채팅창에서 몇 줄로 나뉘었는지 돌려준다. (필드 이름이 환경마다 달라서 형식으로 찾는다.) */
+	/** 채팅창을 비우고 메시지 하나를 넣은 뒤, 그 메시지가 채팅창에서 몇 줄로 나뉘었는지 돌려준다. (필드는 형식으로 찾는다.) */
 	private static int chatLines(ClientGameTestContext context, String text) {
 		return context.computeOnClient(minecraft -> {
 			ChatComponent chat = minecraft.gui.hud.getChat();
@@ -6097,11 +6093,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/**
 	 * 리소스팩 화면의 "변경 없이 완료". 바닐라는 설정에 저장해 둔 팩 목록과 지금 선택된 팩 목록이 다르면 리소스를 다시 읽는다.
 	 * 모드가 넣는 숨은 팩은 저장해 둔 목록에 없어서, 게임을 켠 뒤 처음 누르는 완료는 바꾼 것이 없어도 다시 읽게 된다
-	 * (26.3 의 Fabric API 는 숨은 팩을 이 비교에서 빼지만, 저장해 둔 목록이 비어 있는 새 설정에서는 처음 누르는 완료가 마찬가지로 다시 읽는다).
+	 * (26.3 의 Fabric API 는 숨은 팩을 이 비교에서 빼서, 저장해 둔 목록이 비어 있는 새 설정에서만 처음 누르는 완료가 다시 읽는다.
+	 * 그래서 검사는 저장해 둔 목록에 없는 팩 이름을 끼워 넣어 그 상황을 만든다. 실행 폴더에 지난번의 options.txt 가 남아 있어도 같다).
 	 * FastPack 은 실제로 읽혀 있는 팩과 선택된 팩을 비교해서 이것을 막는다.
 	 */
 	private static void checkFastPackDone(ClientGameTestContext context, AtomicInteger reloads) {
-		// 1) 바닐라라면 다시 읽을 상황인지 먼저 확인한다. 아니라면 아래의 "다시 읽지 않았다"가 아무것도 증명하지 못한다.
+		// 1) 바닐라라면 다시 읽을 상황을 만들고 확인한다. 아니라면 아래의 "다시 읽지 않았다"가 아무것도 증명하지 못한다.
+		// 저장해 둔 목록에 없는 팩 이름을 끼워 넣는다 (5) 와 같은 방법). 저장해 둔 목록이 무엇이었든 두 목록이 달라진다.
+		String missing = "cafeteria-test-missing-pack";
+		context.runOnClient(minecraft -> minecraft.options.resourcePacks.add(missing));
 		openPackScreen(context);
 		List<List<String>> first = packListsVanillaCompares(context);
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: FastPack — 첫 완료 전에 바닐라가 비교할 목록: 저장해 둔 팩 {} / 선택된 팩 {}", first.get(0), first.get(1));
@@ -6157,7 +6157,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		// 5) 모듈을 끄면 바닐라의 판단 그대로다. 저장해 둔 목록에 없는 팩 이름을 끼워 넣어 바닐라가 다시 읽을 상황을 만들면, 읽혀 있는 팩이 그대로여도 다시 읽는다.
-		String missing = "cafeteria-test-missing-pack";
 		context.runOnClient(minecraft -> {
 			Modules.FASTPACK.setEnabled(false);
 			minecraft.options.resourcePacks.add(missing);
@@ -6790,7 +6789,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 
 		// 완료 처리는 바닐라 그대로다: 바닐라가 다시 읽을 상황(testFastPack 과 같은 확인)에서 완료를 누르면 다시 읽는다. 내장 쪽 고침이 끼어들지 않는다.
+		// 그 상황은 testFastPack 처럼 저장해 둔 목록에 없는 팩 이름을 끼워 넣어 만든다 (실행 폴더에 남은 options.txt 와 상관없이).
 		AtomicInteger reloads = countReloads(context);
+		context.runOnClient(minecraft -> minecraft.options.resourcePacks.add("cafeteria-test-missing-pack"));
 		openPackScreen(context);
 		List<List<String>> first = packListsVanillaCompares(context);
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: FastPack 잠금 — 첫 완료 전에 바닐라가 비교할 목록: 저장해 둔 팩 {} / 선택된 팩 {}", first.get(0), first.get(1));
@@ -7331,16 +7332,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return (minecraft.hasShiftDown() ? SDLKeycode.SDL_KMOD_LSHIFT : 0)
 			| (minecraft.hasControlDown() ? SDLKeycode.SDL_KMOD_LCTRL : 0)
 			| (minecraft.hasAltDown() ? SDLKeycode.SDL_KMOD_LALT : 0);
-	}
-
-	/** 실제 마우스처럼(바닐라 MouseHandler 와 Fabric 화면 이벤트를 거쳐) 지금 커서 자리에서 button 을 눌렀다 뗀다. 누르고 있는 조합 키를 싣는다. */
-	private static void pressMouseWithModifiers(ClientGameTestContext context, int button) {
-		context.runOnClient(minecraft -> {
-			MouseButtonInfo info = new MouseButtonInfo(button, heldModifiers(minecraft));
-			minecraft.mouseHandler.onButton(minecraft.getWindow().handle(), info, InputConstants.PRESS);
-			minecraft.mouseHandler.onButton(minecraft.getWindow().handle(), info, InputConstants.RELEASE);
-		});
-		context.waitTick();
 	}
 
 	/** 실제 키보드처럼(바닐라 KeyboardHandler 를 거쳐) key 를 눌렀다 뗀다. 누르고 있는 조합 키를 싣는다. */

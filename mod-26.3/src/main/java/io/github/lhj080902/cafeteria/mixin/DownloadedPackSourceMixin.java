@@ -369,7 +369,7 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	}
 
 	/**
-	 * 리소스팩이 든 싱글 월드(월드 폴더의 resources.zip)에 들어갈 때: 남겨 둔 서버 팩을 잊는다. 리소스는 여기서 다시 읽지 않는다.
+	 * 리소스팩이 든 싱글 월드(월드 폴더의 resourcepacks/resources.zip)에 들어갈 때: 남겨 둔 서버 팩을 잊는다. 리소스는 여기서 다시 읽지 않는다.
 	 * 바닐라가 이어서 월드의 팩을 올리느라 다시 읽고(그 팩이 깨져 있어도 팩 없이 다시 읽는다), 남겨 둔 서버 팩은 그때 같이 내려간다.
 	 * 여기서 따로 다시 읽기 시작하면 바닐라의 다시 읽기가 그 뒤로 밀리는데, 밀린 다시 읽기는 월드를 여는 동안에 시작되면 끝나지 못해서 게임이 멈춘다
 	 * (월드를 여는 반복문은 게임 스레드에 맡겨진 작업을 돌리지 않는다). 틱의 끝으로 미루지도 않는다: 그것도 바닐라의 다시 읽기보다 먼저 시작될 수 있다.
@@ -393,7 +393,7 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 
 	/**
 	 * 싱글 월드에 들어가기 직전 (MinecraftMixin 이 부른다).
-	 * 바닐라는 configureForLocalWorld 를 "월드 폴더에 리소스팩(resources.zip)이 들어 있을 때"만 부르기 때문에, 그것만 믿으면 보통의 싱글 월드에서는 서버 팩이 그대로 남는다.
+	 * 바닐라는 configureForLocalWorld 를 "월드 폴더에 리소스팩(resourcepacks/resources.zip)이 들어 있을 때"만 부르기 때문에, 그것만 믿으면 보통의 싱글 월드에서는 서버 팩이 그대로 남는다.
 	 */
 	@Override
 	public CompletableFuture<Void> cafeteria$enterLocalWorld() {
