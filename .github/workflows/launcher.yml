@@ -147,13 +147,14 @@ jobs:
       # 바꿔 쓰는 바닐라 라이브러리는 빠져 있어서 그것만 바닐라·옵티파인 칸이 받는다 (1.21.4 의 ASM 9.6 하나, 124 KB).
       # 로더마다 키를 두면 저장소의 캐시 한도 10 GB 를 버전마다 두세 배로 쓴다. 바닐라·옵티파인 칸은 읽기만 한다.
       # 옵티파인 칸은 옵티파인 파일과 그것으로 만든 라이브러리가 게임 파일 폴더에 생기므로 저장하면 안 된다.
-      # 키는 받는 파일을 정하는 고정값(constants.js 의 그 버전의 versionJson, javaRuntime, fabricLibraries, fabricApi)만의 해시다.
+      # 키는 받는 파일을 정하는 고정값(constants.js 의 그 버전의 versionJson, javaRuntime, fabricLibraries)만의 해시다.
       # constants.js 의 다른 값(USER_AGENT 등)을 고쳐도 키가 그대로라서, 버전마다 수백 MB 를 새로 저장해 한도를 넘기지 않는다.
       # 옵티파인 값은 넣지 않는다 (옵티파인 칸은 저장하지 않는다).
+      # Fabric API 도 넣지 않는다. 그것은 저장하지 않는 프로필 폴더로 받아서, Fabric API 만 올려도 약 1.7 GB 의 캐시가 새로 생기면 안 된다.
       - name: 받아 둔 게임 파일의 키
         id: files-key
         run: |
-          node -e "const { VERSIONS } = require('./src/main/constants'); const { versionJson, javaRuntime, fabricLibraries, fabricApi } = VERSIONS[process.argv[1]]; console.log('hash=' + require('node:crypto').createHash('sha256').update(JSON.stringify({ versionJson, javaRuntime, fabricLibraries, fabricApi })).digest('hex'))" "${{ matrix.minecraft }}" | tee -a "$GITHUB_OUTPUT"
+          node -e "const { VERSIONS } = require('./src/main/constants'); const { versionJson, javaRuntime, fabricLibraries } = VERSIONS[process.argv[1]]; console.log('hash=' + require('node:crypto').createHash('sha256').update(JSON.stringify({ versionJson, javaRuntime, fabricLibraries })).digest('hex'))" "${{ matrix.minecraft }}" | tee -a "$GITHUB_OUTPUT"
 
       - name: 받아 둔 게임 파일 (Fabric 칸이 저장)
         if: matrix.loader == 'fabric'
