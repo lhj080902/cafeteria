@@ -8,6 +8,7 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.gui.MacroScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.input.InputQuirks;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -96,7 +97,10 @@ public class MacroModule extends Module {
 	public static int currentModifiers(int modifiers) {
 		int result = modifiers & MODIFIER_MASK;
 
-		if (Minecraft.getInstance().hasControlDown()) {
+		// Ctrl 은 바닐라 편집 단축키와 같은 키로 본다: macOS 에서는 Cmd (1.21.4 의 Screen.hasControlDown 과 같다).
+		if (InputQuirks.REPLACE_CTRL_KEY_WITH_CMD_KEY
+			? InputConstants.isKeyDown(InputConstants.KEY_LGUI) || InputConstants.isKeyDown(InputConstants.KEY_RGUI)
+			: Minecraft.getInstance().hasControlDown()) {
 			result |= KeyCodes.GLFW_MOD_CONTROL;
 		}
 
