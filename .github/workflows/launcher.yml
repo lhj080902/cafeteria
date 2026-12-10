@@ -142,24 +142,32 @@ jobs:
         if: matrix.minecraft == '1.21.4' && matrix.loader == 'fabric'
         run: node scripts/copy-mod.js
 
-      # 받은 게임 파일은 버전마다 한 벌만 constants.js 의 해시(고정한 파일들)를 키로 보관하고, 저장은 Fabric 칸만 한다.
+      # 받은 게임 파일은 버전마다 한 벌만 보관하고, 저장은 Fabric 칸만 한다.
       # Fabric 칸의 게임 파일은 바닐라 칸의 것에 Fabric 라이브러리를 더한 것이라 한 벌로 세 로더가 모두 쓴다. 다만 Fabric 이 더 새 것으로
       # 바꿔 쓰는 바닐라 라이브러리는 빠져 있어서 그것만 바닐라·옵티파인 칸이 받는다 (1.21.4 의 ASM 9.6 하나, 124 KB).
       # 로더마다 키를 두면 저장소의 캐시 한도 10 GB 를 버전마다 두세 배로 쓴다. 바닐라·옵티파인 칸은 읽기만 한다.
       # 옵티파인 칸은 옵티파인 파일과 그것으로 만든 라이브러리가 게임 파일 폴더에 생기므로 저장하면 안 된다.
+      # 키는 받는 파일을 정하는 고정값(constants.js 의 그 버전의 versionJson, javaRuntime, fabricLibraries, fabricApi)만의 해시다.
+      # constants.js 의 다른 값(USER_AGENT 등)을 고쳐도 키가 그대로라서, 버전마다 수백 MB 를 새로 저장해 한도를 넘기지 않는다.
+      # 옵티파인 값은 넣지 않는다 (옵티파인 칸은 저장하지 않는다).
+      - name: 받아 둔 게임 파일의 키
+        id: files-key
+        run: |
+          node -e "const { VERSIONS } = require('./src/main/constants'); const { versionJson, javaRuntime, fabricLibraries, fabricApi } = VERSIONS[process.argv[1]]; console.log('hash=' + require('node:crypto').createHash('sha256').update(JSON.stringify({ versionJson, javaRuntime, fabricLibraries, fabricApi })).digest('hex'))" "${{ matrix.minecraft }}" | tee -a "$GITHUB_OUTPUT"
+
       - name: 받아 둔 게임 파일 (Fabric 칸이 저장)
         if: matrix.loader == 'fabric'
         uses: actions/cache@v6
         with:
           path: ${{ env.SMOKE_DATA }}
-          key: launch-smoke-files-${{ matrix.minecraft }}-${{ hashFiles('launcher/src/main/constants.js') }}
+          key: launch-smoke-files-${{ matrix.minecraft }}-${{ steps.files-key.outputs.hash }}
 
       - name: 받아 둔 게임 파일 (읽기만)
         if: matrix.loader != 'fabric'
         uses: actions/cache/restore@v6
         with:
           path: ${{ env.SMOKE_DATA }}
-          key: launch-smoke-files-${{ matrix.minecraft }}-${{ hashFiles('launcher/src/main/constants.js') }}
+          key: launch-smoke-files-${{ matrix.minecraft }}-${{ steps.files-key.outputs.hash }}
 
       # 그래픽 카드가 없는 러너에서 게임 창을 띄우려고 Mesa 의 소프트웨어 OpenGL(llvmpipe)을 받는다. 받은 파일은 고정한 sha256 과 같을 때만 쓴다.
       # 실행 확인 스크립트가 게임 파일(Java)을 받은 다음 그 Java 의 javaw.exe 옆에 넣고(--mesa), 게임을 끈 뒤 지운다.
