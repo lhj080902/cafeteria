@@ -5742,6 +5742,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> Modules.HEALTH_BAR.target.set("players"));
 		int fakeId = context.computeOnClient(minecraft -> {
 			RemotePlayer fake = new RemotePlayer(minecraft.level, new GameProfile(UUID.randomUUID(), "Tester"));
+			// 26.3 은 엔티티 번호를 서버만 매긴다: 클라이언트에서 만든 엔티티는 번호가 0(아직 없음)이라 addEntity 에서 실패한다.
+			// 서버가 매기는 번호는 1 부터 올라가므로, 서버가 모르는 이 플레이어에게는 겹칠 수 없는 음수를 준다.
+			fake.setId(-1);
 			// 정면 4칸, 주민과 겹치지 않게 옆(서쪽)으로 1칸.
 			fake.snapTo(minecraft.player.getX() - 1.0, minecraft.player.getY(), minecraft.player.getZ() + 4.0);
 			fake.setHealth(10.0F);
