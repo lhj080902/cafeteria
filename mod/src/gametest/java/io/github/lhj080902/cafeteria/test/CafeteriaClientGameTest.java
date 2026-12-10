@@ -3295,6 +3295,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 *  2) 서버가 정말로 앞의 5번만 받았다 (그 배치가 그대로 남는다). 모듈이 그 배치를 한 번 본 뒤에 휠 위 1칸을 돌린다. 자리 잡는 동안에는 묶음을 보내지 않고
 	 *     가고 싶은 줄만 1 로 옮겨 간다. 자리 잡으면 열마다의 줄을 고친 다음 휠로 고른 줄 1 로 간다: 앞 다섯 열을 줄 2 와 바꿔 제자리로 되돌리고(5번)
 	 *     아홉 열을 줄 1 과 바꾼다(9번).
+	 *  3) 서버가 묶음을 다 받았고, 앞부분만 받은 배치가 내용은 같고 stateId 만 바뀌어 한 번 더 온 다음에 다 받은 배치가 온다 (클릭마다 다시 보낸 메뉴 사이에
+	 *     보이지 않는 클릭이 끼면 이렇게 보인다). stateId 가 바뀌면 처음부터 다시 세므로 고치지 않는다. stateId 를 보지 않으면 다 받은 배치가 닿기 전에 고친다.
+	 *  4) 3) 과 같은데 stateId 대신 묶음이 건드린 칸의 물건만 바뀐다: 클라이언트가 그 칸의 개수를 미리 줄인다 (블록을 놓으면 서버가 답하기 전에 줄인다).
+	 *     물건이 바뀌면 처음부터 다시 세므로 고치지 않는다. 물건을 보지 않으면 다 받은 배치가 닿기 전에 고친다.
+	 *     3)·4) 는 모듈이 시계로 재는 최소 시간(150 ms)을 테스트 스레드가 멈춰서 미리 채운다. 그래서 고치는지는 틱 수와 다시 세기로만 정해진다.
+	 *     1)·3)·4) 모두 고치지 않았으면 다음 휠 위 1칸이 정확히 "핫바에 줄 1" 이다 (checkPrefixNotCorrected).
+	 *  5) 앞부분만 받은 배치가 자리 잡기를 기다리는 동안 휠을 돌리고 인벤토리를 열었다가 닫는다. 화면이 열린 틱에 가고 싶은 줄을 되돌리고 (자리 잡기 밖에서
+	 *     휠을 돌린 틱에 화면이 열린 것과 같다), 자리 잡으면 열마다의 줄만 고치고 줄은 바꾸지 않는다 (클릭 없음). 다음 휠 위 1칸은 2) 와 같다.
 	 * 물건 수는 그대로이고 바닥에 떨어진 것이 없다.
 	 */
 	private static void testHotbarCycleTransientPrefix(ClientGameTestContext context, TestInput input, TestServerContext server) {
@@ -3362,13 +3370,114 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			flickHotbarRow(context, input, -2.0, 3);
 			checkStacksBothSides(context, server, home, "2) 제자리로 돌아온 뒤");
 			check(clicks.take().equals(swapClicks(1)), "2) 제자리로 돌아오는 클릭이 줄 1 묶음(9번)이 아닙니다");
+
+			// 3) 같은 배치가 새 stateId 로 한 번 더 온다. 클라이언트는 다음 틱 끝에 받고 모듈은 그 다음 틱에 본다.
+			//    모듈이 세는 수: 그대로 1, 새 stateId 라서 처음부터 0, 1. 그 뒤에 다 받은 배치가 닿아 버린다 (stateId 를 보지 않으면 1, 2, 3 이 되어 고친다).
+			switchedAt = seePrefix(context, input, server, clicks, home, "3)");
+			pauseTestThread(200);
+			sendInventory(server, prefix);
+			context.waitTicks(3);
+			sendInventory(server, full);
+			checkPrefixNotCorrected(context, input, server, clicks, home, switchedAt, "3)");
+
+			// 4) 클라이언트가 묶음이 건드린 칸(앞의 5번이 핫바 0번으로 옮긴 조약돌)의 개수를 미리 줄인다. stateId 는 그대로다.
+			//    모듈이 세는 수: 물건이 바뀌어 처음부터 0, 1, 2. 그 뒤에 다 받은 배치가 닿아 버린다 (물건을 보지 않으면 1, 2, 3 이 되어 고친다).
+			server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().get(0).getInventory().setItem(cycleSlot(2, 0), new ItemStack(Items.COBBLESTONE, 20)));
+			context.waitFor(minecraft -> minecraft.player.getInventory().getItem(cycleSlot(2, 0)).is(Items.COBBLESTONE));
+			List<ItemStack> stones = serverStacks(server);
+			switchedAt = seePrefix(context, input, server, clicks, stones, "4)");
+			pauseTestThread(200);
+			context.runOnClient(minecraft -> minecraft.player.getInventory().getItem(cycleSlot(3, 0)).shrink(1));
+			context.waitTicks(2);
+			sendInventory(server, swappedStacks(stones, 2));
+			checkPrefixNotCorrected(context, input, server, clicks, stones, switchedAt, "4)");
+
+			// 5) 앞부분만 받은 배치가 남고, 자리 잡기를 기다리는 동안 휠을 돌린 다음 인벤토리를 실제 인벤토리 키로 연다 (그 틱의 키 처리가 화면을 연 다음에
+			//    모듈의 틱이 돈다). 화면을 닫은 뒤 자리 잡아도 줄을 바꾸지 않는다.
+			seePrefix(context, input, server, clicks, stones, "5)");
+			input.holdKey(CafeteriaClient.hotbarCycleKey);
+			input.scroll(1.0);
+			input.releaseKey(CafeteriaClient.hotbarCycleKey);
+			rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 1, "5) 앞부분만 받은 배치가 자리 잡는 동안 휠을 돌렸는데 가고 싶은 줄만 1 로 바뀌지 않았습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			input.pressKey(options -> options.keyInventory);
+			check(context.computeOnClient(minecraft -> minecraft.screen instanceof InventoryScreen), "5) 인벤토리 키를 눌렀는데 그 틱에 인벤토리가 열리지 않았습니다");
+			rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 2, "5) 앞부분만 받은 배치가 자리 잡는 동안 인벤토리를 열었는데 가고 싶은 줄이 지금 줄로 돌아오지 않았습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			context.setScreen(() -> null);
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			List<ItemStack> stonesPrefix = swappedStacks(stones, 2, 2, 2, 2, 2, 3, 3, 3, 3);
+			checkStacksBothSides(context, server, stonesPrefix, "5) 인벤토리를 열었다 닫고 자리 잡은 뒤");
+			rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 2, "5) 인벤토리를 열었다 닫고 자리 잡은 뒤 줄이 (2, 2) 가 아닙니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			sent = clicks.take();
+			check(sent.isEmpty(), "5) 자리 잡는 동안 휠을 돌리고 인벤토리를 열었다 닫았는데 줄을 바꿨습니다 (" + sent.size() + "번): " + sent);
+			flickHotbarRow(context, input, 1.0, 1);
+			checkStacksBothSides(context, server, swappedStacks(stones, 1), "5) 자리 잡은 뒤 다음 휠 위 1칸(줄 1) 뒤");
+			check(itemCount(serverStacks(server)) == itemCount(stones), "5) 다음 휠에 물건 수가 바뀌었습니다");
+			sent = clicks.take();
+			check(sent.equals(realign), "5) 자리 잡은 뒤 다음 휠 위 1칸에 보낸 클릭이 앞 다섯 열 되돌리기(5번)와 줄 1 묶음(9번)이 아닙니다 (" + sent.size() + "번): " + sent);
+			flickHotbarRow(context, input, -2.0, 3);
+			checkStacksBothSides(context, server, stones, "5) 제자리로 돌아온 뒤");
+			check(clicks.take().equals(swapClicks(1)), "5) 제자리로 돌아오는 클릭이 줄 1 묶음(9번)이 아닙니다");
 		}
 
 		List<UUID> dropped = new ArrayList<>(droppedItems(server));
 		dropped.removeAll(droppedBefore);
 		check(dropped.isEmpty(), "앞부분만 받은 배치를 보는 동안 바닥에 떨어진 물건이 있습니다: " + dropped.size() + "개");
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 앞부분만 받은 배치가 잠깐 보이면 고치지 않고, 자리 잡는 동안(3틱)은 묶음을 보내지 않다가 휠로 고른 줄로 감");
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 앞부분만 받은 배치가 잠깐 보이면 고치지 않고 (stateId·물건이 바뀌면 다시 셈), 자리 잡는 동안은 묶음을 보내지 않다가 휠로 고른 줄로 감 (화면이 열리면 취소)");
 		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 앞부분만 받은 배치를 클라이언트가 보게 한다 (testHotbarCycleTransientPrefix): 앞 묶음의 확인이 끝난 뒤 휠 위 1칸(줄 2)으로 3→2 묶음을 보내고,
+	 * 서버가 그 묶음을 다 받은 뒤 "앞의 5번만 받은" 배치를 다시 보낸다. 모듈이 그 배치를 처음 본 틱(자리 잡기를 기다리기 시작)에 돌아온다.
+	 * home 은 묶음 직전의 36칸이고, 돌려주는 값은 그 묶음 때 띄운 줄 표시 시각이다.
+	 */
+	private static long seePrefix(ClientGameTestContext context, TestInput input, TestServerContext server, ClickRecorder clicks, List<ItemStack> home, String step) {
+		context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+		flickHotbarRow(context, input, 1.0, 2);
+		checkStacksBothSides(context, server, swappedStacks(home, 2), step + " 휠 위 1칸(줄 2) 뒤");
+		check(clicks.take().equals(swapClicks(2)), step + " 휠 위 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+		long switchedAt = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis());
+		List<ItemStack> prefix = swappedStacks(home, 2, 2, 2, 2, 2, 3, 3, 3, 3);
+		sendInventory(server, prefix);
+		context.waitFor(minecraft -> sameStacks(minecraft.player.getInventory(), prefix));
+		// 다음 틱의 모듈이 그 배치를 처음 본다 (클라이언트 틱이 그 틱의 패킷 처리보다 먼저 돈다).
+		context.waitTick();
+		return switchedAt;
+	}
+
+	/**
+	 * 서버가 묶음을 다 받았는데 앞부분만 받은 배치를 본 모듈이 고치지 않았는지 본다 (testHotbarCycleTransientPrefix). 확인이 끝난 뒤 양쪽 36칸이 "핫바에 줄 2"
+	 * 그대로이고 줄 (2, 2), 클릭 없음, 줄 표시 그대로다. 다음 휠 위 1칸은 정확히 "핫바에 줄 1" 이다 (줄 2 되돌리기와 줄 1 묶음, 18번, 물건 수 그대로).
+	 * 고쳤으면 앞 다섯 열만 줄 2 로 세어서 이 휠이 뒤 네 열을 틀리게 바꾼다. 끝에 제자리(줄 3)로 돌아간다. home 은 묶음 직전의 36칸이다.
+	 */
+	private static void checkPrefixNotCorrected(ClientGameTestContext context, TestInput input, TestServerContext server, ClickRecorder clicks, List<ItemStack> home,
+		long switchedAt, String step) {
+		context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+		checkStacksBothSides(context, server, swappedStacks(home, 2), step + " 앞부분만 받은 배치를 본 뒤");
+		int[] rows = cycleRows(context);
+		check(rows[0] == 2 && rows[1] == 2, step + " 앞부분만 받은 배치를 본 뒤 줄이 2 가 아닙니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+		check(clicks.take().isEmpty(), step + " 앞부분만 받은 배치를 보고 클릭을 보냈습니다");
+		check(context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis()) == switchedAt, step + " 앞부분만 받은 배치를 보고 줄 표시를 다시 띄웠습니다");
+		flickHotbarRow(context, input, 1.0, 1);
+		checkStacksBothSides(context, server, swappedStacks(home, 1), step + " 앞부분만 받은 배치를 본 뒤 다음 휠 위 1칸(줄 1) 뒤");
+		check(itemCount(serverStacks(server)) == itemCount(home), step + " 다음 휠에 물건 수가 바뀌었습니다");
+		List<String> sent = clicks.take();
+		check(sent.equals(swapClicks(2, 1)), step + " 다음 휠 위 1칸에 보낸 클릭이 줄 2 되돌리기와 줄 1 묶음(18번)이 아닙니다 (" + sent.size() + "번): " + sent);
+		flickHotbarRow(context, input, -2.0, 3);
+		checkStacksBothSides(context, server, home, step + " 제자리로 돌아온 뒤");
+		check(clicks.take().equals(swapClicks(1)), step + " 제자리로 돌아오는 클릭이 줄 1 묶음(9번)이 아닙니다");
+	}
+
+	/** 테스트 스레드만 millis 동안 멈춘다 (그동안 게임은 다음 틱을 기다린다). 모듈이 시계로 재는 최소 시간을 틱 수와 상관없이 채울 때 쓴다. */
+	private static void pauseTestThread(long millis) {
+		try {
+			Thread.sleep(millis);
+		} catch (InterruptedException e) {
+			throw new AssertionError("테스트 스레드가 기다리다가 끊겼습니다", e);
+		}
 	}
 
 	/** 서버 플레이어 인벤토리 36칸을 stacks 로 바꾸고 메뉴 전체를 다시 보낸다 (stateId 가 바뀐다). */
