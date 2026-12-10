@@ -47,6 +47,8 @@ public class HotbarCycleModule extends Module {
 	private final ItemStack[] previous = new ItemStack[Inventory.getSelectionSize()];
 	private long switchedAtMillis = Long.MIN_VALUE;
 	private int switchDirection;
+	/** 줄 표시를 마지막으로 띄운 시각 (Util.getMillis). 줄을 바꿀 때 띄운다. */
+	private long indicatorAtMillis = Long.MIN_VALUE;
 
 	public HotbarCycleModule() {
 		super("hotbar_cycle", false);
@@ -87,6 +89,11 @@ public class HotbarCycleModule extends Module {
 		return switchedAtMillis;
 	}
 
+	/** 줄 표시를 마지막으로 띄운 시각 (Util.getMillis). 띄운 적이 없거나 그 뒤 접속·리스폰·월드가 바뀌었으면 Long.MIN_VALUE. */
+	public long indicatorAtMillis() {
+		return indicatorAtMillis;
+	}
+
 	/** 마지막으로 줄을 바꾼 방향: -1 위, +1 아래. 휠을 돌린 방향이라서 0 → 3 처럼 끝에서 넘어가도 위로 돌렸으면 -1 이다. 바꾼 적이 없으면 0. */
 	public int switchDirection() {
 		return switchDirection;
@@ -102,7 +109,7 @@ public class HotbarCycleModule extends Module {
 	}
 
 	/**
-	 * 줄 표시 (HUD 층 cafeteria:hotbar_cycle, 핫바 바로 다음 층). 줄을 바꾼 뒤 INDICATOR_MILLIS 동안 핫바 바깥 주 손 쪽(보조손 칸의 반대쪽)에
+	 * 줄 표시 (HUD 층 cafeteria:hotbar_cycle, 핫바 바로 다음 층). 띄운 뒤(indicatorAtMillis) INDICATOR_MILLIS 동안 핫바 바깥 주 손 쪽(보조손 칸의 반대쪽)에
 	 * 3×3 칸 넷을 1px 간격으로 세로로 그린다. 위에서부터 줄 0~3 이고, 지금 줄 칸은 불투명 흰색, 나머지는 반투명 회색이다. 마지막 FADE_MILLIS 동안 흐려진다.
 	 * 오른쪽은 핫바 가장자리에서 2px 띄운다. 왼쪽은 공격 표시기(핫바 방식)가 핫바에서 4px 밖에 떨어져 있지 않아서, 겹치지 않게 1px 만 띄운다.
 	 * F1 이면 핫바 층의 조건을 물려받아 불리지 않는다.
@@ -110,11 +117,11 @@ public class HotbarCycleModule extends Module {
 	public void renderIndicator(GuiGraphics graphics) {
 		LocalPlayer player = Minecraft.getInstance().player;
 
-		if (!isEnabled() || switchedAtMillis == Long.MIN_VALUE || player == null || player.isSpectator()) {
+		if (!isEnabled() || indicatorAtMillis == Long.MIN_VALUE || player == null || player.isSpectator()) {
 			return;
 		}
 
-		long remaining = INDICATOR_MILLIS - (Util.getMillis() - switchedAtMillis);
+		long remaining = INDICATOR_MILLIS - (Util.getMillis() - indicatorAtMillis);
 
 		if (remaining <= 0) {
 			return;
@@ -173,6 +180,7 @@ public class HotbarCycleModule extends Module {
 			targetRow = HOTBAR_ROW;
 			steps = 0;
 			switchedAtMillis = Long.MIN_VALUE;
+			indicatorAtMillis = Long.MIN_VALUE;
 		}
 
 		// 키를 떼거나 모듈을 끄면 모으던 휠 값을 버린다.
@@ -216,6 +224,7 @@ public class HotbarCycleModule extends Module {
 
 		switchDirection = steps > 0 ? -1 : 1;
 		switchedAtMillis = Util.getMillis();
+		indicatorAtMillis = switchedAtMillis;
 		row = targetRow;
 		steps = 0;
 	}
