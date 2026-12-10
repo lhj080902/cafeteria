@@ -5435,12 +5435,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void testResetAllConfirm(ClientGameTestContext context) {
 		int[] home = position(context, Modules.FPS);
 		context.runOnClient(minecraft -> Modules.FPS.setPosition(minecraft, 120, 80, minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight()));
-		int[] moved = position(context, Modules.FPS);
-		check(moved[0] != home[0] || moved[1] != home[1], "FPS 를 옮기지 못했습니다");
 		context.setScreen(() -> new CafeteriaScreen(new HudEditScreen(null)));
 		context.clickScreenButton("cafeteria.screen.reset_all");
 		context.waitForScreen(ConfirmScreen.class);
 		context.takeScreenshot("menu-reset-all-confirm");
+		// 옮긴 자리는 취소하기 바로 전에 잰다. FPS 상자의 폭은 글자의 자릿수를 따라 바뀌고 그려지는 x 도 따라 움직이므로 (testHudEditor 2),
+		// 취소한 뒤의 자리와 틱을 보내지 않고 비교한다 (checkArrowMove 처럼).
+		int[] moved = position(context, Modules.FPS);
+		check(moved[0] != home[0] || moved[1] != home[1], "FPS 를 옮기지 못했습니다");
 		context.clickScreenButton("gui.cancel");
 		context.waitForScreen(CafeteriaScreen.class);
 		check(Arrays.equals(position(context, Modules.FPS), moved), "확인 창에서 취소했는데 위치가 초기화됐습니다");
@@ -5522,8 +5524,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("hud-edit-group-moved");
 
 		// 3) 방향키도 선택한 요소 전부를 옮긴다.
-		input.pressKey(GLFW.GLFW_KEY_RIGHT);
-		check(position(context, Modules.FPS)[0] == 131 && position(context, Modules.CPS)[0] == 131, "방향키가 선택한 요소 전부를 옮기지 않았습니다");
+		//    FPS 상자의 폭은 글자의 자릿수를 따라 바뀌고 그려지는 x 도 따라 움직이므로 (testHudEditor 2), checkArrowMove 처럼 누르기 직전과 직후의 자리를
+		//    틱을 보내지 않고 잰다 (pressKey 는 떼고 나서 한 틱을 보내므로 holdKey·releaseKey 로 누른다). FPS 가 그대로면 둘 다 130 → 131 이다.
+		int fpsBefore = position(context, Modules.FPS)[0];
+		int cpsBefore = position(context, Modules.CPS)[0];
+		input.holdKey(GLFW.GLFW_KEY_RIGHT);
+		input.releaseKey(GLFW.GLFW_KEY_RIGHT);
+		int fpsAfter = position(context, Modules.FPS)[0];
+		int cpsAfter = position(context, Modules.CPS)[0];
+		check(fpsAfter == fpsBefore + 1 && cpsAfter == cpsBefore + 1,
+			"방향키가 선택한 요소 전부를 옮기지 않았습니다: FPS " + fpsBefore + " → " + fpsAfter + ", CPS " + cpsBefore + " → " + cpsAfter);
 
 		// 4) 화면 밖으로 끌어도 묶음의 간격이 유지된 채 화면 안에 머문다.
 		context.runOnClient(minecraft -> {
@@ -7116,9 +7126,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("hud-edit-chat-selected");
 
 		// 채팅을 고른 채로 방향키를 누르거나 채팅창 안에서 끌어도 아무것도 움직이지 않는다.
+		// FPS 상자의 폭은 글자의 자릿수를 따라 바뀌고 그려지는 x 도 따라 움직이므로 (testHudEditor 2), 아래에서 FPS·CPS 자리를 비교할 때까지 틱을 보내지 않는다
+		// (pressKey 는 떼고 나서 한 틱을 보내므로 holdKey·releaseKey 로 누른다).
 		int[] fpsBefore = position(context, Modules.FPS);
 		int[] cpsBefore = position(context, Modules.CPS);
-		input.pressKey(GLFW.GLFW_KEY_RIGHT);
+		input.holdKey(GLFW.GLFW_KEY_RIGHT);
+		input.releaseKey(GLFW.GLFW_KEY_RIGHT);
 		check(selection(context).equals(Set.of(Modules.CHAT)), "방향키를 눌렀더니 채팅 선택이 풀렸습니다");
 		context.runOnClient(minecraft -> {
 			minecraft.screen.mouseClicked(insideX, insideY, 0);
@@ -7130,9 +7143,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(!selection(context).contains(Modules.CHAT), "채팅창 안에서 끌어 박스 선택을 했는데 채팅이 선택에 남았습니다: " + names(selection(context)));
 
 		// Ctrl+클릭으로는 채팅이 선택에 섞이지 않는다.
+		// FPS 는 지금 자리를 누른다: 놓은 뒤로 틱이 지나서 그사이 FPS 의 자릿수가 바뀌었으면 (width - 70, 20) 에서 몇 픽셀 움직였을 수 있다 (testHudEditor 2).
+		int[] fpsAt = position(context, Modules.FPS);
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(width - 67, 23, 0);
-			minecraft.screen.mouseReleased(width - 67, 23, 0);
+			minecraft.screen.mouseClicked(fpsAt[0] + 3, fpsAt[1] + 3, 0);
+			minecraft.screen.mouseReleased(fpsAt[0] + 3, fpsAt[1] + 3, 0);
 		});
 		check(selection(context).equals(Set.of(Modules.FPS)), "FPS 를 눌렀는데 선택이 다릅니다: " + names(selection(context)));
 		input.holdControl();

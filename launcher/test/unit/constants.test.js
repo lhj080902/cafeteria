@@ -104,3 +104,9 @@ for (const minecraft of SUPPORTED_MINECRAFT) {
     await http.download(entry.fabricApi.url, file, { allowedHosts: DOWNLOAD_HOSTS, hashes: { sha1: entry.fabricApi.sha1, sha512: entry.fabricApi.sha512 } });
   });
 }
+
+test('Cafeteria 모드가 있는 버전은 1.21.4 와 26.3 이다', () => {
+  assert.equal(VERSIONS['1.21.4'].cafeteria, true);
+  assert.equal(VERSIONS['26.3'].cafeteria, true);
+  assert.equal(VERSIONS['1.20.1'].cafeteria, false);
+});

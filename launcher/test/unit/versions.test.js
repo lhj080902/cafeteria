@@ -58,9 +58,9 @@ test('모르는 버전·로더는 BAD_VERSION', () => {
   }
 });
 
-test('Cafeteria 모드는 1.21.4 에만 있다', () => {
-  assert.deepEqual(SUPPORTED_MINECRAFT.filter(hasCafeteria), ['1.21.4']);
-  assert.equal(hasCafeteria('26.3'), false);
+test('Cafeteria 모드는 1.21.4 와 26.3 에 있다', () => {
+  assert.deepEqual(SUPPORTED_MINECRAFT.filter(hasCafeteria), ['1.21.4', '26.3']);
+  assert.equal(hasCafeteria('1.20.1'), false);
 });
 
 test('옵티파인의 pins: 바닐라 위에 옵티파인 라이브러리 둘과 launchwrapper 실행 구성', () => {

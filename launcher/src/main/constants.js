@@ -90,7 +90,7 @@ const VERSIONS = {
 
   '26.3': {
     minecraft: '26.3',
-    cafeteria: false,
+    cafeteria: true,
     versionJson: {
       url: 'https://piston-meta.mojang.com/v1/packages/1b9e8c024b5f63994b6fe842d1adec0ea25bc264/26.3.json',
       sha1: '1b9e8c024b5f63994b6fe842d1adec0ea25bc264',
@@ -164,7 +164,7 @@ module.exports = {
    */
   SUPERSEDED_MOD_IDS: ['fastpack'],
 
-  USER_AGENT: 'CafeteriaLauncher/2.0.0',
+  USER_AGENT: 'CafeteriaLauncher/2.1.0',
 
   /** 새 버전 설치 파일이 올라오는 곳 (자동 업데이트를 지원하지 않는 실행 방식에서 안내하는 페이지). */
   RELEASES_URL: 'https://github.com/lhj080902/cafeteria/releases/latest',
