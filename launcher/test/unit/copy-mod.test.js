@@ -1,0 +1,60 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { test } = require('node:test');
+const { copyMods, pickJar } = require('../../scripts/copy-mod');
+const { tempDir } = require('./helpers');
+
+test('pickJar 는 그 버전의 가장 새 jar 를 고른다', () => {
+  const entries = [
+    { name: 'cafeteria-client-2.0.9+26.3.jar', mtimeMs: 100 },
+    { name: 'cafeteria-client-2.1.0+26.3.jar', mtimeMs: 300 },
+    { name: 'cafeteria-client-2.1.0+26.3-sources.jar', mtimeMs: 400 },
+    { name: 'cafeteria-client-2.1.0+1.21.4.jar', mtimeMs: 500 },
+  ];
+  assert.equal(pickJar(entries, '26.3'), 'cafeteria-client-2.1.0+26.3.jar');
+  assert.equal(pickJar(entries, '1.21.4'), 'cafeteria-client-2.1.0+1.21.4.jar');
+});
+
+test('pickJar 는 없으면 null', () => {
+  assert.equal(pickJar([{ name: 'cafeteria-client-2.1.0+1.21.4.jar', mtimeMs: 1 }], '26.3'), null);
+  assert.equal(pickJar([], '26.3'), null);
+});
+
+function writeLibs(root, folder, names) {
+  const libs = path.join(root, folder, 'build', 'libs');
+  fs.mkdirSync(libs, { recursive: true });
+
+  for (const name of names) {
+    fs.writeFileSync(path.join(libs, name), name);
+  }
+}
+
+test('copyMods 는 두 버전 jar 를 하나씩 넣고 예전 jar 를 지운다', (t) => {
+  const root = path.join(tempDir(t), '한글 폴더');
+  const resourcesDir = path.join(root, 'resources');
+  writeLibs(root, 'mod', ['cafeteria-client-2.1.0+1.21.4.jar', 'cafeteria-client-2.1.0+1.21.4-sources.jar']);
+  writeLibs(root, 'mod-26.3', ['cafeteria-client-2.1.0+26.3.jar']);
+  fs.mkdirSync(path.join(resourcesDir, 'mods'), { recursive: true });
+  fs.writeFileSync(path.join(resourcesDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar'), 'old');
+
+  const copied = copyMods({ root, resourcesDir });
+  assert.deepEqual(copied.sort(), ['cafeteria-client-2.1.0+1.21.4.jar', 'cafeteria-client-2.1.0+26.3.jar']);
+  assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')).sort(), copied.sort());
+});
+
+test('한 버전 jar 가 없으면 실패하고 resources/mods 를 그대로 둔다', (t) => {
+  const root = tempDir(t);
+  const resourcesDir = path.join(root, 'resources');
+  writeLibs(root, 'mod', ['cafeteria-client-2.1.0+1.21.4.jar']);
+  fs.mkdirSync(path.join(resourcesDir, 'mods'), { recursive: true });
+  fs.writeFileSync(path.join(resourcesDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar'), 'old');
+
+  assert.throws(
+    () => copyMods({ root, resourcesDir }),
+    { message: '모드 jar 를 찾을 수 없습니다: mod-26.3/build/libs — 먼저 mod-26.3 에서 "./gradlew build" 를 실행해 주세요.' },
+  );
+  assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')), ['cafeteria-client-1.0.0+1.21.4.jar']);
+});

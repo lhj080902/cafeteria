@@ -431,7 +431,7 @@ async function main() {
     const profileDialog = page.locator('#profile-dialog');
     await page.locator('#profile-new').click();
     await profileDialog.waitFor();
-    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1 · Cafeteria 준비 중', '1.21.4 · Cafeteria 있음', '26.3 · Cafeteria 준비 중']);
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1 · Cafeteria 준비 중', '1.21.4 · Cafeteria 있음', '26.3 · Cafeteria 있음']);
     assert.equal(await page.locator('#profile-version').inputValue(), '1.21.4', '처음에는 Cafeteria 가 있는 버전');
     assert.equal(await page.locator('#profile-name').inputValue(), '1.21.4 Fabric 2', '기본 이름은 <버전> <로더>, 같은 이름이 있으면 번호를 붙인다');
     assert.equal(await page.locator('#profile-loader [data-loader="forge"]').isDisabled(), true, '포지는 준비 중');
@@ -467,7 +467,7 @@ async function main() {
     assert.equal(await text('#profile-dialog-title'), '프로필 편집');
     assert.equal(await text('#profile-save'), '저장');
     assert.equal(await page.locator('#profile-name').inputValue(), '26.3 바닐라');
-    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['26.3 · Cafeteria 준비 중']);
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['26.3 · Cafeteria 있음']);
     assert.equal(await page.locator('#profile-version').isDisabled(), true, '편집에서는 버전을 바꾸지 않는다');
     assert.equal(await text('#profile-version-note'), '다른 버전은 새 프로필로 만드세요');
     assert.equal(await page.locator('#profile-loader [data-loader="vanilla"]').getAttribute('class'), 'segment active');

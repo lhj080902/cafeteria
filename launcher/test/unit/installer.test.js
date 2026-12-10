@@ -275,13 +275,30 @@ test('Cafeteria 가 없는 버전이면 mods 의 cafeteria-client 파일을 지�
   const root = tempDir(t);
   const gameDir = path.join(root, '한글 폴더', '.cafeteria');
   const resourcesDir = path.join(root, 'resources');
-  const api = VERSIONS['26.3'].fabricApi;
-  withJar(resourcesDir, 'cafeteria-client-2.0.0+26.3.jar');
+  const api = VERSIONS['1.20.1'].fabricApi;
+  withJar(resourcesDir, 'cafeteria-client-2.0.0+1.21.4.jar');
   makeJar(path.join(gameDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar'), { id: 'cafeteria' });
   makeJar(path.join(gameDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar.disabled'), { id: 'cafeteria' });
   makeJar(path.join(gameDir, 'mods', 'sodium.jar'), { id: 'sodium' });
-  await installer.ensureMods({ gameDir, resourcesDir, modManager: new ModManager(gameDir, { cafeteria: false }), minecraft: '26.3' });
+  await installer.ensureMods({ gameDir, resourcesDir, modManager: new ModManager(gameDir, { cafeteria: false }), minecraft: '1.20.1' });
   assert.deepEqual(fs.readdirSync(path.join(gameDir, 'mods')).sort(), ['sodium.jar', api.fileName].sort());
+});
+
+test('resources 에 두 jar 가 있으면 1.21.4 프로필에는 +1.21.4, 26.3 프로필에는 +26.3 jar 만 남는다', live, async (t) => {
+  for (const [minecraft, other] of [['1.21.4', '26.3'], ['26.3', '1.21.4']]) {
+    const root = tempDir(t);
+    const gameDir = path.join(root, '한글 폴더', '.cafeteria');
+    const resourcesDir = path.join(root, 'resources');
+    withJar(resourcesDir, 'cafeteria-client-2.0.0+1.21.4.jar');
+    withJar(resourcesDir, 'cafeteria-client-2.0.0+26.3.jar');
+    makeJar(path.join(gameDir, 'mods', `cafeteria-client-2.0.0+${other}.jar`), { id: 'cafeteria' });
+    makeJar(path.join(gameDir, 'mods', 'sodium.jar'), { id: 'sodium' });
+    await installer.ensureMods({ gameDir, resourcesDir, modManager: new ModManager(gameDir), minecraft });
+    const names = fs.readdirSync(path.join(gameDir, 'mods'));
+    assert.ok(names.includes(`cafeteria-client-2.0.0+${minecraft}.jar`));
+    assert.equal(names.some((name) => name.endsWith(`+${other}.jar`)), false, '다른 버전 jar 는 지워진다');
+    assert.ok(names.includes('sodium.jar'));
+  }
 });
 
 test('공식 런처 프로필의 lastVersionId 와 gameDir 이 프로필을 따른다', async (t) => {
@@ -497,8 +514,9 @@ test('공식 런처에 옵티파인 버전 정보를 쓰지 못하면 OPTIFINE_P
 });
 
 test('Cafeteria 가 없는 버전의 Fabric 프로필은 모드를 준비할 때 "Cafeteria 모드를 설치하는 중..." 이라고 하지 않는다', async (t) => {
-  for (const [minecraft, expected] of [['1.21.4', 'Cafeteria 모드를 설치하는 중...'], ['26.3', '모드를 준비하는 중...'], ['1.20.1', '모드를 준비하는 중...']]) {
+  for (const [minecraft, expected] of [['1.21.4', 'Cafeteria 모드를 설치하는 중...'], ['26.3', 'Cafeteria 모드를 설치하는 중...'], ['1.20.1', '모드를 준비하는 중...']]) {
     const { resourcesDir } = setup(t);
+    withJar(resourcesDir, 'cafeteria-client-2.0.0+26.3.jar');
     const dir = path.join(tempDir(t), 'p');
     makeJar(path.join(dir, 'mods', 'fabric-api-x.jar'), { id: 'fabric-api' });
     const messages = [];
@@ -507,7 +525,7 @@ test('Cafeteria 가 없는 버전의 Fabric 프로필은 모드를 준비할 때
 
     assert.equal(messages[0], expected, minecraft);
 
-    if (minecraft !== '1.21.4') {
+    if (minecraft === '1.20.1') {
       assert.ok(messages.every((message) => !message.includes('Cafeteria')), `${minecraft}: ${messages.join(', ')}`);
     }
   }

@@ -18,7 +18,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { Arch, Platform, build } = require('electron-builder');
 
-require('./copy-mod');
+require('./copy-mod').copyMods({ root: path.join(__dirname, '..', '..'), resourcesDir: path.join(__dirname, '..', 'resources') });
 
 const NSIS_SIGNATURE = Buffer.concat([Buffer.from([0xef, 0xbe, 0xad, 0xde]), Buffer.from('NullsoftInst')]);
 
