@@ -70,12 +70,6 @@ public class ElytraSwapModule extends Module {
 			return;
 		}
 
-		// 핫바 빠른 변경이 HOTBAR_WAIT_TICKS 안에 묶음을 보냈거나 자리 잡기를 기다리는 중이면 누름을 버리지 않고 남겨 두었다가, 그것이 끝난 첫 틱에 처리한다
-		// (그때 바꿔 입을 수 없으면 다른 누름처럼 버린다). 핫바 빠른 변경은 이 모듈보다 먼저 틱을 돌므로 (Modules.FEATURES 차례) 같은 틱에 보낸 묶음도 여기서 보인다.
-		if (Modules.HOTBAR_CYCLE.unsettled(HOTBAR_WAIT_TICKS)) {
-			return;
-		}
-
 		// 한 틱에 두 번 눌렀으면 두 번 바꾼다. 클라이언트가 클릭 결과를 바로 반영하므로 두 번째는 되돌리기가 된다.
 		while (KeyState.consumeClick(CafeteriaClient.elytraSwapKey)) {
 			if (canSwap(minecraft)) {
