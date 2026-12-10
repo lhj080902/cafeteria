@@ -2058,7 +2058,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			context.runOnClient(minecraft -> Modules.FREELOOK.setEnabled(true));
 			checkFreelookKeyConflict(context, label, true, "프리룩과 핫바 빠른 변경을 둘 다 켜면", "conflict");
 
-			// 3) 핫바 빠른 변경 설정 화면의 [사용]: 끄면 그 자리에서 키 버튼이 빨갛지 않게, 다시 켜면 빨갛게 바뀐다.
+			// 3) 핫바 빠른 변경 설정 화면의 [사용]: 끄면 그 자리에서 키 버튼이 노랗지 않게, 다시 켜면 노랗게 바뀐다.
 			context.setScreen(() -> new ModuleSettingsScreen(null, Modules.HOTBAR_CYCLE));
 			String both = keyButtonText(context, label);
 			check(both != null && both.startsWith(label + "[ ") && keyButtonHasTooltip(context, label), "둘 다 켜져 있는데 핫바 빠른 변경 설정 화면의 키 버튼이 겹침으로 표시되지 않았습니다: " + both);
@@ -2175,7 +2175,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	/**
 	 * 모드 설정 화면의 키 버튼 (1.9.1): 누르고 새 키를 누르면 조작 설정의 그 키가 바뀌고(같은 값, options.txt 에 저장), Esc 는 키 없음,
-	 * 마우스 가운데·엄지 버튼도 된다. 다른 키 설정과 겹치면 바닐라 조작 설정처럼 빨간 [ ] 와 툴팁. "기본값으로"는 키도 되돌린다.
+	 * 마우스 가운데·엄지 버튼도 된다. 다른 키 설정과 겹치면 26.3 바닐라 조작 설정과 같은 노란 [ ] (키 이름은 흰색) 와 툴팁. "기본값으로"는 키도 되돌린다.
 	 * 키가 있는 다른 모듈(줌·프리룩·풀브라이트·히트박스·매크로·핫바 빠른 변경·겉날개 스왑)에도 같은 버튼이 있고, 키가 없는 모듈에는 없다.
 	 */
 	private static void testModuleKeyButton(ClientGameTestContext context, TestInput input) {
@@ -2186,7 +2186,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.CHAT_SEARCH));
 		check(keyButtonText(context, label) != null, "채팅 검색 설정 화면에 키 버튼이 없습니다");
 
-		// 1) 지금 키가 보인다. 다른 키 설정과 겹치면(Xaero's Minimap 의 미니맵 설정 키도 기본이 Y) 빨간 [ Y ] 이고 툴팁이 붙는다.
+		// 1) 지금 키가 보인다. 다른 키 설정과 겹치면(Xaero's Minimap 의 미니맵 설정 키도 기본이 Y) 노란 [ Y ] 이고 툴팁이 붙는다.
 		check(keyButtonText(context, label).equals(expectedKeyText(context, key, label)),
 			"키 버튼 글자가 다릅니다: " + keyButtonText(context, label) + " (기대 " + expectedKeyText(context, key, label) + ")");
 		check(keyButtonHasTooltip(context, label) == expectedKeyText(context, key, label).startsWith(label + "[ "), "키가 겹칠 때만 키 버튼에 툴팁이 있어야 합니다");
@@ -2234,13 +2234,17 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		InputConstants.Key thumb = InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_4);
 		check(KeyMappingHelper.getBoundKeyOf(key).equals(thumb), "마우스 엄지 버튼으로 키가 정해지지 않았습니다: " + KeyMappingHelper.getBoundKeyOf(key).getName());
 
-		// 5) 다른 키 설정이 쓰는 키(인벤토리 열기)로 정하면 빨간 [ ] 로 겹침을 알리고 툴팁이 붙는다.
+		// 5) 다른 키 설정이 쓰는 키(인벤토리 열기)로 정하면 노란 [ ] 로 겹침을 알리고 툴팁이 붙는다.
 		InputConstants.Key inventory = context.computeOnClient(minecraft -> KeyMappingHelper.getBoundKeyOf(minecraft.options.keyInventory));
 		clickKeyButton(context, label);
 		input.pressKey(inventory.getValue());
 		String conflict = keyButtonText(context, label);
 		check(KeyMappingHelper.getBoundKeyOf(key).equals(inventory) && conflict.equals(label + "[ " + inventory.getDisplayName().getString() + " ]") && keyButtonHasTooltip(context, label),
-			"다른 키 설정과 겹치는데 빨간 [ ] 표시나 툴팁이 없습니다: " + conflict);
+			"다른 키 설정과 겹치는데 [ ] 표시나 툴팁이 없습니다: " + conflict);
+		// 겹침의 모양은 26.3 바닐라 조작 설정(KeyBindsList.KeyEntry#updateChangeButtonMessage)과 같다: [ ] 는 노랑, 그 안의 키 이름은 흰색.
+		String colors = keyButtonColors(context, label);
+		String vanillaColors = "[ =yellow|" + inventory.getDisplayName().getString() + "=white| ]=yellow";
+		check(colors.equals(vanillaColors), "키 겹침 표시의 색이 26.3 바닐라 조작 설정과 다릅니다: " + colors + " (기대 " + vanillaColors + ")");
 		String tooltip = context.computeOnClient(minecraft -> {
 			StringBuilder text = new StringBuilder();
 
@@ -2306,6 +2310,43 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return context.computeOnClient(minecraft -> {
 			AbstractWidget button = keyButton(minecraft, label);
 			return button == null ? null : button.getMessage().getString();
+		});
+	}
+
+	/**
+	 * 키 버튼 글자에서 label 뒤 부분을 같은 색끼리 묶은 것: "글자=색" 을 | 로 잇는다 (색은 TextColor#serialize, 색이 없으면 none).
+	 * 예: 노란 [ ] 안에 흰 E 면 "[ =yellow|E=white| ]=yellow".
+	 */
+	private static String keyButtonColors(ClientGameTestContext context, String label) {
+		return context.computeOnClient(minecraft -> {
+			StringBuilder runs = new StringBuilder();
+			String[] color = {null};
+			int[] skip = {label.codePointCount(0, label.length())};
+			keyButton(minecraft, label).getMessage().getVisualOrderText().accept((index, style, codePoint) -> {
+				if (skip[0] > 0) {
+					skip[0]--;
+					return true;
+				}
+
+				String now = style.getColor() == null ? "none" : style.getColor().serialize();
+
+				if (!now.equals(color[0])) {
+					if (color[0] != null) {
+						runs.append('=').append(color[0]).append('|');
+					}
+
+					color[0] = now;
+				}
+
+				runs.appendCodePoint(codePoint);
+				return true;
+			});
+
+			if (color[0] != null) {
+				runs.append('=').append(color[0]);
+			}
+
+			return runs.toString();
 		});
 	}
 

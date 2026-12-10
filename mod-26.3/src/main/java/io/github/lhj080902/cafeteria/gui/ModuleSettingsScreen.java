@@ -39,7 +39,8 @@ import java.util.Map;
 /**
  * 모듈 하나의 세부 설정 화면. 설정 종류에 맞는 바닐라 위젯(버튼·슬라이더)을 두 줄로 배치한다.
  * 키가 있는 모듈은 맨 앞 칸에 키 버튼을 둔다: 누르고 새 키를 누르면 조작 설정의 그 키가 바뀐다 (같은 키 설정이라 어느 쪽에서 바꿔도 같다).
- * Esc 는 키 없음, 마우스는 가운데·엄지 버튼만 (왼쪽·오른쪽 클릭은 기다리기를 그만두고 평소처럼 누른다). 다른 키 설정과 겹치면 바닐라 조작 설정처럼 빨갛게 표시한다.
+ * Esc 는 키 없음, 마우스는 가운데·엄지 버튼만 (왼쪽·오른쪽 클릭은 기다리기를 그만두고 평소처럼 누른다).
+ * 다른 키 설정과 겹치면 26.3 바닐라 조작 설정과 같은 모양(노란 [ ], 그 안의 키 이름은 흰색)으로 표시한다. 겹침의 기준은 1.21.4 와 같다 (refreshKeyButton).
  */
 public class ModuleSettingsScreen extends Screen {
 	private static final int WIDGET_WIDTH = 150;
@@ -149,7 +150,7 @@ public class ModuleSettingsScreen extends Screen {
 			.bounds(width / 2 + 50 + GAP, buttonY, 100, 20).build());
 	}
 
-	/** 키 버튼의 글자와 툴팁을 지금 키에 맞춘다: "키: Y", 기다리는 중이면 "키: > 키·버튼 입력 <", 겹치면 빨간 "[ Y ]" 와 겹친 키 설정 이름. */
+	/** 키 버튼의 글자와 툴팁을 지금 키에 맞춘다: "키: Y", 기다리는 중이면 "키: > 키·버튼 입력 <", 겹치면 노란 "[ Y ]" 와 겹친 키 설정 이름. */
 	private void refreshKeyButton() {
 		KeyMapping key = module.keyMapping();
 
@@ -166,7 +167,8 @@ public class ModuleSettingsScreen extends Screen {
 		} else if (key.isUnbound()) {
 			shown = Component.translatable("cafeteria.macro.no_key");
 		} else {
-			// 바닐라 조작 설정(KeyBindsList)과 같은 기준: 같은 키를 쓰는 다른 키 설정. 프리룩·핫바 빠른 변경은 둘 다 켜져 있을 때만 (KeyState#overlapAllowed).
+			// 겹침의 기준은 1.21.4 와 같고(같은 키를 쓰는 다른 키 설정. 프리룩·핫바 빠른 변경은 둘 다 켜져 있을 때만, KeyState#overlapAllowed) 모양만 26.3 바닐라 조작 설정을 따른다.
+			// 26.3 바닐라는 두 키가 다 기본값이면 겹침으로 보지 않지만 여기서는 기본값끼리도 겹침이다: 두 모듈을 다 켜면 기본 키(왼쪽 Alt)끼리 실제로 부딪친다.
 			for (KeyMapping other : minecraft.options.keyMappings) {
 				if (other != key && key.same(other) && !KeyState.overlapAllowed(key, other)) {
 					if (conflict) {
@@ -179,7 +181,7 @@ public class ModuleSettingsScreen extends Screen {
 			}
 
 			shown = conflict
-				? Component.literal("[ ").append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.WHITE)).append(" ]").withStyle(ChatFormatting.RED)
+				? Component.literal("[ ").append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.WHITE)).append(" ]").withStyle(ChatFormatting.YELLOW)
 				: key.getTranslatedKeyMessage();
 		}
 
