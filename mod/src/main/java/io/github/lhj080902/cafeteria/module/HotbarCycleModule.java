@@ -39,6 +39,8 @@ public class HotbarCycleModule extends Module {
 	private double scroll;
 	/** 지난번 자리 바꾸기 뒤로 휠을 돌린 칸 수의 합 (위 +). 다음 자리 바꾸기의 방향이 된다. */
 	private int steps;
+	/** 휠을 가져간 횟수 (wheelTakes). */
+	private int wheelTakes;
 	/** 지난 틱의 플레이어와 월드. 새로 만들어졌으면(접속·리스폰·차원 이동) 줄을 3 으로 되돌린다. */
 	private LocalPlayer lastPlayer;
 	private ClientLevel lastLevel;
@@ -65,6 +67,14 @@ public class HotbarCycleModule extends Module {
 	/** 휠로 고른 줄. 다음 틱 끝에 그 줄로 바꾸고, 그때 바꿀 수 없으면 지금 줄로 돌아간다. */
 	public int targetRow() {
 		return targetRow;
+	}
+
+	/**
+	 * 휠을 가져간 횟수. onScroll 이 휠을 가져갈 때(true 를 돌려줄 때)마다 1씩 는다.
+	 * 프리룩(FreelookModule)이 같은 키를 누르고 있는 동안 휠을 가져갔는지 보려고, 누를 때와 뗄 때의 값을 비교한다.
+	 */
+	public int wheelTakes() {
+		return wheelTakes;
 	}
 
 	/** 마지막으로 줄을 바꾸기 직전 핫바 column 번 칸의 물건 (복사본이지만 고치지 말 것). 바꾼 적이 없으면 빈 물건. */
@@ -147,6 +157,7 @@ public class HotbarCycleModule extends Module {
 		// 휠 위(+) = 위 줄 (3→2→1→0→3), 아래(-) = 아래 줄 (0→1→2→3→0).
 		targetRow = Math.floorMod(targetRow - notches, ROWS);
 		steps += notches;
+		wheelTakes++;
 		return true;
 	}
 
