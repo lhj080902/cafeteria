@@ -3331,6 +3331,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 *     1)·3)·4) 모두 고치지 않았으면 다음 휠 위 1칸이 정확히 "핫바에 줄 1" 이다 (checkPrefixNotCorrected).
 	 *  5) 앞부분만 받은 배치가 자리 잡기를 기다리는 동안 휠을 돌리고 인벤토리를 열었다가 닫는다. 화면이 열린 틱에 가고 싶은 줄을 되돌리고 (자리 잡기 밖에서
 	 *     휠을 돌린 틱에 화면이 열린 것과 같다), 자리 잡으면 열마다의 줄만 고치고 줄은 바꾸지 않는다 (클릭 없음). 다음 휠 위 1칸은 2) 와 같다.
+	 *  6) 끊겼던 게임은 한 프레임에 패킷을 한 번 처리하고 틱을 몰아서 돈다. 클라이언트가 앞부분만 받은 배치를 받은 뒤 패킷 처리 없이 모듈의 틱을 네 번
+	 *     잇달아 부른다 (그 사이 시간은 거의 0). 틱 수로는 자리 잡았지만 처음 본 뒤로 150 ms 가 지나지 않았으므로 고치지 않는다 (시간을 보지 않으면
+	 *     네 번째에 고친다). 서버는 정말로 앞의 5번만 받았으므로 다음 프레임들에서 150 ms 가 지나면 고치고, 다음 휠 위 1칸은 2) 와 같다.
 	 * 물건 수는 그대로이고 바닥에 떨어진 것이 없다.
 	 */
 	private static void testHotbarCycleTransientPrefix(ClientGameTestContext context, TestInput input, TestServerContext server) {
@@ -3448,12 +3451,45 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			flickHotbarRow(context, input, -2.0, 3);
 			checkStacksBothSides(context, server, stones, "5) 제자리로 돌아온 뒤");
 			check(clicks.take().equals(swapClicks(1)), "5) 제자리로 돌아오는 클릭이 줄 1 묶음(9번)이 아닙니다");
+
+			// 6) 끊겼던 게임이 한 프레임에 틱을 몰아서 돈다: 클라이언트가 앞부분만 받은 배치를 받은 뒤 패킷 처리 없이 모듈의 틱이 네 번 잇달아 돈다
+			//    (그 사이 시간은 거의 0). 틱 수로는 자리 잡았지만 처음 본 뒤로 150 ms 가 지나지 않았으므로 고치지 않는다 (시간을 보지 않으면 네 번째에 고친다).
+			//    서버는 정말로 앞의 5번만 받았으므로 다음 프레임들에서 150 ms 가 지나면 고치고, 다음 휠 위 1칸은 2) 와 같다.
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			flickHotbarRow(context, input, 1.0, 2);
+			checkStacksBothSides(context, server, swappedStacks(stones, 2), "6) 휠 위 1칸(줄 2) 뒤");
+			check(clicks.take().equals(swapClicks(2)), "6) 휠 위 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			sendInventory(server, stonesPrefix);
+			// 클라이언트가 그 배치를 받은 프레임에서는 모듈의 틱이 패킷 처리보다 먼저 돌았으므로, 모듈은 아직 그 배치를 보지 않았다.
+			context.waitFor(minecraft -> sameStacks(minecraft.player.getInventory(), stonesPrefix));
+			boolean held = context.computeOnClient(minecraft -> {
+				for (int tick = 0; tick < 4; tick++) {
+					Modules.HOTBAR_CYCLE.tick(minecraft);
+				}
+
+				return Modules.HOTBAR_CYCLE.checking();
+			});
+			check(held, "6) 한 프레임에 몰아서 돈 틱 네 번 만에 (처음 본 뒤 150 ms 가 지나기 전에) 앞부분만 받은 배치를 고쳤습니다");
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			checkStacksBothSides(context, server, stonesPrefix, "6) 몰아서 돈 틱 뒤에 자리 잡은 뒤");
+			rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 2, "6) 자리 잡은 뒤 줄이 (2, 2) 가 아닙니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			sent = clicks.take();
+			check(sent.isEmpty(), "6) 자리 잡을 때 클릭을 보냈습니다 (" + sent.size() + "번): " + sent);
+			flickHotbarRow(context, input, 1.0, 1);
+			checkStacksBothSides(context, server, swappedStacks(stones, 1), "6) 자리 잡은 뒤 다음 휠 위 1칸(줄 1) 뒤");
+			check(itemCount(serverStacks(server)) == itemCount(stones), "6) 다음 휠에 물건 수가 바뀌었습니다");
+			sent = clicks.take();
+			check(sent.equals(realign), "6) 자리 잡은 뒤 다음 휠 위 1칸에 보낸 클릭이 앞 다섯 열 되돌리기(5번)와 줄 1 묶음(9번)이 아닙니다 (" + sent.size() + "번): " + sent);
+			flickHotbarRow(context, input, -2.0, 3);
+			checkStacksBothSides(context, server, stones, "6) 제자리로 돌아온 뒤");
+			check(clicks.take().equals(swapClicks(1)), "6) 제자리로 돌아오는 클릭이 줄 1 묶음(9번)이 아닙니다");
 		}
 
 		List<UUID> dropped = new ArrayList<>(droppedItems(server));
 		dropped.removeAll(droppedBefore);
 		check(dropped.isEmpty(), "앞부분만 받은 배치를 보는 동안 바닥에 떨어진 물건이 있습니다: " + dropped.size() + "개");
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 앞부분만 받은 배치가 잠깐 보이면 고치지 않고 (stateId·물건이 바뀌면 다시 셈), 자리 잡는 동안은 묶음을 보내지 않다가 휠로 고른 줄로 감 (화면이 열리면 취소)");
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 앞부분만 받은 배치가 잠깐 보이면 고치지 않고 (stateId·물건이 바뀌면 다시 셈), 자리 잡는 동안은 묶음을 보내지 않다가 휠로 고른 줄로 감 (화면이 열리면 취소), 한 프레임에 몰아서 돈 틱으로는 150 ms 전에 고치지 않음");
 		finishHotbarCycle(context, input, server, start);
 	}
 
