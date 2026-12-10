@@ -26,6 +26,7 @@
 		"HttpUtilMixin",
 		"ItemStackMixin",
 		"JoinMultiplayerScreenMixin",
+		"KeyBindsListKeyEntryMixin",
 		"KeyboardHandlerFirstMixin",
 		"KeyboardHandlerMixin",
 		"LightTextureMixin",

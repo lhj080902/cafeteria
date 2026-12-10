@@ -57,10 +57,11 @@ public abstract class MouseHandlerMixin {
 		}
 	}
 
-	/** 줌 중에는 휠이 핫바 대신 줌 배율을 바꾼다. */
+	/** 줌 중에는 휠이 핫바 대신 줌 배율을 바꾸고, 핫바 빠른 변경 키를 누르고 있으면 핫바 줄을 바꾼다 (줌이 먼저). */
 	@Inject(method = "onScroll(JDD)V", at = @At("HEAD"), cancellable = true)
 	private void cafeteria$zoomScroll(long window, double horizontal, double vertical, CallbackInfo ci) {
-		if (window == minecraft.getWindow().handle() && minecraft.gui.screen() == null && minecraft.gui.overlay() == null && Modules.ZOOM.onScroll(vertical)) {
+		if (window == minecraft.getWindow().handle() && minecraft.gui.screen() == null && minecraft.gui.overlay() == null
+			&& (Modules.ZOOM.onScroll(vertical) || Modules.HOTBAR_CYCLE.onScroll(vertical))) {
 			ci.cancel();
 		}
 	}

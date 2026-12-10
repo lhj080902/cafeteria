@@ -26,9 +26,7 @@ public final class KeyState {
 
 	/** 게임 화면(GUI가 열려 있지 않은 상태)에서 이 키 설정에 연결된 키가 눌려 있으면 true. */
 	public static boolean isHeld(KeyMapping mapping) {
-		Minecraft minecraft = Minecraft.getInstance();
-
-		if (mapping == null || minecraft.gui.screen() != null || minecraft.gui.overlay() != null || !minecraft.isWindowActive()) {
+		if (mapping == null || !canReadKeys()) {
 			return false;
 		}
 
@@ -43,6 +41,26 @@ public final class KeyState {
 			// SDL 버튼 상태 비트: 버튼 n 은 1 << (n - 1)
 			case MOUSE -> (SDLMouse.SDL_GetMouseState(null, null) & (1 << (key.getValue() - 1))) != 0;
 		};
+	}
+
+	/**
+	 * 키가 눌려 있는지 읽을 수 있는 상태인지: 열린 화면·오버레이가 없고 창이 활성이다. 아니면 isHeld 는 키를 누르고 있어도 false 다
+	 * (화면이 열리거나 창이 포커스를 잃은 것이지 키를 뗀 것이 아니다).
+	 */
+	public static boolean canReadKeys() {
+		Minecraft minecraft = Minecraft.getInstance();
+		return minecraft.gui.screen() == null && minecraft.gui.overlay() == null && minecraft.isWindowActive();
+	}
+
+	/**
+	 * 같은 키를 쓰더라도 키 겹침으로 표시하지 않는 쌍인지 (바닐라 조작 설정의 빨간 표시, 모드 설정 화면의 키 버튼).
+	 * 프리룩과 핫바 빠른 변경은 일부러 같은 키(기본 왼쪽 Alt)를 쓰도록 만들었으므로, 두 모듈이 모두 켜져 있을 때만 겹침으로 본다
+	 * (핫바 빠른 변경은 기본으로 꺼져 있다). 다른 쌍은 모두 바닐라처럼 같은 키면 겹침이다.
+	 */
+	public static boolean overlapAllowed(KeyMapping first, KeyMapping second) {
+		boolean pair = first == CafeteriaClient.freelookKey && second == CafeteriaClient.hotbarCycleKey
+			|| first == CafeteriaClient.hotbarCycleKey && second == CafeteriaClient.freelookKey;
+		return pair && !(Modules.FREELOOK.isEnabled() && Modules.HOTBAR_CYCLE.isEnabled());
 	}
 
 	/** 이 키 설정의 "한 번 누름"을 세기 시작한다. */

@@ -10,6 +10,10 @@ import net.minecraft.client.gui.Hud;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Util;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.scores.Objective;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -56,6 +60,40 @@ public abstract class GuiMixin {
 			if (transformed) {
 				graphics.pose().popMatrix();
 			}
+		}
+	}
+
+	/**
+	 * 핫바 빠른 변경의 미끄러지는 애니메이션: 줄을 바꾼 뒤 SLIDE_MILLIS 동안 핫바 아홉 칸의 물건을 그 칸의 물건 영역(16×16) 안으로 잘라서,
+	 * 옛 물건(바뀌기 직전의 것)은 휠을 돌린 방향으로 나가고 새 물건은 반대쪽에서 들어오게 세로로 옮겨 그린다 (휠 위 = 위로).
+	 * 보조손 칸은 다른 extractSlot 호출이라 건드리지 않는다. 애니메이션이 끝났거나 모듈이 꺼져 있으면 바닐라 호출 그대로다.
+	 */
+	@WrapOperation(method = "extractItemHotbar", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Hud;extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/client/DeltaTracker;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;I)V", ordinal = 0), require = 0)
+	private void cafeteria$slideHotbarSlot(Hud hud, GuiGraphicsExtractor graphics, int x, int y, DeltaTracker deltaTracker, Player player, ItemStack stack, int seed, Operation<Void> original) {
+		// 바닐라는 핫바 아홉 칸에 seed 1~9 를 차례로 넘긴다.
+		int column = seed - 1;
+
+		if (!Modules.HOTBAR_CYCLE.isEnabled() || column < 0 || column >= Inventory.getSelectionSize()) {
+			original.call(hud, graphics, x, y, deltaTracker, player, stack, seed);
+			return;
+		}
+
+		float progress = Modules.HOTBAR_CYCLE.slideProgress(Util.getMillis());
+
+		if (progress >= 1.0F) {
+			original.call(hud, graphics, x, y, deltaTracker, player, stack, seed);
+			return;
+		}
+
+		int shift = (int) (16 * progress);
+		int direction = Modules.HOTBAR_CYCLE.switchDirection();
+		graphics.enableScissor(x, y, x + 16, y + 16);
+
+		try {
+			original.call(hud, graphics, x, y + direction * shift, deltaTracker, player, Modules.HOTBAR_CYCLE.previousStack(column), seed);
+			original.call(hud, graphics, x, y + direction * (shift - 16), deltaTracker, player, stack, seed);
+		} finally {
+			graphics.disableScissor();
 		}
 	}
 
