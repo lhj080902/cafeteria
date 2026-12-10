@@ -17,7 +17,7 @@ setRetryDelay(0);
 const sha1 = (content) => crypto.createHash('sha1').update(content).digest('hex');
 
 /** 가짜 Mojang·Fabric 서버. world.routes 를 fakeFetch 에 넘기고, world.pins 를 ensureGameFiles 에 넘긴다. */
-function makeWorld({ clientContent = 'client jar', javaContent = 'javaw binary' } = {}) {
+function makeWorld({ clientContent = 'client jar', javaContent = 'javaw binary', jvmArgs = null } = {}) {
   const routes = {};
   const serve = (url, content) => {
     routes[url] = { body: content };
@@ -39,6 +39,7 @@ function makeWorld({ clientContent = 'client jar', javaContent = 'javaw binary' 
   const client = serve('https://piston-data.mojang.com/v1/objects/client/client.jar', clientContent);
   const versionJson = JSON.stringify({
     id: '1.21.4',
+    ...(jvmArgs ? { arguments: { jvm: jvmArgs } } : {}),
     assetIndex: { id: '19', sha1: assetIndex.sha1, size: assetIndex.size, url: assetIndex.url },
     downloads: { client: { sha1: client.sha1, size: client.size, url: client.url } },
     libraries: [
@@ -122,6 +123,26 @@ test('처음에는 모든 파일을 받아 제자리에 두고, 임시 파일을
   assert.ok(fs.statSync(result.layout.nativesDir).isDirectory());
   assert.ok(fs.statSync(path.join(result.layout.runtimeDir, 'legal')).isDirectory());
   assert.equal(await quickStatus(dataDir, world.pins), true);
+});
+
+test('버전 정보의 JVM 인수가 natives 아래 하위 폴더를 쓰면 그 폴더도 만든다 (26.3 의 java, jna, lwjgl, netty)', async (t) => {
+  const jvmArgs = [
+    '-Djava.library.path=${natives_directory}/java',
+    '-Djna.tmpdir=${natives_directory}/jna',
+    { rules: [{ action: 'allow', os: { name: 'windows' } }], value: ['-Dorg.lwjgl.system.SharedLibraryExtractPath=${natives_directory}/lwjgl'] },
+    '-Dio.netty.native.workdir=${natives_directory}/netty',
+    '-Dminecraft.launcher.brand=${launcher_name}',
+    '-cp',
+    '${classpath}',
+  ];
+  const world = makeWorld({ jvmArgs });
+  const dataDir = tempDir(t);
+  http.setFetch(fakeFetch(world.routes));
+
+  const { layout: files } = await ensureGameFiles({ dataDir, pins: world.pins });
+
+  assert.deepEqual(fs.readdirSync(files.nativesDir).sort(), ['java', 'jna', 'lwjgl', 'netty']);
+  assert.ok(['java', 'jna', 'lwjgl', 'netty'].every((name) => fs.statSync(path.join(files.nativesDir, name)).isDirectory()));
 });
 
 test('두 번째에는 아무것도 받지 않는다', async (t) => {

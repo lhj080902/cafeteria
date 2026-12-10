@@ -15,8 +15,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   getState: () => invoke('state:get'),
   play: () => invoke('game:play'),
   repair: () => invoke('game:repair'),
-  removeProfile: () => invoke('game:removeProfile'),
-  openGameFolder: () => invoke('game:openFolder'),
+  /** 공식 런처에 등록한 "Cafeteria" 항목을 지운다 (프로필 폴더는 그대로). 지웠으면 true. */
+  removeLauncherProfile: () => invoke('game:removeProfile'),
   openLogsFolder: () => invoke('game:openLogs'),
 
   /** Microsoft 로그인 창을 띄우고, 끝나면 계정 정보({ loggedIn, name })를 돌려준다. */
@@ -61,29 +61,57 @@ contextBridge.exposeInMainWorld('cafeteria', {
   /** 요약을 본 프로필을 적용하지 않고 그만둔다. */
   cancelProfile: () => invoke('profile:cancel'),
 
-  /** 스크린샷 목록(최신순)을 offset 번째부터 한 쪽만큼 받는다: { total, pageSize, items: [{ name, size, modified, thumbnail }] }. */
-  listScreenshots: (offset, order) => invoke('screenshots:list', { offset, order }),
+  /** 스크린샷 창의 홈: 프로필마다 [{ profileId, name, minecraft, loader, total, thumbnail, unavailable, unreadable }] (프로필 순서, thumbnail 은 가장 최근 1장의 data: 주소 또는 null). */
+  listScreenshotFolders: () => invoke('screenshots:folders'),
+  /**
+   * 아래 스크린샷 요청은 프로필 id(profileId)로 폴더를 정한다. 지운 프로필이면 NO_PROFILE. profileId 를 넘기지 않아도 NO_PROFILE.
+   * 스크린샷 목록(최신순)을 offset 번째부터 한 쪽만큼 받는다: { total, pageSize, items: [{ name, size, modified, thumbnail }] }.
+   */
+  listScreenshots: (offset, order, profileId) => invoke('screenshots:list', { profileId, offset, order }),
   /** 스크린샷 하나를 크게 보여 줄 data: 주소. 스크린샷은 파일 이름으로만 가리킨다. */
-  viewScreenshot: (name) => invoke('screenshots:view', name),
-  openScreenshotsFolder: () => invoke('screenshots:openFolder'),
-  deleteScreenshot: (name) => invoke('screenshots:delete', name),
+  viewScreenshot: (name, profileId) => invoke('screenshots:view', { profileId, name }),
+  /** 그 프로필의 screenshots 폴더를 연다. profileId 가 null 이면 프로필 폴더들이 든 profiles 폴더. */
+  openScreenshotsFolder: (profileId) => invoke('screenshots:openFolder', { profileId }),
+  deleteScreenshot: (name, profileId) => invoke('screenshots:delete', { profileId, name }),
   /** 스크린샷을 창 밖으로 끌어 놓을 수 있게 운영체제의 끌기를 시작한다. dragstart 처리기 안에서 부른다. */
-  startScreenshotDrag: (name) => ipcRenderer.send('screenshots:drag', name),
+  startScreenshotDrag: (name, profileId) => ipcRenderer.send('screenshots:drag', { profileId, name }),
+
+  /**
+   * 프로필. 프로필은 id 로만 가리킨다 (폴더 경로는 보내지도 받지도 않는다). 프로필 하나는
+   * { id, name, minecraft, loader, javaPath, createdAt, lastPlayedAt, external, cafeteria, unavailable, fresh, running, mods }.
+   * 목록은 getState 의 profiles, 고른 프로필은 profile, 만들 수 있는 버전은 versions: [{ minecraft, cafeteria, optifine }].
+   * optifine 은 그 버전의 옵티파인 정식판 { fileName(사용자가 받을 파일 이름), label(판 이름, 예: 'HD U J3') } 이고 없으면 null.
+   */
+  /** 새 프로필을 만든다 ({ name, minecraft, loader }). 만든 프로필을 돌려준다. */
+  createProfile: (fields) => invoke('profiles:create', fields),
+  /** 이름·로더를 바꾼다 ({ name, loader } 가운데 바꿀 것만). 버전은 바꿀 수 없다. */
+  updateProfile: (id, changes) => invoke('profiles:update', id, changes),
+  /** Java 실행 파일을 고르게 하고(메인이 대화상자를 연다) 그 프로필에 저장한다. 취소하면 null. */
+  chooseProfileJava: (id) => invoke('profiles:chooseJava', id),
+  /** 그 프로필의 Java 경로를 비운다 (버전에 맞는 Java 를 런처가 알아서 쓴다). */
+  clearProfileJava: (id) => invoke('profiles:clearJava', id),
+  /** 그 프로필을 고르고 새 상태(getState 와 같은 모양)를 돌려준다. */
+  selectProfile: (id) => invoke('profiles:select', id),
+  /** 프로필을 지운다 (폴더는 휴지통으로, profiles 밖의 폴더는 목록에서만 뺀다). 확인을 받은 뒤 부른다. { profiles, selected } 를 돌려준다. */
+  removeProfile: (id) => invoke('profiles:remove', id),
+  openProfileFolder: (id) => invoke('profiles:openFolder', id),
+  /** 그 프로필로 설정을 가져올 수 있는 다른 프로필: { sources: [{ id, name, minecraft, loader, lastPlayedAt, parts }] } (parts: 각자 가진 설정). */
+  settingsSources: (targetId) => invoke('profiles:settingsSources', targetId),
+  /** sourceId 프로필의 고른 설정(parts: { cafeteria, keys, options, servers } 의 참/거짓)을 targetId 프로필로 복사한다. { copied } 를 돌려준다. */
+  importProfileSettings: (request) => invoke('profiles:importSettings', request),
 
   checkForUpdates: () => invoke('update:check'),
   installUpdate: () => invoke('update:install'),
 
-  /** 설정을 저장한다. 게임 폴더가 바뀌면 메인이 모드 업데이트 목록을 비운다. */
+  /** 설정을 저장한다. 게임 폴더와 Java 경로는 프로필마다 정하므로 여기서 바뀌지 않는다. */
   updateSettings: (partial) => invoke('settings:update', partial),
-  /** 기본값의 화면용 사본. 게임 폴더와 CurseForge 키 유무는 지금 값이다. */
+  /** 기본값의 화면용 사본. CurseForge 키 유무는 지금 값이다. */
   getSettingsDefaults: () => invoke('settings:defaults'),
   /** 설정 페이지에 저장하지 않은 변경 사항이 있는지(true/false) 바뀔 때마다 알린다. 있는 동안은 런처가 업데이트하려고 스스로 다시 시작하지 않는다. */
   setSettingsDirty: (dirty) => ipcRenderer.send('settings:dirty', dirty === true),
-  /** 아래 세 개는 고른 경로(취소하면 null)만 돌려주고 저장하지 않는다. */
-  chooseJava: () => invoke('settings:chooseJava'),
   setCurseforgeKey: (key) => invoke('settings:setCurseforgeKey', key),
+  /** 공식 런처 실행 파일을 고르게 한다. 고른 경로(취소하면 null)만 돌려주고 저장하지 않는다. */
   chooseLauncher: () => invoke('settings:chooseLauncher'),
-  chooseGameDir: () => invoke('settings:chooseGameDir'),
 
   /** 버전별 패치노트 (최신이 맨 앞). */
   getPatchNotes: () => invoke('app:patchNotes'),
@@ -99,6 +127,14 @@ contextBridge.exposeInMainWorld('cafeteria', {
   applySkin: (options) => invoke('skins:apply', options),
 
   openExternal: (url) => invoke('app:openExternal', url),
+
+  /** 버전마다 받아 둔 옵티파인 파일이 확인됐는지 (정식판이 있는 버전만). 예: { '1.20.1': false, '1.21.4': true }. */
+  optiFineStatus: () => invoke('optifine:status'),
+  /** 옵티파인 받는 곳(optifine.net)을 브라우저로 연다. 런처는 옵티파인을 받지 않는다. */
+  openOptiFineDownloads: () => invoke('optifine:openDownloads'),
+  /** 받은 옵티파인 파일을 고르게 하고(메인이 대화상자를 연다) 확인해서 받아 둔다. { minecraft, fileName } 또는 취소하면 { canceled: true }. */
+  chooseOptiFineFile: () => invoke('optifine:chooseFile'),
+
   /** 스크린샷·패치노트·설정 창을 연다 (이미 열려 있으면 앞으로 가져온다). section 은 설정 창에서 보여 줄 섹션 id (예: 'settings-curseforge'). */
   openPage: (name, section) => invoke('page:open', name, section),
   /** 아래 셋은 이 화면이 떠 있는 창을 다룬다 (런처 창 또는 페이지 창). */
@@ -122,4 +158,6 @@ contextBridge.exposeInMainWorld('cafeteria', {
   onPageWindows: (callback) => subscribe('page-windows', callback),
   /** 이미 열린 설정 창이 보여 줄 섹션 id 를 받는다. */
   onPageSection: (callback) => subscribe('page-section', callback),
+  /** 프로필이 바뀔 때마다(만들기·바꾸기·고르기·지우기·설정 가져오기) 받는다. 내용은 없다: 필요한 것을 다시 묻는다. */
+  onProfilesChanged: (callback) => subscribe('profiles-changed', callback),
 });

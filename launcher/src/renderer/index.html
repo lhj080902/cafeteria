@@ -21,6 +21,7 @@
   <div class="layout">
     <nav class="sidebar" aria-label="메뉴">
       <button type="button" class="nav-item active" data-view="home">홈</button>
+      <button type="button" class="nav-item" data-view="profiles">프로필</button>
       <button type="button" class="nav-item" data-view="mods">내 모드<span id="mods-update-badge" class="badge" hidden></span></button>
       <button type="button" class="nav-item" data-view="browse">모드 찾기</button>
       <button type="button" class="nav-item" data-view="skins">스킨</button>
@@ -82,6 +83,12 @@
           </div>
           <span id="install-status" class="chip">확인 중</span>
         </div>
+        <!-- 고른 프로필에 따라: Cafeteria 가 없는 프로필(바닐라, 옵티파인, 준비 중인 버전)의 안내, 한 번도 켜지 않은 프로필의 설정 가져오기 안내 -->
+        <div id="home-profile-note" class="notice" hidden></div>
+        <div id="home-fresh-profile" class="notice inline-notice" hidden>
+          <span>기본 설정으로 시작합니다.</span>
+          <button id="home-import-settings" type="button" class="button">다른 프로필에서 설정 가져오기</button>
+        </div>
 
         <!-- 최근 패치노트 (가장 새 버전 하나 전체). 내용은 app.js 가 채운다. -->
         <section id="home-patchnote" class="home-patchnote" aria-labelledby="home-patchnote-heading">
@@ -101,20 +108,46 @@
             <div id="play-message">플레이를 누르면 설치를 확인하고 공식 Minecraft 런처를 엽니다.</div>
             <div class="progress" id="play-progress" hidden><div class="progress-fill" id="play-progress-fill"></div></div>
           </div>
+          <!-- 프로필 고르기: 누르면 목록이 위로 펼쳐진다. 목록은 app.js 가 채운다. -->
+          <div id="profile-picker-wrap" class="profile-picker-wrap">
+            <button id="profile-picker" type="button" class="profile-picker" aria-haspopup="menu" aria-expanded="false" aria-controls="profile-menu">
+              <span class="profile-picker-text">
+                <strong id="profile-picker-name"></strong>
+                <span id="profile-picker-kind"></span>
+              </span>
+              <span class="profile-picker-arrow" aria-hidden="true">&#x25B4;</span>
+            </button>
+            <div id="profile-menu" class="profile-menu" role="menu" aria-label="프로필" hidden></div>
+          </div>
           <button id="play-button" type="button" class="button primary large">플레이</button>
         </div>
+      </section>
+
+      <!-- 프로필: 카드는 app.js 가 채운다. -->
+      <section id="view-profiles" class="view">
+        <div class="view-header">
+          <div>
+            <h1>프로필</h1>
+            <p class="muted">프로필마다 Minecraft 버전과 로더, 모드, 설정, 월드가 따로 있습니다. 플레이는 고른 프로필로 합니다.</p>
+          </div>
+          <div class="actions">
+            <button id="profile-new" type="button" class="button primary">새 프로필</button>
+          </div>
+        </div>
+        <div id="profiles-list" class="profile-grid"></div>
       </section>
 
       <!-- 내 모드 -->
       <section id="view-mods" class="view">
         <div class="view-header wrap">
           <div>
+            <p id="mods-profile-label" class="view-profile"></p>
             <h1>내 모드</h1>
-            <p class="muted">여기에 넣은 모드는 Cafeteria 프로필에서만 쓰입니다. jar 파일이나 받은 프로필 파일(.cafeteria-profile)을 끌어다 놓아도 됩니다.</p>
+            <p class="muted">여기에 넣은 모드는 고른 프로필에서만 쓰입니다. jar 파일이나 받은 모드 묶음 파일(.cafeteria-profile)을 끌어다 놓아도 됩니다.</p>
           </div>
           <div class="actions">
-            <button id="profile-export" type="button" class="button">프로필 내보내기</button>
-            <button id="profile-import" type="button" class="button">프로필 가져오기</button>
+            <button id="profile-export" type="button" class="button">모드 묶음 내보내기</button>
+            <button id="profile-import" type="button" class="button">모드 묶음 가져오기</button>
             <button id="mods-check-updates" type="button" class="button">업데이트 확인</button>
             <button id="mods-open-folder" type="button" class="button">폴더 열기</button>
             <button id="mods-add" type="button" class="button primary">모드 파일 추가</button>
@@ -127,14 +160,20 @@
           </div>
           <button id="mods-update-all" type="button" class="button primary" hidden>모두 업데이트</button>
         </div>
+        <!-- 바닐라·옵티파인 프로필은 모드를 쓰지 않는다: 목록 대신 안내 -->
+        <div id="mods-vanilla-notice" class="notice inline-notice" hidden>
+          <span id="mods-vanilla-text"></span>
+          <button id="mods-switch-fabric" type="button" class="button primary">Fabric 으로 바꾸기</button>
+        </div>
         <div id="mods-list" class="list"></div>
-        <div id="drop-overlay" class="drop-overlay" hidden>여기에 놓으면 모드를 추가합니다 (프로필 파일은 가져오기)</div>
+        <div id="drop-overlay" class="drop-overlay" hidden>여기에 놓으면 모드를 추가합니다 (모드 묶음 파일은 가져오기)</div>
       </section>
 
       <!-- 모드 찾기 -->
       <section id="view-browse" class="view">
         <div class="view-header">
           <div>
+            <p id="browse-profile-label" class="view-profile"></p>
             <h1>모드 찾기</h1>
             <p id="browse-subtitle" class="muted">Minecraft · Fabric용 모드만 보여 줍니다.</p>
           </div>
@@ -142,6 +181,10 @@
             <button type="button" class="segment active" data-source="modrinth" role="tab">Modrinth</button>
             <button type="button" class="segment" data-source="curseforge" role="tab">CurseForge</button>
           </div>
+        </div>
+        <div id="browse-vanilla-notice" class="notice inline-notice" hidden>
+          <span id="browse-vanilla-text"></span>
+          <button id="browse-switch-fabric" type="button" class="button primary">Fabric 으로 바꾸기</button>
         </div>
         <form id="browse-form" class="search">
           <input id="browse-query" type="search" placeholder="모드 이름으로 검색 (비워 두면 인기순)" autocomplete="off" spellcheck="false">
@@ -201,15 +244,15 @@
       <header class="page-header">
         <div class="page-title">
           <h1 id="page-screenshots-title">스크린샷</h1>
-          <p class="muted">게임에서 F2 로 찍은 스크린샷입니다. 누르면 크게 보이고, 탐색기나 메신저 창으로 끌어다 놓으면 파일이 옮겨 갑니다.</p>
+          <p class="muted">게임에서 F2 로 찍은 스크린샷입니다. 프로필 폴더를 열어 보세요. 누르면 크게 보이고, 탐색기나 메신저 창으로 끌어다 놓으면 파일이 옮겨 갑니다.</p>
         </div>
         <div class="actions">
-          <select id="screenshots-order" class="select" aria-label="정렬">
+          <select id="screenshots-order" class="select" aria-label="정렬" hidden>
             <option value="newest">최신순</option>
             <option value="oldest">오래된순</option>
           </select>
           <button id="screenshots-refresh" type="button" class="button">새로 고침</button>
-          <button id="screenshots-open-folder" type="button" class="button primary">스크린샷 폴더 열기</button>
+          <button id="screenshots-open-folder" type="button" class="button primary">폴더 열기</button>
         </div>
         <div class="page-window-controls">
           <button type="button" class="page-minimize" aria-label="최소화" title="최소화">&#x2013;</button>
@@ -218,7 +261,12 @@
         </div>
       </header>
       <div class="page-body">
-        <div id="screenshots-grid" class="shot-grid"></div>
+        <div class="shot-location">
+          <button id="screenshots-back" type="button" class="button" title="뒤로 (Backspace, Alt+←)" aria-label="뒤로" disabled>&larr;</button>
+          <div id="screenshots-path" class="shot-path" aria-label="경로"></div>
+        </div>
+        <div id="screenshots-folders" class="shot-grid"></div>
+        <div id="screenshots-grid" class="shot-grid" hidden></div>
         <nav id="screenshots-pages" class="shot-pages" aria-label="쪽" hidden></nav>
       </div>
     </section>
@@ -304,17 +352,6 @@
               </div>
             </div>
 
-            <div class="setting">
-              <div class="setting-text">
-                <strong>Java 실행 파일</strong>
-                <span id="setting-java-path" class="muted path"></span>
-              </div>
-              <div class="setting-control">
-                <button id="setting-reset-java" type="button" class="button">자동</button>
-                <button id="setting-choose-java" type="button" class="button">직접 지정</button>
-              </div>
-            </div>
-
             <div class="setting column">
               <div class="setting-text">
                 <strong>추가 JVM 인수</strong>
@@ -339,17 +376,6 @@
 
             <div class="setting">
               <div class="setting-text">
-                <strong>게임 폴더</strong>
-                <span id="setting-game-dir" class="muted path"></span>
-              </div>
-              <div class="setting-control">
-                <button id="setting-open-game-dir" type="button" class="button" data-needs-saved="gameDir">열기</button>
-                <button id="setting-choose-game-dir" type="button" class="button">변경</button>
-              </div>
-            </div>
-
-            <div class="setting">
-              <div class="setting-text">
                 <strong>공식 Minecraft 런처 위치 (공식 런처로 실행할 때)</strong>
                 <span id="setting-launcher-path" class="muted path"></span>
               </div>
@@ -363,11 +389,13 @@
           <!-- 설정 가져오기: 누르는 즉시 복사한다 (초안·되돌리기와 상관없음). -->
           <section id="settings-import" class="settings-section">
             <h2>설정 가져오기</h2>
+            <!-- 고른 프로필에 일하는 항목에는 대상 프로필을 적는다 (app.js 의 renderSettingsTargets) -->
+            <p class="setting-profile"></p>
             <div class="settings-import-head">
-              <p class="muted">루나 클라이언트나 기본 마인크래프트에서 쓰던 설정을 Cafeteria 게임 폴더로 복사합니다. 원본은 그대로 남습니다. 가져오기는 누르는 즉시 적용되며 되돌리기와 상관없습니다.</p>
+              <p class="muted">루나 클라이언트나 기본 마인크래프트에서 쓰던 설정을 지금 고른 프로필의 폴더로 복사합니다. 원본은 그대로 남습니다. 가져오기는 누르는 즉시 적용되며 되돌리기와 상관없습니다.</p>
               <div class="actions">
-                <button id="import-rescan" type="button" class="button" data-needs-saved="gameDir">다시 찾기</button>
-                <button id="import-choose" type="button" class="button" data-needs-saved="gameDir">폴더 직접 선택</button>
+                <button id="import-rescan" type="button" class="button">다시 찾기</button>
+                <button id="import-choose" type="button" class="button">폴더 직접 선택</button>
               </div>
             </div>
             <div id="import-notice" class="notice" hidden></div>
@@ -380,11 +408,13 @@
             <div class="setting">
               <div class="setting-text">
                 <strong>설정 내보내기·가져오기</strong>
-                <span class="muted">게임 안 모드 설정(오른쪽 Shift 메뉴)과 HUD 위치를 파일로 주고받습니다. 게임이 꺼져 있을 때 가져오세요.</span>
+                <span class="muted">고른 프로필의 게임 안 모드 설정(오른쪽 Shift 메뉴)과 HUD 위치를 파일로 주고받습니다. 게임이 꺼져 있을 때 가져오세요.</span>
+                <span class="setting-profile"></span>
+                <span id="client-settings-blocked" class="setting-blocked" hidden></span>
               </div>
               <div class="setting-control">
-                <button id="client-settings-export" type="button" class="button" data-needs-saved="gameDir">내보내기</button>
-                <button id="client-settings-import" type="button" class="button" data-needs-saved="gameDir">가져오기</button>
+                <button id="client-settings-export" type="button" class="button" data-needs-cafeteria>내보내기</button>
+                <button id="client-settings-import" type="button" class="button" data-needs-cafeteria>가져오기</button>
               </div>
             </div>
           </section>
@@ -437,27 +467,29 @@
             <div class="setting">
               <div class="setting-text">
                 <strong>설치 복구</strong>
-                <span class="muted">게임이 실행되지 않을 때: 게임 파일을 다시 검사하고 Cafeteria 모드를 다시 설치합니다. 내 모드와 월드는 그대로입니다.</span>
+                <span class="muted">게임이 실행되지 않을 때: 고른 프로필의 게임 파일을 다시 검사하고 Cafeteria 모드를 다시 설치합니다. 내 모드와 월드는 그대로입니다.</span>
+                <span class="setting-profile"></span>
               </div>
               <div class="setting-control">
-                <button id="setting-repair" type="button" class="button" data-needs-saved="gameDir launchMode">복구</button>
+                <button id="setting-repair" type="button" class="button" data-needs-saved="launchMode">복구</button>
               </div>
             </div>
 
             <div class="setting">
               <div class="setting-text">
                 <strong>로그 폴더</strong>
-                <span class="muted">게임이 튕겼을 때 원인을 확인할 수 있는 기록(latest.log)이 들어 있습니다.</span>
+                <span class="muted">고른 프로필의 기록입니다. 게임이 튕겼을 때 원인을 확인할 수 있는 기록(latest.log)이 들어 있습니다.</span>
+                <span class="setting-profile"></span>
               </div>
               <div class="setting-control">
-                <button id="setting-open-logs" type="button" class="button" data-needs-saved="gameDir">열기</button>
+                <button id="setting-open-logs" type="button" class="button">열기</button>
               </div>
             </div>
 
             <div class="setting">
               <div class="setting-text">
                 <strong>Cafeteria 프로필 제거</strong>
-                <span class="muted">공식 런처에서 Cafeteria 프로필만 지웁니다. 게임 폴더(모드, 설정, 월드)는 지우지 않습니다. 이 프로필은 공식 런처로 실행할 때만 쓰입니다.</span>
+                <span class="muted">공식 런처에서 Cafeteria 프로필만 지웁니다. 프로필 폴더(모드, 설정, 월드)는 지우지 않습니다. 이 프로필은 공식 런처로 실행할 때만 쓰입니다.</span>
               </div>
               <div class="setting-control">
                 <button id="setting-remove-profile" type="button" class="button danger">제거</button>
@@ -468,7 +500,7 @@
       </div>
 
       <footer class="settings-bar">
-        <button id="settings-defaults" type="button" class="button" title="기본값을 채웁니다. 게임 폴더와 CurseForge 키는 그대로이고, 저장해야 적용됩니다.">기본값</button>
+        <button id="settings-defaults" type="button" class="button" title="기본값을 채웁니다. CurseForge 키는 그대로이고, 저장해야 적용됩니다.">기본값</button>
         <div class="settings-bar-right">
           <span id="settings-dirty" class="settings-dirty" hidden>저장하지 않은 변경 사항</span>
           <button id="settings-revert" type="button" class="button" title="마지막으로 저장한 값으로 되돌립니다">되돌리기</button>
@@ -478,12 +510,12 @@
     </section>
   </div>
 
-  <!-- 모드 프로필 내보내기 -->
+  <!-- 모드 묶음 내보내기 -->
   <dialog id="profile-export-dialog" class="dialog" aria-labelledby="profile-export-title">
     <form id="profile-export-form" class="dialog-body">
-      <div id="profile-export-title" class="dialog-title">프로필 내보내기</div>
+      <div id="profile-export-title" class="dialog-title">모드 묶음 내보내기</div>
       <label class="dialog-field">
-        <span>프로필 이름</span>
+        <span>묶음 이름</span>
         <input id="profile-export-name" type="text" maxlength="60" value="내 모드 구성" autocomplete="off" spellcheck="false">
       </label>
       <label class="dialog-check"><input id="profile-export-settings" type="checkbox" checked><span>Cafeteria 설정도 넣기</span></label>
@@ -495,17 +527,17 @@
     </form>
   </dialog>
 
-  <!-- 모드 프로필 가져오기: 고른 프로필의 요약을 보여 주고 적용할지 묻는다. 이름과 모드 목록은 app.js 가 채운다. -->
+  <!-- 모드 묶음 가져오기: 고른 묶음의 요약을 보여 주고 적용할지 묻는다. 이름과 모드 목록은 app.js 가 채운다. -->
   <dialog id="profile-import-dialog" class="dialog wide" aria-labelledby="profile-import-name">
     <div class="dialog-body">
       <div>
-        <div class="muted">프로필 가져오기</div>
+        <div class="muted">모드 묶음 가져오기</div>
         <div id="profile-import-name" class="dialog-title"></div>
       </div>
       <div id="profile-import-mods" class="list dialog-list"></div>
-      <label class="dialog-check"><input id="profile-import-disable-others" type="checkbox" checked><span>프로필에 없는 내 모드는 끄기 (삭제하지 않습니다)</span></label>
+      <label class="dialog-check"><input id="profile-import-disable-others" type="checkbox" checked><span>모드 묶음에 없는 내 모드는 끄기 (삭제하지 않습니다)</span></label>
       <label id="profile-import-settings-row" class="dialog-check" hidden><input id="profile-import-settings" type="checkbox" checked><span>Cafeteria 설정도 적용 (기존 설정은 cafeteria.json.bak 으로 남깁니다)</span></label>
-      <div id="profile-import-warning" class="notice error" hidden><div>모드는 내 PC 에서 실행되는 프로그램입니다. 믿을 수 있는 사람이 준 프로필만 적용하세요.</div><div id="profile-import-warning-files" class="dialog-files"></div></div>
+      <div id="profile-import-warning" class="notice error" hidden><div>모드는 내 PC 에서 실행되는 프로그램입니다. 믿을 수 있는 사람이 준 모드 묶음만 적용하세요.</div><div id="profile-import-warning-files" class="dialog-files"></div></div>
       <div id="profile-import-progress" hidden>
         <div id="profile-import-progress-text" class="muted"></div>
         <div class="progress"><div id="profile-import-progress-fill" class="progress-fill"></div></div>
@@ -515,6 +547,93 @@
         <button id="profile-import-apply" type="button" class="button primary">적용</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- 새 프로필·프로필 편집. 버전은 새 프로필에서만 고르고, Java 는 편집에서만 고른다 (고르는 즉시 저장된다). -->
+  <dialog id="profile-dialog" class="dialog wide" aria-labelledby="profile-dialog-title">
+    <form id="profile-form" class="dialog-body">
+      <div id="profile-dialog-title" class="dialog-title">새 프로필</div>
+      <label class="dialog-field">
+        <span>이름</span>
+        <input id="profile-name" type="text" maxlength="32" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="dialog-field">
+        <span>버전</span>
+        <select id="profile-version" class="select"></select>
+        <span id="profile-version-note" class="muted dialog-hint" hidden>다른 버전은 새 프로필로 만드세요</span>
+      </label>
+      <div class="dialog-field">
+        <span>로더</span>
+        <div id="profile-loader" class="segmented" role="group" aria-label="로더">
+          <button type="button" class="segment" data-loader="fabric">Fabric</button>
+          <button type="button" class="segment" data-loader="vanilla">바닐라</button>
+          <button type="button" class="segment" data-loader="optifine">옵티파인</button>
+          <button type="button" class="segment" data-loader="forge" disabled>포지 (준비 중)</button>
+        </div>
+        <span id="profile-loader-note" class="muted dialog-hint" hidden></span>
+      </div>
+      <!-- 옵티파인: 런처는 받지 않는다. 받는 곳을 열어 주고, 사용자가 받은 파일을 고르면 메인이 확인해서 받아 둔다. -->
+      <div id="profile-optifine" class="notice profile-optifine" hidden>
+        <div class="profile-optifine-file">
+          <span>필요한 파일</span>
+          <strong id="profile-optifine-file"></strong>
+          <span id="profile-optifine-state" class="chip small"></span>
+        </div>
+        <div class="profile-optifine-actions">
+          <button id="profile-optifine-open" type="button" class="button">옵티파인 받는 곳 열기</button>
+          <button id="profile-optifine-choose" type="button" class="button">받은 파일 고르기</button>
+        </div>
+        <span id="profile-optifine-message" class="muted dialog-hint">런처는 옵티파인을 대신 받지 않습니다. optifine.net 에서 받은 파일을 골라 주세요.</span>
+      </div>
+      <div id="profile-vanilla-warning" class="notice error" hidden></div>
+      <div id="profile-java-field" class="dialog-field" hidden>
+        <span>Java 실행 파일</span>
+        <div class="profile-java-row">
+          <span id="profile-java" class="muted path"></span>
+          <button id="profile-java-clear" type="button" class="button">자동</button>
+          <button id="profile-java-choose" type="button" class="button">파일 고르기</button>
+        </div>
+        <span class="muted dialog-hint">비우면 자동입니다. 고르거나 비우면 바로 저장됩니다.</span>
+      </div>
+      <p id="profile-new-note" class="muted">다른 프로필의 설정은 만든 뒤 [클라이언트 설정 가져오기] 로 가져올 수 있습니다</p>
+      <div id="profile-dialog-error" class="notice error" hidden></div>
+      <div class="dialog-actions">
+        <button id="profile-cancel" type="button" class="button">취소</button>
+        <button id="profile-save" type="submit" class="button primary">만들기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 클라이언트 설정 가져오기 (프로필 → 프로필): 받는 쪽은 카드의 프로필이나 홈에서 고른 프로필. 원본의 고른 설정을 복사한다. -->
+  <dialog id="settings-import-dialog" class="dialog" aria-labelledby="settings-import-title">
+    <form id="settings-import-form" class="dialog-body">
+      <div>
+        <div id="settings-import-target" class="muted"></div>
+        <div id="settings-import-title" class="dialog-title">어느 프로필에서 가져올까요?</div>
+      </div>
+      <select id="settings-import-source" class="select" aria-label="가져올 프로필"></select>
+      <label class="dialog-check">
+        <input id="import-part-cafeteria" type="checkbox">
+        <span class="dialog-check-text"><strong>Cafeteria 설정</strong><span class="muted">HUD 위치·크기, 채팅 크기, 모듈 켜짐과 세부 설정, 매크로</span><span id="import-part-cafeteria-note" class="import-part-note" hidden></span></span>
+      </label>
+      <label class="dialog-check">
+        <input id="import-part-keys" type="checkbox">
+        <span class="dialog-check-text"><strong>조작키</strong><span class="muted">바닐라·Cafeteria·다른 모드의 조작키</span><span id="import-part-keys-note" class="import-part-note" hidden></span></span>
+      </label>
+      <label class="dialog-check">
+        <input id="import-part-options" type="checkbox">
+        <span class="dialog-check-text"><strong>게임 설정</strong><span class="muted">화면, 소리, 마우스 감도, GUI 크기, 채팅 설정 (리소스팩은 프로필마다 따로)</span><span id="import-part-options-note" class="import-part-note" hidden></span></span>
+      </label>
+      <label class="dialog-check">
+        <input id="import-part-servers" type="checkbox">
+        <span class="dialog-check-text"><strong>서버 목록</strong><span class="muted">버전마다 들어가는 서버가 달라서 기본으로 꺼 둡니다</span><span id="import-part-servers-note" class="import-part-note" hidden></span></span>
+      </label>
+      <p class="muted">바꾸기 전의 파일은 .bak 으로 하나 남깁니다. 받는 프로필의 게임이 켜져 있으면 가져오지 않습니다.</p>
+      <div class="dialog-actions">
+        <button id="settings-import-cancel" type="button" class="button">취소</button>
+        <button id="settings-import-run" type="submit" class="button primary">가져오기</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- 스크린샷 크게 보기. 그림을 창 밖으로 끌어도 파일이 옮겨진다. -->

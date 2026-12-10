@@ -13,10 +13,12 @@ const { fakeFetch, live, tempDir } = require('./helpers');
 const SODIUM = 'AANobbMI';
 const SODIUM_EXTRA = 'PtjYWJkn';
 
+const resolve1214 = (id) => modrinth.resolveFile(id, { minecraft: '1.21.4' });
+
 afterEach(() => http.setFetch((...args) => globalThis.fetch(...args)));
 
 test('[실제 서버] 검색 결과에 화면에 필요한 정보가 들어 있다', live, async () => {
-  const result = await modrinth.search('sodium', { limit: 5 });
+  const result = await modrinth.search('sodium', { limit: 5, minecraft: '1.21.4' });
   assert.ok(result.total >= 1);
   const sodium = result.items.find((item) => item.id === SODIUM);
   assert.ok(sodium, '검색 결과에 Sodium 이 있어야 한다');
@@ -29,8 +31,8 @@ test('[실제 서버] 검색 결과에 화면에 필요한 정보가 들어 있�
 });
 
 test('[실제 서버] 검색어가 없으면 인기순으로 나오고 다음 페이지를 받을 수 있다', live, async () => {
-  const first = await modrinth.search('', { limit: 5 });
-  const second = await modrinth.search('', { limit: 5, offset: 5 });
+  const first = await modrinth.search('', { limit: 5, minecraft: '1.21.4' });
+  const second = await modrinth.search('', { limit: 5, offset: 5, minecraft: '1.21.4' });
   assert.equal(first.items.length, 5);
   assert.equal(second.items.length, 5);
   assert.ok(first.items[0].downloads >= first.items[4].downloads);
@@ -38,7 +40,7 @@ test('[실제 서버] 검색어가 없으면 인기순으로 나오고 다음 �
 });
 
 test('[실제 서버] 1.21.4 Fabric 용 파일을 고른다', live, async () => {
-  const file = await modrinth.resolveFile(SODIUM);
+  const file = await modrinth.resolveFile(SODIUM, { minecraft: '1.21.4' });
   assert.equal(file.projectId, SODIUM);
   assert.equal(file.title, 'Sodium');
   assert.match(file.fileName, /^sodium-fabric-.*1\.21\.4.*\.jar$/);
@@ -53,7 +55,7 @@ test('[실제 서버] 필수 의존성까지 함께 내려받고, 다시 설치�
   const result = await installMod({
     source: 'modrinth',
     projectId: SODIUM_EXTRA,
-    resolveFile: modrinth.resolveFile,
+    resolveFile: resolve1214,
     modManager: manager,
     onProgress: (update) => progress.push(update),
   });
@@ -67,17 +69,17 @@ test('[실제 서버] 필수 의존성까지 함께 내려받고, 다시 설치�
   assert.ok(progress.some((update) => update.fraction === 1));
   assert.deepEqual(fs.readdirSync(manager.modsDir).filter((name) => name.endsWith('.part')), []);
 
-  await assert.rejects(installMod({ source: 'modrinth', projectId: SODIUM_EXTRA, resolveFile: modrinth.resolveFile, modManager: manager }), {
+  await assert.rejects(installMod({ source: 'modrinth', projectId: SODIUM_EXTRA, resolveFile: resolve1214, modManager: manager }), {
     code: 'ALREADY_INSTALLED',
   });
 });
 
 test('[실제 서버] Fabric API 를 요구하는 모드를 받아도 Fabric API 는 받지 않는다 (런처가 넣어 준다)', live, async (t) => {
   const manager = new ModManager(tempDir(t));
-  const file = await modrinth.resolveFile('mOgUt4GM');
+  const file = await modrinth.resolveFile('mOgUt4GM', { minecraft: '1.21.4' });
   assert.ok(file.dependencies.includes('P7dR8mSH'), 'Mod Menu 는 Fabric API 를 필수로 요구한다');
 
-  const result = await installMod({ source: 'modrinth', projectId: 'mOgUt4GM', resolveFile: modrinth.resolveFile, modManager: manager });
+  const result = await installMod({ source: 'modrinth', projectId: 'mOgUt4GM', resolveFile: resolve1214, modManager: manager });
   assert.equal(result.installed[0], 'Mod Menu');
   assert.equal(result.installed.includes('Fabric API'), false);
   const mods = await manager.list();
@@ -93,7 +95,7 @@ test('1.21.4 Fabric 용 파일이 없는 모드는 안내 오류', async () => {
       'https://api.modrinth.com/v2/project/old-mod/version*': { json: [] },
     }),
   );
-  await assert.rejects(modrinth.resolveFile('old-mod'), (error) => error.code === 'NO_COMPATIBLE_FILE' && error.message.includes('옛날 모드'));
+  await assert.rejects(modrinth.resolveFile('old-mod', { minecraft: '1.21.4' }), (error) => error.code === 'NO_COMPATIBLE_FILE' && error.message.includes('옛날 모드'));
 });
 
 test('정식 버전을 베타보다 우선하고, 버전만 지정된 의존성은 프로젝트를 찾아 넣는다', async () => {
@@ -124,11 +126,48 @@ test('정식 버전을 베타보다 우선하고, 버전만 지정된 의존성�
   });
   http.setFetch(fetch);
 
-  const file = await modrinth.resolveFile('P1');
+  const file = await modrinth.resolveFile('P1', { minecraft: '1.21.4' });
   assert.equal(file.versionId, 'v-release');
   assert.equal(file.fileName, 'main.jar');
   assert.deepEqual(file.dependencies, ['DEP1', 'DEP2']);
   const versionsCall = fetch.calls.find((call) => call.url.includes('/version?'));
   assert.equal(new URL(versionsCall.url).searchParams.get('loaders'), '["fabric"]');
   assert.equal(new URL(versionsCall.url).searchParams.get('game_versions'), '["1.21.4"]');
+});
+
+test('검색: 프로필의 Minecraft 버전으로 묻는다', async () => {
+  const fetch = fakeFetch({ 'https://api.modrinth.com/v2/search*': { json: { hits: [], total_hits: 0 } } });
+  http.setFetch(fetch);
+  await modrinth.search('sodium', { minecraft: '26.3' });
+  const facets = new URL(fetch.calls[0].url).searchParams.get('facets');
+  assert.equal(facets, '[["project_type:mod"],["categories:fabric"],["versions:26.3"]]');
+});
+
+test('버전 목록과 파일 선택: 프로필의 Minecraft 버전으로 묻고 안내문에도 그 버전을 쓴다', async () => {
+  const fetch = fakeFetch({
+    'https://api.modrinth.com/v2/project/P1': { json: { id: 'P1', title: '모드' } },
+    'https://api.modrinth.com/v2/project/P1/version*': { json: [] },
+  });
+  http.setFetch(fetch);
+  await assert.rejects(modrinth.resolveFile('P1', { minecraft: '1.20.1' }), (error) => error.code === 'NO_COMPATIBLE_FILE' && error.message.includes('Minecraft 1.20.1 Fabric'));
+  const versionsCall = fetch.calls.find((call) => call.url.includes('/version?'));
+  assert.equal(new URL(versionsCall.url).searchParams.get('game_versions'), '["1.20.1"]');
+  await modrinth.listVersions('P1', { minecraft: '26.3' });
+  assert.equal(new URL(fetch.calls.at(-1).url).searchParams.get('game_versions'), '["26.3"]');
+});
+
+test('Minecraft 버전이 없거나 지원하지 않는 버전이면 요청을 보내기 전에 BAD_VERSION', async () => {
+  const fetch = fakeFetch({});
+  http.setFetch(fetch);
+  await assert.rejects(modrinth.search('a', {}), { code: 'BAD_VERSION' });
+  await assert.rejects(modrinth.search('a'), { code: 'BAD_VERSION' });
+  await assert.rejects(modrinth.search('a', { minecraft: '1.19.2' }), { code: 'BAD_VERSION' });
+  await assert.rejects(modrinth.listVersions('P1', { minecraft: '1.19.2' }), { code: 'BAD_VERSION' });
+  await assert.rejects(modrinth.resolveFile('P1'), { code: 'BAD_VERSION' });
+  assert.equal(fetch.calls.length, 0);
+});
+
+test('[실제 서버] 26.3 용 모드 검색 결과가 비어 있지 않다', live, async () => {
+  const result = await modrinth.search('', { limit: 5, minecraft: '26.3' });
+  assert.ok(result.items.length > 0);
 });

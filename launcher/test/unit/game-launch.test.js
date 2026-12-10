@@ -5,11 +5,14 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const constants = require('../../src/main/constants');
+const { DEFAULT_MINECRAFT, FABRIC_LOADER } = require('../../src/main/constants');
 const { planGameFiles } = require('../../src/main/game-files');
 const { buildArgs, launchGame, splitArgs } = require('../../src/main/game-launch');
 const { launchLibraries } = require('../../src/main/version-meta');
+const { pinsFor, versionId } = require('../../src/main/versions');
 const { live, tempDir } = require('./helpers');
+
+const FABRIC = pinsFor(DEFAULT_MINECRAFT, 'fabric').fabric;
 
 /** 실제 1.21.4.json 의 arguments 를 그대로 옮긴 것 (2026-11-24). */
 const VERSION_JSON = {
@@ -56,7 +59,7 @@ const SESSION = { accessToken: 'ACCESS_TOKEN', name: 'Steve', uuid: 'uuid-1', xu
 const GAME_DIR = path.join('C:', 'Users', '홍 길동', 'AppData', 'Roaming', '.cafeteria');
 
 function build(overrides = {}) {
-  return buildArgs({ versionJson: VERSION_JSON, layout: LAYOUT, libraries: LIBRARIES, session: SESSION, gameDir: GAME_DIR, launcherVersion: '1.3.0', memoryGb: 4, ...overrides });
+  return buildArgs({ versionJson: VERSION_JSON, layout: LAYOUT, libraries: LIBRARIES, session: SESSION, gameDir: GAME_DIR, launcherVersion: '1.3.0', memoryGb: 4, fabric: FABRIC, versionName: versionId(DEFAULT_MINECRAFT, 'fabric'), ...overrides });
 }
 
 /** 옵션 이름 바로 뒤의 값. 없으면 undefined. */
@@ -85,6 +88,66 @@ test('JVM 인수: 런처 옵션, 바닐라(Windows 규칙), Fabric 순서이고 
   assert.ok(!jvm.includes('-Xss1M'));
   assert.ok(jvm.indexOf('-Dextra=a b') < jvm.indexOf('-cp'));
   assert.deepEqual(jvm.slice(-3), ['-XX:+UnlockDiagnosticVMOptions', '-XX:-UseBASE64Intrinsics', '-DFabricMcEmu= net.minecraft.client.main.Main ']);
+});
+
+test('바닐라(fabric 이 null)면 버전 정보의 메인 클래스로 띄우고 Fabric JVM 인수는 없다', () => {
+  const args = build({ fabric: null, versionName: '1.21.4', versionJson: { ...VERSION_JSON, mainClass: 'net.minecraft.client.main.Main' } });
+  const main = args.indexOf('net.minecraft.client.main.Main');
+  assert.ok(main > args.indexOf('-cp'));
+  assert.ok(!args.some((arg) => arg.includes('FabricMcEmu') || arg.includes('knot')));
+  assert.equal(valueOf(args, '--version'), '1.21.4');
+  assert.equal(args.indexOf('--username'), main + 1);
+});
+
+test('옵티파인이면 launchwrapper 로 띄우고, 클래스패스에 옵티파인 라이브러리 둘, 게임 인수 끝에 --tweakClass', () => {
+  const { optifine } = pinsFor('1.21.4', 'optifine');
+  const lwjgl = { path: 'org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar', sha1: 'c'.repeat(40), size: 5, url: 'https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar' };
+  const versionJson = { ...VERSION_JSON, mainClass: 'net.minecraft.client.main.Main', libraries: [{ name: 'org.lwjgl:lwjgl:3.3.3', downloads: { artifact: lwjgl } }] };
+  const args = build({
+    versionJson,
+    libraries: launchLibraries(versionJson, null, optifine),
+    fabric: null,
+    optifine,
+    versionName: versionId('1.21.4', 'optifine'),
+    resolution: { width: 1280, height: 720 },
+  });
+
+  const main = args.indexOf('net.minecraft.launchwrapper.Launch');
+  assert.ok(main > args.indexOf('-cp'), '메인 클래스는 클래스패스 뒤에 온다');
+  assert.ok(!args.includes('net.minecraft.client.main.Main'));
+  assert.ok(!args.some((arg) => arg.includes('FabricMcEmu') || arg.includes('knot')));
+  assert.equal(args.indexOf('--username'), main + 1);
+  assert.deepEqual(args.slice(-2), ['--tweakClass', 'optifine.OptiFineTweaker']);
+  assert.equal(args.filter((arg) => arg === '--tweakClass').length, 1);
+  assert.equal(valueOf(args, '--width'), '1280');
+  assert.equal(valueOf(args, '--version'), '1.21.4-OptiFine_HD_U_J3');
+  assert.equal(valueOf(args, '--gameDir'), GAME_DIR);
+  assert.deepEqual(valueOf(args, '-cp').split(';'), [
+    path.join(LAYOUT.librariesDir, 'org', 'lwjgl', 'lwjgl', '3.3.3', 'lwjgl-3.3.3.jar'),
+    path.join(LAYOUT.librariesDir, 'optifine', 'OptiFine', '1.21.4_HD_U_J3', 'OptiFine-1.21.4_HD_U_J3.jar'),
+    path.join(LAYOUT.librariesDir, 'optifine', 'launchwrapper-of', '2.3', 'launchwrapper-of-2.3.jar'),
+    LAYOUT.clientJar,
+  ]);
+  assert.ok(args.every((arg) => !arg.includes('${')));
+});
+
+test('version_name 은 넘긴 versionName 이다', () => {
+  assert.equal(valueOf(build({ versionName: 'fabric-loader-0.20.1-26.3' }), '--version'), 'fabric-loader-0.20.1-26.3');
+});
+
+test('26.3 처럼 JVM 인수가 natives 하위 폴더(${natives_directory}/lwjgl)를 써도 모두 치환된다', () => {
+  const jvm = [
+    '-Djava.library.path=${natives_directory}/java',
+    '-Djna.tmpdir=${natives_directory}/jna',
+    '-Dorg.lwjgl.system.SharedLibraryExtractPath=${natives_directory}/lwjgl',
+    '-Dio.netty.native.workdir=${natives_directory}/netty',
+    '-cp',
+    '${classpath}',
+  ];
+  const args = build({ fabric: null, versionJson: { ...VERSION_JSON, mainClass: 'net.minecraft.client.main.Main', arguments: { ...VERSION_JSON.arguments, jvm } } });
+  assert.ok(args.every((arg) => !arg.includes('${')));
+  assert.ok(args.includes(`-Dorg.lwjgl.system.SharedLibraryExtractPath=${LAYOUT.nativesDir}/lwjgl`));
+  assert.ok(args.includes(`-Djava.library.path=${LAYOUT.nativesDir}/java`));
 });
 
 test('클래스패스는 받은 순서의 라이브러리 뒤에 client.jar 가 오고 한 인수로 들어간다', () => {
@@ -192,12 +255,12 @@ test('실제 서버: 고정한 목록 파일로 실행 인수 전체를 만들�
   // 목록 파일 3개만 실제로 받는다. 게임 파일은 받지 않는다. 세션은 가짜 값이다.
   const { versionJson, layout, files } = await planGameFiles({ dataDir: tempDir(t) });
   const session = { accessToken: 'FAKE_SESSION_TOKEN', name: 'Steve', uuid: '0123456789abcdef0123456789abcdef', xuid: '2535400000000000' };
-  const args = buildArgs({ versionJson, layout, libraries: launchLibraries(versionJson), session, gameDir: tempDir(t), launcherVersion: '1.3.0', memoryGb: 4 });
+  const args = buildArgs({ versionJson, layout, libraries: launchLibraries(versionJson, FABRIC), session, gameDir: tempDir(t), launcherVersion: '1.3.0', memoryGb: 4, fabric: FABRIC, versionName: versionId(DEFAULT_MINECRAFT, 'fabric') });
 
   assert.deepEqual(args.filter((arg) => arg.includes('${')), []);
   const classpathIndex = args.indexOf('-cp') + 1;
   assert.ok(classpathIndex > 0);
-  assert.ok(args.indexOf(constants.FABRIC.mainClass) > classpathIndex, '메인 클래스는 클래스패스 뒤에 온다');
+  assert.ok(args.indexOf(FABRIC_LOADER.mainClass) > classpathIndex, '메인 클래스는 클래스패스 뒤에 온다');
 
   const entries = args[classpathIndex].split(';');
   const libraryFiles = new Set(files.filter((file) => file.kind === 'library').map((file) => file.file));

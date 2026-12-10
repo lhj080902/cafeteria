@@ -1,0 +1,134 @@
+'use strict';
+
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const { LauncherError } = require('./errors');
+const { exists, writeFileAtomic } = require('./fs-util');
+const { assertGameNotRunning } = require('./game-running');
+const { parseOptions, serializeOptions, mergeOptions, isKeyLine, isOptionLine } = require('./options-file');
+
+const PARTS = ['cafeteria', 'keys', 'options', 'servers'];
+const DEFAULT_PARTS = { cafeteria: true, keys: true, options: true, servers: false };
+
+// 이 네 파일 말고는 읽지도 쓰지도 않는다 (FastPack 기록, 서버 팩 순서, downloads, 모드, 월드 등은 복사 대상이 아니다).
+const CAFETERIA_FILE = path.join('config', 'cafeteria.json');
+const OPTIONS_FILE = 'options.txt';
+const SERVERS_FILE = 'servers.dat';
+
+const sameDir = (a, b) => {
+  const left = path.resolve(a);
+  const right = path.resolve(b);
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+};
+
+async function readIfExists(file) {
+  try {
+    return await fsp.readFile(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/** 원본에 그 파일이 있는지 (keys·options 는 options.txt 에 그 묶음의 줄이 하나라도 있는지). */
+async function availableParts(profileDir) {
+  const optionsBuffer = await readIfExists(path.join(profileDir, OPTIONS_FILE)).catch(() => null);
+  const keys = optionsBuffer ? parseOptions(optionsBuffer.toString('utf8')).lines : [];
+  return {
+    cafeteria: await exists(path.join(profileDir, CAFETERIA_FILE)),
+    keys: keys.some((l) => isKeyLine(l.key)),
+    options: keys.some((l) => isOptionLine(l.key)),
+    servers: await exists(path.join(profileDir, SERVERS_FILE)),
+  };
+}
+
+/** 만들고 한 번도 켜지 않은 프로필인지. */
+async function isFresh(profileDir) {
+  return !(await exists(path.join(profileDir, OPTIONS_FILE))) && !(await exists(path.join(profileDir, CAFETERIA_FILE)));
+}
+
+/**
+ * source 프로필의 고른 설정을 target 프로필로 복사한다. 읽고 계산하는 것을 모두 끝낸 뒤에야 쓰기 시작하고,
+ * 파일마다 기존 파일을 .bak 으로 남긴다. 쓰다 실패하면 이번 호출에서 바꾼 파일을 되돌린다.
+ *
+ * @param {object} options
+ * @param {object} options.source 원본 프로필
+ * @param {object} options.target 받는 프로필
+ * @param {object} options.parts { cafeteria, keys, options, servers } 가운데 true 인 것만 가져온다
+ * @param {() => Promise<boolean>} options.isTargetRunning 받는 쪽 게임이 켜져 있는지
+ * @param {(file: string, content: Buffer | string) => Promise<void>} [options.writeFile] 테스트에서 실패를 끼워 넣는 자리
+ * @returns {Promise<{copied: string[]}>}
+ */
+async function importSettings({ source, target, parts, isTargetRunning, writeFile = writeFileAtomic }) {
+  if (source.unavailable === true || target.unavailable === true) {
+    throw new LauncherError('PROFILE_UNAVAILABLE', '이 프로필의 폴더를 읽을 수 없습니다. 폴더가 연결돼 있는지 확인해 주세요.');
+  }
+  if (source.id === target.id || sameDir(source.dir, target.dir)) {
+    throw new LauncherError('BAD_REQUEST', '같은 프로필에서는 가져올 수 없습니다.');
+  }
+
+  const chosen = {};
+  for (const part of PARTS) chosen[part] = parts?.[part] === true;
+  const selected = PARTS.filter((part) => chosen[part]);
+  if (selected.length === 0) {
+    throw new LauncherError('BAD_REQUEST', '가져올 설정을 하나 이상 골라 주세요.');
+  }
+
+  const writes = []; // { file, content }
+  try {
+    const have = await availableParts(source.dir);
+    for (const part of selected) {
+      if (!have[part]) {
+        throw new LauncherError('NO_SOURCE_PART', '고른 설정이 원본 프로필에 없습니다. 그 프로필로 게임을 한 번 켜야 생깁니다.');
+      }
+    }
+
+    if (chosen.cafeteria) {
+      writes.push({ file: path.join(target.dir, CAFETERIA_FILE), content: await fsp.readFile(path.join(source.dir, CAFETERIA_FILE)) });
+    }
+    if (chosen.keys || chosen.options) {
+      const sourceOptions = parseOptions((await fsp.readFile(path.join(source.dir, OPTIONS_FILE))).toString('utf8'));
+      const targetBuffer = await readIfExists(path.join(target.dir, OPTIONS_FILE));
+      const targetOptions = targetBuffer ? parseOptions(targetBuffer.toString('utf8')) : null;
+      const pick = (key) => (chosen.keys && isKeyLine(key)) || (chosen.options && isOptionLine(key));
+      writes.push({ file: path.join(target.dir, OPTIONS_FILE), content: serializeOptions(mergeOptions(targetOptions, sourceOptions, pick)) });
+    }
+    if (chosen.servers) {
+      writes.push({ file: path.join(target.dir, SERVERS_FILE), content: await fsp.readFile(path.join(source.dir, SERVERS_FILE)) });
+    }
+  } catch (error) {
+    throw wrap(error);
+  }
+
+  await assertGameNotRunning(isTargetRunning);
+
+  const done = []; // { file, bak: string | null } 이번 호출에서 이미 바꾼 파일
+  try {
+    for (const { file, content } of writes) {
+      const bak = (await exists(file)) ? `${file}.bak` : null;
+      if (bak) await fsp.copyFile(file, bak);
+      await writeFile(file, content);
+      done.push({ file, bak });
+    }
+  } catch (error) {
+    for (const { file, bak } of done.reverse()) {
+      try {
+        if (bak) await fsp.copyFile(bak, file);
+        else await fsp.rm(file, { force: true });
+      } catch {
+        // 되돌리지 못해도 원래 오류를 알린다. .bak 은 남아 있다.
+      }
+    }
+    throw wrap(error);
+  }
+
+  return { copied: PARTS.filter((part) => chosen[part]) };
+}
+
+/** 파일 시스템 오류는 경로가 들어 있으므로 코드만 남기고 한국어 메시지로 바꾼다. */
+function wrap(error) {
+  if (error instanceof LauncherError) return error;
+  return new LauncherError('SETTINGS_IMPORT_FAILED', '설정을 가져오지 못했습니다. 게임을 끈 뒤 다시 시도해 주세요.', { cause: error.code });
+}
+
+module.exports = { PARTS, DEFAULT_PARTS, availableParts, isFresh, importSettings };

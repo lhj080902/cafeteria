@@ -1,8 +1,8 @@
 {
   "name": "cafeteria-launcher",
   "productName": "Cafeteria",
-  "version": "1.9.1",
-  "description": "카페테리아 - Minecraft 1.21.4 PvP 클라이언트 런처",
+  "version": "2.0.0",
+  "description": "카페테리아 - Minecraft PvP 클라이언트 런처",
   "author": "Cafeteria",
   "private": true,
   "main": "src/main/main.js",

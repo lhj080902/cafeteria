@@ -49,6 +49,11 @@ function defaultGameDir({ platform = process.platform, env = process.env, home =
   return p.join(home, '.cafeteria');
 }
 
+/** 프로필 폴더들이 들어가는 곳(<게임 폴더>/profiles). */
+function profilesRoot(options = {}) {
+  return pathFor(options.platform || process.platform).join(defaultGameDir(options), 'profiles');
+}
+
 /**
  * 런처가 직접 받는 Java, 라이브러리, 에셋이 들어가는 폴더.
  * 기본 위치는 게임 폴더와 같지만, 게임 폴더 설정(CAFETERIA_GAME_DIR)을 바꿔도 따라가지 않는다.
@@ -61,4 +66,4 @@ function dataDir({ platform = process.platform, env = process.env, home = os.hom
   return defaultGameDir({ platform, env: { ...env, CAFETERIA_GAME_DIR: '' }, home });
 }
 
-module.exports = { minecraftDir, defaultGameDir, dataDir };
+module.exports = { minecraftDir, defaultGameDir, profilesRoot, dataDir };

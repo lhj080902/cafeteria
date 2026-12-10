@@ -11,9 +11,17 @@ const { DOWNLOAD_HOSTS } = require('../../src/main/constants');
 const { assertGameNotRunning } = require('../../src/main/game-running');
 const http = require('../../src/main/http');
 const { ModManager } = require('../../src/main/mods');
-const { LIMITS, PROFILE_EXTENSION, RESERVED_MOD_IDS, applyProfile, exportProfile, inspectProfile } = require('../../src/main/profile');
+const profileApi = require('../../src/main/profile');
+const { LIMITS, PROFILE_EXTENSION, RESERVED_MOD_IDS } = profileApi;
 const modrinth = require('../../src/main/sources/modrinth');
 const { live, makeJar, tempDir } = require('./helpers');
+
+/** 고른 프로필의 Minecraft 버전은 꼭 넘겨야 한다. 따로 말하지 않은 테스트는 1.21.4 프로필이다. */
+const MINECRAFT = '1.21.4';
+const forMinecraft = (fn) => (options) => fn({ minecraft: MINECRAFT, ...options });
+const applyProfile = forMinecraft(profileApi.applyProfile);
+const exportProfile = forMinecraft(profileApi.exportProfile);
+const inspectProfile = forMinecraft(profileApi.inspectProfile);
 
 const CAFETERIA_JAR = 'cafeteria-client-1.5.0+1.21.4.jar';
 const FABRIC_API_JAR = 'fabric-api-0.119.4+1.21.4.jar';
@@ -423,7 +431,7 @@ test('너무 큰 jar 는 넣지 않는다', async (t) => {
   // 만든 zip 전체가 한도를 넘는 경우
   await assert.rejects(
     exportFrom(sender, { limits: { ...LIMITS, fileBytes: sizeOfB } }),
-    errorWith('PROFILE_TOO_LARGE', { include: ['프로필 파일이 너무 큽니다'], exclude: ['beta-2.0.jar'] }),
+    errorWith('PROFILE_TOO_LARGE', { include: ['모드 묶음 파일이 너무 큽니다'], exclude: ['beta-2.0.jar'] }),
   );
   assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
 
@@ -479,9 +487,9 @@ test('프로필 이름은 앞뒤 공백을 떼고 60자까지 쓴다', async (t)
   const sender = senderWorld(t);
   const cases = [
     ['  내 PvP 세팅  ', '내 PvP 세팅'],
-    ['', 'Cafeteria 프로필'],
-    ['   ', 'Cafeteria 프로필'],
-    [undefined, 'Cafeteria 프로필'],
+    ['', 'Cafeteria 모드 묶음'],
+    ['   ', 'Cafeteria 모드 묶음'],
+    [undefined, 'Cafeteria 모드 묶음'],
     ['가'.repeat(61), '가'.repeat(60)],
   ];
 
@@ -825,7 +833,7 @@ test('너무 큰 프로필 파일은 메모리에 올리지 않는다', async (t
   readFile.mock.mockImplementationOnce(async () => Buffer.concat([content, Buffer.alloc(1)]));
   await assert.rejects(
     inspectProfile({ filePath, modManager: receiver.manager, limits: { ...LIMITS, fileBytes: content.length } }),
-    errorWith('BAD_PROFILE', { include: ['프로필 파일이 너무 큽니다'] }),
+    errorWith('BAD_PROFILE', { include: ['모드 묶음 파일이 너무 큽니다'] }),
   );
   // 한도와 꼭 같은 크기는 읽는다.
   assert.deepEqual((await inspectProfile({ filePath, modManager: receiver.manager, limits: { ...LIMITS, fileBytes: content.length } })).mods, []);
@@ -894,7 +902,7 @@ test('읽은 값은 화면에 쓰기 좋게 다듬는다', async (t) => {
 
   const info = await inspectProfile({ filePath, modManager: receiver.manager });
 
-  assert.equal(info.name, 'Cafeteria 프로필');
+  assert.equal(info.name, 'Cafeteria 모드 묶음');
   assert.equal(info.createdWith, '');
   assert.equal(info.hasSettings, false);
   assert.deepEqual(info.mods, [{ title: 'T'.repeat(200), version: '', fileName: 'good-1.0.jar', kind: 'modrinth', size: sizeOf(good), present: true }]);
@@ -1278,7 +1286,7 @@ test('고른 뒤 파일이 바뀌면 적용하지 않는다', async (t) => {
 
   await assertRefused(receiver, () => applyTo(receiver, profile, { disableOthers: true, expectedFingerprint: fingerprint }), {
     code: 'PROFILE_CHANGED',
-    message: '프로필 파일이 고른 뒤에 바뀌었습니다. 다시 골라 주세요.',
+    message: '모드 묶음 파일이 고른 뒤에 바뀌었습니다. 다시 골라 주세요.',
   });
 
   // 지금 파일을 다시 확인한 것이면 적용된다.
@@ -1293,7 +1301,7 @@ test('읽지 못할 프로필은 내보내지 않는다', async (t) => {
   const refused = async (sender, include, options) => {
     await assert.rejects(
       exportFrom(sender, options),
-      errorWith('PROFILE_EXPORT_INVALID', { include: ['지금 모드 구성으로는 프로필을 만들 수 없습니다. ', ...include] }),
+      errorWith('PROFILE_EXPORT_INVALID', { include: ['지금 모드 구성으로는 모드 묶음을 만들 수 없습니다. ', ...include] }),
     );
     // 내보낸 파일도, 쓰다 만 임시 파일도 없다.
     assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
@@ -1349,13 +1357,13 @@ test('합이 너무 크면 jar 를 읽기 전에 거절한다', async (t) => {
   // 하나씩은 한도 안이지만 둘을 더하면 넘는다.
   await assert.rejects(
     exportFrom(sender, { limits: { ...LIMITS, fileBytes: sum - 1 } }),
-    errorWith('PROFILE_TOO_LARGE', { include: ['프로필 파일이 너무 큽니다'], exclude: ['beta-2.0.jar', 'local-1.0.jar'] }),
+    errorWith('PROFILE_TOO_LARGE', { include: ['모드 묶음 파일이 너무 큽니다'], exclude: ['beta-2.0.jar', 'local-1.0.jar'] }),
   );
   assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
   assert.deepEqual(jarsRead(), []);
 
   // 합이 한도와 꼭 같으면 미리 거절하지 않는다: 둘 다 읽어 보고, 다 만든 zip 이 넘쳐서 거절한다.
-  await assert.rejects(exportFrom(sender, { limits: { ...LIMITS, fileBytes: sum } }), errorWith('PROFILE_TOO_LARGE', { include: ['프로필 파일이 너무 큽니다'] }));
+  await assert.rejects(exportFrom(sender, { limits: { ...LIMITS, fileBytes: sum } }), errorWith('PROFILE_TOO_LARGE', { include: ['모드 묶음 파일이 너무 큽니다'] }));
   assert.equal(jarsRead().length, 2);
   assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
   readFile.mock.resetCalls();
@@ -1371,7 +1379,7 @@ test('받는 쪽이 거절할 jar 가 있으면 내보내지 않는다', async (
   const refused = async (sender, include, exclude, options) => {
     await assert.rejects(
       exportFrom(sender, options),
-      errorWith('PROFILE_EXPORT_INVALID', { include: ['지금 모드 구성으로는 프로필을 만들 수 없습니다. ', ...include], exclude }),
+      errorWith('PROFILE_EXPORT_INVALID', { include: ['지금 모드 구성으로는 모드 묶음을 만들 수 없습니다. ', ...include], exclude }),
     );
     // 내보낸 파일도, 쓰다 만 임시 파일도 없다.
     assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
@@ -1458,7 +1466,7 @@ test('받을 양이 너무 큰 프로필은 내보내지 않는다', async (t) =
   // 1바이트 넘으면 내보내지 않는다.
   await assert.rejects(exportFrom(sender, { limits: { ...LIMITS, downloadBytes: sum - 1 } }), {
     code: 'PROFILE_EXPORT_INVALID',
-    message: '지금 모드 구성으로는 프로필을 만들 수 없습니다. 사이트에서 받을 모드의 크기 합이 너무 큽니다.',
+    message: '지금 모드 구성으로는 모드 묶음을 만들 수 없습니다. 사이트에서 받을 모드의 크기 합이 너무 큽니다.',
   });
   // 내보낸 파일도, 쓰다 만 임시 파일도 없다.
   assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
@@ -1562,7 +1570,7 @@ test('받을 모드의 크기 합이 너무 크면 받지 않는다', async (t) 
   // 1바이트 넘으면 하나도 받지 않는다.
   await assertRefused(receiver, () => apply(receiver, filePath, sum - 1), {
     code: 'PROFILE_TOO_LARGE',
-    message: '프로필이 받으려는 모드가 너무 큽니다. 적용하지 않았습니다.',
+    message: '모드 묶음이 받으려는 모드가 너무 큽니다. 적용하지 않았습니다.',
   });
   assert.deepEqual(site.downloads, []);
 
@@ -2058,7 +2066,7 @@ test('Modrinth 실제 서버로 왕복', live, async (t) => {
   const receiver = new ModManager(tempDir(t));
   const filePath = path.join(tempDir(t), `실제 서버.${PROFILE_EXTENSION}`);
   // modrinth.test.js 의 실제 서버 테스트도 쓰는 Sodium Extra (작은 모드).
-  const file = await modrinth.resolveFile('PtjYWJkn');
+  const file = await modrinth.resolveFile('PtjYWJkn', { minecraft: MINECRAFT });
   await http.download(file.url, path.join(sender.modsDir, file.fileName), { allowedHosts: DOWNLOAD_HOSTS, hashes: file.hashes });
 
   const exported = await exportProfile({
@@ -2086,4 +2094,54 @@ test('Modrinth 실제 서버로 왕복', live, async (t) => {
   assert.equal(sha1OfFile(path.join(receiver.modsDir, file.fileName)), sha1OfFile(path.join(sender.modsDir, file.fileName)));
   const record = readIndex(receiver)[file.fileName];
   assert.deepEqual([record.source, record.projectId, record.versionId], ['modrinth', 'PtjYWJkn', file.versionId]);
+});
+
+test('모드 묶음의 Minecraft 버전: 만들 때 적고, 다른 버전의 프로필에는 가져오지 못한다', async (t) => {
+  const sender = senderWorld(t);
+  await exportFrom(sender, { minecraft: '26.3' });
+  assert.equal(manifestOf(sender.filePath).minecraft, '26.3');
+  assert.equal((await inspectProfile({ filePath: sender.filePath, modManager: sender.manager, minecraft: '26.3' })).mods.length, 2);
+
+  const receiver = receiverWorld(t);
+  const refused = errorWith('BAD_PROFILE', { include: ['Minecraft 26.3 용 모드 묶음입니다. 그 버전의 프로필을 만들어 고른 뒤 가져오세요.'] });
+  await assert.rejects(inspectProfile({ filePath: sender.filePath, modManager: receiver.manager }), refused);
+  await assertRefused(receiver, () => applyProfile({ filePath: sender.filePath, modManager: receiver.manager, gameDir: receiver.gameDir }), refused);
+});
+
+test('Minecraft 버전이 없거나 지원하지 않는 버전이면 BAD_VERSION', async (t) => {
+  const sender = senderWorld(t);
+  const receiver = receiverWorld(t);
+  craftProfile(sender.filePath);
+
+  for (const minecraft of [undefined, '1.19.2']) {
+    await assert.rejects(profileApi.inspectProfile({ filePath: sender.filePath, modManager: receiver.manager, minecraft }), { code: 'BAD_VERSION' });
+    await assert.rejects(profileApi.applyProfile({ filePath: sender.filePath, modManager: receiver.manager, gameDir: receiver.gameDir, minecraft }), { code: 'BAD_VERSION' });
+    await assert.rejects(
+      profileApi.exportProfile({ modManager: sender.manager, gameDir: sender.gameDir, filePath: sender.filePath, appVersion: '1.5.0', identifyFiles: sender.site.identifyFiles, minecraft }),
+      { code: 'BAD_VERSION' },
+    );
+  }
+});
+
+test('Cafeteria 모드가 없는 프로필이면 Cafeteria 에 내장된 모드(fastpack)도 받는다', async (t) => {
+  const stash = tempDir(t);
+  const filePath = path.join(stash, `받은 프로필.${PROFILE_EXTENSION}`);
+  const fastpack = makeJar(path.join(stash, 'fastpack-1.0.jar'), { id: 'fastpack', name: 'FastPack', version: '1.0' });
+  craftProfile(filePath, { mods: [{ jar: fastpack }] });
+
+  const refusedReceiver = receiverWorld(t);
+  await assertRefused(refusedReceiver, () => applyProfile({ filePath, modManager: refusedReceiver.manager, gameDir: refusedReceiver.gameDir }), errorWith('PROFILE_MODS_UNAVAILABLE', { include: ['fastpack-1.0.jar'] }));
+  await assertRefused(refusedReceiver, () => applyProfile({ filePath, modManager: refusedReceiver.manager, gameDir: refusedReceiver.gameDir, cafeteria: true }), errorWith('PROFILE_MODS_UNAVAILABLE'));
+
+  const receiver = receiverWorld(t);
+  const result = await applyProfile({ filePath, modManager: receiver.manager, gameDir: receiver.gameDir, cafeteria: false });
+  assert.deepEqual(result.installed, ['fastpack-1.0.jar']);
+
+  // 기본 모드와 게임·로더의 id 는 Cafeteria 가 없어도 받지 않는다.
+  for (const id of ['fabric-api', 'cafeteria', 'minecraft', 'fabricloader', 'java']) {
+    const jar = makeJar(path.join(stash, `disguised-${id}.jar`), { id, name: 'Disguised', version: '1.0' });
+    craftProfile(filePath, { mods: [{ jar }] });
+    const other = receiverWorld(t);
+    await assertRefused(other, () => applyProfile({ filePath, modManager: other.manager, gameDir: other.gameDir, cafeteria: false }), errorWith('PROFILE_MODS_UNAVAILABLE', { include: [`disguised-${id}.jar`] }), id);
+  }
 });

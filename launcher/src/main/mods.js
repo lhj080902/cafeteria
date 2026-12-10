@@ -25,7 +25,12 @@ const MAX_ICON_BYTES = 256 * 1024;
  *   "이미 설치됨" 표시와 의존성 중복 설치 방지에 쓴다.
  */
 class ModManager {
-  constructor(gameDir) {
+  /**
+   * @param {string} gameDir 프로필의 게임 폴더
+   * @param {{cafeteria?: boolean}} [options] cafeteria: false 면 Cafeteria 모드가 없는 프로필이라 겹치는 모드(SUPERSEDED_MOD_IDS) 규칙을 적용하지 않는다
+   */
+  constructor(gameDir, { cafeteria = true } = {}) {
+    this.cafeteria = cafeteria;
     this.gameDir = gameDir;
     this.modsDir = path.join(gameDir, 'mods');
     this.indexFile = path.join(gameDir, 'cafeteria-mods.json');
@@ -119,7 +124,7 @@ class ModManager {
         source: info.source || 'local',
         builtin: BUILTIN_MOD_IDS.includes(metadata.id),
         // Cafeteria 모드에 같은 기능이 들어 있어서 따로 켤 수 없는 모드
-        superseded: SUPERSEDED_MOD_IDS.includes(metadata.id),
+        superseded: this.cafeteria && SUPERSEDED_MOD_IDS.includes(metadata.id),
       });
     }
 
@@ -250,7 +255,7 @@ class ModManager {
 
       // Cafeteria 모드는 런처에 들어 있는 것을 쓴다. 따로 넣으면 같은 모드가 두 벌이 되어 게임이 켜지지 않는다.
       // Cafeteria 모드에 같은 기능이 들어 있는 모드도 함께 켜면 겹치므로 받지 않는다.
-      if (modId === CAFETERIA_MOD_ID || SUPERSEDED_MOD_IDS.includes(modId)) {
+      if (modId === CAFETERIA_MOD_ID || (this.cafeteria && SUPERSEDED_MOD_IDS.includes(modId))) {
         rejected.push(fileName);
         continue;
       }
@@ -366,7 +371,7 @@ class ModManager {
 
   /** mods 폴더의 파일이 Cafeteria 모드에 같은 기능이 들어 있는 모드(SUPERSEDED_MOD_IDS)인지. */
   async isSuperseded(file) {
-    return SUPERSEDED_MOD_IDS.includes(this.readMetadata(file, await fsp.stat(file)).id);
+    return this.cafeteria && SUPERSEDED_MOD_IDS.includes(this.readMetadata(file, await fsp.stat(file)).id);
   }
 
   async remove(fileName) {

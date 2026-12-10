@@ -61,7 +61,7 @@ function validateClientSettings(value) {
  * 게임 폴더의 Cafeteria 설정을 파일로 내보낸다.
  *
  * @param {object} options
- * @param {string} options.gameDir Cafeteria 게임 폴더
+ * @param {string} options.gameDir Cafeteria 게임 폴더 (고른 프로필의 폴더)
  * @param {string} options.filePath 내보낼 파일
  * @param {string} options.appVersion 런처 버전 (어느 버전에서 만든 파일인지 적어 둔다)
  * @returns {Promise<{modules: number}>} 내보낸 모듈 수
@@ -126,7 +126,7 @@ async function readClientSettingsFile(filePath) {
  * 게임이 켜져 있으면 게임이 끌 때 자기 설정으로 다시 덮어쓰므로, 부르는 쪽에서 게임이 꺼져 있는지 확인한다.
  *
  * @param {object} options
- * @param {string} options.gameDir Cafeteria 게임 폴더
+ * @param {string} options.gameDir Cafeteria 게임 폴더 (고른 프로필의 폴더)
  * @param {object} options.settings validateClientSettings 를 통과한 설정
  * @returns {Promise<{backedUp: boolean}>} 기존 설정을 bak 으로 남겼는지
  */
@@ -153,7 +153,7 @@ async function applyClientSettings({ gameDir, settings }) {
  * 내보내기 한 번의 전체 흐름. 저장할 곳을 묻는 일은 부르는 쪽(대화상자)이 맡는다.
  *
  * @param {object} options
- * @param {string} options.gameDir Cafeteria 게임 폴더
+ * @param {string} options.gameDir Cafeteria 게임 폴더 (고른 프로필의 폴더)
  * @param {string} options.appVersion 런처 버전
  * @param {() => Promise<string | null | undefined>} options.chooseFile 내보낼 파일을 고르게 한다. 취소하면 null
  * @returns {Promise<{modules: number} | null>} 취소하면 null
@@ -172,7 +172,7 @@ async function exportFlow({ gameDir, appVersion, chooseFile }) {
  * 가져오기 한 번의 전체 흐름. 파일을 고르고 확인을 받는 일은 부르는 쪽(대화상자)이 맡는다.
  *
  * @param {object} options
- * @param {string} options.gameDir Cafeteria 게임 폴더
+ * @param {string} options.gameDir Cafeteria 게임 폴더 (고른 프로필의 폴더)
  * @param {() => Promise<string | null | undefined>} options.chooseFile 가져올 파일을 고르게 한다. 취소하면 null
  * @param {(info: {modules: number}) => Promise<boolean>} options.confirm 덮어써도 되는지 묻는다
  * @param {() => boolean | Promise<boolean>} options.isGameRunning 지금 게임이 켜져 있는지

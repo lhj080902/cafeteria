@@ -4,9 +4,10 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { LauncherError } = require('./errors');
+const { assertAvailable, profileOrThrow } = require('./profile-view');
 
 /*
- * "스크린샷" 화면이 쓰는 게임 폴더의 screenshots 폴더 다루기: 목록(최신순, 나눠서), 파일 이름 검사.
+ * "스크린샷" 화면이 쓰는 프로필 폴더의 screenshots 폴더 다루기: 홈의 폴더 목록, 목록(최신순, 나눠서), 파일 이름 검사.
  * 화면은 스크린샷을 파일 이름으로만 가리킨다. 경로는 받지 않고, 받은 이름은 resolveScreenshot 으로 검사한 뒤에만 읽거나 끌어 준다.
  * 썸네일 만들기와 끌어 주기(Electron 의 nativeImage, startDrag)는 main.js 가 맡는다.
  */
@@ -129,4 +130,85 @@ async function listScreenshots(directory, { offset = 0, limit = SCREENSHOT_PAGE_
   return { total: found.length, items: found.slice(start, start + count) };
 }
 
-module.exports = { SCREENSHOT_EXTENSIONS, SCREENSHOT_PAGE_SIZE, screenshotsDir, resolveScreenshot, listScreenshots };
+/**
+ * 스크린샷 창 홈의 폴더 목록: 프로필마다 스크린샷 장 수와 가장 최근 1장의 썸네일. 프로필 순서 그대로.
+ * 폴더를 읽을 수 없는 프로필(unavailable)은 그 폴더를 보지 않고 0장으로 둔다.
+ * 폴더를 열었는데 읽지 못한 프로필은 0장에 unreadable: true (요청 전체가 실패하지 않는다).
+ *
+ * @param {object[]} profiles 프로필 저장소의 기록 (store.list())
+ * @param {(file: string) => Promise<string | null>} thumbnail 스크린샷 파일로 썸네일(data: 주소)을 만든다. 그림으로 읽지 못하면 null
+ * @returns {Promise<{profileId: string, name: string, minecraft: string, loader: string, total: number, thumbnail: string | null,
+ *   unavailable: boolean, unreadable: boolean}[]>}
+ */
+async function listFolders(profiles, thumbnail) {
+  const folders = [];
+
+  for (const profile of profiles) {
+    const unavailable = profile.unavailable === true;
+    let { total, items } = { total: 0, items: [] };
+    let unreadable = false;
+
+    if (!unavailable) {
+      try {
+        ({ total, items } = await listScreenshots(screenshotsDir(profile.dir), { limit: 1 }));
+      } catch (error) {
+        // 한 프로필의 폴더를 읽지 못해도(권한, screenshots 가 파일) 나머지 칸은 보여 준다. 그 칸은 빈 폴더처럼 보인다. 경로는 남기지 않는다.
+        unreadable = true;
+        console.error('[screenshots:folders]', error.code || error.name);
+      }
+    }
+
+    folders.push({
+      profileId: profile.id,
+      name: profile.name,
+      minecraft: profile.minecraft,
+      loader: profile.loader,
+      total,
+      thumbnail: items.length > 0 ? await thumbnail(items[0].file) : null,
+      unavailable,
+      unreadable,
+    });
+  }
+
+  return folders;
+}
+
+const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
+
+/**
+ * 스크린샷 파일을 크게 보기용 data: 주소로 읽는다. 읽는 사이에 지워지거나 읽을 수 없게 돼도
+ * 파일 시스템 오류의 메시지(PC 경로가 든다) 대신 코드만 남긴 SCREENSHOT_READ_FAILED 를 던진다.
+ */
+async function readPreview(file, maxBytes) {
+  let data;
+
+  try {
+    const info = await fsp.stat(file);
+
+    if (info.size > maxBytes) {
+      throw new LauncherError('SCREENSHOT_TOO_LARGE', '파일이 너무 커서 크게 보여 줄 수 없습니다. 스크린샷 폴더에서 열어 주세요.');
+    }
+
+    data = await fsp.readFile(file);
+  } catch (error) {
+    if (error instanceof LauncherError) {
+      throw error;
+    }
+
+    throw new LauncherError('SCREENSHOT_READ_FAILED', '스크린샷을 읽지 못했습니다.', { cause: error.code || error.name });
+  }
+
+  return `data:${IMAGE_TYPES[path.extname(file).toLowerCase()]};base64,${data.toString('base64')}`;
+}
+
+/**
+ * 스크린샷 요청이 가리키는 screenshots 폴더. 없는 id 나 id 가 아닌 값(보내지 않은 것 포함)은 NO_PROFILE,
+ * 폴더를 읽을 수 없는 프로필이면 PROFILE_UNAVAILABLE.
+ *
+ * @param {import('./profiles').ProfileStore} store
+ */
+function profileScreenshotsDir(store, profileId) {
+  return screenshotsDir(assertAvailable(profileOrThrow(store, profileId)).dir);
+}
+
+module.exports = { readPreview, profileScreenshotsDir, SCREENSHOT_EXTENSIONS, SCREENSHOT_PAGE_SIZE, screenshotsDir, resolveScreenshot, listScreenshots, listFolders };

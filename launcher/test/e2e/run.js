@@ -9,6 +9,8 @@
  * - 진짜 .minecraft 는 건드리지 않고 임시 폴더에 가짜 공식 런처 환경을 만들어 쓴다.
  * - Modrinth 와 Fabric 서버에는 실제로 접속한다.
  * - 운영체제 대화상자(파일 고르기, 저장할 곳 고르기, 확인)는 누를 수 없어서, 메인 프로세스의 dialog 함수를 바꿔치기해 정해 둔 답을 돌려주게 한다.
+ * - 휴지통(shell.trashItem)도 바꿔치기한다 (CI 의 리눅스에는 휴지통이 없을 수 있다). 프로필 지우기가 휴지통으로 보낸 폴더를 적어 두기만 하고,
+ *   그 폴더가 맞는지 확인한 뒤 테스트가 지운다.
  * - 스크린샷은 test/e2e/output 에 저장된다.
  */
 const assert = require('node:assert/strict');
@@ -20,19 +22,32 @@ const zlib = require('node:zlib');
 const { _electron: electron } = require('playwright');
 
 const launcherDir = path.join(__dirname, '..', '..');
+/** 버전마다의 고정값 (옵티파인 파일 이름 등) */
+const { VERSIONS } = require(path.join(launcherDir, 'src', 'main', 'constants'));
 const outputDir = path.join(__dirname, 'output');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cafeteria-e2e-'));
 const minecraftDir = path.join(root, '.minecraft');
 const gameDir = path.join(root, '.cafeteria');
+/** 처음 켤 때 옛 구조의 게임 폴더가 옮겨지는 첫 프로필의 폴더. 모드·설정·스크린샷은 여기에 있다. */
+const profileDir = path.join(gameDir, 'profiles', '1.21.4-fabric');
 const userDataDir = path.join(root, 'user-data');
 const launchedMarker = path.join(root, 'official-launcher-started');
 const profilesFile = path.join(minecraftDir, 'launcher_profiles.json');
 const settingsFile = path.join(userDataDir, 'settings.json');
-const modsDir = path.join(gameDir, 'mods');
+const modsDir = path.join(profileDir, 'mods');
 /** 게임 안 Cafeteria 설정 파일 (게임이 저장하는 것). 설정 공유와 프로필이 읽고 쓴다. */
-const clientSettingsFile = path.join(gameDir, 'config', 'cafeteria.json');
+const clientSettingsFile = path.join(profileDir, 'config', 'cafeteria.json');
 /** 내보낸 설정 파일과 프로필 파일을 두는 곳 */
 const shareDir = path.join(root, 'shared');
+/**
+ * 1.x 의 구조로 게임 폴더에 넣어 두는 파일. 처음 켤 때 첫 프로필 폴더로 옮겨져야 한다.
+ * options.txt 는 프로필끼리 클라이언트 설정 가져오기의 원본이 된다 (조작키 두 줄과 다른 설정 한 줄). 다른 클라이언트 설정 가져오기 검사 전에 치운다.
+ */
+const legacyGameFiles = {
+  'saves/E2E 월드/level.dat': 'level',
+  'logs/latest.log': 'log',
+  'options.txt': 'mouseSensitivity:0.5\nkey_key.attack:key.mouse.left\nkey_key.use:key.mouse.right\n',
+};
 
 /** 게임이 저장해 둔 것처럼 넣어 둘 Cafeteria 설정과, 그것과 구별되는 다른 설정 */
 const clientSettings = { modules: { zoom: { enabled: true, settings: { zoom_factor: 6 } }, fps: { enabled: false, x: 4, y: 8 }, fullbright: { enabled: true } } };
@@ -135,6 +150,12 @@ function prepareFakeComputer() {
     fs.writeFileSync(path.join(minecraftDir, relative), content);
   }
 
+  // 1.x 가 쓰던 구조의 게임 폴더 (프로필 없이 게임 폴더 바로 아래에 월드·로그). 처음 켜면 첫 프로필 폴더로 옮겨진다.
+  for (const [relative, content] of Object.entries(legacyGameFiles)) {
+    fs.mkdirSync(path.dirname(path.join(gameDir, relative)), { recursive: true });
+    fs.writeFileSync(path.join(gameDir, relative), content);
+  }
+
   // "공식 런처" 역할을 하는 가짜 프로그램: 실행되면 표시 파일을 남긴다.
   const fakeLauncher = path.join(root, 'fake-official-launcher.sh');
   fs.writeFileSync(fakeLauncher, `#!/bin/sh\necho started > "${launchedMarker}"\n`, { mode: 0o755 });
@@ -146,21 +167,24 @@ async function main() {
 
   // CAFETERIA_E2E_EXECUTABLE 을 주면 빌드된(패키징된) 런처 실행 파일을 대상으로 같은 검사를 한다.
   const packaged = process.env.CAFETERIA_E2E_EXECUTABLE;
-  const app = await electron.launch({
-    // 기본은 런처 폴더에 설치된 Electron 으로 소스를 바로 실행한다 (require('electron') 은 실행 파일 경로를 돌려준다).
-    executablePath: packaged || require('electron'),
-    cwd: launcherDir,
-    // --no-sandbox 는 컨테이너에서 root 로 돌릴 때만 필요한 옵션. 일반 PC에서는 없어도 된다.
-    args: [...(process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : []), ...(packaged ? [] : ['.'])],
-    // CAFETERIA_DATA_DIR 은 바로 실행(Windows)에서만 쓰이지만, 어디서 돌려도 진짜 게임 폴더를 보지 않게 같이 임시 폴더로 돌린다.
-    env: {
-      ...process.env,
-      CAFETERIA_MINECRAFT_DIR: minecraftDir,
-      CAFETERIA_GAME_DIR: gameDir,
-      CAFETERIA_DATA_DIR: path.join(root, 'data'),
-      CAFETERIA_USER_DATA: userDataDir,
-    },
-  });
+  /** 런처를 켠다. 맨 끝에서 한 번 더 켠다 (고른 프로필의 폴더를 찾을 수 없을 때). */
+  const launch = () =>
+    electron.launch({
+      // 기본은 런처 폴더에 설치된 Electron 으로 소스를 바로 실행한다 (require('electron') 은 실행 파일 경로를 돌려준다).
+      executablePath: packaged || require('electron'),
+      cwd: launcherDir,
+      // --no-sandbox 는 컨테이너에서 root 로 돌릴 때만 필요한 옵션. 일반 PC에서는 없어도 된다.
+      args: [...(process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : []), ...(packaged ? [] : ['.'])],
+      // CAFETERIA_DATA_DIR 은 바로 실행(Windows)에서만 쓰이지만, 어디서 돌려도 진짜 게임 폴더를 보지 않게 같이 임시 폴더로 돌린다.
+      env: {
+        ...process.env,
+        CAFETERIA_MINECRAFT_DIR: minecraftDir,
+        CAFETERIA_GAME_DIR: gameDir,
+        CAFETERIA_DATA_DIR: path.join(root, 'data'),
+        CAFETERIA_USER_DATA: userDataDir,
+      },
+    });
+  const app = await launch();
   const page = await app.firstWindow();
   const consoleErrors = [];
   // 화면의 물음(window.confirm)에는 기본으로 "확인"한다. dismissNextDialog 를 켜 두면 다음 한 번만 "취소"한다.
@@ -182,7 +206,7 @@ async function main() {
 
       if (dismissNextDialog) {
         dismissNextDialog = false;
-        return dialog.dismiss();
+        return dialog.dismiss().catch(() => {});
       }
 
       return dialog.accept();
@@ -191,8 +215,13 @@ async function main() {
   watchWindow(page);
 
   // 운영체제 대화상자는 Playwright 가 누를 수 없다. 메인 프로세스의 dialog 함수를 바꿔치기해서, 정해 둔 답을 돌려주고 불린 것을 적어 두게 한다.
-  await app.evaluate(({ dialog }) => {
-    const fake = { save: null, open: null, message: null, calls: [] };
+  await app.evaluate(({ dialog, shell }) => {
+    // 휴지통으로 보내는 대신 보낸 폴더만 적어 둔다 (takeTrashed). 폴더는 테스트가 확인한 뒤 지운다.
+    globalThis.e2eTrashed = [];
+    shell.trashItem = async (target) => {
+      globalThis.e2eTrashed.push(target);
+    };
+    const fake = { save: null, open: null, message: null, hold: null, calls: [] };
     const realMessageBox = dialog.showMessageBox;
     globalThis.e2eDialogs = fake;
     dialog.showSaveDialog = async (_window, options) => {
@@ -202,6 +231,8 @@ async function main() {
     dialog.showOpenDialog = async (_window, options) => {
       // 파일 종류 목록(오른쪽 아래)이 있는 대화상자는 그 이름들도 적어 둔다.
       fake.calls.push({ kind: 'open', title: options.title, ...(options.filters ? { filters: options.filters.map((filter) => filter.name) } : {}) });
+      // holdDialogs 로 잡아 두었으면 releaseDialogs 를 부를 때까지 답하지 않는다.
+      await fake.hold;
       return fake.open ? { canceled: false, filePaths: [fake.open] } : { canceled: true, filePaths: [] };
     };
     // Electron 은 화면의 window.confirm 도 이 함수로 띄운다. 그쪽은 Playwright 가 받아서 답하므로(page.on('dialog')),
@@ -225,6 +256,21 @@ async function main() {
     }, answers);
   /** 지금까지 뜬 대화상자의 기록을 꺼내고 비운다. */
   const takeDialogCalls = () => app.evaluate(() => globalThis.e2eDialogs.calls.splice(0));
+  /** 지금까지 휴지통으로 보낸 경로를 꺼내고 비운다. */
+  const takeTrashed = () => app.evaluate(() => globalThis.e2eTrashed.splice(0));
+  /** 다음 열기 대화상자가 releaseDialogs 를 부를 때까지 답하지 않게 한다 (창이 메인의 답을 기다리는 동안의 화면을 보려고). */
+  const holdDialogs = () =>
+    app.evaluate(() => {
+      globalThis.e2eDialogs.hold = new Promise((resolve) => {
+        globalThis.e2eDialogs.release = resolve;
+      });
+    });
+  /** 잡아 둔 열기 대화상자가 답하게 한다. */
+  const releaseDialogs = () =>
+    app.evaluate(() => {
+      globalThis.e2eDialogs.release();
+      globalThis.e2eDialogs.hold = null;
+    });
   /**
    * 창(기본은 런처 창)의 크기를 바꾸고 화면이 그 크기가 될 때까지 기다린다. 테두리가 없는 창이라 창의 크기가 곧 화면의 크기다.
    * 창은 주소의 page 값으로 찾는다 (런처 창은 page 가 없다).
@@ -329,11 +375,332 @@ async function main() {
   try {
     // ── 홈: 설치 전 상태 ──
     await waitForText('#install-status', '설치 전');
-    assert.equal(await text('#version-label'), 'Minecraft 1.21.4');
-    assert.match(await text('#hero-subtitle'), /Fabric Loader 0\.20\.1/);
 
-    // 사이드바는 홈 / 내 모드 / 모드 찾기 / 스킨. 스크린샷·패치노트·설정은 맨 아래 알약 버튼으로 연다.
-    assert.deepEqual(await page.locator('.sidebar .nav-item').evaluateAll((items) => items.map((item) => item.dataset.view)), ['home', 'mods', 'browse', 'skins']);
+    // ── 처음 켤 때 옛 구조의 게임 폴더가 첫 프로필(1.21.4 Fabric)의 폴더로 옮겨진다 ──
+    for (const [relative, content] of Object.entries(legacyGameFiles)) {
+      assert.equal(fs.readFileSync(path.join(profileDir, relative), 'utf8'), content, `${relative} 가 프로필 폴더로 옮겨져야 한다`);
+    }
+
+    assert.deepEqual(fs.readdirSync(gameDir), ['profiles'], '게임 폴더 바로 아래에는 profiles 만 남는다');
+    assert.deepEqual(fs.readdirSync(path.join(gameDir, 'profiles')).sort(), ['1.21.4-fabric', 'profiles.json'], '옮기기 기록(.migration.json)과 옮기던 폴더(.migrating-*)는 남지 않는다');
+    assert.deepEqual(fs.readdirSync(profileDir).sort(), ['cafeteria-profile.json', 'logs', 'options.txt', 'saves']);
+    const firstProfile = readJson(path.join(profileDir, 'cafeteria-profile.json'));
+    assert.deepEqual([firstProfile.name, firstProfile.minecraft, firstProfile.loader], ['1.21.4 Fabric', '1.21.4', 'fabric']);
+    assert.equal(readJson(path.join(gameDir, 'profiles', 'profiles.json')).selected, firstProfile.id);
+    // 사이드바 아래 버전 표시와 홈 머리글은 고른 프로필을 따른다.
+    assert.equal(await text('#version-label'), '1.21.4 · Fabric');
+    assert.equal(await text('#hero-subtitle'), 'Minecraft 1.21.4 · Fabric Loader 0.20.1');
+    /**
+     * 화면이 받는 상태(getState)에는 PC 의 경로(공식 런처 폴더, 프로필 폴더)가 없다. 예외는 사용자가 고른 파일 둘이다: 설정의 공식 런처 위치는
+     * 설정 창에, 프로필의 javaPath 는 프로필 편집 창에 보인다. 그 둘만 빼고 나머지를 모두 본다. 받은 상태를 돌려준다 (예외인 값은 따로 확인한다).
+     */
+    const stateWithoutPcPaths = async () => {
+      const shown = (await page.evaluate(() => window.cafeteria.getState())).data;
+      assert.equal('gameDir' in shown || 'minecraftDir' in shown, false);
+      const { settings: shownSettings, profile, profiles, ...rest } = shown;
+      const withoutJava = ({ javaPath, ...view }) => view;
+      const checked = { ...rest, profile: profile && withoutJava(profile), profiles: profiles.map(withoutJava) };
+      assert.ok(!JSON.stringify(checked).includes(root), '상태에 PC 경로가 없어야 한다 (예외: 프로필의 javaPath)');
+      assert.equal(JSON.stringify(shownSettings).includes(gameDir), false);
+      return shown;
+    };
+    await stateWithoutPcPaths();
+
+    // 사이드바는 홈 / 프로필 / 내 모드 / 모드 찾기 / 스킨. 스크린샷·패치노트·설정은 맨 아래 알약 버튼으로 연다.
+    assert.deepEqual(await page.locator('.sidebar .nav-item').evaluateAll((items) => items.map((item) => item.dataset.view)), ['home', 'profiles', 'mods', 'browse', 'skins']);
+
+    // ── 프로필 탭: 옮겨진 1.21.4 Fabric 카드 하나 ──
+    const profilesIndex = path.join(gameDir, 'profiles', 'profiles.json');
+    const profileCards = page.locator('#profiles-list .profile-card');
+    const cardOf = (id) => page.locator(`#profiles-list .profile-card[data-profile-id="${id}"]`);
+    const cardCount = (count) => page.waitForFunction((expected) => document.querySelectorAll('#profiles-list .profile-card').length === expected, count);
+    const versionLabel = (expected) => page.waitForFunction((label) => document.querySelector('#version-label').textContent === label, expected);
+    await nav('profiles');
+    await profileCards.first().waitFor();
+    assert.equal(await profileCards.count(), 1);
+    const firstCard = cardOf(firstProfile.id);
+    assert.equal(await firstCard.locator('.profile-card-name').innerText(), '1.21.4 Fabric');
+    assert.equal(await firstCard.locator('.profile-card-kind').innerText(), '1.21.4 · Fabric');
+    assert.equal(await firstCard.locator('.chip', { hasText: '사용 중' }).count(), 1);
+    assert.equal(await firstCard.locator('.profile-select').isDisabled(), true, '이미 고른 프로필이다');
+    assert.equal(await firstCard.locator('.profile-remove').count(), 0, '마지막 프로필에는 지우기 버튼이 없다');
+    assert.equal(await firstCard.locator('.profile-import').count(), 0, '프로필이 하나면 클라이언트 설정 가져오기 버튼이 없다');
+    await shot('profiles-one');
+
+    // ── 새 프로필: 26.3 바닐라. 폴더는 비어 있는 채로 시작하고, 만들기만 하고 고르지는 않는다 ──
+    const profileDialog = page.locator('#profile-dialog');
+    await page.locator('#profile-new').click();
+    await profileDialog.waitFor();
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1 · Cafeteria 준비 중', '1.21.4 · Cafeteria 있음', '26.3 · Cafeteria 준비 중']);
+    assert.equal(await page.locator('#profile-version').inputValue(), '1.21.4', '처음에는 Cafeteria 가 있는 버전');
+    assert.equal(await page.locator('#profile-name').inputValue(), '1.21.4 Fabric 2', '기본 이름은 <버전> <로더>, 같은 이름이 있으면 번호를 붙인다');
+    assert.equal(await page.locator('#profile-loader [data-loader="forge"]').isDisabled(), true, '포지는 준비 중');
+    assert.equal(await text('#profile-loader [data-loader="forge"]'), '포지 (준비 중)');
+    assert.equal(await page.locator('#profile-java-field').isHidden(), true, 'Java 경로는 편집 창에서만 고른다');
+    assert.equal(await text('#profile-new-note'), '다른 프로필의 설정은 만든 뒤 [클라이언트 설정 가져오기] 로 가져올 수 있습니다');
+    await page.locator('#profile-version').selectOption('26.3');
+    assert.equal(await page.locator('#profile-loader [data-loader="optifine"]').isDisabled(), true, '26.3 은 옵티파인 정식판이 없다');
+    assert.match(await text('#profile-loader-note'), /정식판이 나오면/);
+    await page.locator('#profile-loader [data-loader="vanilla"]').click();
+    assert.equal(await page.locator('#profile-name').inputValue(), '26.3 바닐라');
+    await page.locator('#profile-vanilla-warning').waitFor();
+    assert.equal(await text('#profile-vanilla-warning'), '바닐라로 켜면 모드가 모두 꺼집니다. 모드가 더한 블록·아이템이 든 싱글 월드를 바닐라로 열면 그것이 사라질 수 있습니다.');
+    await shot('profile-new-vanilla');
+    await page.locator('#profile-save').click();
+    await profileDialog.waitFor({ state: 'hidden' });
+    await cardCount(2);
+    const vanillaDir = path.join(gameDir, 'profiles', '26.3-vanilla');
+    assert.deepEqual(fs.readdirSync(vanillaDir), ['cafeteria-profile.json'], '새 프로필 폴더에는 프로필 기록만 있다');
+    const vanillaProfile = readJson(path.join(vanillaDir, 'cafeteria-profile.json'));
+    assert.deepEqual([vanillaProfile.name, vanillaProfile.minecraft, vanillaProfile.loader], ['26.3 바닐라', '26.3', 'vanilla']);
+    assert.equal(readJson(profilesIndex).selected, firstProfile.id, '만들기만 하고 고르지는 않는다');
+    const vanillaCard = cardOf(vanillaProfile.id);
+    assert.equal(await vanillaCard.locator('.profile-card-kind').innerText(), '26.3 · 바닐라');
+    assert.equal(await profileCards.locator('.profile-remove').count(), 2, '프로필이 둘이면 둘 다 지울 수 있다');
+    assert.equal(await profileCards.locator('.profile-import').count(), 2, '프로필이 둘 이상이면 클라이언트 설정 가져오기 버튼이 있다');
+    await toastGone();
+    await shot('profiles-two');
+
+    // ── 프로필 편집: 버전은 보여 주기만 하고(다른 버전은 새 프로필로), Java 는 편집 창에서만 고른다 ──
+    await vanillaCard.locator('.profile-edit').click();
+    await profileDialog.waitFor();
+    assert.equal(await text('#profile-dialog-title'), '프로필 편집');
+    assert.equal(await text('#profile-save'), '저장');
+    assert.equal(await page.locator('#profile-name').inputValue(), '26.3 바닐라');
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['26.3 · Cafeteria 준비 중']);
+    assert.equal(await page.locator('#profile-version').isDisabled(), true, '편집에서는 버전을 바꾸지 않는다');
+    assert.equal(await text('#profile-version-note'), '다른 버전은 새 프로필로 만드세요');
+    assert.equal(await page.locator('#profile-loader [data-loader="vanilla"]').getAttribute('class'), 'segment active');
+    assert.equal(await page.locator('#profile-java-field').isVisible(), true);
+    assert.match(await text('#profile-java'), /^자동 /, 'Java 경로를 정하지 않은 프로필은 자동');
+    assert.equal(await page.locator('#profile-java-clear').isDisabled(), true, '비어 있으면 비울 것이 없다');
+    assert.equal(await page.locator('#profile-new-note').isHidden(), true);
+    await shot('profile-edit');
+    await page.locator('#profile-cancel').click();
+    await profileDialog.waitFor({ state: 'hidden' });
+    assert.equal(readJson(path.join(vanillaDir, 'cafeteria-profile.json')).name, '26.3 바닐라', '취소하면 아무것도 바꾸지 않는다');
+
+    // ── 홈에서 고르기: 설정 창이 열려 있으면 프로필 알림을 받아 Cafeteria 설정 공유 버튼을 막고 까닭을 적는다 ──
+    const shareWindow = await openPage('settings');
+    assert.equal(await shareWindow.locator('#client-settings-export').isDisabled(), false, '1.21.4 Fabric 은 Cafeteria 설정을 주고받을 수 있다');
+    assert.equal(await shareWindow.locator('#client-settings-blocked').isHidden(), true);
+    // 고른 프로필에 일하는 항목(설정 가져오기, Cafeteria 설정 공유, 설치 복구, 로그 폴더)에는 대상 프로필을 적는다.
+    const settingTargets = () => shareWindow.locator('.setting-profile').allInnerTexts();
+    assert.deepEqual(await settingTargets(), Array(4).fill('대상 프로필: 1.21.4 Fabric (1.21.4 · Fabric)'));
+    ui = page;
+    await nav('home');
+    assert.equal(await text('#profile-picker-name'), '1.21.4 Fabric');
+    assert.equal(await text('#profile-picker-kind'), '1.21.4 · Fabric');
+    await page.locator('#profile-picker').click();
+    const profileMenu = page.locator('#profile-menu');
+    await profileMenu.waitFor();
+    assert.deepEqual(await profileMenu.locator('[data-profile-id] .profile-menu-name').allInnerTexts(), ['1.21.4 Fabric', '26.3 바닐라']);
+    assert.deepEqual(await profileMenu.locator('[data-profile-id] .profile-menu-kind').allInnerTexts(), ['1.21.4 · Fabric', '26.3 · 바닐라']);
+    assert.equal(await profileMenu.locator('[aria-checked="true"]').getAttribute('data-profile-id'), firstProfile.id, '고른 프로필에 표시');
+    assert.equal(await profileMenu.locator('#profile-manage').isVisible(), true);
+    const menuBox = await profileMenu.boundingBox();
+    const pickerBox = await page.locator('#profile-picker').boundingBox();
+    assert.ok(menuBox.y + menuBox.height <= pickerBox.y + 0.5, '목록은 고르기 버튼 위로 펼쳐진다');
+    await shot('home-profile-menu');
+    await profileMenu.locator(`[data-profile-id="${vanillaProfile.id}"]`).click();
+    await profileMenu.waitFor({ state: 'hidden' });
+    await versionLabel('26.3 · 바닐라');
+    assert.equal(readJson(profilesIndex).selected, vanillaProfile.id);
+    assert.equal(await text('#hero-subtitle'), 'Minecraft 26.3 · 바닐라');
+    assert.equal(await text('#profile-picker-name'), '26.3 바닐라');
+    assert.equal(await text('#home-profile-note'), '바닐라: Cafeteria 기능과 모드 없이 켜집니다');
+    assert.equal(await page.locator('#home-fresh-profile').isVisible(), true, '한 번도 켜지 않은 프로필이면 다른 프로필에서 설정을 가져오라고 알려 준다');
+    assert.match(await text('#home-fresh-profile'), /기본 설정으로 시작합니다/);
+    await shot('home-vanilla-profile');
+    await shareWindow.waitForFunction(() => document.querySelector('#client-settings-export').disabled);
+    assert.equal(await shareWindow.locator('#client-settings-import').isDisabled(), true);
+    assert.deepEqual(await settingTargets(), Array(4).fill('대상 프로필: 26.3 바닐라 (26.3 · 바닐라)'), '다른 프로필을 고르면 대상 프로필 줄도 따라 바뀐다');
+    assert.match(await shareWindow.locator('#client-settings-blocked').innerText(), /26\.3 바닐라.*Cafeteria 모드가 없어서/);
+    ui = shareWindow;
+    await shareWindow.locator('.settings-toc [data-section="settings-share"]').click();
+    await sectionInView('settings-share');
+    await shot('settings-share-no-cafeteria');
+    await closePageWindow(shareWindow, () => shareWindow.locator('.page:not([hidden]) .page-close').click());
+
+    // ── 내 모드·모드 찾기: 바닐라 프로필이면 목록 대신 안내와 [Fabric 으로 바꾸기] ──
+    await nav('mods');
+    await page.locator('#mods-vanilla-notice').waitFor();
+    assert.match(await text('#mods-vanilla-notice'), /바닐라 프로필은 모드를 쓰지 않습니다/);
+    assert.equal(await page.locator('#mods-switch-fabric').isVisible(), true);
+    assert.equal(await page.locator('#mods-list').isHidden(), true, '목록 대신 안내가 보인다');
+    assert.equal(await text('#mods-profile-label'), '프로필: 26.3 바닐라 (26.3 · 바닐라)');
+    const modsHeaderButtons = () =>
+      page.locator('#view-mods .view-header .actions button').evaluateAll((buttons) => buttons.filter((button) => !button.hidden).map((button) => button.id));
+    assert.deepEqual(await modsHeaderButtons(), ['mods-open-folder'], '모드를 쓰는 프로필에서만 되는 머리글 버튼은 숨긴다 (폴더 열기는 남는다)');
+    await shot('mods-vanilla-profile');
+    await nav('browse');
+    await page.locator('#browse-vanilla-notice').waitFor();
+    assert.equal(await text('#browse-profile-label'), '프로필: 26.3 바닐라 (26.3 · 바닐라)');
+    assert.equal(await page.locator('#browse-results .row').count(), 0, '바닐라 프로필이면 모드를 찾지 않는다');
+
+    // ── 홈: 새 프로필에 다른 프로필의 설정 가져오기 (원본 1.21.4, 조작키만) ──
+    await nav('home');
+    await page.locator('#home-import-settings').click();
+    const settingsImportDialog = page.locator('#settings-import-dialog');
+    await settingsImportDialog.waitFor();
+    assert.equal(await page.locator('#settings-import-source').inputValue(), firstProfile.id, '받는 쪽을 뺀 프로필 가운데 하나');
+    // 원본에 Cafeteria 설정과 서버 목록이 아직 없어서 그 둘은 막혀 있다. 서버 목록은 있어도 기본으로 꺼져 있다.
+    assert.deepEqual(
+      await settingsImportDialog.locator('input[type="checkbox"]').evaluateAll((boxes) => boxes.map((box) => [box.id, box.checked, box.disabled])),
+      [
+        ['import-part-cafeteria', false, true],
+        ['import-part-keys', true, false],
+        ['import-part-options', true, false],
+        ['import-part-servers', false, true],
+      ],
+    );
+    assert.match(await text('#import-part-cafeteria-note'), /그 프로필로 게임을 한 번 켜야 생깁니다/);
+    assert.match(await text('#import-part-cafeteria-note'), /이 프로필에서는 지금 쓰이지 않습니다/, '받는 쪽(바닐라)에는 Cafeteria 가 없다');
+    await shot('settings-import-dialog');
+    await page.locator('#import-part-options').uncheck();
+    const importAsked = page.waitForEvent('dialog');
+    await page.locator('#settings-import-run').click();
+    assert.equal((await importAsked).message(), '‘26.3 바닐라’ 의 조작키를 ‘1.21.4 Fabric’ 의 것으로 바꿉니다');
+    await settingsImportDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', '설정을 가져왔습니다: 조작키');
+    assert.equal(fs.readFileSync(path.join(vanillaDir, 'options.txt'), 'utf8'), 'key_key.attack:key.mouse.left\nkey_key.use:key.mouse.right\n', 'options.txt 에 조작키 줄만 들어간다');
+    assert.deepEqual(fs.readdirSync(vanillaDir).sort(), ['cafeteria-profile.json', 'options.txt'], '받는 쪽에 없던 파일이라 .bak 은 없다');
+    await page.locator('#home-fresh-profile').waitFor({ state: 'hidden' });
+    await shot('settings-import-done');
+    await toastGone();
+
+    // ── 프로필 편집: Java 경로를 고르고 비운 뒤, 이름과 로더를 바꿔 저장한다 (26.3 바닐라 → 26.3 테스트, Fabric) ──
+    await nav('profiles');
+    await vanillaCard.locator('.profile-edit').click();
+    await profileDialog.waitFor();
+    // Java 실행 파일은 메인이 대화상자로 고르고 바로 저장한다 (화면은 경로를 보내지 않는다).
+    const chosenJava = path.join(root, 'jdk', 'bin', 'java');
+    await answerDialogs({ open: chosenJava });
+    await page.locator('#profile-java-choose').click();
+    await waitForText('#profile-java', chosenJava);
+    await answerDialogs({ open: null });
+    assert.deepEqual(await takeDialogCalls(), [{ kind: 'open', title: 'Java 실행 파일 선택 (javaw.exe 또는 java)', filters: [] }]);
+    assert.equal(readJson(path.join(vanillaDir, 'cafeteria-profile.json')).javaPath, chosenJava);
+    assert.equal(await page.locator('#profile-java-clear').isDisabled(), false, '고른 경로는 비울 수 있다');
+    assert.equal(await page.locator('#profile-version').isDisabled(), true, '일이 끝나도 편집 창의 버전 칸은 막힌 채로 둔다');
+    // 상태에 든 PC 경로는 이 Java 경로뿐이다 (편집 창에 보여 주려고 넣는다).
+    assert.equal((await stateWithoutPcPaths()).profile.javaPath, chosenJava);
+    await shot('profile-edit-java');
+    await page.locator('#profile-java-clear').click();
+    await page.waitForFunction(() => document.querySelector('#profile-java-clear').disabled && !document.querySelector('#profile-dialog').classList.contains('busy'));
+    assert.match(await text('#profile-java'), /^자동 /);
+    assert.equal(readJson(path.join(vanillaDir, 'cafeteria-profile.json')).javaPath, '');
+    await page.locator('#profile-name').fill('26.3 테스트');
+    await page.locator('#profile-loader [data-loader="fabric"]').click();
+    assert.equal(await page.locator('#profile-name').inputValue(), '26.3 테스트', '편집에서는 로더를 바꿔도 이름을 그대로 둔다');
+    assert.equal(await page.locator('#profile-vanilla-warning').isHidden(), true);
+    await page.locator('#profile-save').click();
+    await profileDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', '‘26.3 테스트’ 프로필을 저장했습니다.');
+    const edited = readJson(path.join(vanillaDir, 'cafeteria-profile.json'));
+    assert.deepEqual([edited.id, edited.name, edited.minecraft, edited.loader, edited.javaPath], [vanillaProfile.id, '26.3 테스트', '26.3', 'fabric', '']);
+    assert.deepEqual(fs.readdirSync(path.join(gameDir, 'profiles')).sort(), ['1.21.4-fabric', '26.3-vanilla', 'profiles.json'], '이름·로더를 바꿔도 폴더는 옮기지 않는다');
+    assert.deepEqual(readJson(profilesIndex).order, [firstProfile.id, vanillaProfile.id], 'profiles.json 의 순서는 그대로');
+    assert.equal(readJson(profilesIndex).selected, vanillaProfile.id, '고른 프로필도 그대로');
+    await versionLabel('26.3 · Fabric');
+    assert.equal(await vanillaCard.locator('.profile-card-name').innerText(), '26.3 테스트');
+    assert.equal(await vanillaCard.locator('.profile-card-kind').innerText(), '26.3 · Fabric');
+    await shot('profile-edited');
+    await toastGone();
+
+    // ── 고른 프로필(26.3)을 지우면 폴더는 휴지통으로 가고 첫 프로필(1.21.4)이 골라진다 ──
+    await nav('profiles');
+    const removeAsked = page.waitForEvent('dialog');
+    await vanillaCard.locator('.profile-remove').click();
+    assert.match((await removeAsked).message(), /프로필 폴더의 월드·스크린샷·모드가 휴지통으로 갑니다/);
+    await cardCount(1);
+    assert.deepEqual(await takeTrashed(), [vanillaDir], '그 프로필의 폴더를 휴지통으로 보낸다');
+    fs.rmSync(vanillaDir, { recursive: true });
+    assert.equal(readJson(profilesIndex).selected, firstProfile.id);
+    await versionLabel('1.21.4 · Fabric');
+    assert.equal(await firstCard.locator('.chip', { hasText: '사용 중' }).count(), 1);
+    await shot('profiles-after-remove');
+    await toastGone();
+
+    // ── 옵티파인 프로필(1.21.4): 받은 파일이 없으면 상태가 "필요함" 이고 플레이가 OPTIFINE_MISSING 문구로 막힌다 ──
+    const optiFineFile = VERSIONS['1.21.4'].optifine.fileName;
+    await page.locator('#profile-new').click();
+    await profileDialog.waitFor();
+    assert.equal(await page.locator('#profile-optifine').isHidden(), true, '옵티파인을 고르기 전에는 상태 칸이 없다');
+    await page.locator('#profile-loader [data-loader="optifine"]').click();
+    assert.equal(await page.locator('#profile-name').inputValue(), '1.21.4 옵티파인');
+    await page.locator('#profile-optifine').waitFor();
+    assert.equal(await text('#profile-optifine-file'), optiFineFile);
+    await waitForText('#profile-optifine-state', '필요함');
+    assert.equal(await page.locator('#profile-optifine-open').isVisible(), true);
+    assert.equal(await page.locator('#profile-optifine-choose').isVisible(), true);
+    assert.match(await text('#profile-vanilla-warning'), /^옵티파인으로 켜면 모드가 모두 꺼집니다/, '바닐라 경고는 옵티파인에도 보인다');
+    await shot('profile-new-optifine');
+    // 받은 파일을 고르는 동안(메인의 답을 기다리는 동안)에는 창의 버튼·입력·고르기 칸이 모두 막히고, 끝나면 각자 원래 상태로 돌아간다.
+    await holdDialogs();
+    await page.locator('#profile-optifine-choose').click();
+    await page.waitForFunction(() => document.querySelector('#profile-dialog').classList.contains('busy'));
+    assert.deepEqual(
+      await profileDialog.locator('button, input, select').evaluateAll((controls) => controls.filter((control) => !control.disabled).map((control) => control.id || control.dataset.loader)),
+      [],
+      '일하는 동안에는 버전 칸까지 막힌다',
+    );
+    await shot('profile-dialog-busy');
+    await releaseDialogs();
+    await page.waitForFunction(() => !document.querySelector('#profile-dialog').classList.contains('busy'));
+    assert.deepEqual(await takeDialogCalls(), [{ kind: 'open', title: '받은 옵티파인 파일 선택', filters: ['옵티파인 (*.jar)'] }]);
+    assert.equal(await page.locator('#profile-version').isDisabled(), false, '새 프로필의 버전 칸은 다시 고를 수 있다');
+    assert.equal(await page.locator('#profile-name').isDisabled(), false);
+    assert.equal(await page.locator('#profile-loader [data-loader="forge"]').isDisabled(), true, '포지는 계속 막혀 있다');
+    await waitForText('#profile-optifine-state', '필요함');
+    await page.locator('#profile-save').click();
+    await profileDialog.waitFor({ state: 'hidden' });
+    await cardCount(2);
+    const optiFineDir = path.join(gameDir, 'profiles', '1.21.4-optifine');
+    const optiFineProfile = readJson(path.join(optiFineDir, 'cafeteria-profile.json'));
+    const optiFineCard = cardOf(optiFineProfile.id);
+    assert.equal(await optiFineCard.locator('.profile-card-kind').innerText(), '1.21.4 · 옵티파인');
+    await optiFineCard.locator('.profile-select').click();
+    await versionLabel('1.21.4 · 옵티파인');
+    await toastGone();
+    await nav('home');
+    assert.equal(await text('#hero-subtitle'), 'Minecraft 1.21.4 · 옵티파인 HD U J3');
+    assert.equal(await text('#home-profile-note'), '옵티파인: Cafeteria 기능과 모드 없이 켜집니다');
+    await page.locator('#play-button').click();
+    await waitForText('#home-notice', '옵티파인 파일이 필요합니다');
+    assert.equal(await text('#home-notice'), `옵티파인 파일이 필요합니다. 프로필 편집에서 받은 파일을 골라 주세요: ${optiFineFile}`);
+    assert.equal(await text('#play-message'), '플레이를 준비하지 못했습니다.');
+    assert.equal(cafeteriaProfile(), undefined, '받기 전에 막혀서 공식 런처 항목도 만들지 않는다');
+    await shot('home-optifine-missing');
+    await nav('mods');
+    await waitForText('#mods-vanilla-notice', '옵티파인 프로필은 모드를 쓰지 않습니다');
+    assert.deepEqual(await modsHeaderButtons(), ['mods-open-folder']);
+
+    // ── 내 모드의 [Fabric 으로 바꾸기]: 고른 프로필(옵티파인)의 로더가 Fabric 이 되고, 안내 대신 모드 목록과 머리글 버튼이 보인다 ──
+    await page.locator('#mods-switch-fabric').click();
+    await waitForText('.toast.success', '‘1.21.4 옵티파인’ 프로필의 로더를 Fabric 으로 바꿨습니다.');
+    await page.locator('#mods-vanilla-notice').waitFor({ state: 'hidden' });
+    assert.equal(readJson(path.join(optiFineDir, 'cafeteria-profile.json')).loader, 'fabric');
+    assert.equal(await text('#mods-profile-label'), '프로필: 1.21.4 옵티파인 (1.21.4 · Fabric)');
+    assert.equal(await page.locator('#mods-list').evaluate((list) => list.hidden), false);
+    assert.deepEqual(await modsHeaderButtons(), ['profile-export', 'profile-import', 'mods-check-updates', 'mods-open-folder', 'mods-add']);
+    await shot('mods-switched-fabric');
+    await toastGone();
+
+    // 그 프로필도 지운다. 1.21.4 Fabric 하나만 남고 아래 검사는 그 프로필로 이어진다.
+    await nav('profiles');
+    assert.equal(await optiFineCard.locator('.profile-card-kind').innerText(), '1.21.4 · Fabric');
+    await optiFineCard.locator('.profile-remove').click();
+    await cardCount(1);
+    assert.deepEqual(await takeTrashed(), [optiFineDir]);
+    fs.rmSync(optiFineDir, { recursive: true });
+    await versionLabel('1.21.4 · Fabric');
+    await nav('home');
+    await page.locator('#home-profile-note').waitFor({ state: 'hidden' });
+    assert.equal(await text('#hero-subtitle'), 'Minecraft 1.21.4 · Fabric Loader 0.20.1');
+    assert.equal(await page.locator('#home-notice').isHidden(), true, '다른 프로필을 고르면 앞 프로필의 플레이 안내는 지운다');
+    assert.equal(await page.locator('#home-fresh-profile').isHidden(), true);
+    await toastGone();
 
     // 홈: 포함된 기능 목록 대신 가장 최근 패치노트 하나를 다 보여 준다. 중요한 줄은 굵게.
     const patchNotes = readJson(path.join(launcherDir, 'src', 'main', 'patch-notes.json'));
@@ -461,7 +828,7 @@ async function main() {
     const profile = cafeteriaProfile();
     assert.equal(profile.name, 'Cafeteria');
     assert.equal(profile.lastVersionId, 'fabric-loader-0.20.1-1.21.4');
-    assert.equal(profile.gameDir, gameDir);
+    assert.equal(profile.gameDir, profileDir, '공식 런처 프로필은 고른 프로필의 폴더를 쓴다');
     assert.match(profile.javaArgs, /^-Xmx4G /);
     assert.ok(readJson(profilesFile).profiles.vanilla, '기존 프로필은 남아 있어야 한다');
     assert.ok(fs.existsSync(path.join(minecraftDir, 'versions', 'fabric-loader-0.20.1-1.21.4', 'fabric-loader-0.20.1-1.21.4.json')));
@@ -484,12 +851,33 @@ async function main() {
     await shot('mods-builtin');
 
     // ── 스크린샷 (알약으로 여는 페이지): 없을 때 안내문 → 생기면 최신순 썸네일, 누르면 크게 보기 ──
+    // 창은 홈(프로필마다 폴더 한 칸)에서 열린다. 프로필은 하나뿐이고 아직 스크린샷이 없어 0장이다.
     const shotsWindow = await openPage('screenshots');
+    // 경로 줄의 칸들을 공백으로 이은 글: 홈은 `~`, 폴더 안은 `~ / <이름>`
+    const shotsPath = () => shotsWindow.locator('#screenshots-path').evaluate((node) => [...node.children].map((child) => child.textContent).join(' '));
+    const homeCards = () => shotsWindow.locator('#screenshots-folders .shot-folder').count();
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().waitFor();
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder').count(), 1, '프로필 수만큼 폴더 칸');
+    assert.equal(await shotsPath(), '~');
+    assert.equal(await shotsWindow.locator('#screenshots-back').isDisabled(), true, '홈에서는 뒤로 갈 곳이 없다');
+    assert.equal(await shotsWindow.locator('#screenshots-grid').isHidden(), true, '격자는 폴더 안에서만 보인다');
+    assert.equal(await shotsWindow.locator('#screenshots-order').isHidden(), true, '정렬은 폴더 안에서만 보인다');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-folder-count').innerText(), '0장');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-name').innerText(), '1.21.4 Fabric');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-meta').first().innerText(), '1.21.4 · Fabric');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .folder-empty').count(), 1, '스크린샷이 없으면 빈 폴더 그림');
+    await shot('screenshots-home-empty');
+
+    // 폴더 안: 없을 때 안내문.
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
     await waitForText('#screenshots-grid .empty', '아직 스크린샷이 없습니다.');
+    assert.equal(await shotsPath(), '~ / 1.21.4 Fabric', '경로 줄');
     assert.equal(await shotsWindow.locator('#screenshots-pages').isHidden(), true, '한 쪽뿐이면 쪽 번호를 숨긴다');
     await shot('screenshots-empty');
+    await shotsWindow.locator('#screenshots-back').click();
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().waitFor();
 
-    const screenshotsDir = path.join(gameDir, 'screenshots');
+    const screenshotsDir = path.join(profileDir, 'screenshots');
     fs.mkdirSync(screenshotsDir, { recursive: true });
     const picture = path.join(launcherDir, 'resources', 'icon.png');
 
@@ -499,8 +887,18 @@ async function main() {
     }
 
     fs.writeFileSync(path.join(screenshotsDir, 'notes.txt'), '그림이 아님');
+    // 홈의 새로 고침: 1.21.4 칸이 2장(그림이 아닌 파일은 세지 않는다)과 가장 최근 1장의 썸네일을 보여 준다.
     await shotsWindow.locator('#screenshots-refresh').click();
+    await shotsWindow.waitForFunction(() => document.querySelector('#screenshots-folders .shot-folder .shot-folder-count')?.textContent === '2장');
+    await shotsWindow.waitForFunction(() => [...document.querySelectorAll('#screenshots-folders .shot-folder img.shot-thumb')].every((image) => image.naturalWidth > 0));
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder img.shot-thumb').count(), 1, '폴더 칸에 썸네일');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder[data-profile-id]').count(), 1);
+    await shot('screenshots-home');
+    await shotsWindow.locator('#screenshots-folders .shot-folder', { hasText: '1.21.4 Fabric' }).click();
+    assert.equal(await shotsPath(), '~ / 1.21.4 Fabric');
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 2);
+    assert.equal(await shotsWindow.locator('#screenshots-grid').isVisible(), true);
+    assert.equal(await shotsWindow.locator('#screenshots-folders').isHidden(), true, '폴더 안에서는 홈 격자를 숨긴다');
     assert.deepEqual(await shotsWindow.locator('#screenshots-grid .shot-name').allInnerTexts(), ['2026-01-02_10.00.00.png', '2026-01-01_10.00.00.png']);
     await shotsWindow.waitForFunction(() => [...document.querySelectorAll('#screenshots-grid img.shot-thumb')].every((image) => image.naturalWidth > 0));
     assert.equal(await shotsWindow.locator('#screenshots-grid img.shot-thumb').count(), 2, '썸네일이 보여야 한다');
@@ -557,11 +955,108 @@ async function main() {
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
 
     // 화면은 파일 이름으로만 가리킬 수 있다. 폴더 밖이나 그림이 아닌 파일은 거절한다.
+    const viewedProfileId = await shotsWindow.evaluate(() => state.screenshots.profileId);
+
     for (const name of ['../options.txt', '..\\x.png', path.join(screenshotsDir, '2026-01-01_10.00.00.png'), 'notes.txt']) {
-      const refused = await shotsWindow.evaluate((value) => window.cafeteria.viewScreenshot(value), name);
+      const refused = await shotsWindow.evaluate(([value, id]) => window.cafeteria.viewScreenshot(value, id), [name, viewedProfileId]);
       assert.equal(refused.ok, false, name);
       assert.equal(refused.error.code, 'BAD_REQUEST', name);
     }
+
+    // ── 뒤로가기 ──
+    const insideFolder = async () => (await shotsWindow.locator('#screenshots-folders').isHidden()) && (await shotsPath()) === '~ / 1.21.4 Fabric';
+    const atHome = async () => {
+      await shotsWindow.locator('#screenshots-folders .shot-folder').first().waitFor();
+      assert.equal(await shotsPath(), '~');
+    };
+    // 정렬 목록(입력칸)에서 Backspace 는 뒤로가기가 아니다.
+    await shotsWindow.locator('#screenshots-order').focus();
+    await shotsWindow.keyboard.press('Backspace');
+    await shotsWindow.waitForTimeout(300);
+    assert.equal(await insideFolder(), true, '입력칸에서 Backspace 로 홈으로 가면 안 된다');
+    await shotsWindow.locator('#screenshots-order').evaluate((node) => node.blur());
+    // 크게 보기가 열려 있으면 뒤로가기는 그것부터 닫는다 (Backspace).
+    await shotsWindow.locator('#screenshots-grid .shot').first().click();
+    await screenshotDialog.waitFor();
+    await shotsWindow.waitForFunction(() => document.querySelector('#screenshot-image').naturalWidth > 0);
+    await shotsWindow.keyboard.press('Backspace');
+    await screenshotDialog.waitFor({ state: 'hidden' });
+    assert.equal(await insideFolder(), true, '크게 보기만 닫히고 폴더 안에 남는다');
+    // Alt+← 는 크게 보기에서 앞 스크린샷으로 넘기지 않고 뒤로간다.
+    await shotsWindow.locator('#screenshots-grid .shot').nth(1).click();
+    await screenshotDialog.waitFor();
+    await shotsWindow.waitForFunction(() => document.querySelector('#screenshot-name').textContent !== '');
+    const viewedName = await text('#screenshot-name');
+    await shotsWindow.keyboard.press('Alt+ArrowLeft');
+    await screenshotDialog.waitFor({ state: 'hidden' });
+    assert.equal(viewedName.length > 0 && (await insideFolder()), true);
+    // ← 버튼으로 홈.
+    await shotsWindow.locator('#screenshots-back').click();
+    await atHome();
+    assert.equal(await shotsWindow.locator('#screenshots-back').isDisabled(), true);
+    // 다시 들어가서 Backspace 로 홈.
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await shotsWindow.keyboard.press('Backspace');
+    await atHome();
+    // 홈에서 다시 Backspace 를 눌러도 아무 일이 없다.
+    await shotsWindow.keyboard.press('Backspace');
+    assert.equal(await shotsPath(), '~');
+    // 마우스 뒤로 버튼(button 3)과 경로 줄의 `~` 칸.
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await shotsWindow.evaluate(() => window.dispatchEvent(new MouseEvent('mouseup', { button: 3, bubbles: true, cancelable: true })));
+    await atHome();
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await shotsWindow.locator('#screenshots-path [data-crumb="home"]').click();
+    await atHome();
+    await shot('screenshots-home-again');
+
+    // 프로필 id 가 없거나 모르는 값이면 메인이 NO_PROFILE 로 거절한다 (고른 프로필로 대신 답하지 않는다).
+    for (const request of [() => window.cafeteria.listScreenshots(0, 'newest'), () => window.cafeteria.listScreenshots(0, 'newest', 'no-such-profile'), () => window.cafeteria.viewScreenshot('a.png'), () => window.cafeteria.openScreenshotsFolder()]) {
+      const refused = await shotsWindow.evaluate(request);
+      assert.equal(refused.ok, false, String(request));
+      assert.equal(refused.error.code, 'NO_PROFILE', String(request));
+    }
+
+    // 보던 프로필이 없어지면 홈으로: 폴더 안에서 그 프로필이 사라진 것처럼(없는 id) 다시 읽으면 NO_PROFILE 을 받고 홈으로 간다.
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await shotsWindow.evaluate(() => {
+      state.screenshots.profileId = 'gone-profile';
+    });
+    await shotsWindow.locator('#screenshots-refresh').click();
+    await atHome();
+    assert.equal(await shotsWindow.locator('.toast.error').count(), 0, '홈으로 돌아올 때 오류를 띄우지 않는다');
+
+    // 런처에서 프로필을 하나 만들면 (profiles-changed) 스크린샷 창의 홈 칸이 하나 늘어난다. 새 칸은 0장이다.
+    // 여기서는 스크린샷 창이 알림을 받는지만 보므로, 프로필 탭을 거치지 않고 런처 창에서 화면이 쓰는 함수를 바로 부른다.
+    const before = await homeCards();
+    const created = await page.evaluate(() => window.cafeteria.createProfile({ name: '1.20.1 바닐라', minecraft: '1.20.1', loader: 'vanilla' }));
+    assert.equal(created.ok, true, JSON.stringify(created));
+    await shotsWindow.waitForFunction((count) => document.querySelectorAll('#screenshots-folders .shot-folder').length === count, before + 1);
+    assert.deepEqual(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-name').allInnerTexts(), ['1.21.4 Fabric', '1.20.1 바닐라']);
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-folder-count').last().innerText(), '0장');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-meta').nth(2).innerText(), '1.20.1 · 바닐라');
+    await shot('screenshots-home-two-profiles');
+
+    // 폴더를 읽을 수 없는 칸(screenshots 자리에 파일)은 누를 수 없게 그리고 장 수 대신 "폴더를 읽을 수 없음" 을 보인다.
+    // 눌러도 폴더 안으로 들어가지 않고 오류도 띄우지 않는다 (누를 수 없는 칸이라 클릭은 강제로 보낸다).
+    const vanillaShots = path.join(gameDir, 'profiles', '1.20.1-vanilla', 'screenshots');
+    fs.writeFileSync(vanillaShots, '폴더가 아님');
+    await shotsWindow.locator('#screenshots-refresh').click();
+    const unreadableCard = shotsWindow.locator('#screenshots-folders .shot-folder', { hasText: '1.20.1 바닐라' });
+    await unreadableCard.locator('.shot-folder-count', { hasText: '폴더를 읽을 수 없음' }).waitFor({ timeout: 15_000 });
+    assert.equal(await unreadableCard.getAttribute('aria-disabled'), 'true');
+    assert.equal(await unreadableCard.getAttribute('tabindex'), null, '읽을 수 없는 칸은 키보드로 고를 수 없다');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder', { hasText: '1.21.4 Fabric' }).getAttribute('aria-disabled'), null);
+    await unreadableCard.click({ force: true });
+    await shotsWindow.waitForTimeout(500);
+    assert.equal(await shotsPath(), '~', '읽을 수 없는 칸을 눌러도 홈에 남는다');
+    assert.equal(await shotsWindow.locator('.toast.error').count(), 0, '읽을 수 없는 칸을 눌러도 오류를 띄우지 않는다');
+    await shot('screenshots-home-unreadable');
+    fs.rmSync(vanillaShots);
 
     fs.rmSync(screenshotsDir, { recursive: true });
 
@@ -674,7 +1169,7 @@ async function main() {
 
       // 파일 해시로 Modrinth 프로젝트를 알아내면 검색 화면에서도 설치된 것으로 표시된다
       for (let i = 0; i < 100; i++) {
-        const index = fs.existsSync(path.join(gameDir, 'cafeteria-mods.json')) ? readJson(path.join(gameDir, 'cafeteria-mods.json')) : { files: {} };
+        const index = fs.existsSync(path.join(profileDir, 'cafeteria-mods.json')) ? readJson(path.join(profileDir, 'cafeteria-mods.json')) : { files: {} };
 
         if (index.files['my-renamed-mod.jar'] && index.files['my-renamed-mod.jar'].origin === 'modrinth') {
           break;
@@ -683,7 +1178,7 @@ async function main() {
         await page.waitForTimeout(200);
       }
 
-      assert.equal(readJson(path.join(gameDir, 'cafeteria-mods.json')).files['my-renamed-mod.jar'].projectId, '1bokaNcj');
+      assert.equal(readJson(path.join(profileDir, 'cafeteria-mods.json')).files['my-renamed-mod.jar'].projectId, '1bokaNcj');
       await nav('browse');
       await page.locator('#browse-query').fill("xaero's minimap");
       await page.locator('#browse-form button[type="submit"]').click();
@@ -703,7 +1198,7 @@ async function main() {
     const outdated = [];
 
     for (const [projectId, title] of [['AANobbMI', 'Sodium'], ['gvQqBUqZ', 'Lithium']]) {
-      const releases = (await modrinthApi.listVersions(projectId)).filter((candidate) => candidate.version_type === 'release');
+      const releases = (await modrinthApi.listVersions(projectId, { minecraft: '1.21.4' })).filter((candidate) => candidate.version_type === 'release');
       assert.ok(releases.length >= 2, `${title} 의 1.21.4 용 정식 버전이 둘 이상 있어야 한다`);
       const old = await modrinthApi.describeVersion(releases[releases.length - 1], title);
       await launcherHttp.download(old.url, path.join(modsDir, old.fileName), { allowedHosts: ['cdn.modrinth.com'], hashes: old.hashes });
@@ -731,7 +1226,7 @@ async function main() {
     await waitForText('#mods-update-badge', '1');
     assert.equal(fs.existsSync(path.join(modsDir, sodiumOld.oldFile)), false, '예전 Sodium 파일은 지워진다');
     assert.ok(fs.existsSync(path.join(modsDir, sodiumOld.newestFile)), '새 Sodium 파일이 있어야 한다');
-    assert.equal(readJson(path.join(gameDir, 'cafeteria-mods.json')).files[sodiumOld.newestFile].source, 'modrinth');
+    assert.equal(readJson(path.join(profileDir, 'cafeteria-mods.json')).files[sodiumOld.newestFile].source, 'modrinth');
     await toastGone();
 
     // 나머지는 "모두 업데이트"
@@ -848,10 +1343,10 @@ async function main() {
     await openExportDialog();
     await page.locator('#profile-export-name').fill(profileName);
     await page.locator('#profile-export-confirm').click();
-    await waitForText('.toast.success', '프로필을 저장했습니다. (모드 3개, 그중 파일째 넣은 모드 1개, Cafeteria 설정 포함)');
+    await waitForText('.toast.success', '모드 묶음을 저장했습니다. (모드 3개, 그중 파일째 넣은 모드 1개, Cafeteria 설정 포함)');
     await exportDialog.waitFor({ state: 'hidden' });
     // 저장 대화상자에 미리 넣는 파일 이름은 프로필 이름에서 파일 이름에 못 쓰는 글자(:)를 뺀 것이다.
-    assert.deepEqual(await takeDialogCalls(), [{ kind: 'save', title: '모드 프로필 내보내기', defaultPath: 'E2E 프로필 테스트.cafeteria-profile' }]);
+    assert.deepEqual(await takeDialogCalls(), [{ kind: 'save', title: '모드 묶음 내보내기', defaultPath: 'E2E 프로필 테스트.cafeteria-profile' }]);
     const exported = new AdmZip(profileFile);
     const manifest = JSON.parse(exported.readAsText('profile.json'));
     assert.equal(manifest.type, 'cafeteria-profile');
@@ -875,9 +1370,9 @@ async function main() {
     await page.locator('#profile-export-name').fill(profileName);
     assert.equal(await page.locator('#profile-export-settings').isChecked(), true);
     await page.locator('#profile-export-confirm').click();
-    await waitForText('.toast.success', '프로필을 저장했습니다. (모드 3개, 그중 파일째 넣은 모드 1개, Cafeteria 설정은 없거나 읽을 수 없어서 넣지 못함)');
+    await waitForText('.toast.success', '모드 묶음을 저장했습니다. (모드 3개, 그중 파일째 넣은 모드 1개, Cafeteria 설정은 없거나 읽을 수 없어서 넣지 못함)');
     await exportDialog.waitFor({ state: 'hidden' });
-    assert.deepEqual(await takeDialogCalls(), [{ kind: 'save', title: '모드 프로필 내보내기', defaultPath: 'E2E 프로필 테스트.cafeteria-profile' }]);
+    assert.deepEqual(await takeDialogCalls(), [{ kind: 'save', title: '모드 묶음 내보내기', defaultPath: 'E2E 프로필 테스트.cafeteria-profile' }]);
     const bareProfile = new AdmZip(bareProfileFile);
     assert.equal(JSON.parse(bareProfile.readAsText('profile.json')).hasSettings, false);
     assert.deepEqual(bareProfile.getEntries().map((entry) => entry.entryName).sort(), ['mods/my-local-mod-0.2.jar', 'profile.json']);
@@ -907,8 +1402,8 @@ async function main() {
     const openImportDialog = async () => {
       await page.locator('#profile-import').click();
       await importDialog.waitFor();
-      // 받은 파일의 확장자가 바뀌었어도 고를 수 있게 "모든 파일"도 있다 (프로필이 먼저).
-      assert.deepEqual(await takeDialogCalls(), [{ kind: 'open', title: '가져올 프로필 파일 선택', filters: ['Cafeteria 프로필', '모든 파일 (*.*)'] }]);
+      // 받은 파일의 확장자가 바뀌었어도 고를 수 있게 "모든 파일"도 있다 (모드 묶음이 먼저).
+      assert.deepEqual(await takeDialogCalls(), [{ kind: 'open', title: '가져올 모드 묶음 파일 선택', filters: ['Cafeteria 모드 묶음', '모든 파일 (*.*)'] }]);
       // app.js 는 취소 버튼과 Esc 에서 바로 메인 프로세스에 고른 프로필을 잊으라고 알리고, 창이 닫혔다는 이벤트(close)를 받으면 한 번 더 알린다.
       // Chromium 은 그 이벤트를 창이 닫힌 바로 그때가 아니라 조금 뒤에 보낸다. 그 뒤늦은 알림이 다음에 고른 프로필에 걸리지 않게,
       // app.js 다음 차례로 같은 이벤트를 들어 두었다가 그것까지 지나간 뒤에 다음 검사로 넘어간다.
@@ -925,7 +1420,7 @@ async function main() {
       const refused = await page.evaluate(() => window.cafeteria.applyProfile(false, false));
       assert.equal(refused.ok, false, `${way}: 닫은 뒤에는 적용할 프로필이 없어야 한다`);
       assert.equal(refused.error.code, 'NO_PROFILE');
-      assert.equal(refused.error.message, '적용할 프로필을 먼저 골라 주세요.');
+      assert.equal(refused.error.message, '적용할 모드 묶음을 먼저 골라 주세요.');
       await page.waitForFunction(() => window.e2eImportClosed);
       assert.deepEqual(gameFilesNow(), beforeImport, `${way}: 게임 폴더는 그대로다`);
       assert.equal(await page.locator('.toast').count(), 0, `${way}: 알림이 뜨지 않는다`);
@@ -942,7 +1437,7 @@ async function main() {
     assert.equal(await page.locator('#profile-import-disable-others').isChecked(), true);
     assert.equal(await page.locator('#profile-import-settings-row').isVisible(), true);
     assert.equal(await page.locator('#profile-import-settings').isChecked(), true);
-    assert.match(await text('#profile-import-warning'), /믿을 수 있는 사람이 준 프로필만 적용하세요/);
+    assert.match(await text('#profile-import-warning'), /믿을 수 있는 사람이 준 모드 묶음만 적용하세요/);
     assert.equal(await text('#profile-import-warning-files'), 'my-local-mod-0.2.jar');
     await shot('profile-import-dialog');
     await page.locator('#profile-import-cancel').click();
@@ -976,7 +1471,7 @@ async function main() {
     // 설정이 프로필의 것으로 바뀐다
     await openImportDialog();
     await page.locator('#profile-import-apply').click();
-    await waitForText('.toast.success', '프로필을 적용했습니다. 새로 넣은 모드 2개, 이미 있던 모드 1개, 바꾼 모드 1개, 끈 모드 1개, Cafeteria 설정 적용');
+    await waitForText('.toast.success', '모드 묶음을 적용했습니다. 새로 넣은 모드 2개, 이미 있던 모드 1개, 바꾼 모드 1개, 끈 모드 1개, Cafeteria 설정 적용');
     await importDialog.waitFor({ state: 'hidden' });
     // 내용이 내보낼 때와 같은 파일들이 같은 이름으로 있고(예전 버전은 남지 않는다), 적용하면서 쓴 임시 폴더는 남지 않는다.
     assert.deepEqual(gameFilesNow().mods, { ...wantedMods, 'extra-mod.jar.disabled': beforeImport.mods['extra-mod.jar'] });
@@ -986,7 +1481,7 @@ async function main() {
     await modRow('my-local-mod-0.2.jar').waitFor();
     await page.locator('#mods-list .row.disabled').filter({ hasText: 'extra-mod.jar.disabled' }).waitFor();
     assert.equal(await page.locator('#mods-list .row.disabled').count(), 1);
-    const restored = readJson(path.join(gameDir, 'cafeteria-mods.json')).files;
+    const restored = readJson(path.join(profileDir, 'cafeteria-mods.json')).files;
     assert.equal(restored[sodiumOld.newestFile].source, 'modrinth');
     assert.equal(restored[sodiumOld.newestFile].projectId, 'AANobbMI');
     assert.equal(restored['my-local-mod-0.2.jar'].source, 'local');
@@ -1000,7 +1495,7 @@ async function main() {
       return { kind: 'modrinth', title: `없는 모드 ${number}`, version: '1.0', fileName: `e2e-missing-mod-${number}.jar`, sha1: sha1(`cafeteria-e2e-missing-${number}`), size: 1000 };
     });
     const brokenProfile = path.join(shareDir, 'missing.cafeteria-profile');
-    fs.writeFileSync(brokenProfile, packProfile({ name: '받을 수 없는 프로필', createdWith: 'e2e', mods: missingMods, settings: null }));
+    fs.writeFileSync(brokenProfile, packProfile({ name: '받을 수 없는 프로필', createdWith: 'e2e', mods: missingMods, settings: null, minecraft: '1.21.4' }));
     await answerDialogs({ open: brokenProfile });
     const beforeBroken = gameFilesNow();
     await openImportDialog();
@@ -1013,7 +1508,7 @@ async function main() {
     await longError.waitFor({ timeout: 60_000 });
     assert.equal(
       await longError.textContent(),
-      ['프로필의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다:', ...missingMods.slice(0, 9).map((mod) => mod.fileName), '… 외 3개'].join('\n'),
+      ['모드 묶음의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다:', ...missingMods.slice(0, 9).map((mod) => mod.fileName), '… 외 3개'].join('\n'),
     );
     const longErrorBox = await longError.boundingBox();
     const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
@@ -1079,6 +1574,8 @@ async function main() {
     await toastGone();
 
     // ── 설정 가져오기 (설정 창 안의 섹션. 왼쪽 목차를 누르면 그 섹션으로 스크롤한다) ──
+    // 옮겨 온 options.txt(프로필끼리 설정 가져오기의 원본)를 치운다. 다른 클라이언트의 options.txt 가 건너뛰지 않고 복사되게 한다.
+    fs.rmSync(path.join(profileDir, 'options.txt'));
     let settingsWindow = await openPage('settings');
     assert.deepEqual(await settingsWindow.locator('.settings-toc .toc-item').allInnerTexts(), ['게임', '런처', '설정 가져오기', '공유', 'CurseForge', '업데이트', '관리']);
     await settingsWindow.locator('.settings-toc [data-section="settings-import"]').click();
@@ -1100,24 +1597,24 @@ async function main() {
     await source.locator('input[data-item="servers"]').uncheck();
     await source.locator('.button.primary').click();
     await waitForText('.toast.success', '파일 5개를 가져왔습니다.');
-    assert.equal(fs.readFileSync(path.join(gameDir, 'options.txt'), 'utf8').startsWith('mouseSensitivity:0.31'), true);
-    assert.ok(fs.existsSync(path.join(gameDir, 'config', 'xaero', 'minimap', 'client.cfg')));
-    assert.ok(fs.existsSync(path.join(gameDir, 'config', 'xaerohud.txt')));
-    assert.ok(fs.existsSync(path.join(gameDir, 'xaero', 'minimap', 'Multiplayer_example', 'waypoints.txt')));
-    assert.ok(fs.existsSync(path.join(gameDir, 'resourcepacks', 'pvp.zip')));
-    assert.equal(fs.existsSync(path.join(gameDir, 'servers.dat')), false, '고르지 않은 항목은 가져오지 않는다');
+    assert.equal(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8').startsWith('mouseSensitivity:0.31'), true);
+    assert.ok(fs.existsSync(path.join(profileDir, 'config', 'xaero', 'minimap', 'client.cfg')));
+    assert.ok(fs.existsSync(path.join(profileDir, 'config', 'xaerohud.txt')));
+    assert.ok(fs.existsSync(path.join(profileDir, 'xaero', 'minimap', 'Multiplayer_example', 'waypoints.txt')));
+    assert.ok(fs.existsSync(path.join(profileDir, 'resourcepacks', 'pvp.zip')));
+    assert.equal(fs.existsSync(path.join(profileDir, 'servers.dat')), false, '고르지 않은 항목은 가져오지 않는다');
     await toastGone();
 
     // 다시 가져오면 이미 있는 파일은 건너뛰고, 덮어쓰기를 켜면 바꾼다
-    fs.writeFileSync(path.join(gameDir, 'options.txt'), 'Cafeteria 에서 바꾼 설정');
+    fs.writeFileSync(path.join(profileDir, 'options.txt'), 'Cafeteria 에서 바꾼 설정');
     await source.locator('.button.primary').click();
     await waitForText('.toast.success', '건너뛴 파일 5개');
-    assert.equal(fs.readFileSync(path.join(gameDir, 'options.txt'), 'utf8'), 'Cafeteria 에서 바꾼 설정');
+    assert.equal(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8'), 'Cafeteria 에서 바꾼 설정');
     await toastGone();
     await source.locator('.source-footer input[type="checkbox"]').check();
     await source.locator('.button.primary').click();
     await waitForText('.toast.success', '파일 5개를 가져왔습니다.');
-    assert.equal(fs.readFileSync(path.join(gameDir, 'options.txt'), 'utf8').startsWith('mouseSensitivity:0.31'), true);
+    assert.equal(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8').startsWith('mouseSensitivity:0.31'), true);
     await toastGone();
     // 가져오기는 누르는 즉시 끝난다. 바꾼 설정이 없으므로 닫아도 settings.json 은 그대로다.
     const settingsBeforeClose = fs.readFileSync(settingsFile, 'utf8');
@@ -1175,7 +1672,7 @@ async function main() {
     assert.equal(saved.jvmArgs, '-Dcafeteria.test=1');
     assert.ok(saved.curseforgeKey, '입력칸에 쓴 CurseForge 키도 저장된다');
 
-    // ── 설정: 다시 열어 바꾼 뒤 되돌리기 → 화면이 저장값으로. 고른 Java·게임 폴더도 저장 전에는 settings.json 에 없다 ──
+    // ── 설정: 다시 열어 바꾼 뒤 되돌리기 → 화면이 저장값으로 ──
     settingsWindow = await openPage('settings');
     assert.equal(await text('#curseforge-key-state'), '저장됨');
     assert.equal(await settingsWindow.locator('#curseforge-key').inputValue(), '', '저장한 키는 입력칸에 남기지 않는다');
@@ -1184,53 +1681,18 @@ async function main() {
     await setSlider('#setting-memory', '12');
     await waitForText('#setting-memory-value', '12 GB');
     await settingsWindow.locator('#settings-dirty').waitFor();
-    const fakeJava = path.join(root, 'e2e-java', 'bin', 'java');
-    const otherGameDir = path.join(root, 'e2e-other-game-dir');
-    await answerDialogs({ open: fakeJava });
-    await settingsWindow.locator('#setting-choose-java').click();
-    await waitForText('#setting-java-path', fakeJava);
-    await answerDialogs({ open: otherGameDir });
-    await settingsWindow.locator('#setting-choose-game-dir').click();
-    await waitForText('#setting-game-dir', otherGameDir);
-    assert.equal(await settingsWindow.locator('#setting-open-game-dir').isDisabled(), true, '고른 게임 폴더를 저장하기 전에는 열기를 누를 수 없다 (저장된 폴더가 열리므로)');
-    // 저장된 게임 폴더로 바로 일하는 버튼도 모두 막힌다 (새 폴더를 골라 두고 가져오면 예전 폴더에 복사되므로). 저장된 값과 상관없는 버튼은 그대로다.
-    const savedGameDirButtons = ['#import-rescan', '#import-choose', '#import-sources .source .button.primary', '#client-settings-export', '#client-settings-import', '#setting-repair', '#setting-open-logs'];
-    await settingsWindow.locator('#import-sources .source .button.primary').first().waitFor();
-
-    for (const selector of savedGameDirButtons) {
-      assert.equal(await settingsWindow.locator(selector).first().isDisabled(), true, `${selector}: 고른 게임 폴더를 저장하기 전에는 누를 수 없다`);
-    }
-
-    assert.equal(await settingsWindow.locator('#setting-repair').getAttribute('title'), '바꾼 게임 폴더는 저장한 뒤에 쓸 수 있습니다');
-    assert.equal(await settingsWindow.locator('#setting-remove-profile').isDisabled(), false, '프로필 제거는 게임 폴더와 상관없다');
-    assert.equal(await settingsWindow.locator('#setting-check-update').isDisabled(), false);
-    assert.deepEqual(
-      (await takeDialogCalls()).map((call) => call.title),
-      ['Java 실행 파일 선택 (javaw.exe 또는 java)', '게임 폴더 선택 (모드와 설정이 저장될 곳)'],
-    );
     await settingsWindow.waitForTimeout(300);
     saved = readJson(settingsFile);
     assert.equal(saved.memoryGb, 8, '저장하기 전에는 메모리가 그대로다');
-    assert.notEqual(saved.javaPath, fakeJava, '고른 Java 는 저장하기 전에는 settings.json 에 없다');
-    assert.notEqual(saved.gameDir, otherGameDir, '고른 게임 폴더는 저장하기 전에는 settings.json 에 없다');
-    await shot('settings-chosen-paths');
-    // 기본값은 새로 고른 게임 폴더와 입력칸에 쓴 CurseForge 키를 그대로 둔다.
+    await shot('settings-reopened-draft');
+    // 기본값은 입력칸에 쓴 CurseForge 키를 그대로 둔다.
     await settingsWindow.locator('#curseforge-key').fill('e2e-typed-key');
     await settingsWindow.locator('#settings-defaults').click();
     await waitForText('#setting-memory-value', '4 GB');
-    assert.equal(await text('#setting-game-dir'), otherGameDir, '기본값을 눌러도 새로 고른 게임 폴더는 그대로다');
     assert.equal(await settingsWindow.locator('#curseforge-key').inputValue(), 'e2e-typed-key', '기본값을 눌러도 입력칸에 쓴 키는 그대로다');
     await settingsWindow.locator('#settings-revert').click();
     await waitForText('#setting-memory-value', '8 GB');
-    assert.notEqual(await text('#setting-java-path'), fakeJava);
-    assert.notEqual(await text('#setting-game-dir'), otherGameDir);
     assert.equal(await settingsWindow.locator('#curseforge-key').inputValue(), '');
-    assert.equal(await settingsWindow.locator('#setting-open-game-dir').isDisabled(), false);
-
-    for (const selector of savedGameDirButtons) {
-      assert.equal(await settingsWindow.locator(selector).first().isDisabled(), false, `${selector}: 되돌리면 다시 누를 수 있다`);
-    }
-
     assert.equal(await settingsWindow.locator('#settings-dirty').isHidden(), true);
     await answerDialogs({ open: null });
 
@@ -1355,7 +1817,7 @@ async function main() {
 
     // ── 설정: 게임이 켜져 있을 때는 설정을 가져오지 않는다 ──
     // 게임이 켜져 있는 동안 Cafeteria 모드가 갱신하는 표지 파일을 방금 시각으로 만들어 둔다.
-    const runningMarker = path.join(gameDir, 'config', 'cafeteria.running');
+    const runningMarker = path.join(profileDir, 'config', 'cafeteria.running');
     fs.writeFileSync(clientSettingsFile, JSON.stringify(otherClientSettings));
     fs.writeFileSync(runningMarker, '');
     await settingsWindow.locator('#client-settings-import').click();
@@ -1632,7 +2094,7 @@ async function main() {
     await shot('settings-minimum-window');
     await resizeWindow(860, 680, settingsWindow);
 
-    // 기본값: 화면만 기본값으로 바뀌고(게임 폴더와 CurseForge 키는 그대로), X 로 닫으면 저장된다.
+    // 기본값: 화면만 기본값으로 바뀌고(CurseForge 키는 그대로), X 로 닫으면 저장된다.
     await settingsWindow.locator('#settings-defaults').click();
     await waitForText('#setting-memory-value', '4 GB');
     assert.equal(await settingsWindow.locator('#setting-jvm-args').inputValue(), '');
@@ -1683,6 +2145,59 @@ async function main() {
         }),
     ]);
     assert.equal(readJson(settingsFile).memoryGb, 5, '런처 창을 닫으면 설정 창의 변경 사항도 저장된다');
+
+    // ── 다시 켰더니 고른 프로필의 폴더(profiles 밖)를 찾을 수 없다: 머리글·안내·설치 상태·카드가 그렇다고 말하고 플레이를 거절한다 ──
+    // 이런 프로필은 런처를 켤 때 profiles.json 의 external 항목에서만 생긴다 (켜져 있는 동안 프로필 폴더를 지워서는 생기지 않는다).
+    // 그래서 없는 폴더를 가리키는 항목을 넣어 골라 두고 런처를 다시 켠다.
+    const goneId = 'p-gone0001';
+    const lastIndex = readJson(profilesIndex);
+    fs.writeFileSync(
+      profilesIndex,
+      JSON.stringify({ ...lastIndex, selected: goneId, order: [...lastIndex.order, goneId], external: [{ id: goneId, dir: path.join(root, '뽑힌 드라이브', 'mc') }] }),
+    );
+    const again = await launch();
+    const home = await again.firstWindow();
+
+    try {
+      watchWindow(home);
+      ui = home;
+      await waitForText('#install-status', '폴더 없음');
+      assert.equal(await home.locator('#install-status').evaluate((chip) => chip.classList.contains('error')), true, '"설치 전" 이 아니라 폴더 없음');
+      assert.equal(await text('#hero-subtitle'), '폴더를 찾을 수 없음');
+      assert.equal(await text('#version-label'), '폴더를 찾을 수 없음');
+      assert.equal(await text('#profile-picker-name'), 'mc');
+      assert.equal(await text('#home-profile-note'), '이 프로필의 폴더를 찾을 수 없습니다. 폴더가 연결돼 있는지 확인하거나 다른 프로필을 고르세요.');
+      await home.locator('#play-button').click();
+      await waitForText('#play-message', '플레이를 준비하지 못했습니다.');
+      assert.equal(await text('#home-notice'), '이 프로필의 폴더를 읽을 수 없습니다. 폴더가 연결돼 있는지 확인해 주세요.');
+      await shot('home-profile-folder-missing');
+
+      // 카드: 고르기·편집·폴더 열기·설정 가져오기는 막고, 목록에서 빼기만 된다.
+      await home.locator('.nav-item[data-view="profiles"]').click();
+      const goneCard = home.locator(`#profiles-list .profile-card[data-profile-id="${goneId}"]`);
+      await goneCard.waitFor();
+      assert.equal(await goneCard.locator('.profile-card-kind').innerText(), '폴더를 찾을 수 없음');
+      assert.equal(await goneCard.locator('.chip', { hasText: '사용 중' }).count(), 1);
+      assert.deepEqual(
+        await goneCard.locator('.profile-card-actions button').evaluateAll((buttons) => buttons.map((button) => [button.textContent, button.disabled])),
+        [['고르기', true], ['편집', true], ['폴더 열기', true], ['클라이언트 설정 가져오기', true], ['지우기', false]],
+      );
+      await shot('profiles-folder-missing');
+      const goneAsked = home.waitForEvent('dialog');
+      await goneCard.locator('.profile-remove').click();
+      assert.match((await goneAsked).message(), /목록에서 뺄까요\?\n런처의 프로필 보관 위치 밖에 있는 폴더라서 폴더\(월드·스크린샷·모드\)는 그대로 둡니다/);
+      await goneCard.waitFor({ state: 'detached' });
+      assert.equal(await home.locator('#profiles-list .profile-card').count(), lastIndex.order.length, '다른 프로필은 그대로');
+      assert.deepEqual([readJson(profilesIndex).selected, readJson(profilesIndex).external], [firstProfile.id, []], '목록에서만 빼고 첫 프로필을 고른다');
+      await waitForText('#version-label', '1.21.4 · Fabric');
+      assert.deepEqual(consoleErrors.filter((message) => !/Failed to load resource/.test(message)), [], '다시 켠 런처에도 화면 스크립트 오류가 없어야 한다');
+    } catch (error) {
+      await home.screenshot({ path: path.join(outputDir, 'failure.png') }).catch(() => {});
+      throw error;
+    } finally {
+      await again.close().catch(() => {});
+    }
+
     console.log(`E2E 통과: 스크린샷 ${step}장 → ${outputDir}`);
   } catch (error) {
     await page.screenshot({ path: path.join(outputDir, 'failure.png') }).catch(() => {});

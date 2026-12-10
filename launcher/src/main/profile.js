@@ -10,6 +10,7 @@ const { exists, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
 const { baseName, sha1OfFile } = require('./mods');
 const { LIMITS, PROFILE_EXTENSION, packProfile, parseProfile, readProfile, readJarModId } = require('./profile-file');
+const { entryFor } = require('./versions');
 
 /*
  * 모드 프로필: 켜 둔 모드 구성(원하면 게임 안 Cafeteria 설정도)을 파일 하나로 내보내고, 그렇게 받은 파일을 게임 폴더에 적용한다.
@@ -21,12 +22,17 @@ const { LIMITS, PROFILE_EXTENSION, packProfile, parseProfile, readProfile, readJ
 
 /** 게임과 로더 자신이 쓰는 모드 id. 이 id 를 가진 jar 는 프로필로 들여오지 않는다. */
 const RESERVED_MOD_IDS = ['minecraft', 'java', 'fabricloader'];
-/** 프로필의 jar 가 가지면 안 되는 모드 id: 런처가 관리하는 모드, Cafeteria 에 내장된 기능과 겹치는 모드, 게임과 로더. */
-const FORBIDDEN_MOD_IDS = [...BUILTIN_MOD_IDS, ...SUPERSEDED_MOD_IDS, ...RESERVED_MOD_IDS];
+/**
+ * 모드 묶음의 jar 가 가지면 안 되는 모드 id: 런처가 관리하는 모드, Cafeteria 에 내장된 기능과 겹치는 모드, 게임과 로더.
+ * Cafeteria 모드가 없는 프로필(cafeteria 가 false)에서는 내장 기능과 겹치는 모드를 쓸 수 있으므로 그 목록만 뺀다. 나머지는 언제나 막는다.
+ */
+function forbiddenModIds(cafeteria) {
+  return [...BUILTIN_MOD_IDS, ...(cafeteria ? SUPERSEDED_MOD_IDS : []), ...RESERVED_MOD_IDS];
+}
 /** 프로필의 jar 를 쓸 수 없는 이유. 내보내기가 안내문에 넣는다 (적용할 때는 파일 이름만 알린다). */
 const JAR_PROBLEMS = {
-  unsafe: '안에 든 파일이나 폴더가 너무 많거나 깊어서 프로필로 나눌 수 없는 모드가 있습니다',
-  forbiddenModId: 'Cafeteria, 게임, Fabric 로더와 모드 id 가 같아서 프로필에 넣을 수 없는 모드가 있습니다',
+  unsafe: '안에 든 파일이나 폴더가 너무 많거나 깊어서 모드 묶음으로 나눌 수 없는 모드가 있습니다',
+  forbiddenModId: 'Cafeteria, 게임, Fabric 로더와 모드 id 가 같아서 모드 묶음에 넣을 수 없는 모드가 있습니다',
   sameModId: '모드 id 가 같은 모드가 둘 이상 있습니다',
 };
 
@@ -46,7 +52,7 @@ function lookupFailed(error) {
 }
 
 function exportInvalid(reason) {
-  return new LauncherError('PROFILE_EXPORT_INVALID', `지금 모드 구성으로는 프로필을 만들 수 없습니다. ${reason}`);
+  return new LauncherError('PROFILE_EXPORT_INVALID', `지금 모드 구성으로는 모드 묶음을 만들 수 없습니다. ${reason}`);
 }
 
 function sha1OfBuffer(data) {
@@ -91,7 +97,7 @@ async function readSettingsToExport(gameDir, limits) {
  * @param {{fileName: string, file: string, data?: Buffer}[]} mods data 가 없는 모드(사이트 모드)는 file 을 읽어서 본다.
  *   크기가 limits.jarBytes 이하인 것은 부르는 쪽이 먼저 확인한다
  */
-async function checkJarsToExport(mods, limits) {
+async function checkJarsToExport(mods, limits, cafeteria) {
   const items = [];
 
   for (const mod of mods) {
@@ -107,7 +113,7 @@ async function checkJarsToExport(mods, limits) {
     items.push(item);
   }
 
-  rejectForbiddenMods(items);
+  rejectForbiddenMods(items, cafeteria);
   const [first] = items.filter((item) => item.unavailable);
 
   if (first) {
@@ -128,12 +134,15 @@ async function checkJarsToExport(mods, limits) {
  * @param {string} [options.name] 프로필 이름
  * @param {boolean} [options.includeSettings] 게임 안 Cafeteria 설정도 넣을지
  * @param {string} options.appVersion 런처 버전
+ * @param {string} options.minecraft 고른 프로필의 Minecraft 버전. 묶음에 적힌다
+ * @param {boolean} [options.cafeteria] 고른 프로필에 Cafeteria 모드가 있는지 (기본 true). false 면 Cafeteria 에 내장된 기능과 겹치는 모드도 넣을 수 있다
  * @param {(hashes: string[]) => Promise<Record<string, object>>} options.identifyFiles sources/modrinth.js 의 identifyFiles
  * @param {typeof LIMITS} [options.limits]
  * @returns {Promise<{mods: number, embedded: string[], hasSettings: boolean}>} embedded: 파일째 넣은 모드의 파일 이름
  */
-async function exportProfile({ modManager, gameDir, filePath, name, includeSettings, appVersion, identifyFiles, limits = LIMITS }) {
-  const tooLarge = () => new LauncherError('PROFILE_TOO_LARGE', '프로필 파일이 너무 큽니다. 파일째 들어가는 모드를 줄여 주세요.');
+async function exportProfile({ modManager, gameDir, filePath, name, includeSettings, appVersion, identifyFiles, minecraft, cafeteria = true, limits = LIMITS }) {
+  entryFor(minecraft);
+  const tooLarge = () => new LauncherError('PROFILE_TOO_LARGE', '모드 묶음 파일이 너무 큽니다. 파일째 들어가는 모드를 줄여 주세요.');
   const targets = (await modManager.list()).filter((mod) => mod.enabled && !mod.builtin && !mod.superseded);
 
   // 받는 쪽이 읽지 않을 만큼 많으면, 하나씩 해시를 구하고 읽어 넣기 전에 알린다.
@@ -161,7 +170,7 @@ async function exportProfile({ modManager, gameDir, filePath, name, includeSetti
   const oversized = embedded.find((mod) => mod.size > limits.jarBytes);
 
   if (oversized) {
-    throw new LauncherError('PROFILE_TOO_LARGE', `프로필에 넣기에는 너무 큰 모드 파일이 있습니다: ${oversized.fileName}`);
+    throw new LauncherError('PROFILE_TOO_LARGE', `모드 묶음에 넣기에는 너무 큰 모드 파일이 있습니다: ${oversized.fileName}`);
   }
 
   if (embedded.reduce((sum, mod) => sum + mod.size, 0) > limits.fileBytes) {
@@ -175,7 +184,7 @@ async function exportProfile({ modManager, gameDir, filePath, name, includeSetti
   }
 
   const settings = includeSettings ? await readSettingsToExport(gameDir, limits) : null;
-  const content = packProfile({ name, createdWith: appVersion, mods: mods.map(({ file, ...mod }) => mod), settings });
+  const content = packProfile({ name, createdWith: appVersion, mods: mods.map(({ file, ...mod }) => mod), settings, minecraft });
 
   if (content.length > limits.fileBytes) {
     throw tooLarge();
@@ -183,7 +192,7 @@ async function exportProfile({ modManager, gameDir, filePath, name, includeSetti
 
   try {
     // 받는 사람이 읽지 못할 프로필을 내보내지 않도록, 받는 쪽과 같은 규칙으로 한 번 읽어 본다.
-    parseProfile(content, limits);
+    parseProfile(content, limits, { minecraft });
   } catch (error) {
     throw error.code === 'BAD_PROFILE' ? exportInvalid(error.message) : error;
   }
@@ -195,13 +204,13 @@ async function exportProfile({ modManager, gameDir, filePath, name, includeSetti
   }
 
   // 읽기 규칙을 지킨 프로필이어도 받는 쪽은 jar 를 하나씩 열어 본다. 모드마다 크기가 한도 안인 것은 위에서 확인됐다.
-  await checkJarsToExport(mods, limits);
+  await checkJarsToExport(mods, limits, cafeteria);
 
   try {
     // 임시 이름으로 쓴 뒤 이름을 바꾸므로, 쓰다 실패한 반쪽 파일이 남지 않는다.
     await writeFileAtomic(filePath, content);
   } catch (error) {
-    throw new LauncherError('PROFILE_EXPORT_FAILED', '프로필 파일을 저장하지 못했습니다. 다른 위치를 골라 주세요.', { cause: error.code });
+    throw new LauncherError('PROFILE_EXPORT_FAILED', '모드 묶음 파일을 저장하지 못했습니다. 다른 위치를 골라 주세요.', { cause: error.code });
   }
 
   return {
@@ -217,13 +226,14 @@ async function exportProfile({ modManager, gameDir, filePath, name, includeSetti
  * @param {object} options
  * @param {string} options.filePath
  * @param {import('./mods').ModManager} options.modManager
+ * @param {string} options.minecraft 고른 프로필의 Minecraft 버전. 다른 버전용 묶음이면 거절한다
  * @param {typeof LIMITS} [options.limits]
  * @returns {Promise<{name: string, createdWith: string, hasSettings: boolean, fingerprint: string, mods: {title: string, version: string, fileName: string, kind: 'modrinth' | 'file', size: number, present: boolean}[]}>}
  *   fingerprint: 파일 내용의 sha256. applyProfile 에 넘기면 요약을 본 뒤에 파일이 바뀌지 않았는지 확인한다.
  *   present: 같은 내용의 파일이 mods 폴더에 이미 있는지 (꺼져 있어도 있는 것이다)
  */
-async function inspectProfile({ filePath, modManager, limits = LIMITS }) {
-  const profile = await readProfile(filePath, limits);
+async function inspectProfile({ filePath, modManager, minecraft, limits = LIMITS }) {
+  const profile = await readProfile(filePath, limits, { minecraft });
   const presentHashes = new Set();
 
   for (const fileName of await modManager.fileNames()) {
@@ -284,7 +294,7 @@ async function stageMissingMods({ profile, items, temporary, identifyFiles, down
   }, 0);
 
   if (downloadBytes > limits.downloadBytes) {
-    throw new LauncherError('PROFILE_TOO_LARGE', '프로필이 받으려는 모드가 너무 큽니다. 적용하지 않았습니다.');
+    throw new LauncherError('PROFILE_TOO_LARGE', '모드 묶음이 받으려는 모드가 너무 큽니다. 적용하지 않았습니다.');
   }
 
   for (const [index, item] of missing.entries()) {
@@ -353,7 +363,8 @@ function reject(item, problem) {
 }
 
 /** 게임에 넣으면 안 되는 구성을 찾아 unavailable 로 표시한다: 쓰면 안 되는 모드 id, 프로필 안에서 서로 같은 모드 id. */
-function rejectForbiddenMods(items) {
+function rejectForbiddenMods(items, cafeteria) {
+  const forbidden = forbiddenModIds(cafeteria);
   const byModId = new Map();
 
   for (const item of items) {
@@ -362,7 +373,7 @@ function rejectForbiddenMods(items) {
       continue;
     }
 
-    if (FORBIDDEN_MOD_IDS.includes(item.modId)) {
+    if (forbidden.includes(item.modId)) {
       reject(item, JAR_PROBLEMS.forbiddenModId);
     }
 
@@ -552,6 +563,8 @@ function recordOf({ mod, version }) {
  * @param {string} options.gameDir Cafeteria 게임 폴더
  * @param {boolean} [options.disableOthers] 프로필에 없는 모드를 끌지 (기본 모드는 끄지 않는다)
  * @param {boolean} [options.applySettings] 프로필에 든 Cafeteria 설정도 적용할지
+ * @param {string} options.minecraft 고른 프로필의 Minecraft 버전. 다른 버전용 묶음이면 거절한다
+ * @param {boolean} [options.cafeteria] 고른 프로필에 Cafeteria 모드가 있는지 (기본 true). false 면 Cafeteria 에 내장된 기능과 겹치는 모드(SUPERSEDED_MOD_IDS)도 받는다. 기본 모드와 게임·로더 id 는 언제나 막는다
  * @param {(hashes: string[]) => Promise<Record<string, object>>} options.identifyFiles sources/modrinth.js 의 identifyFiles
  * @param {typeof http.download} [options.download]
  * @param {(progress: {message: string, fraction: number}) => void} [options.onProgress]
@@ -569,6 +582,8 @@ async function applyProfile({
   gameDir,
   disableOthers,
   applySettings,
+  minecraft,
+  cafeteria = true,
   identifyFiles,
   download = http.download,
   onProgress = () => {},
@@ -580,12 +595,12 @@ async function applyProfile({
   const { modsDir } = modManager;
 
   // inspectProfile 이 본 것을 믿지 않고 처음부터 다시 검사한다.
-  report('프로필을 확인하는 중...', 0);
-  const profile = await readProfile(filePath, limits);
+  report('모드 묶음을 확인하는 중...', 0);
+  const profile = await readProfile(filePath, limits, { minecraft });
 
   // 사용자가 요약을 보고 확인한 것과 다른 내용을 적용하지 않는다.
   if (expectedFingerprint != null && expectedFingerprint !== profile.fingerprint) {
-    throw new LauncherError('PROFILE_CHANGED', '프로필 파일이 고른 뒤에 바뀌었습니다. 다시 골라 주세요.');
+    throw new LauncherError('PROFILE_CHANGED', '모드 묶음 파일이 고른 뒤에 바뀌었습니다. 다시 골라 주세요.');
   }
 
   const existing = await scanMods(modManager);
@@ -605,14 +620,14 @@ async function applyProfile({
   try {
     await fsp.mkdir(path.join(temporary, REPLACED_DIRECTORY), { recursive: true });
     await stageMissingMods({ profile, items, temporary, identifyFiles, download, limits, report });
-    rejectForbiddenMods(items);
+    rejectForbiddenMods(items, cafeteria);
     await planPlacements(items, existing, modsDir);
     const unavailable = items.filter((item) => item.unavailable);
 
     // 여기까지는 mods 폴더의 기존 파일을 하나도 바꾸지 않았다.
     if (unavailable.length > 0) {
       const fileNames = unavailable.map((item) => item.mod.fileName);
-      throw new LauncherError('PROFILE_MODS_UNAVAILABLE', `프로필의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다:\n${fileNames.join('\n')}`);
+      throw new LauncherError('PROFILE_MODS_UNAVAILABLE', `모드 묶음의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다:\n${fileNames.join('\n')}`);
     }
 
     // 여기서 던지면 아래 finally 가 임시 폴더만 치우고 끝난다.
@@ -662,7 +677,7 @@ async function applyProfile({
       await modManager.record(item.target, recordOf(item));
     }
 
-    report('프로필을 적용했습니다.', 1);
+    report('모드 묶음을 적용했습니다.', 1);
 
     return {
       installed: changes.installed,

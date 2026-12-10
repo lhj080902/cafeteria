@@ -12,24 +12,21 @@ const PAGES = ['screenshots', 'patchnotes', 'settings'];
 
 /** 페이지 창마다 받는 요청 (preload.js 의 invoke·send 채널). */
 const PAGE_CHANNELS = {
-  screenshots: ['screenshots:list', 'screenshots:view', 'screenshots:delete', 'screenshots:openFolder', 'screenshots:drag'],
+  screenshots: ['screenshots:folders', 'screenshots:list', 'screenshots:view', 'screenshots:delete', 'screenshots:openFolder', 'screenshots:drag'],
   patchnotes: ['app:patchNotes'],
   settings: [
     'state:get',
     'settings:update',
     'settings:defaults',
     'settings:dirty',
-    'settings:chooseJava',
     'settings:setCurseforgeKey',
     'settings:chooseLauncher',
-    'settings:chooseGameDir',
     'import:find',
     'import:chooseFolder',
     'import:run',
     'clientSettings:export',
     'clientSettings:import',
     'update:check',
-    'game:openFolder',
     'game:openLogs',
     'game:repair',
     'game:removeProfile',
@@ -42,9 +39,9 @@ const WINDOW_CHANNELS = ['window:minimize', 'window:maximize', 'window:close'];
 
 /** 페이지 창마다 보내는 알림. 런처 창은 모든 알림을 받는다. */
 const PAGE_EVENTS = {
-  screenshots: ['settings-saved'],
+  screenshots: ['profiles-changed'],
   patchnotes: [],
-  settings: ['update', 'progress'],
+  settings: ['update', 'progress', 'profiles-changed'],
 };
 
 /** 설정 창에서 처음에 보여 줄 수 있는 섹션 id (index.html 의 settings-*). */

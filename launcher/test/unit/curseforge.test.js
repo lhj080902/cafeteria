@@ -53,7 +53,7 @@ test('검색: 1.21.4 Fabric 조건과 API 키를 붙여 요청하고 결과를 �
   });
   http.setFetch(fetch);
 
-  const result = await curseforge.search('jei', { offset: 20, limit: 20 }, KEY);
+  const result = await curseforge.search('jei', { offset: 20, limit: 20, minecraft: '1.21.4' }, KEY);
   assert.equal(result.total, 57);
   assert.deepEqual(result.items[0], {
     source: 'curseforge',
@@ -95,26 +95,26 @@ test('검색: 1.21.4 Fabric 조건과 API 키를 붙여 요청하고 결과를 �
 test('검색어가 없으면 searchFilter 를 보내지 않는다', async () => {
   const fetch = fakeFetch({ 'https://api.curseforge.com/v1/mods/search*': { json: { data: [], pagination: { totalCount: 0 } } } });
   http.setFetch(fetch);
-  assert.deepEqual(await curseforge.search('', {}, KEY), { total: 0, items: [] });
+  assert.deepEqual(await curseforge.search('', { minecraft: '1.21.4' }, KEY), { total: 0, items: [] });
   assert.equal(new URL(fetch.calls[0].url).searchParams.has('searchFilter'), false);
 });
 
 test('키가 없으면 요청을 보내지 않고 안내한다', async () => {
   const fetch = fakeFetch({});
   http.setFetch(fetch);
-  await assert.rejects(curseforge.search('jei', {}, ''), { code: 'NO_CURSEFORGE_KEY' });
-  await assert.rejects(curseforge.resolveFile('1', undefined), { code: 'NO_CURSEFORGE_KEY' });
+  await assert.rejects(curseforge.search('jei', { minecraft: '1.21.4' }, ''), { code: 'NO_CURSEFORGE_KEY' });
+  await assert.rejects(curseforge.resolveFile('1', undefined, { minecraft: '1.21.4' }), { code: 'NO_CURSEFORGE_KEY' });
   assert.equal(fetch.calls.length, 0);
 });
 
 test('키가 거부되면(401/403) 키를 확인하라고 안내한다', async () => {
   for (const status of [401, 403]) {
     http.setFetch(fakeFetch({ 'https://api.curseforge.com/v1/mods/search*': { status, body: 'Forbidden' } }));
-    await assert.rejects(curseforge.search('jei', {}, KEY), { code: 'BAD_CURSEFORGE_KEY' });
+    await assert.rejects(curseforge.search('jei', { minecraft: '1.21.4' }, KEY), { code: 'BAD_CURSEFORGE_KEY' });
   }
 
   http.setFetch(fakeFetch({ 'https://api.curseforge.com/v1/mods/search*': { status: 500, body: 'error' } }));
-  await assert.rejects(curseforge.search('jei', {}, KEY), { code: 'HTTP' });
+  await assert.rejects(curseforge.search('jei', { minecraft: '1.21.4' }, KEY), { code: 'HTTP' });
 });
 
 test('파일 선택: 받을 수 있는 jar 중 정식 버전의 최신 파일을 고르고 필수 의존성만 남긴다', async () => {
@@ -146,7 +146,7 @@ test('파일 선택: 받을 수 있는 jar 중 정식 버전의 최신 파일을
   });
   http.setFetch(fetch);
 
-  assert.deepEqual(await curseforge.resolveFile('100', KEY), {
+  assert.deepEqual(await curseforge.resolveFile('100', KEY, { minecraft: '1.21.4' }), {
     projectId: '100',
     title: '테스트 모드',
     versionId: '12',
@@ -171,7 +171,7 @@ test('정식 버전이 없으면 가장 최근 파일을 쓴다', async () => {
       },
     }),
   );
-  assert.equal((await curseforge.resolveFile('100', KEY)).versionId, '2');
+  assert.equal((await curseforge.resolveFile('100', KEY, { minecraft: '1.21.4' })).versionId, '2');
 });
 
 test('제작자가 외부 다운로드를 막은 모드는 직접 받으라고 안내한다', async () => {
@@ -182,7 +182,7 @@ test('제작자가 외부 다운로드를 막은 모드는 직접 받으라고 �
     }),
   );
   await assert.rejects(
-    curseforge.resolveFile('100', KEY),
+    curseforge.resolveFile('100', KEY, { minecraft: '1.21.4' }),
     (error) => error.code === 'DISTRIBUTION_BLOCKED' && error.message.includes('잠긴 모드') && error.details.pageUrl.endsWith('/locked'),
   );
 });
@@ -194,5 +194,29 @@ test('1.21.4 Fabric 용 파일이 없으면 안내 오류', async () => {
       'https://api.curseforge.com/v1/mods/100/files*': { json: { data: [] } },
     }),
   );
-  await assert.rejects(curseforge.resolveFile('100', KEY), { code: 'NO_COMPATIBLE_FILE' });
+  await assert.rejects(curseforge.resolveFile('100', KEY, { minecraft: '1.21.4' }), { code: 'NO_COMPATIBLE_FILE' });
+});
+
+test('검색과 파일 선택: 프로필의 Minecraft 버전으로 묻는다', async () => {
+  const fetch = fakeFetch({
+    'https://api.curseforge.com/v1/mods/search*': { json: { data: [], pagination: { totalCount: 0 } } },
+    'https://api.curseforge.com/v1/mods/100': { json: { data: { id: 100, name: '옛날 모드' } } },
+    'https://api.curseforge.com/v1/mods/100/files*': { json: { data: [] } },
+  });
+  http.setFetch(fetch);
+  await curseforge.search('jei', { minecraft: '1.20.1' }, KEY);
+  assert.equal(new URL(fetch.calls[0].url).searchParams.get('gameVersion'), '1.20.1');
+  await assert.rejects(curseforge.resolveFile('100', KEY, { minecraft: '26.3' }), (error) => error.code === 'NO_COMPATIBLE_FILE' && error.message.includes('Minecraft 26.3 Fabric'));
+  const filesCall = fetch.calls.find((call) => call.url.includes('/files?'));
+  assert.equal(new URL(filesCall.url).searchParams.get('gameVersion'), '26.3');
+});
+
+test('Minecraft 버전이 없거나 지원하지 않는 버전이면 요청을 보내기 전에 BAD_VERSION', async () => {
+  const fetch = fakeFetch({});
+  http.setFetch(fetch);
+  await assert.rejects(curseforge.search('jei', {}, KEY), { code: 'BAD_VERSION' });
+  await assert.rejects(curseforge.search('jei', { minecraft: '1.19.2' }, KEY), { code: 'BAD_VERSION' });
+  await assert.rejects(curseforge.resolveFile('100', KEY), { code: 'BAD_VERSION' });
+  await assert.rejects(curseforge.resolveFile('100', KEY, { minecraft: 'x' }), { code: 'BAD_VERSION' });
+  assert.equal(fetch.calls.length, 0);
 });

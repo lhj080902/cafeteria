@@ -270,7 +270,7 @@ async function findSources({ gameDir, home = os.homedir(), platform = process.pl
  * @param {object} options
  * @param {string} options.sourceDirectory 가져올 폴더
  * @param {string[]} options.itemIds 가져올 항목 ID 목록
- * @param {string} options.gameDir Cafeteria 게임 폴더
+ * @param {string} options.gameDir Cafeteria 게임 폴더 (고른 프로필의 폴더)
  * @param {boolean} [options.overwrite] 이미 있는 파일을 덮어쓸지 (기본: 건너뜀)
  * @returns {Promise<{copied: number, skipped: number, items: {id: string, label: string, copied: number, skipped: number}[]}>}
  */

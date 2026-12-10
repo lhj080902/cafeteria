@@ -1,7 +1,7 @@
 'use strict';
 
 const path = require('node:path');
-const { DOWNLOAD_HOSTS, FABRIC_API } = require('./constants');
+const { DOWNLOAD_HOSTS, FABRIC_API_PROJECT } = require('./constants');
 const { LauncherError } = require('./errors');
 const http = require('./http');
 
@@ -10,8 +10,8 @@ const SAFE_FILE_NAME = /^[^\\/:*?"<>|\u0000-\u001f]+\.jar$/i;
 
 /** 런처가 플레이할 때 항상 넣어 주는 Fabric API 는 의존성으로 다시 받지 않는다. */
 const BUILTIN_PROJECTS = {
-  modrinth: new Set([FABRIC_API.modrinthProjectId, 'fabric-api']),
-  curseforge: new Set([FABRIC_API.curseforgeProjectId]),
+  modrinth: new Set([FABRIC_API_PROJECT.modrinthProjectId, 'fabric-api']),
+  curseforge: new Set([FABRIC_API_PROJECT.curseforgeProjectId]),
 };
 
 /**

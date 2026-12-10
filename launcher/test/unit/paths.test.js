@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const os = require('node:os');
+const path = require('node:path');
 const { test } = require('node:test');
 const paths = require('../../src/main/paths');
 
@@ -34,4 +36,11 @@ test('런처 데이터 폴더는 게임 폴더 설정과 상관없이 기본 위
   assert.equal(paths.dataDir({ platform: 'win32', env, home }), 'C:\\Users\\a\\AppData\\Roaming\\.cafeteria');
   assert.equal(paths.dataDir({ platform: 'win32', env: { CAFETERIA_DATA_DIR: 'D:\\data' }, home }), 'D:\\data');
   assert.equal(paths.dataDir({ platform: 'linux', env: {}, home: '/home/a' }), '/home/a/.cafeteria');
+});
+
+test('프로필 뿌리는 게임 폴더 아래의 profiles 이다', () => {
+  const dir = path.join(os.tmpdir(), 'game');
+  assert.equal(paths.profilesRoot({ env: { CAFETERIA_GAME_DIR: dir } }), path.join(dir, 'profiles'));
+  const win = { platform: 'win32', env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' }, home: 'C:\\Users\\me' };
+  assert.equal(paths.profilesRoot(win), 'C:\\Users\\me\\AppData\\Roaming\\.cafeteria\\profiles');
 });
