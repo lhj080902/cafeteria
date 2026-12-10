@@ -1041,6 +1041,23 @@ async function main() {
     assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder .shot-meta').nth(2).innerText(), '1.20.1 · 바닐라');
     await shot('screenshots-home-two-profiles');
 
+    // 폴더를 읽을 수 없는 칸(screenshots 자리에 파일)은 누를 수 없게 그리고 장 수 대신 "폴더를 읽을 수 없음" 을 보인다.
+    // 눌러도 폴더 안으로 들어가지 않고 오류도 띄우지 않는다 (누를 수 없는 칸이라 클릭은 강제로 보낸다).
+    const vanillaShots = path.join(gameDir, 'profiles', '1.20.1-vanilla', 'screenshots');
+    fs.writeFileSync(vanillaShots, '폴더가 아님');
+    await shotsWindow.locator('#screenshots-refresh').click();
+    const unreadableCard = shotsWindow.locator('#screenshots-folders .shot-folder', { hasText: '1.20.1 바닐라' });
+    await unreadableCard.locator('.shot-folder-count', { hasText: '폴더를 읽을 수 없음' }).waitFor({ timeout: 15_000 });
+    assert.equal(await unreadableCard.getAttribute('aria-disabled'), 'true');
+    assert.equal(await unreadableCard.getAttribute('tabindex'), null, '읽을 수 없는 칸은 키보드로 고를 수 없다');
+    assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder', { hasText: '1.21.4 Fabric' }).getAttribute('aria-disabled'), null);
+    await unreadableCard.click({ force: true });
+    await shotsWindow.waitForTimeout(500);
+    assert.equal(await shotsPath(), '~', '읽을 수 없는 칸을 눌러도 홈에 남는다');
+    assert.equal(await shotsWindow.locator('.toast.error').count(), 0, '읽을 수 없는 칸을 눌러도 오류를 띄우지 않는다');
+    await shot('screenshots-home-unreadable');
+    fs.rmSync(vanillaShots);
+
     fs.rmSync(screenshotsDir, { recursive: true });
 
     await closePageWindow(shotsWindow, () => shotsWindow.locator('.page:not([hidden]) .page-close').click());
