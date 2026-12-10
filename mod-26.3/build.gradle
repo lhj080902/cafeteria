@@ -20,9 +20,6 @@ fabricApi {
 	}
 }
 
-// 임시: 1.21.4 에서 옮겨 온 게임 테스트는 아직 26.3 에 맞게 고치지 않아 컴파일되지 않는다. 그동안은 부팅 확인(BootSmokeTest)만 돌린다. Task 13 에서 지운다.
-sourceSets.gametest.java.exclude "**/CafeteriaClientGameTest.java", "**/ServerResourcePackTest.java"
-
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"

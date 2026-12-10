@@ -7,7 +7,8 @@
 	"environment": "client",
 	"entrypoints": {
 		"fabric-client-gametest": [
-			"io.github.lhj080902.cafeteria.test.BootSmokeTest"
+			"io.github.lhj080902.cafeteria.test.CafeteriaClientGameTest",
+			"io.github.lhj080902.cafeteria.test.ServerResourcePackTest"
 		]
 	},
 	"depends": {

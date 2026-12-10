@@ -16,6 +16,7 @@ import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionModel;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.resources.language.I18n;
@@ -245,7 +246,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			save = world.getWorldSave();
 			context.waitTicks(5);
-			context.waitFor(minecraft -> minecraft.getOverlay() == null, TIMEOUT_TICKS);
+			context.waitFor(minecraft -> minecraft.gui.overlay() == null, TIMEOUT_TICKS);
 			context.waitTicks(20);
 			finishStep(context, "싱글 월드 진입", reloads, before, started, Expected.appliedOnly(false));
 		}
@@ -465,7 +466,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	/** 지금 고른 팩으로 리소스팩 화면의 목록을 만들어 보고 기록한다. 화면과 달리 저장소를 다시 읽지 않으므로 아무것도 바꾸지 않는다. */
 	private static PackRows packRows(ClientGameTestContext context, String name) {
 		PackRows rows = context.computeOnClient(minecraft -> {
-			PackSelectionModel model = new PackSelectionModel(() -> { }, pack -> null, minecraft.getResourcePackRepository(), repository -> { });
+			PackSelectionModel model = new PackSelectionModel(entry -> { }, pack -> null, minecraft.getResourcePackRepository(), repository -> { });
 			List<PackSelectionModel.Entry> entries = model.getSelected().toList();
 			int server = -1;
 			int mine = -1;
@@ -544,7 +545,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	 */
 	private static List<String> onPackScreen(ClientGameTestContext context, Consumer<PackSelectionModel> changes) {
 		List<String> shown = context.computeOnClient(minecraft -> {
-			PackSelectionModel model = new PackSelectionModel(() -> { }, pack -> null, minecraft.getResourcePackRepository(), minecraft.options::updateResourcePacks);
+			PackSelectionModel model = new PackSelectionModel(entry -> { }, pack -> null, minecraft.getResourcePackRepository(), minecraft.options::updateResourcePacks);
 			model.findNewPacks();
 			changes.accept(model);
 			List<String> rows = model.getSelected().map(PackSelectionModel.Entry::getId).toList();
@@ -601,7 +602,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	/** 리소스 다시 읽기가 시작됐으면 끝날 때까지 기다린다. */
 	private static void waitForReload(ClientGameTestContext context) {
 		context.waitTicks(20);
-		context.waitFor(minecraft -> minecraft.getOverlay() == null, TIMEOUT_TICKS);
+		context.waitFor(minecraft -> minecraft.gui.overlay() == null, TIMEOUT_TICKS);
 		context.waitTicks(5);
 	}
 
@@ -735,7 +736,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			step(context, name, reloads, () -> {
 				server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().forEach(player -> player.connection.send(
 					new ClientboundResourcePackPushPacket(UUID.fromString(PACK_ID), packUrl, packSha1, false, Optional.empty()))));
-				waitOrFail(context, name, "서버 리소스팩을 받겠느냐는 물음", minecraft -> minecraft.screen instanceof ConfirmScreen);
+				waitOrFail(context, name, "서버 리소스팩을 받겠느냐는 물음", minecraft -> minecraft.gui.screen() instanceof ConfirmScreen);
 				context.clickScreenButton("gui.no");
 				int before = reloads.get();
 
@@ -743,13 +744,13 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 				for (int i = 0; i < 20; i++) {
 					context.waitTick();
 
-					if (reloads.get() != before || context.computeOnClient(minecraft -> minecraft.getOverlay() != null)) {
+					if (reloads.get() != before || context.computeOnClient(minecraft -> minecraft.gui.overlay() != null)) {
 						throw new AssertionError(name + ": 월드에 들어와 있는 채로 거절했는데 기다리지 않고 리소스를 다시 읽기 시작했습니다 (" + (i + 1) + "틱 뒤)");
 					}
 				}
 
-				waitOrFail(context, name, "미뤄 둔 리소스 다시 읽기의 시작", minecraft -> minecraft.getOverlay() != null);
-				waitOrFail(context, name, "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.getOverlay() == null);
+				waitOrFail(context, name, "미뤄 둔 리소스 다시 읽기의 시작", minecraft -> minecraft.gui.overlay() != null);
+				waitOrFail(context, name, "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.gui.overlay() == null);
 				context.waitTicks(20);
 			}, Expected.exactly(1, false));
 			requireRecord(name, false);
@@ -762,14 +763,14 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		String name = "거절(필수 팩 끊기): 끊기";
 		server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().forEach(player -> player.connection.send(
 			new ClientboundResourcePackPushPacket(UUID.fromString(PACK_ID), packUrl, packSha1, true, Optional.empty()))));
-		waitOrFail(context, name, "서버 리소스팩을 받겠느냐는 물음", minecraft -> minecraft.screen instanceof ConfirmScreen);
+		waitOrFail(context, name, "서버 리소스팩을 받겠느냐는 물음", minecraft -> minecraft.gui.screen() instanceof ConfirmScreen);
 		context.clickScreenButton("menu.disconnect");
 
 		// 실제 게임에서 클릭은 프레임 끝의 입력 처리에서 일어나고, 다음 프레임이 밀려 있는 작업을 다 돌린 다음에 틱이 온다.
 		// 테스트의 작업은 그 사이(밀린 작업을 돌린 뒤, 틱 바로 앞)에 끼어들기 때문에, 클릭 뒤에 밀린 작업을 직접 돌려서 같은 순서로 만든다.
 		// 그러지 않으면 바닐라가 클릭에서 예약한 서버 팩 관리 작업이 틱의 접속 끊김 처리에 버려지고, 그 뒤로는 서버 팩을 받지 못한다 (실제 게임에는 없는 순서다).
 		boolean reloadedAtOnce = context.computeOnClient(minecraft -> {
-			if (minecraft.getOverlay() != null) {
+			if (minecraft.gui.overlay() != null) {
 				return true;
 			}
 
@@ -781,9 +782,9 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			throw new AssertionError(name + ": \"연결 끊기\"를 누른 그 자리에서 리소스를 다시 읽기 시작했습니다. 바로 뒤의 접속 끊김 처리가 다시 읽기의 작업을 버릴 수 있습니다");
 		}
 
-		waitOrFail(context, name, "접속 끊김 화면", minecraft -> minecraft.screen instanceof DisconnectedScreen && minecraft.level == null);
+		waitOrFail(context, name, "접속 끊김 화면", minecraft -> minecraft.gui.screen() instanceof DisconnectedScreen && minecraft.level == null);
 		context.waitTicks(5);
-		waitOrFail(context, name, "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.getOverlay() == null);
+		waitOrFail(context, name, "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.gui.overlay() == null);
 		context.waitTicks(20);
 	}
 
@@ -828,10 +829,10 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			int before = reloads.get();
 			long started = System.nanoTime();
 			TestSingleplayerContext world = openWorld(context, save, "월드 팩: 진입");
-			waitOrFail(context, "월드 팩: 진입", "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.getOverlay() == null);
+			waitOrFail(context, "월드 팩: 진입", "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.gui.overlay() == null);
 			context.waitTicks(20);
 			// 뒤로 밀린 다시 읽기가 있었다면 월드에 들어온 뒤에 시작한다. 그것까지 세도록 한 번 더 기다린다.
-			waitOrFail(context, "월드 팩: 진입", "밀려 있던 리소스 다시 읽기의 끝", minecraft -> minecraft.getOverlay() == null);
+			waitOrFail(context, "월드 팩: 진입", "밀려 있던 리소스 다시 읽기의 끝", minecraft -> minecraft.gui.overlay() == null);
 			context.waitTicks(5);
 			finishStep(context, "월드 팩: 진입", reloads, before, started, Expected.exactly(1, false));
 			requireWorldPack(context, "월드 팩: 진입", true);
@@ -842,7 +843,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			started = System.nanoTime();
 			world.close();
 			context.waitTicks(5);
-			waitOrFail(context, "월드 팩: 나가기", "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.getOverlay() == null);
+			waitOrFail(context, "월드 팩: 나가기", "리소스 다시 읽기의 끝 (로딩 화면이 걷힘)", minecraft -> minecraft.gui.overlay() == null);
 			context.waitTicks(20);
 			finishStep(context, "월드 팩: 나가기", reloads, before, started, Expected.exactly(1, false));
 			requireWorldPack(context, "월드 팩: 나가기", false);
@@ -1050,13 +1051,13 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		startJoining(context, port, status);
 
 		if (status == ServerData.ServerPackStatus.PROMPT) {
-			context.waitFor(minecraft -> minecraft.screen instanceof ConfirmScreen, TIMEOUT_TICKS);
-			boolean reloading = context.computeOnClient(minecraft -> minecraft.getOverlay() != null);
+			context.waitFor(minecraft -> minecraft.gui.screen() instanceof ConfirmScreen, TIMEOUT_TICKS);
+			boolean reloading = context.computeOnClient(minecraft -> minecraft.gui.overlay() != null);
 			context.clickScreenButton("gui.no");
 
 			// 거절한 그 자리에서 리소스를 다시 읽기 시작하면 안 된다 (남겨 둔 팩을 내리는 다시 읽기는 틱의 끝에서 시작한다).
 			// 필수 팩이었다면 바닐라가 바로 뒤에 접속을 끊고, 그 처리가 다시 읽기의 작업을 버릴 수 있다. 같은 틱 안이라 클릭 직후의 상태를 그대로 본다.
-			if (!reloading && context.computeOnClient(minecraft -> minecraft.getOverlay() != null)) {
+			if (!reloading && context.computeOnClient(minecraft -> minecraft.gui.overlay() != null)) {
 				throw new AssertionError("서버 리소스팩을 받겠느냐는 물음에 \"아니요\"를 누른 그 자리에서 리소스를 다시 읽기 시작했습니다");
 			}
 		}
@@ -1070,29 +1071,29 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> {
 			ServerData server = new ServerData("Cafeteria pack test", address, ServerData.Type.OTHER);
 			server.setResourcePackStatus(status);
-			ConnectScreen.startConnecting(minecraft.screen, minecraft, ServerAddress.parseString(address), server, false, null);
+			ConnectScreen.startConnecting(minecraft.gui.screen(), minecraft, ServerAddress.parseString(address), server, false, null);
 		});
 	}
 
 	/** 월드에 들어가고, 그 사이에 시작된 리소스 다시 읽기가 끝날 때까지 기다린다. */
 	private static void waitUntilJoined(ClientGameTestContext context) {
-		context.waitFor(minecraft -> minecraft.level != null && minecraft.player != null && minecraft.getOverlay() == null && minecraft.screen == null, TIMEOUT_TICKS);
+		context.waitFor(minecraft -> minecraft.level != null && minecraft.player != null && minecraft.gui.overlay() == null && minecraft.gui.screen() == null, TIMEOUT_TICKS);
 		context.waitTicks(20);
 		// 리소스 다시 읽기가 잇달아 두 번 요청되면 둘째는 첫째가 끝난 다음 틱에 시작한다. 그 사이에 위 조건이 맞아 버렸을 수 있으므로 한 번 더 기다린다.
-		context.waitFor(minecraft -> minecraft.getOverlay() == null, TIMEOUT_TICKS);
+		context.waitFor(minecraft -> minecraft.gui.overlay() == null, TIMEOUT_TICKS);
 		context.waitTicks(5);
 	}
 
 	private static void leave(ClientGameTestContext context) {
 		context.runOnClient(minecraft -> {
-			minecraft.level.disconnect();
-			minecraft.disconnect();
+			minecraft.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
+			minecraft.disconnectWithProgressScreen();
 		});
 		context.waitFor(minecraft -> minecraft.level == null, TIMEOUT_TICKS);
 		context.setScreen(TitleScreen::new);
 		// 팩을 내리느라 리소스를 다시 읽는 경우 그것이 끝날 때까지 기다린다.
 		context.waitTicks(5);
-		context.waitFor(minecraft -> minecraft.getOverlay() == null, TIMEOUT_TICKS);
+		context.waitFor(minecraft -> minecraft.gui.overlay() == null, TIMEOUT_TICKS);
 		context.waitTicks(20);
 	}
 }

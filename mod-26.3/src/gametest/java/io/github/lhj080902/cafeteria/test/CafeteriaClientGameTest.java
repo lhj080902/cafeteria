@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.test;
 
+import io.github.lhj080902.cafeteria.util.KeyCodes;
 import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
@@ -20,6 +21,7 @@ import io.github.lhj080902.cafeteria.hud.ClickTracker;
 import io.github.lhj080902.cafeteria.hud.CombatTracker;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.hud.InventoryHud;
+import io.github.lhj080902.cafeteria.mixin.GuiGraphicsExtractorAccessor;
 import io.github.lhj080902.cafeteria.module.ContainerPreviewModule;
 import io.github.lhj080902.cafeteria.module.FastPackModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
@@ -34,6 +36,7 @@ import io.github.lhj080902.cafeteria.gui.MacroScreen;
 import io.github.lhj080902.cafeteria.module.ChatAnimationModule;
 import io.github.lhj080902.cafeteria.module.TabPingModule;
 import io.github.lhj080902.cafeteria.util.HangulComposer;
+import io.github.lhj080902.cafeteria.util.ImeControl;
 import io.github.lhj080902.cafeteria.module.NoFogModule;
 import io.github.lhj080902.cafeteria.module.ScreenshotModule;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
@@ -45,18 +48,20 @@ import io.github.lhj080902.cafeteria.util.ScreenshotClipboard;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestClientWorldContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
-import net.minecraft.client.GuiMessage;
-import net.minecraft.client.GuiMessageTag;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
+import net.minecraft.client.multiplayer.chat.GuiMessageTag;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ActiveTextCollector;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -66,14 +71,21 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
 import net.minecraft.client.gui.screens.social.PlayerSocialManager;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.RemotePlayer;
-import net.minecraft.client.renderer.FogParameters;
-import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.client.renderer.state.gui.GuiRenderState;
+import net.minecraft.client.renderer.fog.FogData;
+import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MessageSignature;
+import net.minecraft.network.chat.Style;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ParticleStatus;
@@ -87,31 +99,33 @@ import net.minecraft.server.packs.resources.ReloadableResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.util.Mth;
-import net.minecraft.util.Unit;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.animal.Pig;
-import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.inventory.tooltip.BundleTooltip;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.component.SeededContainerLoot;
-import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.item.component.TooltipDisplay;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Vector4f;
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLKeyboard;
+import org.lwjgl.sdl.SDLKeycode;
+import org.lwjgl.sdl.SDLScancode;
+import org.spongepowered.asm.mixin.MixinEnvironment;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -148,10 +162,17 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			return;
 		}
 
+		// 믹스인 엄격 검사(-PstrictMixins)는 믹스인 대상 클래스를 불러올 때 걸린다. 아직 불리지 않은 대상까지 모두 미리 불러와서 모든 믹스인이 검사되게 한다.
+		context.runOnClient(minecraft -> MixinEnvironment.getCurrentEnvironment().audit());
+
+		if (Boolean.getBoolean("mixin.debug.countInjections")) {
+			CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 믹스인 엄격 검사 켜짐");
+		}
+
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			TestInput input = context.getInput();
 			TestServerContext server = world.getServer();
-			world.getClientWorld().waitForChunksRender();
+			world.getConnection().waitForChunksRender();
 
 			// 플레이어가 남쪽(yaw 0)을 보게 하고, 바로 앞에 움직이지 않는 주민과 돼지를 세운다.
 			server.runCommand("execute as @a at @s run tp @s ~ ~ ~ 0 5");
@@ -170,37 +191,39 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				Modules.CHAT_ANIMATION.setEnabled(false);
 				Modules.BACKGROUND_SAVER.setEnabled(false);
 			});
-			logKeyConflicts(context);
-			testWindowTitle(context);
-			testTutorialOff(context);
-			testHitbox(context);
-			testZoom(context, input);
-			testZoomKeepsHand(context, input, server);
-			testFreelook(context, input);
-			testCombat(context, input);
-			testStatusHuds(context, server);
-			testKeysWorkDespiteConflicts(context, input);
-			testMenuBackground(context);
-			testScreens(context, input);
-			testChatTime(context);
-			testInfiniteChat(context);
-			testHudAboveChat(context);
-			testScreenshotCopy(context, input);
-			testHudEditor(context, input);
-			testResetAllConfirm(context);
-			testHudResizeHandles(context);
-			testHudBoxSelection(context, input);
-			testHudDeleteKey(context, input);
-			testTitlePlacement(context, server);
-			testScoreboardPlacement(context, server);
-			testBossbarPlacement(context, server);
-			testChatScale(context, input);
-			testFullbright(context, input, server);
-			testLowFire(context, server);
-			testNoFog(context, input, server, world.getClientWorld());
-			testInventoryHud(context, server);
-			testContainerPreview(context, input, server);
-			testHealthBar(context, input, server);
+			step(context, "logKeyConflicts", () -> logKeyConflicts(context));
+			step(context, "testWindowTitle", () -> testWindowTitle(context));
+			step(context, "testTutorialOff", () -> testTutorialOff(context));
+			step(context, "testHitbox", () -> testHitbox(context));
+			step(context, "testZoom", () -> testZoom(context, input));
+			step(context, "testZoomKeepsHand", () -> testZoomKeepsHand(context, input, server));
+			step(context, "testFreelook", () -> testFreelook(context, input));
+			step(context, "testCombat", () -> testCombat(context, input));
+			step(context, "testStatusHuds", () -> testStatusHuds(context, server));
+			step(context, "testEveryHudElementVisible", () -> testEveryHudElementVisible(context, server));
+			step(context, "testKeysWorkDespiteConflicts", () -> testKeysWorkDespiteConflicts(context, input));
+			step(context, "testMenuBackground", () -> testMenuBackground(context));
+			step(context, "testScreens", () -> testScreens(context, input));
+			step(context, "testChatTime", () -> testChatTime(context));
+			step(context, "testInfiniteChat", () -> testInfiniteChat(context));
+			step(context, "testHudAboveChat", () -> testHudAboveChat(context));
+			step(context, "testScreenshotCopy", () -> testScreenshotCopy(context, input));
+			step(context, "testHudEditor", () -> testHudEditor(context, input));
+			step(context, "testRightClickRealInput", () -> testRightClickRealInput(context, input));
+			step(context, "testResetAllConfirm", () -> testResetAllConfirm(context));
+			step(context, "testHudResizeHandles", () -> testHudResizeHandles(context));
+			step(context, "testHudBoxSelection", () -> testHudBoxSelection(context, input));
+			step(context, "testHudDeleteKey", () -> testHudDeleteKey(context, input));
+			step(context, "testTitlePlacement", () -> testTitlePlacement(context, server));
+			step(context, "testScoreboardPlacement", () -> testScoreboardPlacement(context, server));
+			step(context, "testBossbarPlacement", () -> testBossbarPlacement(context, server));
+			step(context, "testChatScale", () -> testChatScale(context, input));
+			step(context, "testFullbright", () -> testFullbright(context, input, server));
+			step(context, "testLowFire", () -> testLowFire(context, server));
+			step(context, "testNoFog", () -> testNoFog(context, input, server, world.getConnection()));
+			step(context, "testInventoryHud", () -> testInventoryHud(context, server));
+			step(context, "testContainerPreview", () -> testContainerPreview(context, input, server));
+			step(context, "testHealthBar", () -> testHealthBar(context, input, server));
 
 			// id 가 fastpack 인 모드가 함께 올라와 있으면 내장 FastPack 은 잠긴다. 그때는 잠금 상태의 검사를 돈다 (CI 의 fastpack-stub 작업).
 			// 어느 쪽을 돌지는 모드 목록에서 직접 구한다. 잠금 판단이 틀렸으면 여기서 걸린다.
@@ -208,54 +231,82 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			check(FastPack.standalonePresent() == standalone, "독립 FastPack 모드가 있는지를 잘못 알고 있습니다: 모드 목록 " + standalone + ", FastPack " + FastPack.standalonePresent());
 
 			if (standalone) {
-				testFastPackLocked(context, input);
+				step(context, "testFastPackLocked", () -> testFastPackLocked(context, input));
 			} else {
-				testFastPack(context, input);
-				testFastPackState(context);
-				testServerPackOrder(context);
+				step(context, "testFastPack", () -> testFastPack(context, input));
+				step(context, "testFastPackState", () -> testFastPackState(context));
+				step(context, "testServerPackOrder", () -> testServerPackOrder(context));
 			}
 
-			testMention(context, input, server);
-			testHangulComposer();
-			testKoreanChat(context, input);
-			testKoreanSignAndBook(context, input);
+			step(context, "testMention", () -> testMention(context, input, server));
+			step(context, "testHangulComposer", () -> testHangulComposer());
+			step(context, "testKoreanChat", () -> testKoreanChat(context, input));
+			step(context, "testKoreanSignAndBook", () -> testKoreanSignAndBook(context, input));
 
 			// Xaero's Minimap 이 함께 올라와 있으면 (CI 의 xaero 작업) 그 웨이포인트 화면에서도 한글 이름이 그대로 저장되는지 본다.
 			if (FabricLoader.getInstance().isModLoaded("xaerominimap")) {
-				testKoreanXaeroWaypoint(context, input);
+				step(context, "testKoreanXaeroWaypoint", () -> testKoreanXaeroWaypoint(context, input));
 			}
 
-			testKoreanSingleChange(context, input);
-			testKoreanImeScreens(context);
-			testChatCopy(context, input);
-			testChatSearch(context, input);
-			testChatSearchInHudEditor(context, input);
-			testModuleKeyButton(context, input);
-			testTabPing();
-			testChatAnimation(context);
-			testBackgroundSaver(context);
-			testMacro(context, input);
-			testRain(context);
-			testClock(context);
-			testKeepSprint(context);
-			testServerList(context);
-			testSaturationEstimate();
-			testHitboxKey(context, input);
-			testCoordinatesWidth(context);
-			testSettingsToggleAndColor(context, input);
-			testChatIndent(context);
-			testRunningMarker(context);
+			step(context, "testKoreanSingleChange", () -> testKoreanSingleChange(context, input));
+			step(context, "testKoreanImeScreens", () -> testKoreanImeScreens(context));
+			step(context, "testHangulToggleKeys", () -> testHangulToggleKeys(context, input));
+			step(context, "testImeHookOnTextInput", () -> testImeHookOnTextInput(context));
+			step(context, "testChatCopy", () -> testChatCopy(context, input));
+			step(context, "testChatSearch", () -> testChatSearch(context, input));
+			step(context, "testChatSearchInHudEditor", () -> testChatSearchInHudEditor(context, input));
+			step(context, "testModuleKeyButton", () -> testModuleKeyButton(context, input));
+			step(context, "testTabPing", () -> testTabPing());
+			step(context, "testChatAnimation", () -> testChatAnimation(context));
+			step(context, "testBackgroundSaver", () -> testBackgroundSaver(context));
+			step(context, "testMacro", () -> testMacro(context, input));
+			step(context, "testMacroKeyFile", () -> testMacroKeyFile(context));
+			step(context, "testRain", () -> testRain(context));
+			step(context, "testClock", () -> testClock(context));
+			step(context, "testKeepSprint", () -> testKeepSprint(context));
+			step(context, "testServerList", () -> testServerList(context));
+			step(context, "testSaturationEstimate", () -> testSaturationEstimate());
+			step(context, "testHitboxKey", () -> testHitboxKey(context, input));
+			step(context, "testCoordinatesWidth", () -> testCoordinatesWidth(context));
+			step(context, "testSettingsToggleAndColor", () -> testSettingsToggleAndColor(context, input));
+			step(context, "testChatIndent", () -> testChatIndent(context));
+			step(context, "testRunningMarker", () -> testRunningMarker(context));
 			context.runOnClient(minecraft -> {
 				Modules.CHAT_ANIMATION.setEnabled(true);
 				Modules.BACKGROUND_SAVER.setEnabled(true);
 			});
-			testConfig(context);
-			prepareChatKeptAfterLeaving(context);
+			step(context, "testConfig", () -> testConfig(context));
+			step(context, "prepareChatKeptAfterLeaving", () -> prepareChatKeptAfterLeaving(context));
 		}
 
-		testChatKeptAfterLeaving(context);
+		step(context, "testChatKeptAfterLeaving", () -> testChatKeptAfterLeaving(context));
+
+		if (!FAILURES.isEmpty()) {
+			throw new AssertionError("검사 " + FAILURES.size() + "개가 실패했습니다:" + N_LINE + String.join(N_LINE, FAILURES));
+		}
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 모든 검사를 통과했습니다");
+	}
+
+	/** 이식하는 동안만 쓴다 (Task 13 Step 7 에서 지운다): 검사 하나가 실패해도 실패를 모아 두고, 화면을 닫은 뒤 다음 검사로 넘어간다. 끝에서 모은 실패가 있으면 실패한다. */
+	private static final boolean KEEP_GOING = true;
+	private static final String N_LINE = System.lineSeparator();
+	private static final List<String> FAILURES = new ArrayList<>();
+
+	private static void step(ClientGameTestContext context, String name, Runnable test) {
+		if (!KEEP_GOING) {
+			test.run();
+			return;
+		}
+
+		try {
+			test.run();
+		} catch (Throwable e) {
+			CafeteriaClient.LOGGER.error("CAFETERIA GAMETEST 실패: " + name, e);
+			FAILURES.add(name + ": " + e);
+			context.setScreen(() -> null);
+			context.waitTicks(5);
+		}
 	}
 
 	private static void testWindowTitle(ClientGameTestContext context) {
@@ -277,7 +328,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		// 모드가 들어간 클라이언트는 바닐라가 "Minecraft*" 로 표시한다.
-		check(title.startsWith("Cafeteria Client | Minecraft") && title.contains("1.21.4"), "창 제목이 바뀌지 않았습니다: " + title);
+		check(title.startsWith("Cafeteria Client | Minecraft") && title.contains("26.3"), "창 제목이 바뀌지 않았습니다: " + title);
 	}
 
 	private static void testHitbox(ClientGameTestContext context) {
@@ -475,7 +526,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void testMenuBackground(ClientGameTestContext context) {
 		check(Modules.MENU_BACKGROUND.isEnabled(), "깨끗한 메뉴 배경은 기본으로 켜져 있어야 합니다");
 		// HUD 와 채팅이 비교 영역에 끼어들지 않게 잠시 숨긴다 (F1 과 같은 상태).
-		context.runOnClient(minecraft -> minecraft.options.hideGui = true);
+		context.runOnClient(minecraft -> hideHud(minecraft, true));
 		context.waitTicks(3);
 		double[] game = brightnessAndSharpness(context.takeScreenshot("background-game"));
 
@@ -499,10 +550,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		double[] vanilla = brightnessAndSharpness(context.takeScreenshot("background-pause-vanilla"));
 		context.runOnClient(minecraft -> {
 			Modules.MENU_BACKGROUND.setEnabled(true);
-			minecraft.options.hideGui = false;
+			hideHud(minecraft, false);
 		});
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 
 		CafeteriaClient.LOGGER.info(
 			"CAFETERIA GAMETEST: 배경 밝기/선명도 — 게임 {}/{}, ESC {}/{}, 모드 설정 {}/{}, 어둡게 0% {}/{}, 바닐라 ESC {}/{}",
@@ -522,6 +573,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(vanilla[1] < pause[1] * 0.6, "모듈을 껐는데 바닐라 흐림 효과가 돌아오지 않았습니다: 선명도 " + pause[1] + " → " + vanilla[1]);
 	}
 
+	/** HUD 와 채팅을 숨기거나 다시 보인다 (F1 과 같은 상태). 26.3 은 숨김 상태를 Hud 가 들고 있고, 바꾸는 방법은 toggle 뿐이다. */
+	private static void hideHud(Minecraft minecraft, boolean hidden) {
+		if (minecraft.gui.hud.isHidden() != hidden) {
+			minecraft.gui.hud.toggle();
+		}
+	}
+
 	private static double round(double value) {
 		return Math.round(value * 100.0) / 100.0;
 	}
@@ -532,7 +590,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	private static List<String> readChat(Minecraft minecraft) {
-		ChatComponent chat = minecraft.gui.getChat();
+		ChatComponent chat = minecraft.gui.hud.getChat();
 		List<String> messages = new ArrayList<>();
 
 		try {
@@ -572,13 +630,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> Modules.CHAT_TIME.format.reset());
 
 		context.runOnClient(minecraft -> {
-			minecraft.gui.getChat().clearMessages(false);
-			minecraft.gui.getChat().addMessage(Component.literal("<Steve> 카페테리아 채팅 시간 테스트"));
+			minecraft.gui.hud.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("<Steve> 카페테리아 채팅 시간 테스트"));
 			Modules.CHAT_TIME.brackets.set(false);
-			minecraft.gui.getChat().addMessage(Component.literal("<Alex> 대괄호 없이"));
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("<Alex> 대괄호 없이"));
 			Modules.CHAT_TIME.brackets.reset();
 			Modules.CHAT_TIME.setEnabled(false);
-			minecraft.gui.getChat().addMessage(Component.literal("<Steve> 시간 표시를 끈 메시지"));
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("<Steve> 시간 표시를 끈 메시지"));
 			Modules.CHAT_TIME.setEnabled(true);
 		});
 		List<String> messages = chatMessages(context);
@@ -588,17 +646,17 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(messages.get(0).equals("<Steve> 시간 표시를 끈 메시지"), "모듈을 껐는데 시간이 붙었습니다: " + messages.get(0));
 		context.waitTicks(3);
 		context.takeScreenshot("chat-time");
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
 	}
 
 	/** 무한 채팅: 바닐라의 100줄 제한을 넘겨도 예전 채팅이 지워지지 않는다. */
 	private static void testInfiniteChat(ClientGameTestContext context) {
 		check(Modules.INFINITE_CHAT.isEnabled(), "무한 채팅은 기본으로 켜져 있어야 합니다");
 		context.runOnClient(minecraft -> {
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 
 			for (int i = 1; i <= 250; i++) {
-				minecraft.gui.getChat().addMessage(Component.literal("무한 채팅 " + i + "번째 줄"));
+				minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("무한 채팅 " + i + "번째 줄"));
 			}
 		});
 		List<String> kept = chatMessages(context);
@@ -606,8 +664,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(kept.get(249).endsWith("무한 채팅 1번째 줄"), "가장 오래된 채팅이 지워졌습니다: " + kept.get(249));
 
 		// 채팅창을 열고 맨 위로 올리면 첫 줄까지 보인다.
-		context.setScreen(() -> new ChatScreen(""));
-		context.runOnClient(minecraft -> minecraft.gui.getChat().scrollChat(100000));
+		context.setScreen(() -> new ChatScreen("", false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().scrollChat(100000));
 		context.waitTicks(3);
 		context.takeScreenshot("infinite-chat-scrolled-to-top");
 		context.setScreen(() -> null);
@@ -615,11 +673,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 모듈을 끄면 다음 메시지부터 바닐라처럼 100줄만 남는다.
 		context.runOnClient(minecraft -> {
 			Modules.INFINITE_CHAT.setEnabled(false);
-			minecraft.gui.getChat().addMessage(Component.literal("무한 채팅을 끈 뒤의 줄"));
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("무한 채팅을 끈 뒤의 줄"));
 			Modules.INFINITE_CHAT.setEnabled(true);
 		});
 		check(chatMessages(context).size() == 100, "모듈을 껐는데 100줄로 줄지 않았습니다: " + chatMessages(context).size());
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
 	}
 
 	/** 한글 조합기: 영문 자판 글자를 두벌식으로 조합한다 (순수 계산). */
@@ -665,19 +723,19 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 한글 채팅: 채팅창에서 한/영 키로 바꾸고 영문 자판으로 치면 한글이 들어간다. 지우기는 조합 중인 글자를 한 단계씩 되돌린다. */
 	private static void testKoreanChat(ClientGameTestContext context, TestInput input) {
 		check(Modules.KOREAN_CHAT.isEnabled() && !Modules.KOREAN_CHAT.isKorean(), "한글 채팅은 켜져 있고 영문에서 시작해야 합니다");
-		context.setScreen(() -> new ChatScreen(""));
-		input.pressKey(GLFW.GLFW_KEY_RIGHT_ALT);
+		context.setScreen(() -> new ChatScreen("", false));
+		input.pressKey(InputConstants.KEY_RALT);
 		check(Modules.KOREAN_CHAT.isKorean(), "오른쪽 Alt 로 한글로 바뀌지 않았습니다");
 		input.typeChars("dkssudgktpdy");
 		check(chatInput(context).equals("안녕하세요"), "한글로 친 채팅이 다릅니다: " + chatInput(context));
-		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		input.pressKey(InputConstants.KEY_BACKSPACE);
 		check(chatInput(context).equals("안녕하세ㅇ"), "지우기가 조합 중인 글자를 되돌리지 않았습니다: " + chatInput(context));
 		input.typeChars(" 1");
 		context.takeScreenshot("korean-chat");
 
 		// 실제 키보드처럼 글자마다 "키 눌림" 다음 "글자 입력"이 와도 조합된다 (키 눌림이 조합을 끊으면 ㅇㅏㄴ 처럼 낱자로 나온다).
 		context.runOnClient(minecraft -> {
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
 					box.setValue("");
 				}
@@ -685,53 +743,55 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 
 		for (char key : "dkssud".toCharArray()) {
-			input.pressKey(GLFW.GLFW_KEY_A + (key - 'a'));
+			input.pressKey(InputConstants.KEY_A + (key - 'a'));
 			input.typeChar(key);
 		}
 
 		check(chatInput(context).equals("안녕"), "키 눌림과 글자 입력이 함께 오면 조합이 끊깁니다: " + chatInput(context));
-		// 쌍자음은 Shift 로만: Caps Lock 처럼 Shift 없이 대문자가 와도 예사소리, Shift 를 누르고 소문자가 와도 쌍자음.
+		// 26.3 의 쌍자음은 글자의 대소문자로 정한다 (Caps Lock 이 켜져 있으면 반대로). SDL 은 한 프레임에 쌓인 키를 모두 처리한 뒤에 이벤트를 넘기므로
+		// 그 순간의 Shift 상태는 글자를 친 때와 다를 수 있다. 대문자는 쌍자음, Shift 를 누른 채 소문자가 와도 예사소리.
+		// TestInput 은 Caps Lock 을 켤 수 없어서(SDL 키 상태) Caps Lock 이 꺼진 경우만 본다.
 		input.typeChars(" Rk");
 		input.holdShift();
 		input.typeChars("r");
 		input.releaseShift();
 		input.typeChars("k");
-		check(chatInput(context).equals("안녕 가까"), "쌍자음이 Shift 가 아니라 대소문자로 정해집니다: " + chatInput(context));
+		check(chatInput(context).equals("안녕 까가"), "쌍자음이 글자의 대소문자가 아니라 지금의 Shift 상태로 정해집니다: " + chatInput(context));
 		context.runOnClient(minecraft -> {
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
 					box.setValue("안녕");
 				}
 			}
 		});
-		// 한/영 키(스캔코드로만 오는 경우)로도 바뀐다.
-		input.pressKey(InputConstants.Type.SCANCODE.getOrCreate(0xF2));
-		check(!Modules.KOREAN_CHAT.isKorean(), "한/영 키(스캔코드)로 영문으로 바뀌지 않았습니다");
-		input.pressKey(InputConstants.Type.SCANCODE.getOrCreate(0xF2));
-		check(Modules.KOREAN_CHAT.isKorean(), "한/영 키(스캔코드)로 한글로 바뀌지 않았습니다");
+		// 한/영 키(SDL 이 LANG1 로 보내는 경우)로도 바뀐다.
+		input.pressKey(SDLScancode.SDL_SCANCODE_LANG1);
+		check(!Modules.KOREAN_CHAT.isKorean(), "한/영 키(LANG1)로 영문으로 바뀌지 않았습니다");
+		input.pressKey(SDLScancode.SDL_SCANCODE_LANG1);
+		check(Modules.KOREAN_CHAT.isKorean(), "한/영 키(LANG1)로 한글로 바뀌지 않았습니다");
 		context.runOnClient(minecraft -> {
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
 					box.setValue("안녕하세ㅇ 1");
 				}
 			}
 		});
-		input.pressKey(GLFW.GLFW_KEY_RIGHT_ALT);
+		input.pressKey(InputConstants.KEY_RALT);
 		check(!Modules.KOREAN_CHAT.isKorean(), "오른쪽 Alt 로 영문으로 바뀌지 않았습니다");
 		input.typeChars("ab");
 		check(chatInput(context).equals("안녕하세ㅇ 1ab"), "영문으로 바꾼 뒤의 채팅이 다릅니다: " + chatInput(context));
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 
 		// 채팅창이 닫혀 있어도(게임 중) 한/영 키가 먹는다. 한글 상태여도 움직임 키는 그대로 먹는다.
-		input.pressKey(GLFW.GLFW_KEY_RIGHT_ALT);
+		input.pressKey(InputConstants.KEY_RALT);
 		check(Modules.KOREAN_CHAT.isKorean(), "게임 중에 오른쪽 Alt 로 한글로 바뀌지 않았습니다");
 		input.holdKey(options -> options.keyUp);
 		context.waitTicks(2);
 		boolean moving = context.computeOnClient(minecraft -> minecraft.options.keyUp.isDown());
 		input.releaseKey(options -> options.keyUp);
 		check(moving, "한글 상태에서 앞으로 가기 키가 먹지 않았습니다");
-		input.pressKey(GLFW.GLFW_KEY_RIGHT_ALT);
+		input.pressKey(InputConstants.KEY_RALT);
 		check(!Modules.KOREAN_CHAT.isKorean(), "게임 중에 오른쪽 Alt 로 영문으로 바뀌지 않았습니다");
 	}
 
@@ -744,28 +804,28 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> {
 			var signEntity = new net.minecraft.world.level.block.entity.SignBlockEntity(Minecraft.getInstance().player.blockPosition(), net.minecraft.world.level.block.Blocks.OAK_SIGN.defaultBlockState());
 			signEntity.setLevel(Minecraft.getInstance().level);
-			return new net.minecraft.client.gui.screens.inventory.SignEditScreen(signEntity, true, false);
+			return new net.minecraft.client.gui.screens.inventory.SignEditScreen(signEntity, net.minecraft.world.level.block.entity.SignTextSlot.FRONT, false);
 		});
 		input.typeChars("dkssud");
-		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
-		String sign = context.computeOnClient(minecraft -> ((String[]) fieldOfType(minecraft.screen, String[].class))[0]);
+		input.pressKey(InputConstants.KEY_BACKSPACE);
+		String sign = context.computeOnClient(minecraft -> ((String[]) fieldOfType(minecraft.gui.screen(), String[].class))[0]);
 		check(sign.equals("안녀"), "표지판에 한글이 들어가지 않았습니다: " + sign);
 		context.takeScreenshot("korean-sign");
 
 		// 책 본문: 바닐라가 글자를 charTyped 없이 바로 넣는 곳. 쪽 글자는 화면의 List 칸에 있다.
 		context.setScreen(() -> new net.minecraft.client.gui.screens.inventory.BookEditScreen(Minecraft.getInstance().player, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WRITABLE_BOOK), net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.component.WritableBookContent.EMPTY));
 		input.typeChars("gksrmf 1");
-		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
-		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		input.pressKey(InputConstants.KEY_BACKSPACE);
+		input.pressKey(InputConstants.KEY_BACKSPACE);
 		input.typeChars("ckq");
-		String page = context.computeOnClient(minecraft -> String.valueOf(((java.util.List<?>) fieldOfType(minecraft.screen, java.util.List.class)).get(0)));
+		String page = context.computeOnClient(minecraft -> String.valueOf(((java.util.List<?>) fieldOfType(minecraft.gui.screen(), java.util.List.class)).get(0)));
 		check(page.equals("한글찹"), "책 본문에 한글이 들어가지 않았습니다: " + page);
-		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
-		page = context.computeOnClient(minecraft -> String.valueOf(((java.util.List<?>) fieldOfType(minecraft.screen, java.util.List.class)).get(0)));
+		input.pressKey(InputConstants.KEY_BACKSPACE);
+		page = context.computeOnClient(minecraft -> String.valueOf(((java.util.List<?>) fieldOfType(minecraft.gui.screen(), java.util.List.class)).get(0)));
 		check(page.equals("한글차"), "책 본문에서 지우기가 조합 중인 글자를 되돌리지 않았습니다: " + page);
 		context.takeScreenshot("korean-book");
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		Modules.KOREAN_CHAT.setKorean(false);
 	}
 
@@ -776,19 +836,19 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void testKoreanSingleChange(ClientGameTestContext context, TestInput input) {
 		Modules.KOREAN_CHAT.setKorean(true);
 		List<String> changes = new java.util.concurrent.CopyOnWriteArrayList<>();
-		context.setScreen(() -> new ChatScreen(""));
+		context.setScreen(() -> new ChatScreen("", false));
 		context.runOnClient(minecraft -> {
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
 					box.setResponder(changes::add);
 				}
 			}
 		});
 		input.typeChars("gksrmf");
-		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		input.pressKey(InputConstants.KEY_BACKSPACE);
 		check(changes.equals(List.of("ㅎ", "하", "한", "한ㄱ", "한그", "한글", "한그")), "글자 하나를 칠 때 입력칸 변경 알림이 한 번씩, 바뀐 뒤의 내용으로 가지 않았습니다: " + changes);
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		Modules.KOREAN_CHAT.setKorean(false);
 	}
 
@@ -807,7 +867,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				result.append("게임 중, ");
 			}
 
-			if (KoreanChatModule.usesWindowsIme(new ChatScreen(""))) {
+			if (KoreanChatModule.usesWindowsIme(new ChatScreen("", false))) {
 				result.append("채팅창, ");
 			}
 
@@ -881,6 +941,40 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
+	 * 한/영 전환 키: 채팅에서 오른쪽 Alt 를 누르면 한글 채팅이 바뀌고, 한/영 키(SDL LANG1)를 누르면 다시 바뀐다.
+	 * (Windows 의 한/영 키가 보내는 0xE072 를 LANG1 로 바꾸는 곳(SDLEventHandlerMixin)은 TestInput 으로 낼 수 없어서 여기서 보지 않는다.)
+	 */
+	private static void testHangulToggleKeys(ClientGameTestContext context, TestInput input) {
+		context.setScreen(() -> new ChatScreen("", false));
+		context.waitTicks(2);
+		boolean before = context.computeOnClient(minecraft -> Modules.KOREAN_CHAT.isKorean());
+		input.pressKey(InputConstants.KEY_RALT);
+		boolean afterAlt = context.computeOnClient(minecraft -> Modules.KOREAN_CHAT.isKorean());
+		input.pressKey(SDLScancode.SDL_SCANCODE_LANG1);
+		boolean afterLang = context.computeOnClient(minecraft -> Modules.KOREAN_CHAT.isKorean());
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
+		context.runOnClient(minecraft -> Modules.KOREAN_CHAT.setKorean(before));
+		check(afterAlt != before, "채팅에서 오른쪽 Alt 를 눌렀는데 한글 채팅이 바뀌지 않았습니다: " + before + " → " + afterAlt);
+		check(afterLang == before, "채팅에서 한/영 키(LANG1)를 눌렀는데 한글 채팅이 다시 바뀌지 않았습니다: " + afterAlt + " → " + afterLang);
+	}
+
+	/**
+	 * 한글 채팅의 입력기 다시 걸기: 채팅을 열어 입력칸에 초점이 가면 26.3 은 TextInputManager.startTextInput 으로 글자 입력을 시작하면서
+	 * 윈도우 입력기를 다시 붙인다. 그 직후에 Cafeteria 가 원하는 입력기 상태를 다시 거는 곳(TextInputManagerMixin)이 불려야 한다.
+	 * 입력기를 실제로 켜고 끄는 것은 Windows 에서만 일어나서, 여기서는 다시 걸기를 요청한 횟수가 늘었는지만 본다.
+	 */
+	private static void testImeHookOnTextInput(ClientGameTestContext context) {
+		int before = context.computeOnClient(minecraft -> ImeControl.reapplyRequests());
+		context.setScreen(() -> new ChatScreen("", false));
+		context.waitTicks(2);
+		int after = context.computeOnClient(minecraft -> ImeControl.reapplyRequests());
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
+		check(after > before, "채팅을 열어 글자 입력이 시작됐는데 입력기 다시 걸기가 불리지 않았습니다: " + before + " → " + after);
+	}
+
+	/**
 	 * 한글 채팅 + Xaero's Minimap: 웨이포인트 추가 화면의 이름칸에 한글로 친 이름이 웨이포인트에 그대로 들어간다.
 	 * Xaero 는 키 한 번에 입력칸 변경 알림을 첫 번째 것만 받아 저장할 이름을 고친다 (GuiAddWaypoint.postType).
 	 * Xaero 의 클래스는 난독화되지 않아 이름으로 찾는다.
@@ -889,18 +983,18 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		KeyMapping key = context.computeOnClient(minecraft -> Arrays.stream(minecraft.options.keyMappings).filter(mapping -> mapping.getName().equals("gui.xaero_new_waypoint")).findFirst().orElse(null));
 		check(key != null, "Xaero 의 웨이포인트 추가 키를 찾지 못했습니다");
 		input.pressKey(options -> key);
-		context.waitFor(minecraft -> minecraft.screen != null && minecraft.screen.getClass().getName().equals("xaero.common.gui.GuiAddWaypoint"), 100);
-		check(!context.computeOnClient(minecraft -> KoreanChatModule.usesWindowsIme(minecraft.screen)), "Xaero 웨이포인트 이름칸(EditBox)에 쓰는 중인데 윈도우 입력기에 맡기려 합니다");
+		context.waitFor(minecraft -> minecraft.gui.screen() != null && minecraft.gui.screen().getClass().getName().equals("xaero.common.gui.GuiAddWaypoint"), 100);
+		check(!context.computeOnClient(minecraft -> KoreanChatModule.usesWindowsIme(minecraft.gui.screen())), "Xaero 웨이포인트 이름칸(EditBox)에 쓰는 중인데 윈도우 입력기에 맡기려 합니다");
 		Modules.KOREAN_CHAT.setKorean(true);
 		// 이름칸을 비운다 (Ctrl+A, 지우기). Xaero 의 키 처리를 거치므로 저장될 이름도 함께 비워진다.
 		input.holdControl();
-		input.pressKey(GLFW.GLFW_KEY_A);
+		pressKeyWithModifiers(context, InputConstants.KEY_A);
 		input.releaseControl();
-		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		input.pressKey(InputConstants.KEY_BACKSPACE);
 		input.typeChars("gksrmf");
 		String[] names = context.computeOnClient(minecraft -> {
 			try {
-				Object screen = minecraft.screen;
+				Object screen = minecraft.gui.screen();
 				java.lang.reflect.Field field = screen.getClass().getDeclaredField("nameTextField");
 				field.setAccessible(true);
 				java.lang.reflect.Method current = screen.getClass().getDeclaredMethod("getCurrent");
@@ -917,7 +1011,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(names[0].equals("한글"), "Xaero 웨이포인트 이름칸에 한글이 들어가지 않았습니다: " + names[0]);
 		check(names[1].equals("한글"), "Xaero 웨이포인트에 저장될 이름이 이름칸과 다릅니다: 이름칸 " + names[0] + ", 저장될 이름 " + names[1]);
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		Modules.KOREAN_CHAT.setKorean(false);
 	}
 
@@ -930,14 +1024,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(Modules.CHAT_COPY.isEnabled() && Modules.CHAT_TIME.isEnabled(), "채팅 복사와 채팅 시간은 기본으로 켜져 있어야 합니다");
 		String longMessage = "<Steve> " + "줄이 넘어가는 긴 채팅 복사 검사".repeat(8);
 		context.runOnClient(minecraft -> {
-			minecraft.gui.getChat().clearMessages(false);
-			minecraft.gui.getChat().addMessage(Component.literal("<Alex> 위의 메시지"));
-			minecraft.gui.getChat().addMessage(Component.literal(longMessage));
-			minecraft.gui.getChat().addMessage(Component.literal(" Imtlol: <​ 안녕"));
+			minecraft.gui.hud.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("<Alex> 위의 메시지"));
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal(longMessage));
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal(" Imtlol: <​ 안녕"));
 			minecraft.keyboardHandler.setClipboard("복사 전");
 		});
-		context.setScreen(() -> new ChatScreen(""));
-		context.runOnClient(minecraft -> minecraft.gui.getChat().resetChatScroll());
+		context.setScreen(() -> new ChatScreen("", false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().resetChatScroll());
 		context.waitTicks(2);
 		// 줄 번호는 아래에서부터 0: 0 은 아이콘 메시지, 1 ~ longLines 는 긴 메시지(1 이 마지막 줄), longLines + 1 은 맨 위 메시지.
 		int longLines = context.computeOnClient(minecraft -> chatLineCount(minecraft)) - 2;
@@ -962,8 +1056,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(clipboard(context).equals("복사 전"), "채팅 복사를 껐는데 복사됐습니다: " + clipboard(context));
 		context.runOnClient(minecraft -> Modules.CHAT_COPY.setEnabled(true));
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
 	}
 
 	/** 열린 채팅창에서 아래에서부터 line 번째 줄(줄바꿈된 줄 단위)의 왼쪽을 누른다. control 이면 Ctrl 을 누른 채로. */
@@ -973,11 +1067,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		context.runOnClient(minecraft -> {
-			ChatComponent chat = minecraft.gui.getChat();
-			double scale = chat.getScale();
+			double scale = chatScale(minecraft);
 			int lineHeight = (int) (9.0 * (minecraft.options.chatLineSpacing().get() + 1.0));
 			double y = minecraft.getWindow().getGuiScaledHeight() - 40.0 - (line + 0.5) * scale * lineHeight;
-			minecraft.screen.mouseClicked(20.0 * scale, y, 0);
+			minecraft.gui.screen().mouseClicked(mouse(20.0 * scale, y, InputConstants.MOUSE_BUTTON_LEFT, heldModifiers(minecraft)), false);
 		});
 
 		if (control) {
@@ -998,7 +1091,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				}
 
 				field.setAccessible(true);
-				List<?> list = (List<?>) field.get(minecraft.gui.getChat());
+				List<?> list = (List<?>) field.get(minecraft.gui.hud.getChat());
 
 				if (!list.isEmpty() && list.get(0) instanceof GuiMessage.Line) {
 					return list.size();
@@ -1032,7 +1125,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 채팅 입력줄의 글자. */
 	private static String chatInput(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> {
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
 					return box.getValue();
 				}
@@ -1049,8 +1142,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 */
 	private static void testChatSearch(ClientGameTestContext context, TestInput input) {
 		check(Modules.CHAT_SEARCH.isEnabled(), "채팅 검색은 기본으로 켜져 있어야 합니다");
-		check(CafeteriaClient.chatSearchKey.getDefaultKey().getValue() == GLFW.GLFW_KEY_Y
-			&& KeyBindingHelper.getBoundKeyOf(CafeteriaClient.chatSearchKey).getValue() == GLFW.GLFW_KEY_Y, "채팅 검색 키의 기본은 Y 여야 합니다");
+		check(CafeteriaClient.chatSearchKey.getDefaultKey().getValue() == InputConstants.KEY_Y
+			&& KeyMappingHelper.getBoundKeyOf(CafeteriaClient.chatSearchKey).getValue() == InputConstants.KEY_Y, "채팅 검색 키의 기본은 Y 여야 합니다");
 
 		// 같은 키를 쓰는 다른 키 설정이 있으면 그 화면도 같이 열릴 수 있다 (Xaero's Minimap 의 미니맵 설정 키도 기본이 Y). 이 검사 동안에는 비워 둔다.
 		Map<KeyMapping, InputConstants.Key> conflicts = context.computeOnClient(minecraft -> {
@@ -1059,7 +1152,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			for (KeyMapping other : minecraft.options.keyMappings) {
 				if (other != CafeteriaClient.chatSearchKey && !other.isUnbound() && other.same(CafeteriaClient.chatSearchKey)) {
 					CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 키 겹침 {} ↔ {} (채팅 검색 검사 동안 비움)", CafeteriaClient.chatSearchKey.getName(), other.getName());
-					found.put(other, KeyBindingHelper.getBoundKeyOf(other));
+					found.put(other, KeyMappingHelper.getBoundKeyOf(other));
 					other.setKey(InputConstants.UNKNOWN);
 				}
 			}
@@ -1074,23 +1167,23 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		Arrays.fill(signatureBytes, (byte) 7);
 		MessageSignature signature = new MessageSignature(signatureBytes);
 		int[] prepared = context.computeOnClient(minecraft -> {
-			ChatComponent chat = minecraft.gui.getChat();
+			ChatComponent chat = minecraft.gui.hud.getChat();
 			Modules.INFINITE_CHAT.setEnabled(false);
 			chat.clearMessages(false);
-			chat.addMessage(Component.literal("<Alex> 사과 먹자"));
+			chat.addClientSystemMessage(Component.literal("<Alex> 사과 먹자"));
 
 			for (int i = 1; i <= 150; i++) {
-				chat.addMessage(Component.literal("채팅 검색 채움 " + i));
+				chat.addClientSystemMessage(Component.literal("채팅 검색 채움 " + i));
 			}
 
-			chat.addMessage(Component.literal("<Steve> 바나나"));
-			chat.addMessage(Component.literal("<Alex> 사과 또 APPLE"));
-			chat.addMessage(Component.literal("<Alex> 체리 지울 것"), signature, GuiMessageTag.system());
+			chat.addClientSystemMessage(Component.literal("<Steve> 바나나"));
+			chat.addClientSystemMessage(Component.literal("<Alex> 사과 또 APPLE"));
+			chat.addPlayerMessage(Component.literal("<Alex> 체리 지울 것"), signature, GuiMessageTag.system());
 			boolean pushedOut = readChat(minecraft).stream().noneMatch(message -> message.endsWith("사과 먹자"));
 			chat.clearMessages(false);
 			// 검색 전부터 채팅창에 있던 줄. 검색을 풀면 이 줄 객체가 그대로 돌아와야 한다 (채팅 기록 전체를 다시 줄바꿈하지 않는다).
-			chat.addMessage(Component.literal("<Steve> 안녕"));
-			chat.addMessage(Component.literal("<Alex> 반가워"));
+			chat.addClientSystemMessage(Component.literal("<Steve> 안녕"));
+			chat.addClientSystemMessage(Component.literal("<Alex> 반가워"));
 			// 보낸 채팅 기록: 채팅을 열 때 기록 수를 세어 두므로(↑ 로 넘기는 시작점) 열기 전에 넣는다.
 			chat.addRecentChat("채팅 검색 중의 보낸 기록");
 			return new int[] {pushedOut ? 1 : 0, chat.getRecentChat().size()};
@@ -1100,10 +1193,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 게임 중에 채팅 검색 키를 누르면 채팅이 열리고 초점은 검색칸에 있다. 친 글자는 검색칸에만 들어가고, 채팅창은 검색어와 맞는 메시지만 보여 준다.
 		input.pressKey(CafeteriaClient.chatSearchKey);
 		context.waitForScreen(ChatScreen.class);
-		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof ChatSearchBar), "채팅 검색 키로 연 채팅에서 초점이 검색칸에 있지 않습니다");
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen().getFocused() instanceof ChatSearchBar), "채팅 검색 키로 연 채팅에서 초점이 검색칸에 있지 않습니다");
 		// 검색칸은 바닐라 위젯(채팅 입력칸) 뒤에 붙는다. 앞에 붙으면 첫 입력칸을 채팅 입력칸으로 보는 다른 모드와 검사가 검색칸을 집는다.
 		check(context.computeOnClient(minecraft -> {
-			List<? extends net.minecraft.client.gui.components.events.GuiEventListener> children = minecraft.screen.children();
+			List<? extends net.minecraft.client.gui.components.events.GuiEventListener> children = minecraft.gui.screen().children();
 			int chatBox = children.indexOf(chatInputBox(minecraft));
 			return chatBox >= 0 && chatBox < children.indexOf(searchBar(minecraft));
 		}), "검색칸이 채팅 입력칸보다 앞에 붙었습니다 (바닐라 위젯 순서가 바뀌었습니다)");
@@ -1119,29 +1212,29 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 검색칸에 초점이 있으면 Enter·↑·↓·Tab 은 막는다: 채팅 입력칸에 쓰던 글이 보내지거나 바뀌지 않고, 채팅이 닫히지 않고, 초점도 그대로다.
 		String draft = "보내면 안 되는 글";
 		context.runOnClient(minecraft -> chatInputBox(minecraft).setValue(draft));
-		check(chatInput(context).equals(draft) && context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof ChatSearchBar),
+		check(chatInput(context).equals(draft) && context.computeOnClient(minecraft -> minecraft.gui.screen().getFocused() instanceof ChatSearchBar),
 			"채팅 입력칸에 글을 넣지 못했거나 초점이 검색칸에서 옮겨졌습니다: '" + chatInput(context) + "'");
 		int recent = prepared[1];
-		input.pressKey(GLFW.GLFW_KEY_ENTER);
-		input.pressKey(GLFW.GLFW_KEY_KP_ENTER);
-		check(context.computeOnClient(minecraft -> minecraft.screen instanceof ChatScreen), "검색칸에서 Enter 를 누르니 채팅이 닫혔습니다");
-		check(chatInput(context).equals(draft) && context.computeOnClient(minecraft -> minecraft.gui.getChat().getRecentChat().size()) == recent,
+		input.pressKey(InputConstants.KEY_RETURN);
+		input.pressKey(InputConstants.KEY_NUMPADENTER);
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen() instanceof ChatScreen), "검색칸에서 Enter 를 누르니 채팅이 닫혔습니다");
+		check(chatInput(context).equals(draft) && context.computeOnClient(minecraft -> minecraft.gui.hud.getChat().getRecentChat().size()) == recent,
 			"검색칸에서 Enter 를 누르니 채팅 입력칸의 글이 보내졌습니다: 입력칸 '" + chatInput(context) + "'");
-		input.pressKey(GLFW.GLFW_KEY_UP);
+		input.pressKey(InputConstants.KEY_UP);
 		check(chatInput(context).equals(draft), "검색칸에서 ↑ 를 누르니 보낸 채팅 기록이 입력칸에 들어왔습니다: " + chatInput(context));
-		input.pressKey(GLFW.GLFW_KEY_DOWN);
-		input.pressKey(GLFW.GLFW_KEY_TAB);
-		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof ChatSearchBar), "검색칸에서 ↓ 나 Tab 을 누르니 초점이 검색칸에서 옮겨졌습니다");
+		input.pressKey(InputConstants.KEY_DOWN);
+		input.pressKey(InputConstants.KEY_TAB);
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen().getFocused() instanceof ChatSearchBar), "검색칸에서 ↓ 나 Tab 을 누르니 초점이 검색칸에서 옮겨졌습니다");
 		context.runOnClient(minecraft -> chatInputBox(minecraft).setValue(""));
 
 		// 검색칸에 초점이 있을 때 채팅 입력칸을 누르면 입력칸으로, 검색칸을 누르면 다시 검색칸으로 초점이 옮겨진다 (실제 마우스 입력으로).
 		int screenHeight = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScaledHeight());
 		clickWithMouse(context, input, 40, screenHeight - 6);
-		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof net.minecraft.client.gui.components.EditBox box && !(box instanceof ChatSearchBar)),
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen().getFocused() instanceof net.minecraft.client.gui.components.EditBox box && !(box instanceof ChatSearchBar)),
 			"검색칸에 초점이 있을 때 채팅 입력칸을 눌렀는데 초점이 입력칸으로 옮겨지지 않았습니다");
 		int[] field = context.computeOnClient(minecraft -> new int[] {searchBar(minecraft).getX() + 10, searchBar(minecraft).getY() + 4});
 		clickWithMouse(context, input, field[0], field[1]);
-		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof ChatSearchBar), "검색칸을 눌렀는데 초점이 검색칸으로 오지 않았습니다");
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen().getFocused() instanceof ChatSearchBar), "검색칸을 눌렀는데 초점이 검색칸으로 오지 않았습니다");
 
 		// 대소문자는 가리지 않는다.
 		context.runOnClient(minecraft -> searchBar(minecraft).setValue("apple"));
@@ -1159,10 +1252,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(slide == 0.0F, "검색어를 바꿨는데 채팅 애니메이션이 돌았습니다: " + slide);
 
 		// 검색 중에 온 채팅은 검색어와 맞을 때만 보인다.
-		context.runOnClient(minecraft -> minecraft.gui.getChat().addMessage(Component.literal("<Steve> 포도")));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("<Steve> 포도")));
 		lines = chatLineTexts(context);
 		check(lines.size() == 2, "검색 중에 온, 검색어와 맞지 않는 채팅이 보였습니다: " + lines);
-		context.runOnClient(minecraft -> minecraft.gui.getChat().addMessage(Component.literal("<Alex> 사과 하나 더")));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("<Alex> 사과 하나 더")));
 		lines = chatLineTexts(context);
 		check(lines.size() == 3 && lines.get(0).contains("사과 하나 더") && searchCount(context).equals(countLabel(context, 3)), "검색 중에 온, 검색어와 맞는 채팅이 보이지 않았습니다: " + lines + " / " + searchCount(context));
 
@@ -1170,13 +1263,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		Path shot = context.takeScreenshot("chat-search");
 		int[] yellow = yellowPixels(readImage(shot), context.computeOnClient(minecraft -> chatLinesArea(minecraft, 3)));
-		int underline = context.computeOnClient(minecraft -> (int) (minecraft.font.width("사과") * minecraft.gui.getChat().getScale() * minecraft.getWindow().getGuiScale() * 0.8));
+		int underline = context.computeOnClient(minecraft -> (int) (minecraft.font.width("사과") * chatScale(minecraft) * minecraft.getWindow().getGuiScale() * 0.8));
 		check(yellow[0] > 0 && yellow[1] >= underline, "검색어와 맞는 부분이 노란색 밑줄로 보이지 않습니다: 노란 픽셀 " + yellow[0] + ", 가장 긴 가로줄 " + yellow[1] + " (밑줄이면 " + underline + " 이상)");
 
 		// 서버가 지운 메시지는 검색 결과에서도 빠진다. 채팅창을 비워 바닐라 채팅 기록에는 없는 메시지도 서명으로 찾아 뺀다.
 		context.runOnClient(minecraft -> searchBar(minecraft).setValue("체리"));
 		check(chatLineTexts(context).size() == 1 && searchCount(context).equals(countLabel(context, 1)), "서명된 메시지를 찾지 못했습니다: " + chatLineTexts(context));
-		context.runOnClient(minecraft -> minecraft.gui.getChat().deleteMessage(signature));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().deleteMessage(signature));
 		String none = context.computeOnClient(minecraft -> Component.translatable("cafeteria.chat_search.none").getString());
 		check(chatLineTexts(context).isEmpty() && searchCount(context).equals(none), "서버가 지운 메시지가 검색 결과에 남았습니다: " + chatLineTexts(context) + " / " + searchCount(context));
 		context.runOnClient(minecraft -> searchBar(minecraft).setValue("사과"));
@@ -1187,13 +1280,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 이 검사의 화면(427x240)에서는 채팅창(폭 320)이 검색칸보다 넓고 화면 안에 있어서, 왼쪽 여백이나 화면 끝에 맞춰 자르지 않는다.
 		int[] start = barPosition(context);
 		double[] chatEdges = context.computeOnClient(minecraft -> {
-			ChatComponent chat = minecraft.gui.getChat();
+			double scale = chatScale(minecraft);
 			int lineHeight = (int) (9.0 * (minecraft.options.chatLineSpacing().get() + 1.0));
 			int lineCount = ChatComponent.getHeight(minecraft.options.chatHeightFocused().get()) / lineHeight;
 			int lineWidth = Mth.ceil(ChatComponent.getWidth(minecraft.options.chatWidth().get()) / minecraft.options.chatScale().get().floatValue());
 			return new double[] {
-				(Math.floor((minecraft.getWindow().getGuiScaledHeight() - 40) / chat.getScale()) - lineCount * lineHeight) * chat.getScale(),
-				(4 + lineWidth + 4 + 4) * (float) chat.getScale()
+				(Math.floor((minecraft.getWindow().getGuiScaledHeight() - 40) / scale) - lineCount * lineHeight) * scale,
+				(4 + lineWidth + 4 + 4) * (float) scale
 			};
 		});
 		double chatTop = chatEdges[0];
@@ -1241,10 +1334,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		double grabX = start[0] + ChatSearchBar.HANDLE_WIDTH / 2.0;
 		double grabY = start[1] + ChatSearchBar.HEIGHT / 2.0;
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(grabX, grabY, 0);
-			minecraft.screen.mouseDragged(grabX + 20, grabY + 15, 0, 20, 15);
-			minecraft.screen.mouseDragged(grabX + 40, grabY + 30, 0, 20, 15);
-			minecraft.screen.mouseReleased(grabX + 40, grabY + 30, 0);
+			minecraft.gui.screen().mouseClicked(mouse(grabX, grabY, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(grabX + 20, grabY + 15, InputConstants.MOUSE_BUTTON_LEFT), 20, 15);
+			minecraft.gui.screen().mouseDragged(mouse(grabX + 40, grabY + 30, InputConstants.MOUSE_BUTTON_LEFT), 20, 15);
+			minecraft.gui.screen().mouseReleased(mouse(grabX + 40, grabY + 30, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		int[] moved = barPosition(context);
 		check(moved[0] == start[0] + 40 && moved[1] == start[1] + 30, "손잡이를 끈 만큼 검색칸이 옮겨지지 않았습니다: " + Arrays.toString(start) + " → " + Arrays.toString(moved));
@@ -1254,14 +1347,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			ConfigManager.save();
 			Modules.CHAT_SEARCH.resetPosition();
 			ConfigManager.load();
-			minecraft.screen.resize(minecraft, minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
+			minecraft.gui.screen().resize(minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
 		});
 		check(Arrays.equals(barPosition(context), moved), "저장한 검색칸 자리를 다시 읽지 못했습니다: " + Arrays.toString(barPosition(context)) + " (기대 " + Arrays.toString(moved) + ")");
 		String kept = context.computeOnClient(minecraft -> searchBar(minecraft).getValue());
 		check(kept.equals("사과") && Modules.CHAT_SEARCH.query().equals("사과") && chatLineTexts(context).size() == 3,
 			"창 크기가 바뀐 뒤 검색어나 걸러 표시가 그대로가 아닙니다: '" + kept + "', " + chatLineTexts(context));
 		// 창 크기가 바뀌기 전에 검색칸에 초점이 있었으면 (손잡이를 눌렀다) 다시 만든 검색칸에도 초점이 있다. 바닐라는 채팅 입력칸에 준다.
-		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof ChatSearchBar), "창 크기가 바뀐 뒤 검색칸의 초점이 채팅 입력칸으로 옮겨졌습니다");
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen().getFocused() instanceof ChatSearchBar), "창 크기가 바뀐 뒤 검색칸의 초점이 채팅 입력칸으로 옮겨졌습니다");
 
 		// 모듈 설정의 "위치 초기화" 동작을 하면 기본 자리로 돌아간다.
 		String resetLabel = context.computeOnClient(minecraft -> {
@@ -1272,7 +1365,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			}
 
 			reset.run().run();
-			minecraft.screen.resize(minecraft, minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
+			minecraft.gui.screen().resize(minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
 			return reset.label().getString();
 		});
 		check(resetLabel != null && !resetLabel.equals("cafeteria.action.chat_search_reset_position"), "채팅 검색 설정에 번역된 \"위치 초기화\" 동작이 없습니다: " + resetLabel);
@@ -1280,7 +1373,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 채팅을 닫으면 검색이 풀리고, 채팅창은 원래대로 돌아온다: 검색 전의 줄은 같은 줄 객체 그대로, 그 아래에 검색 중에 온 채팅이 온 순서대로.
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		check(!Modules.CHAT_SEARCH.filtering() && Modules.CHAT_SEARCH.query().isEmpty(), "채팅을 닫았는데 검색이 풀리지 않았습니다: '" + Modules.CHAT_SEARCH.query() + "'");
 		List<String> restored = chatLineTexts(context);
 		List<GuiMessage.Line> restoredLines = chatLineObjects(context);
@@ -1289,7 +1382,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			"채팅을 닫은 뒤 채팅창이 원래대로(검색 전 줄 그대로, 그 아래에 검색 중에 온 채팅) 돌아오지 않았습니다: " + restored);
 
 		// 검색을 푼 채팅에는 노란 강조가 남지 않는다. 다시 연 채팅의 검색칸은 비어 있다.
-		context.setScreen(() -> new ChatScreen(""));
+		context.setScreen(() -> new ChatScreen("", false));
 		context.waitTicks(2);
 		check(context.computeOnClient(minecraft -> searchBar(minecraft) != null && searchBar(minecraft).getValue().isEmpty()), "다시 연 채팅의 검색칸이 없거나 비어 있지 않습니다");
 		Path cleared = context.takeScreenshot("chat-search-cleared");
@@ -1301,26 +1394,33 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int[] lastBar = barPosition(context);
 		context.runOnClient(minecraft -> {
 			Modules.CHAT_SEARCH.setEnabled(false);
-			minecraft.screen.resize(minecraft, minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
+			minecraft.gui.screen().resize(minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
 		});
 		check(context.computeOnClient(minecraft -> searchBar(minecraft) == null && !Modules.CHAT_SEARCH.covers(lastBar[0] + ChatSearchBar.HANDLE_WIDTH + 10, lastBar[1] + ChatSearchBar.HEIGHT / 2.0)),
 			"채팅이 열린 채로 채팅 검색을 끄고 채팅 화면을 다시 만들었는데 검색칸이나 그 자리가 남았습니다");
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
-		context.setScreen(() -> new ChatScreen(""));
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
+		context.setScreen(() -> new ChatScreen("", false));
 		check(context.computeOnClient(minecraft -> searchBar(minecraft) == null), "채팅 검색을 껐는데 채팅에 검색칸이 있습니다");
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		input.pressKey(CafeteriaClient.chatSearchKey);
 		context.waitTicks(2);
-		check(context.computeOnClient(minecraft -> minecraft.screen == null), "채팅 검색을 껐는데 채팅 검색 키로 화면이 열렸습니다");
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen() == null), "채팅 검색을 껐는데 채팅 검색 키로 화면이 열렸습니다");
 		context.runOnClient(minecraft -> Modules.CHAT_SEARCH.setEnabled(true));
+
+		// 아래의 "검색칸이 가린 글자" 검사에 쓸 메시지: 글자에 클릭(명령어 넣기)과 마우스 올림 툴팁이 달려 있다. 26.3 의 바닐라는 마우스 아래에서 그런 글자만 찾는다.
+		// 채팅창(폭 320)보다 길어서 두 줄로 나뉘고, 첫 줄은 명령어 자동 완성 목록의 오른쪽(x 200)까지 이어진다.
+		String coveredCommand = "/cafeteria-covered";
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("█".repeat(60)).withStyle(style -> style
+			.withClickEvent(new ClickEvent.SuggestCommand(coveredCommand))
+			.withHoverEvent(new HoverEvent.ShowText(Component.literal("가린 글자의 툴팁"))))));
 
 		// 바닐라 채팅 키(T)로 열면 초점은 채팅 입력칸이다. 모듈을 껐다 켜도 검색 기록은 남아 있다.
 		input.pressKey(options -> options.keyChat);
 		context.waitForScreen(ChatScreen.class);
 		check(context.computeOnClient(minecraft -> searchBar(minecraft) != null
-			&& minecraft.screen.getFocused() instanceof net.minecraft.client.gui.components.EditBox box && !(box instanceof ChatSearchBar)), "바닐라 채팅 키로 연 채팅에서 초점이 채팅 입력칸에 있지 않습니다");
+			&& minecraft.gui.screen().getFocused() instanceof net.minecraft.client.gui.components.EditBox box && !(box instanceof ChatSearchBar)), "바닐라 채팅 키로 연 채팅에서 초점이 채팅 입력칸에 있지 않습니다");
 		List<GuiMessage.Line> beforeSecond = chatLineObjects(context);
 		List<String> beforeSecondTexts = chatLineTexts(context);
 		context.runOnClient(minecraft -> searchBar(minecraft).setValue("사과 먹자"));
@@ -1336,47 +1436,60 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> {
 			Modules.CHAT_SEARCH.setPosition(2, gui[1] - 27, gui[0], gui[1]);
 			chatInputBox(minecraft).setValue("/");
-			minecraft.screen.resize(minecraft, gui[0], gui[1]);
+			minecraft.gui.screen().resize(gui[0], gui[1]);
 		});
-		context.waitFor(minecraft -> ((net.minecraft.client.gui.components.CommandSuggestions) fieldOfType(minecraft.screen, net.minecraft.client.gui.components.CommandSuggestions.class)).isVisible());
+		context.waitFor(minecraft -> ((net.minecraft.client.gui.components.CommandSuggestions) fieldOfType(minecraft.gui.screen(), net.minecraft.client.gui.components.CommandSuggestions.class)).isVisible());
 		check(barPosition(context)[1] == gui[1] - 27, "검색칸을 자동 완성 목록 자리로 옮기지 못했습니다: " + Arrays.toString(barPosition(context)));
 		clickWithMouse(context, input, 30, gui[1] - 21);
 		String suggested = chatInput(context);
-		check(suggested.startsWith("/") && suggested.length() > 1 && context.computeOnClient(minecraft -> !(minecraft.screen.getFocused() instanceof ChatSearchBar)),
+		check(suggested.startsWith("/") && suggested.length() > 1 && context.computeOnClient(minecraft -> !(minecraft.gui.screen().getFocused() instanceof ChatSearchBar)),
 			"명령어 자동 완성 목록이 검색칸을 덮은 자리를 눌렀는데 목록이 받지 않았습니다: 입력칸 '" + suggested + "'");
 
-		// 검색칸이 가린 채팅 줄의 글자는 클릭과 마우스 올림 툴팁을 받지 않는다: 바닐라 채팅 화면이 마우스 아래의 글자를 찾으면 없다고 나온다.
+		// 검색칸이 가린 채팅 줄의 글자는 클릭과 마우스 올림 툴팁을 받지 않는다.
+		// 26.3 의 채팅 화면에는 1.21.4 의 getComponentStyleAt(마우스 아래 글자를 찾는 메서드)이 없어서, 바닐라가 실제로 글자를 찾는 두 길로 잰다:
+		// 클릭은 실제 마우스로 눌러 글자의 명령어 넣기가 입력칸에 들어오는지, 툴팁은 화면을 그 마우스 자리로 그려 바닐라가 툴팁 글자를 찾는지 본다.
+		// 명령어 자동 완성 목록이 떠 있으면 검색칸이 클릭을 먼저 받지 않으므로(바닐라 순서), 그때도 가린 글자의 클릭이 걸리지 않는지 따로 본다.
 		double[] onText = context.computeOnClient(minecraft -> {
 			chatInputBox(minecraft).setValue("");
 
 			for (int y = gui[1] - 15; y > 0; y--) {
-				if (componentStyleAt(minecraft.screen, 20, y) != null) {
-					return new double[] {20, y};
+				if (clickableStyleAt(minecraft, 200, y) != null) {
+					return new double[] {200, y};
 				}
 			}
 
 			return null;
 		});
 		check(onText != null, "채팅 줄의 글자 자리를 찾지 못했습니다");
+		clickWithMouse(context, input, onText[0], onText[1]);
+		check(chatInput(context).equals(coveredCommand) && context.computeOnClient(minecraft -> !Modules.CHAT_SEARCH.covers(onText[0], onText[1]) && hoveredStyleAt(minecraft, onText[0], onText[1]) != null),
+			"가리지 않은 채팅 글자가 클릭이나 마우스 올림 툴팁을 받지 않습니다 (재는 방법이 맞지 않습니다): 입력칸 '" + chatInput(context) + "'");
 		context.runOnClient(minecraft -> {
-			Modules.CHAT_SEARCH.setPosition(2, onText[1] - 5, gui[0], gui[1]);
-			minecraft.screen.resize(minecraft, gui[0], gui[1]);
+			chatInputBox(minecraft).setValue("");
+			Modules.CHAT_SEARCH.setPosition(onText[0] - 18, onText[1] - 5, gui[0], gui[1]);
+			minecraft.gui.screen().resize(gui[0], gui[1]);
 		});
-		check(context.computeOnClient(minecraft -> Modules.CHAT_SEARCH.covers(onText[0], onText[1]) && componentStyleAt(minecraft.screen, onText[0], onText[1]) == null),
-			"검색칸이 가린 채팅 줄의 글자가 클릭과 마우스 올림 툴팁을 받습니다");
+		clickWithMouse(context, input, onText[0], onText[1]);
+		check(context.computeOnClient(minecraft -> Modules.CHAT_SEARCH.covers(onText[0], onText[1]) && hoveredStyleAt(minecraft, onText[0], onText[1]) == null) && chatInput(context).isEmpty(),
+			"검색칸이 가린 채팅 줄의 글자가 클릭과 마우스 올림 툴팁을 받습니다: 입력칸 '" + chatInput(context) + "'");
+		context.runOnClient(minecraft -> chatInputBox(minecraft).setValue("/"));
+		context.waitFor(minecraft -> ((net.minecraft.client.gui.components.CommandSuggestions) fieldOfType(minecraft.gui.screen(), net.minecraft.client.gui.components.CommandSuggestions.class)).isVisible());
+		clickWithMouse(context, input, onText[0], onText[1]);
+		check(chatInput(context).equals("/"), "명령어 자동 완성 목록이 떠 있을 때 검색칸이 가린 채팅 줄의 글자가 클릭을 받았습니다 (또는 목록이 받았습니다): 입력칸 '" + chatInput(context) + "'");
 		context.runOnClient(minecraft -> {
+			chatInputBox(minecraft).setValue("");
 			Modules.CHAT_SEARCH.resetPosition();
-			minecraft.screen.resize(minecraft, gui[0], gui[1]);
+			minecraft.gui.screen().resize(gui[0], gui[1]);
 		});
 
 		// 검색하는 동안 바닐라가 표시 줄을 다시 만들었으면(채팅 배율 변경 등), 검색을 풀 때 채팅 기록으로 처음부터 다시 만든다 (검색 중에 온 채팅까지).
 		context.runOnClient(minecraft -> {
 			searchBar(minecraft).setValue("사과");
-			minecraft.gui.getChat().rescaleChat();
-			minecraft.gui.getChat().addMessage(Component.literal("<Steve> 수박"));
+			minecraft.gui.hud.getChat().rescaleChat();
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("<Steve> 수박"));
 		});
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		List<String> rebuilt = chatLineTexts(context);
 		check(rebuilt.size() == beforeSecondTexts.size() + 1 && rebuilt.get(0).contains("<Steve> 수박") && rebuilt.subList(1, rebuilt.size()).equals(beforeSecondTexts),
 			"검색 중에 표시 줄을 다시 만든 뒤 검색을 풀었는데 채팅창이 채팅 기록대로 돌아오지 않았습니다: " + rebuilt + " (검색 전 " + beforeSecondTexts + ")");
@@ -1387,18 +1500,18 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		Arrays.fill(laterBytes, (byte) 9);
 		MessageSignature later = new MessageSignature(laterBytes);
 		int addedAt = context.computeOnClient(minecraft -> {
-			minecraft.gui.getChat().addMessage(Component.literal("<Steve> 딸기 지울 것"), later, GuiMessageTag.system());
-			return minecraft.gui.getGuiTicks();
+			minecraft.gui.hud.getChat().addPlayerMessage(Component.literal("<Steve> 딸기 지울 것"), later, GuiMessageTag.system());
+			return minecraft.gui.hud.getGuiTicks();
 		});
-		context.waitFor(minecraft -> minecraft.gui.getGuiTicks() >= addedAt + 60);
-		context.setScreen(() -> new ChatScreen(""));
+		context.waitFor(minecraft -> minecraft.gui.hud.getGuiTicks() >= addedAt + 60);
+		context.setScreen(() -> new ChatScreen("", false));
 		context.runOnClient(minecraft -> searchBar(minecraft).setValue("딸기"));
 		check(chatLineTexts(context).size() == 1 && searchCount(context).equals(countLabel(context, 1)), "채팅 기록에 있는 서명된 메시지를 찾지 못했습니다: " + chatLineTexts(context));
-		context.runOnClient(minecraft -> minecraft.gui.getChat().deleteMessage(later));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().deleteMessage(later));
 		check(chatLineTexts(context).isEmpty() && searchCount(context).equals(none),
 			"서버가 지운, 채팅 기록에 있던 메시지가 검색 결과에 남았거나 지워진 메시지 표시가 보입니다: " + chatLineTexts(context) + " / " + searchCount(context));
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		String marker = context.computeOnClient(minecraft -> Component.translatable("chat.deleted_marker").getString());
 		List<String> afterDelete = chatLineTexts(context);
 		check(!afterDelete.isEmpty() && afterDelete.get(0).equals(marker) && afterDelete.stream().noneMatch(line -> line.contains("딸기")),
@@ -1409,14 +1522,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			KeyMapping.resetMapping();
 			Modules.INFINITE_CHAT.setEnabled(true);
 			ConfigManager.save();
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 		});
 	}
 
 	/** 열린 화면의 채팅 검색칸. 없으면 null. */
 	private static ChatSearchBar searchBar(Minecraft minecraft) {
-		if (minecraft.screen != null) {
-			for (var child : minecraft.screen.children()) {
+		if (minecraft.gui.screen() != null) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof ChatSearchBar bar) {
 					return bar;
 				}
@@ -1446,23 +1559,30 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	/** 열린 채팅 화면의 채팅 입력칸. (필드 이름이 환경마다 달라서 형식으로 찾는다.) */
 	private static net.minecraft.client.gui.components.EditBox chatInputBox(Minecraft minecraft) {
-		return (net.minecraft.client.gui.components.EditBox) fieldOfType(minecraft.screen, net.minecraft.client.gui.components.EditBox.class);
+		return (net.minecraft.client.gui.components.EditBox) fieldOfType(minecraft.gui.screen(), net.minecraft.client.gui.components.EditBox.class);
 	}
 
-	/** 채팅 화면이 화면 좌표 (x, y) 의 채팅 글자 모양을 찾는 메서드(바닐라 getComponentStyleAt)의 결과. 글자가 없으면 null. (이름이 환경마다 달라서 형식으로 찾는다.) */
-	private static net.minecraft.network.chat.Style componentStyleAt(net.minecraft.client.gui.screens.Screen screen, double x, double y) {
-		for (Method method : ChatScreen.class.getDeclaredMethods()) {
-			if (method.getReturnType() == net.minecraft.network.chat.Style.class && Arrays.equals(method.getParameterTypes(), new Class<?>[] {double.class, double.class})) {
-				try {
-					method.setAccessible(true);
-					return (net.minecraft.network.chat.Style) method.invoke(screen, x, y);
-				} catch (ReflectiveOperationException e) {
-					throw new AssertionError("채팅 글자 모양을 찾지 못했습니다", e);
-				}
-			}
-		}
+	/**
+	 * 열린 채팅 화면이 화면 좌표 (x, y) 를 눌렀을 때 찾는 누를 수 있는 글자 모양. 없으면 null.
+	 * 바닐라 ChatScreen.mouseClicked 와 같은 계산이다: 화면의 표시 방식(형식으로 찾는다)으로 ChatComponent.captureClickableText 에 ClickableStyleFinder 를 넘긴다.
+	 * (26.3 에는 1.21.4 의 getComponentStyleAt 이 없다. 클릭 동작이나 끼워 넣을 글이 없는 글자는 찾지 않는다.)
+	 */
+	private static Style clickableStyleAt(Minecraft minecraft, double x, double y) {
+		ActiveTextCollector.ClickableStyleFinder finder = new ActiveTextCollector.ClickableStyleFinder(minecraft.font, (int) x, (int) y);
+		ChatComponent.DisplayMode mode = (ChatComponent.DisplayMode) fieldOfType(minecraft.gui.screen(), ChatComponent.DisplayMode.class);
+		minecraft.gui.hud.getChat().captureClickableText(finder, minecraft.getWindow().getGuiScaledHeight(), minecraft.gui.hud.getGuiTicks(), mode);
+		return finder.result();
+	}
 
-		throw new AssertionError("채팅 화면에서 글자 모양을 찾는 메서드를 찾지 못했습니다");
+	/**
+	 * 열린 화면을 마우스가 (x, y) 에 있는 것으로 한 번 그렸을 때, 바닐라가 마우스 아래에서 찾은 툴팁 글자 모양. 툴팁이 달린 글자가 없으면 null.
+	 * 26.3 의 바닐라는 그리는 동안 마우스 아래 글자를 찾아 그리기 도구(GuiGraphicsExtractor)에 적어 두고 그 프레임 끝에 툴팁을 띄운다 (적어 둔 값은 모드의 접근자로 읽는다).
+	 * 따로 만든 그리기 상태에 그리고 버리므로 화면에는 나오지 않는다.
+	 */
+	private static Style hoveredStyleAt(Minecraft minecraft, double x, double y) {
+		GuiGraphicsExtractor graphics = new GuiGraphicsExtractor(minecraft, new GuiRenderState(), (int) x, (int) y);
+		minecraft.gui.screen().extractRenderState(graphics, (int) x, (int) y, 0.0F);
+		return ((GuiGraphicsExtractorAccessor) graphics).cafeteria$hoveredTextStyle();
 	}
 
 	/** 채팅창에 보이는 줄(줄바꿈된 줄 단위). 맨 아래 줄부터. (필드 이름이 환경마다 달라서 형식으로 찾는다.) */
@@ -1477,7 +1597,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 				field.setAccessible(true);
 
-				for (Object entry : (List<?>) field.get(minecraft.gui.getChat())) {
+				for (Object entry : (List<?>) field.get(minecraft.gui.hud.getChat())) {
 					if (entry instanceof GuiMessage.Line line) {
 						result.add(line);
 					}
@@ -1534,18 +1654,37 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			y * minecraft.getWindow().getScreenHeight() / minecraft.getWindow().getGuiScaledHeight()
 		});
 		input.setCursorPos(window[0], window[1]);
-		input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+		input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+	}
+
+	/** 채팅창이 쓰는 글자 배율 (바닐라 ChatComponent.getScale 에 Cafeteria 의 채팅 배율을 곱한 값). 26.3 에서는 private 이라 불러서 읽는다 (난독화가 없어 이름으로 찾는다). */
+	private static double chatScale(Minecraft minecraft) {
+		return (double) callChat(minecraft, "getScale");
+	}
+
+	/** 채팅창의 폭 (바닐라 ChatComponent.getWidth 에 Cafeteria 의 채팅 배율을 곱한 값). */
+	private static int chatWidth(Minecraft minecraft) {
+		return (int) callChat(minecraft, "getWidth");
+	}
+
+	private static Object callChat(Minecraft minecraft, String name) {
+		try {
+			Method method = ChatComponent.class.getDeclaredMethod(name);
+			method.setAccessible(true);
+			return method.invoke(minecraft.gui.hud.getChat());
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError("채팅창의 " + name + " 을 부를 수 없습니다", e);
+		}
 	}
 
 	/** 채팅창 맨 아래 lines 줄이 차지하는 스크린샷 픽셀 범위 {왼쪽, 위, 오른쪽, 아래}. */
 	private static int[] chatLinesArea(Minecraft minecraft, int lines) {
-		ChatComponent chat = minecraft.gui.getChat();
-		double scale = chat.getScale();
+		double scale = chatScale(minecraft);
 		double guiScale = minecraft.getWindow().getGuiScale();
 		int lineHeight = (int) (9.0 * (minecraft.options.chatLineSpacing().get() + 1.0));
 		double bottom = Math.floor((minecraft.getWindow().getGuiScaledHeight() - 40) / scale) * scale;
 		double top = bottom - lines * lineHeight * scale;
-		return new int[] {0, (int) Math.ceil(top * guiScale), (int) ((chat.getWidth() + 12) * guiScale), (int) Math.floor(bottom * guiScale)};
+		return new int[] {0, (int) Math.ceil(top * guiScale), (int) ((chatWidth(minecraft) + 12) * guiScale), (int) Math.floor(bottom * guiScale)};
 	}
 
 	/** 범위 안의 강조색(노란색) 픽셀 수와, 가로로 가장 길게 이어진 노란 픽셀 수 (밑줄이면 강조한 글자 폭만큼 이어진다). */
@@ -1613,16 +1752,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("hud-edit-chat-search-moved");
 
 		// 2) 방향키로 1픽셀, Shift 와 함께 누르면 10픽셀 옮긴다.
-		input.pressKey(GLFW.GLFW_KEY_RIGHT);
+		input.pressKey(InputConstants.KEY_RIGHT);
 		input.holdShift();
-		input.pressKey(GLFW.GLFW_KEY_DOWN);
+		pressKeyWithModifiers(context, InputConstants.KEY_DOWN);
 		input.releaseShift();
 		int[] nudged = chatSearchPosition(context);
 		check(nudged[0] == moved[0] + 1 && nudged[1] == moved[1] + 10, "방향키로 채팅 검색칸이 옮겨지지 않았습니다: " + Arrays.toString(moved) + " → " + Arrays.toString(nudged));
 
 		// 3) 크기는 바뀌지 않는다: 휠을 굴려도 그대로이고, 꼭짓점 자리를 끌면 크기 대신 자리가 옮겨진다 (꼭짓점 손잡이가 없다).
 		HudElement bar = Modules.CHAT_SEARCH_BAR;
-		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(nudged[0] + 60, nudged[1] + 6, 0, 1));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseScrolled(nudged[0] + 60, nudged[1] + 6, 0, 1));
 		check(Arrays.equals(chatSearchPosition(context), nudged) && near(bar.scale.get(), 1.0), "휠을 굴렸더니 채팅 검색칸이 움직이거나 크기가 바뀌었습니다: "
 			+ Arrays.toString(chatSearchPosition(context)) + ", " + bar.scale.get());
 		dragAt(context, nudged[0] + ChatSearchBar.WIDTH - 1, nudged[1] + ChatSearchBar.HEIGHT - 1, 10, 10);
@@ -1633,25 +1772,25 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			"채팅 검색칸의 크기가 바뀌었습니다: " + bar.scale.get());
 
 		// 4) Delete 를 눌러도 꺼지지 않는다 (채팅창처럼). 끄는 것은 설정에서 한다.
-		input.pressKey(GLFW.GLFW_KEY_DELETE);
+		input.pressKey(InputConstants.KEY_DELETE);
 		check(Modules.CHAT_SEARCH.isEnabled() && Arrays.equals(chatSearchPosition(context), cornerMoved), "배치 화면에서 Delete 를 눌렀더니 채팅 검색이 꺼지거나 검색칸이 움직였습니다");
 
 		// 5) Ctrl+A 와 박스 선택에 들어간다. 고르고 R 을 누르면 기본 자리로 돌아간다.
 		input.holdControl();
-		input.pressKey(GLFW.GLFW_KEY_A);
+		pressKeyWithModifiers(context, InputConstants.KEY_A);
 		input.releaseControl();
 		check(selection(context).equals(Set.of(Modules.CHAT_SEARCH_BAR)), "Ctrl+A 로 채팅 검색칸이 선택되지 않았습니다: " + names(selection(context)));
 		double boxX = cornerMoved[0] - 20;
 		double boxY = cornerMoved[1] + 2;
 		context.runOnClient(minecraft -> {
 			// 빈 곳을 눌렀다 떼면 선택이 풀리고, 빈 곳에서 검색칸까지 끌면 박스에 닿은 검색칸이 선택된다.
-			minecraft.screen.mouseClicked(boxX, boxY, 0);
-			minecraft.screen.mouseReleased(boxX, boxY, 0);
+			minecraft.gui.screen().mouseClicked(mouse(boxX, boxY, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(boxX, boxY, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(selection(context).isEmpty(), "빈 곳을 눌렀는데 선택이 풀리지 않았습니다: " + names(selection(context)));
 		dragAt(context, boxX, boxY, 30, 6);
 		check(selection(context).equals(Set.of(Modules.CHAT_SEARCH_BAR)), "박스 선택에 채팅 검색칸이 들어가지 않았습니다: " + names(selection(context)));
-		input.pressKey(GLFW.GLFW_KEY_R);
+		input.pressKey(InputConstants.KEY_R);
 		check(Arrays.equals(chatSearchPosition(context), home), "R 을 눌렀는데 채팅 검색칸이 기본 자리로 돌아가지 않았습니다: " + Arrays.toString(chatSearchPosition(context)) + " (기대 " + Arrays.toString(home) + ")");
 
 		// 6) Shift 를 누른 채 끌면 화면 가장자리에 붙는다 (왼쪽 끝에서 3픽셀 떨어진 자리 → 왼쪽 끝).
@@ -1660,12 +1799,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		input.releaseShift();
 		int[] snapped = chatSearchPosition(context);
 		check(snapped[0] == 0 && snapped[1] == home[1] + 20, "Shift 를 누른 채 끌었는데 채팅 검색칸이 화면 왼쪽 끝에 붙지 않았습니다: " + Arrays.toString(snapped));
-		input.pressKey(GLFW.GLFW_KEY_R);
+		input.pressKey(InputConstants.KEY_R);
 
 		// 7) 우클릭하면 채팅 검색 설정 화면이 열린다 (크기가 있는 HUD 설정이 아니라). 닫으면 배치 화면으로 돌아온다.
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(home[0] + 60, home[1] + 6, 1));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(home[0] + 60, home[1] + 6, InputConstants.MOUSE_BUTTON_RIGHT), false));
 		context.waitForScreen(ModuleSettingsScreen.class);
-		String title = context.computeOnClient(minecraft -> minecraft.screen.getTitle().getString());
+		String title = context.computeOnClient(minecraft -> minecraft.gui.screen().getTitle().getString());
 		check(title.equals(Modules.CHAT_SEARCH.name().getString()), "채팅 검색칸을 우클릭해서 연 설정이 채팅 검색 설정이 아닙니다: " + title);
 		context.clickScreenButton("gui.done");
 		context.waitForScreen(HudEditScreen.class);
@@ -1681,16 +1820,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int[] placed = chatSearchPosition(context);
 		check(placed[0] == home[0] + 30 && placed[1] == home[1] + 20, "채팅 검색칸을 다시 끌었는데 옮겨지지 않았습니다: " + Arrays.toString(placed));
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		context.runOnClient(minecraft -> {
 			Modules.CHAT_SEARCH.resetPosition();
 			ConfigManager.load();
 		});
 		check(Arrays.equals(chatSearchPosition(context), placed), "배치 화면에서 옮긴 채팅 검색칸 자리가 저장되지 않았습니다: " + Arrays.toString(chatSearchPosition(context)));
-		context.setScreen(() -> new ChatScreen(""));
+		context.setScreen(() -> new ChatScreen("", false));
 		check(Arrays.equals(barPosition(context), placed), "채팅을 열었는데 검색칸이 배치 화면에서 옮긴 자리에 있지 않습니다: " + Arrays.toString(barPosition(context)));
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 
 		// 10) 설정 화면의 "전체 위치 초기화"는 채팅 검색칸도 기본 자리로 돌린다.
 		context.setScreen(() -> new CafeteriaScreen(new HudEditScreen(null)));
@@ -1700,7 +1839,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitForScreen(CafeteriaScreen.class);
 		check(Arrays.equals(chatSearchPosition(context), home), "전체 위치 초기화를 눌렀는데 채팅 검색칸이 기본 자리가 아닙니다: " + Arrays.toString(chatSearchPosition(context)));
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		context.waitTicks(3);
 
 		// 11) 예시는 배치 화면에서만 보인다: 손잡이 점(회색)이 배치 화면에는 있고 평소 게임 화면의 같은 자리에는 없다.
@@ -1725,10 +1864,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			+ Arrays.toString(tall) + ", [설정] " + Arrays.toString(settings) + ", [완료] " + Arrays.toString(done));
 		context.takeScreenshot("hud-edit-chat-search-buttons");
 		clickAt(context, settings[0] + settings[2] / 2.0, settings[1] + settings[3] / 2.0);
-		check(context.computeOnClient(minecraft -> minecraft.screen instanceof CafeteriaScreen), "채팅 검색칸이 걸친 [설정] 버튼을 눌렀는데 설정 화면이 열리지 않았습니다");
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen() instanceof CafeteriaScreen), "채팅 검색칸이 걸친 [설정] 버튼을 눌렀는데 설정 화면이 열리지 않았습니다");
 		context.setScreen(() -> new HudEditScreen(null));
 		clickAt(context, done[0] + done[2] / 2.0, done[1] + done[3] / 2.0);
-		check(context.computeOnClient(minecraft -> minecraft.screen == null), "채팅 검색칸이 걸친 [완료] 버튼을 눌렀는데 배치 화면이 닫히지 않았습니다");
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen() == null), "채팅 검색칸이 걸친 [완료] 버튼을 눌렀는데 배치 화면이 닫히지 않았습니다");
 		context.setScreen(() -> new HudEditScreen(null));
 		double endX = tall[0] + ChatSearchBar.WIDTH - 6;
 		check(endX >= Math.max(settings[0] + settings[2], done[0] + done[2]), "채팅 검색칸의 오른쪽 끝이 버튼 밖으로 나오지 않았습니다: " + endX);
@@ -1741,7 +1880,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		//     기본 자리의 검색칸과도 겹치지만, 검색칸보다 위에 있는 FPS 가 잡힌다.
 		context.runOnClient(minecraft -> {
 			Modules.FPS.setEnabled(true);
-			Modules.FPS.setPosition(minecraft, settings[0] + 10, settings[1] + 3, minecraft.screen.width, minecraft.screen.height);
+			Modules.FPS.setPosition(minecraft, settings[0] + 10, settings[1] + 3, minecraft.gui.screen().width, minecraft.gui.screen().height);
 		});
 		int[] onButton = position(context, Modules.FPS);
 		check(context.computeOnClient(minecraft -> onButton[0] >= settings[0] && onButton[0] + Modules.FPS.width(minecraft) <= settings[0] + settings[2]
@@ -1749,7 +1888,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			"FPS 를 [설정] 버튼 위에 다 올려놓지 못했습니다 (이 검사의 전제): FPS " + Arrays.toString(onButton) + ", [설정] " + Arrays.toString(settings));
 		context.takeScreenshot("hud-edit-element-over-button");
 		dragAt(context, onButton[0] + 3, onButton[1] + 3, 0, 60);
-		check(context.computeOnClient(minecraft -> minecraft.screen instanceof HudEditScreen), "버튼 위에 올려 둔 FPS 를 눌렀는데 [설정] 버튼이 눌렸습니다");
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen() instanceof HudEditScreen), "버튼 위에 올려 둔 FPS 를 눌렀는데 [설정] 버튼이 눌렸습니다");
 		// FPS 숫자의 자릿수가 바뀌면 상자 폭이 바뀌어 가로 자리가 1~2픽셀 움직일 수 있다. 끈 쪽(세로)은 정확히 본다.
 		int[] dropped = position(context, Modules.FPS);
 		check(Math.abs(dropped[0] - onButton[0]) <= 3 && dropped[1] == onButton[1] + 60, "버튼 위에 올려 둔 FPS 를 끌었는데 옮겨지지 않았습니다: "
@@ -1759,7 +1898,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.FPS.setEnabled(false);
 		});
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		input.resizeWindow(window[0], window[1]);
 		context.waitTicks(2);
 		check(context.computeOnClient(minecraft -> minecraft.getWindow().getWidth() == window[0] && minecraft.getWindow().getHeight() == window[1]),
@@ -1777,19 +1916,19 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 열린 화면의 (x, y) 에서 마우스 왼쪽을 누른 채 (dx, dy) 만큼 두 번에 나눠 끌고 뗀다. */
 	private static void dragAt(ClientGameTestContext context, double x, double y, double dx, double dy) {
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(x, y, 0);
-			minecraft.screen.mouseDragged(x + dx / 2.0, y + dy / 2.0, 0, dx / 2.0, dy / 2.0);
-			minecraft.screen.mouseDragged(x + dx, y + dy, 0, dx / 2.0, dy / 2.0);
-			minecraft.screen.mouseReleased(x + dx, y + dy, 0);
+			minecraft.gui.screen().mouseClicked(mouse(x, y, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(x + dx / 2.0, y + dy / 2.0, InputConstants.MOUSE_BUTTON_LEFT), dx / 2.0, dy / 2.0);
+			minecraft.gui.screen().mouseDragged(mouse(x + dx, y + dy, InputConstants.MOUSE_BUTTON_LEFT), dx / 2.0, dy / 2.0);
+			minecraft.gui.screen().mouseReleased(mouse(x + dx, y + dy, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 	}
 
 	/** 열린 화면의 (x, y) 를 마우스 왼쪽으로 눌렀다 뗀다. 무엇이 눌릴지는 화면이 정한다 (clickScreenButton 과 달리 버튼을 직접 누르지 않는다). */
 	private static void clickAt(ClientGameTestContext context, double x, double y) {
 		context.runOnClient(minecraft -> {
-			var screen = minecraft.screen;
-			screen.mouseClicked(x, y, 0);
-			screen.mouseReleased(x, y, 0);
+			var screen = minecraft.gui.screen();
+			screen.mouseClicked(mouse(x, y, InputConstants.MOUSE_BUTTON_LEFT), false);
+			screen.mouseReleased(mouse(x, y, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 	}
 
@@ -1798,7 +1937,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int[] found = context.computeOnClient(minecraft -> {
 			String text = Component.translatable(translationKey).getString();
 
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof AbstractButton button && button.getMessage().getString().equals(text)) {
 					return new int[] {button.getX(), button.getY(), button.getWidth(), button.getHeight()};
 				}
@@ -1858,13 +1997,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 2) 버튼을 누르면 키를 기다린다. 아무도 쓰지 않는 키를 누르면 그 키로 바뀌고, 조작 설정(options.txt)에도 저장된다. 설정 화면은 그대로다.
 		int free = freeKey(context);
-		InputConstants.Key freeKey = InputConstants.Type.KEYSYM.getOrCreate(free);
+		InputConstants.Key freeKey = InputConstants.Type.KEYBOARD.getOrCreate(free);
 		clickKeyButton(context, label);
 		String waiting = keyButtonText(context, label);
 		check(waiting.equals(label + "> " + pressKey + " <"), "키 버튼을 눌렀는데 키를 기다리지 않습니다: " + waiting);
 		input.pressKey(free);
-		check(KeyBindingHelper.getBoundKeyOf(key).equals(freeKey), "키 버튼으로 채팅 검색 키가 바뀌지 않았습니다: " + KeyBindingHelper.getBoundKeyOf(key).getName());
-		check(context.computeOnClient(minecraft -> minecraft.screen instanceof ModuleSettingsScreen), "키를 정했는데 설정 화면이 닫혔습니다");
+		check(KeyMappingHelper.getBoundKeyOf(key).equals(freeKey), "키 버튼으로 채팅 검색 키가 바뀌지 않았습니다: " + KeyMappingHelper.getBoundKeyOf(key).getName());
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen() instanceof ModuleSettingsScreen), "키를 정했는데 설정 화면이 닫혔습니다");
 		check(keyButtonText(context, label).equals(expectedKeyText(context, key, label)), "바꾼 키가 버튼에 보이지 않습니다: " + keyButtonText(context, label));
 		String saved = optionsValue(context, "key_" + key.getName());
 		check(freeKey.getName().equals(saved), "바꾼 키가 options.txt 에 저장되지 않았습니다: " + saved + " (기대 " + freeKey.getName() + ")");
@@ -1873,43 +2012,43 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		clickKeyButton(context, label);
 		check(keyButtonText(context, label).equals(waiting), "키 버튼을 다시 눌렀는데 키를 기다리지 않습니다: " + keyButtonText(context, label));
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(4, 4, 0);
-			minecraft.screen.mouseReleased(4, 4, 0);
+			minecraft.gui.screen().mouseClicked(mouse(4, 4, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(4, 4, InputConstants.MOUSE_BUTTON_LEFT));
 		});
-		check(KeyBindingHelper.getBoundKeyOf(key).equals(freeKey) && keyButtonText(context, label).equals(expectedKeyText(context, key, label)),
+		check(KeyMappingHelper.getBoundKeyOf(key).equals(freeKey) && keyButtonText(context, label).equals(expectedKeyText(context, key, label)),
 			"키를 기다리는 중에 빈 곳을 눌렀는데 기다리기가 끝나지 않았거나 키가 바뀌었습니다: " + keyButtonText(context, label));
 
 		// 3) 바꾼 키로 게임 중에 채팅 검색이 열린다.
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		input.pressKey(free);
 		context.waitForScreen(ChatScreen.class);
-		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof ChatSearchBar), "바꾼 키로 연 채팅에서 초점이 검색칸에 있지 않습니다");
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen().getFocused() instanceof ChatSearchBar), "바꾼 키로 연 채팅에서 초점이 검색칸에 있지 않습니다");
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 
 		// 4) 키를 기다리는 중에 Esc 를 누르면 키 없음이 된다 (설정 화면은 닫히지 않는다). 마우스 엄지 버튼도 키로 정할 수 있다.
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.CHAT_SEARCH));
 		clickKeyButton(context, label);
-		input.pressKey(GLFW.GLFW_KEY_ESCAPE);
-		check(context.computeOnClient(minecraft -> minecraft.screen instanceof ModuleSettingsScreen), "키를 기다리는 중에 Esc 를 눌렀더니 설정 화면이 닫혔습니다");
+		input.pressKey(InputConstants.KEY_ESCAPE);
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen() instanceof ModuleSettingsScreen), "키를 기다리는 중에 Esc 를 눌렀더니 설정 화면이 닫혔습니다");
 		check(key.isUnbound() && keyButtonText(context, label).equals(label + noKey), "Esc 로 키 없음이 되지 않았습니다: " + keyButtonText(context, label));
 		clickKeyButton(context, label);
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(4, 4, GLFW.GLFW_MOUSE_BUTTON_4));
-		InputConstants.Key thumb = InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_4);
-		check(KeyBindingHelper.getBoundKeyOf(key).equals(thumb), "마우스 엄지 버튼으로 키가 정해지지 않았습니다: " + KeyBindingHelper.getBoundKeyOf(key).getName());
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(4, 4, InputConstants.MOUSE_BUTTON_4), false));
+		InputConstants.Key thumb = InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_4);
+		check(KeyMappingHelper.getBoundKeyOf(key).equals(thumb), "마우스 엄지 버튼으로 키가 정해지지 않았습니다: " + KeyMappingHelper.getBoundKeyOf(key).getName());
 
 		// 5) 다른 키 설정이 쓰는 키(인벤토리 열기)로 정하면 빨간 [ ] 로 겹침을 알리고 툴팁이 붙는다.
-		InputConstants.Key inventory = context.computeOnClient(minecraft -> KeyBindingHelper.getBoundKeyOf(minecraft.options.keyInventory));
+		InputConstants.Key inventory = context.computeOnClient(minecraft -> KeyMappingHelper.getBoundKeyOf(minecraft.options.keyInventory));
 		clickKeyButton(context, label);
 		input.pressKey(inventory.getValue());
 		String conflict = keyButtonText(context, label);
-		check(KeyBindingHelper.getBoundKeyOf(key).equals(inventory) && conflict.equals(label + "[ " + inventory.getDisplayName().getString() + " ]") && keyButtonHasTooltip(context, label),
+		check(KeyMappingHelper.getBoundKeyOf(key).equals(inventory) && conflict.equals(label + "[ " + inventory.getDisplayName().getString() + " ]") && keyButtonHasTooltip(context, label),
 			"다른 키 설정과 겹치는데 빨간 [ ] 표시나 툴팁이 없습니다: " + conflict);
 		String tooltip = context.computeOnClient(minecraft -> {
 			StringBuilder text = new StringBuilder();
 
-			for (var line : keyButton(minecraft, label).getTooltip().toCharSequence(minecraft)) {
+			for (var line : tooltipOf(keyButton(minecraft, label)).toCharSequence(minecraft)) {
 				line.accept((index, style, codePoint) -> {
 					text.appendCodePoint(codePoint);
 					return true;
@@ -1924,11 +2063,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 6) "기본값으로"는 키도 기본(Y)으로 되돌린다.
 		context.clickScreenButton("cafeteria.screen.reset");
-		check(KeyBindingHelper.getBoundKeyOf(key).equals(key.getDefaultKey()), "기본값으로를 눌렀는데 키가 기본으로 돌아가지 않았습니다: " + KeyBindingHelper.getBoundKeyOf(key).getName());
+		check(KeyMappingHelper.getBoundKeyOf(key).equals(key.getDefaultKey()), "기본값으로를 눌렀는데 키가 기본으로 돌아가지 않았습니다: " + KeyMappingHelper.getBoundKeyOf(key).getName());
 		check(keyButtonText(context, label).equals(expectedKeyText(context, key, label)), "기본 키로 돌아간 버튼 글자가 다릅니다: " + keyButtonText(context, label));
 		context.takeScreenshot("module-settings-key");
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		check(key.getDefaultKey().getName().equals(optionsValue(context, "key_" + key.getName())), "기본 키가 options.txt 에 저장되지 않았습니다");
 
 		// 7) 키가 있는 다른 모듈에도 그 모듈의 키 버튼이 있고, 키가 없는 모듈에는 없다.
@@ -1949,13 +2088,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.NO_FOG));
 		check(keyButtonText(context, label) == null, "키가 없는 모듈(안개 제거)의 설정 화면에 키 버튼이 있습니다");
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 	}
 
 	/** 열린 화면에서 글자가 label 로 시작하는 위젯 (설정 화면의 키 버튼). 없으면 null. */
 	private static AbstractWidget keyButton(Minecraft minecraft, String label) {
-		if (minecraft.screen != null) {
-			for (var child : minecraft.screen.children()) {
+		if (minecraft.gui.screen() != null) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof AbstractWidget widget && widget.getMessage().getString().startsWith(label)) {
 					return widget;
 				}
@@ -1972,10 +2111,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 	}
 
+	/** 위젯에 달린 툴팁. 없으면 null. 26.3 의 위젯은 툴팁을 WidgetTooltipHolder 에 넣고 꺼내는 메서드를 두지 않아서 그 칸을 형식으로 찾는다. */
+	private static net.minecraft.client.gui.components.Tooltip tooltipOf(AbstractWidget widget) {
+		return ((net.minecraft.client.gui.components.WidgetTooltipHolder) fieldOfType(widget, net.minecraft.client.gui.components.WidgetTooltipHolder.class)).get();
+	}
+
 	private static boolean keyButtonHasTooltip(ClientGameTestContext context, String label) {
 		return context.computeOnClient(minecraft -> {
 			AbstractWidget button = keyButton(minecraft, label);
-			return button != null && button.getTooltip() != null;
+			return button != null && tooltipOf(button) != null;
 		});
 	}
 
@@ -1987,8 +2131,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		check(point != null, "키 버튼이 없습니다");
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(point[0], point[1], 0);
-			minecraft.screen.mouseReleased(point[0], point[1], 0);
+			minecraft.gui.screen().mouseClicked(mouse(point[0], point[1], InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(point[0], point[1], InputConstants.MOUSE_BUTTON_LEFT));
 		});
 	}
 
@@ -2014,12 +2158,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 어느 키 설정도 쓰지 않는 글자 키 하나. */
 	private static int freeKey(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> {
-			for (int candidate : new int[] {GLFW.GLFW_KEY_K, GLFW.GLFW_KEY_J, GLFW.GLFW_KEY_N, GLFW.GLFW_KEY_O, GLFW.GLFW_KEY_I, GLFW.GLFW_KEY_H, GLFW.GLFW_KEY_V}) {
-				InputConstants.Key key = InputConstants.Type.KEYSYM.getOrCreate(candidate);
+			for (int candidate : new int[] {InputConstants.KEY_K, InputConstants.KEY_J, InputConstants.KEY_N, InputConstants.KEY_O, InputConstants.KEY_I, InputConstants.KEY_H, InputConstants.KEY_V}) {
+				InputConstants.Key key = InputConstants.Type.KEYBOARD.getOrCreate(candidate);
 				boolean used = false;
 
 				for (KeyMapping mapping : minecraft.options.keyMappings) {
-					used |= KeyBindingHelper.getBoundKeyOf(mapping).equals(key);
+					used |= KeyMappingHelper.getBoundKeyOf(mapping).equals(key);
 				}
 
 				if (!used) {
@@ -2054,7 +2198,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			&& ChatAnimationModule.offsetAt(ChatAnimationModule.DURATION_MS / 2, 9.0) > 0.0F, "채팅 애니메이션 거리 계산이 다릅니다");
 		float start = context.computeOnClient(minecraft -> {
 			Modules.CHAT_ANIMATION.setEnabled(true);
-			minecraft.gui.getChat().addMessage(Component.literal("채팅 애니메이션 테스트"));
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("채팅 애니메이션 테스트"));
 			return Modules.CHAT_ANIMATION.offset(9.0);
 		});
 		check(start > 0.0F, "새 채팅이 들어왔는데 애니메이션이 시작되지 않았습니다");
@@ -2062,23 +2206,23 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		float end = context.computeOnClient(minecraft -> Modules.CHAT_ANIMATION.offset(9.0));
 		check(end == 0.0F, "채팅 애니메이션이 끝나지 않았습니다: " + end);
 		// 채팅을 위로 올려 보는 중에는 새 채팅이 와도 밀어 올리지 않는다 (흔들리지 않게).
-		context.setScreen(() -> new net.minecraft.client.gui.screens.ChatScreen(""));
+		context.setScreen(() -> new net.minecraft.client.gui.screens.ChatScreen("", false));
 		context.runOnClient(minecraft -> {
 			for (int i = 0; i < 40; i++) {
-				minecraft.gui.getChat().addMessage(Component.literal("채팅 줄 " + i));
+				minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("채팅 줄 " + i));
 			}
 		});
 		context.waitTicks(10);
 		float scrolled = context.computeOnClient(minecraft -> {
-			minecraft.gui.getChat().scrollChat(5);
-			minecraft.gui.getChat().addMessage(Component.literal("올려 보는 중에 온 채팅"));
+			minecraft.gui.hud.getChat().scrollChat(5);
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("올려 보는 중에 온 채팅"));
 			return Modules.CHAT_ANIMATION.offset(9.0);
 		});
 		check(scrolled == 0.0F, "채팅을 올려 보는 중인데 새 채팅에 채팅창이 움직였습니다: " + scrolled);
 		context.setScreen(() -> null);
 		context.runOnClient(minecraft -> {
 			Modules.CHAT_ANIMATION.setEnabled(false);
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 		});
 	}
 
@@ -2098,15 +2242,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(Modules.MACRO.isEnabled() && Modules.MACRO.macros().isEmpty(), "매크로는 켜져 있고 비어 있어야 합니다");
 		context.setScreen(() -> new MacroScreen(null));
 		context.clickScreenButton("cafeteria.macro.add");
-		input.pressKey(GLFW.GLFW_KEY_F8);
+		input.pressKey(InputConstants.KEY_F8);
 		context.runOnClient(minecraft -> Modules.MACRO.macros().get(0).text = "카페테리아 매크로 테스트");
-		check(Modules.MACRO.macros().size() == 1 && Modules.MACRO.macros().get(0).key == GLFW.GLFW_KEY_F8, "매크로 키가 F8 로 정해지지 않았습니다");
+		check(Modules.MACRO.macros().size() == 1 && Modules.MACRO.macros().get(0).key == InputConstants.KEY_F8, "매크로 키가 F8 로 정해지지 않았습니다");
 		// 매크로 입력칸에서도 한글 채팅으로 칠 수 있다.
 		context.runOnClient(minecraft -> {
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
 					box.setValue("");
-					minecraft.screen.setFocused(box);
+					minecraft.gui.screen().setFocused(box);
 				}
 			}
 
@@ -2115,7 +2259,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		for (char key : "/rkdk".toCharArray()) {
 			if (key != '/') {
-				input.pressKey(GLFW.GLFW_KEY_A + (key - 'a'));
+				input.pressKey(InputConstants.KEY_A + (key - 'a'));
 			}
 
 			input.typeChar(key);
@@ -2127,18 +2271,18 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> {
 			Modules.KOREAN_CHAT.setKorean(false);
 
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
 					box.setValue("/hel");
 				}
 			}
 		});
 		context.waitTicks(5);
-		check(context.computeOnClient(minecraft -> ((MacroScreen) minecraft.screen).suggestions() != null), "매크로 입력칸에 명령어 자동완성이 붙지 않았습니다");
-		context.runOnClient(minecraft -> ((MacroScreen) minecraft.screen).suggestions().showSuggestions(false));
+		check(context.computeOnClient(minecraft -> ((MacroScreen) minecraft.gui.screen()).suggestions() != null), "매크로 입력칸에 명령어 자동완성이 붙지 않았습니다");
+		context.runOnClient(minecraft -> ((MacroScreen) minecraft.gui.screen()).suggestions().showSuggestions(false));
 		context.waitTicks(5);
 		context.takeScreenshot("macro-command-suggestions");
-		input.pressKey(GLFW.GLFW_KEY_TAB);
+		input.pressKey(InputConstants.KEY_TAB);
 		context.waitTicks(2);
 		String completed = Modules.MACRO.macros().get(0).text;
 		check(completed.equals("/help"), "Tab 으로 명령어가 채워지지 않았습니다: " + completed);
@@ -2149,9 +2293,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		// 화면이 열려 있을 때 누른 키는 매크로를 보내지 않는다 (위에서 키를 정하려고 누른 F8 포함).
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
-		input.pressKey(GLFW.GLFW_KEY_F8);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
+		input.pressKey(InputConstants.KEY_F8);
 		context.waitTicks(10);
 		List<String> messages = chatMessages(context);
 		check(messages.stream().anyMatch(line -> line.contains("카페테리아 매크로 테스트")), "매크로 키를 눌렀는데 채팅이 보내지지 않았습니다: " + messages);
@@ -2161,47 +2305,104 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitForScreen(MacroScreen.class);
 
 		// 조합 키: Ctrl + F8 로 정하면 F8 만 눌러서는 보내지 않고 Ctrl 과 함께 눌러야 보낸다.
-		context.runOnClient(minecraft -> ((MacroScreen) minecraft.screen).listen(0));
+		context.runOnClient(minecraft -> ((MacroScreen) minecraft.gui.screen()).listen(0));
 		input.holdControl();
-		input.pressKey(GLFW.GLFW_KEY_F8);
+		input.pressKey(InputConstants.KEY_F8);
 		input.releaseControl();
-		check(Modules.MACRO.macros().get(0).key == GLFW.GLFW_KEY_F8 && Modules.MACRO.macros().get(0).modifiers == GLFW.GLFW_MOD_CONTROL,
+		check(Modules.MACRO.macros().get(0).key == InputConstants.KEY_F8 && Modules.MACRO.macros().get(0).modifiers == KeyCodes.GLFW_MOD_CONTROL,
 			"매크로 키가 Ctrl + F8 로 정해지지 않았습니다: " + Modules.MACRO.macros().get(0).key + " / " + Modules.MACRO.macros().get(0).modifiers);
 		context.takeScreenshot("macro-combo");
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
-		input.pressKey(GLFW.GLFW_KEY_F8);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
+		input.pressKey(InputConstants.KEY_F8);
 		context.waitTicks(10);
 		check(chatMessages(context).stream().noneMatch(line -> line.contains("카페테리아 매크로 테스트")), "Ctrl 없이 F8 만 눌렀는데 조합 매크로가 보내졌습니다");
 		input.holdControl();
-		input.pressKey(GLFW.GLFW_KEY_F8);
+		input.pressKey(InputConstants.KEY_F8);
 		input.releaseControl();
 		context.waitTicks(10);
 		check(chatMessages(context).stream().anyMatch(line -> line.contains("카페테리아 매크로 테스트")), "Ctrl + F8 을 눌렀는데 조합 매크로가 보내지지 않았습니다");
 
 		// 마우스 엄지 버튼(GLFW 버튼 3)도 매크로 키가 된다. 저장했다 다시 읽어도 마우스 버튼으로 남고, 같은 번호의 키보드 키로는 보내지 않는다.
 		context.setScreen(() -> new MacroScreen(null));
-		context.runOnClient(minecraft -> ((MacroScreen) minecraft.screen).listen(0));
-		input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_4);
-		check(Modules.MACRO.macros().get(0).mouse && Modules.MACRO.macros().get(0).key == GLFW.GLFW_MOUSE_BUTTON_4 && Modules.MACRO.macros().get(0).modifiers == 0,
+		context.runOnClient(minecraft -> ((MacroScreen) minecraft.gui.screen()).listen(0));
+		input.pressMouse(InputConstants.MOUSE_BUTTON_4);
+		check(Modules.MACRO.macros().get(0).mouse && Modules.MACRO.macros().get(0).key == InputConstants.MOUSE_BUTTON_4 && Modules.MACRO.macros().get(0).modifiers == 0,
 			"매크로 키가 마우스 엄지 버튼으로 정해지지 않았습니다: " + Modules.MACRO.macros().get(0).key + " / " + Modules.MACRO.macros().get(0).mouse);
 		context.takeScreenshot("macro-mouse");
 		context.runOnClient(minecraft -> Modules.MACRO.fromJson(Modules.MACRO.toJson()));
-		check(Modules.MACRO.macros().get(0).mouse && Modules.MACRO.macros().get(0).key == GLFW.GLFW_MOUSE_BUTTON_4, "마우스 버튼 매크로가 저장 후 다시 읽을 때 바뀌었습니다");
+		check(Modules.MACRO.macros().get(0).mouse && Modules.MACRO.macros().get(0).key == InputConstants.MOUSE_BUTTON_4, "마우스 버튼 매크로가 저장 후 다시 읽을 때 바뀌었습니다");
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
-		context.runOnClient(minecraft -> Modules.MACRO.onKeyPressed(minecraft, GLFW.GLFW_MOUSE_BUTTON_4, 0));
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> Modules.MACRO.onKeyPressed(minecraft, InputConstants.MOUSE_BUTTON_4, 0));
 		context.waitTicks(10);
 		check(chatMessages(context).stream().noneMatch(line -> line.contains("카페테리아 매크로 테스트")), "마우스 버튼 매크로가 같은 번호의 키보드 키로 보내졌습니다");
-		input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_4);
+		input.pressMouse(InputConstants.MOUSE_BUTTON_4);
 		context.waitTicks(10);
 		check(chatMessages(context).stream().anyMatch(line -> line.contains("카페테리아 매크로 테스트")), "마우스 엄지 버튼을 눌렀는데 매크로가 보내지지 않았습니다");
 		context.runOnClient(minecraft -> {
 			Modules.MACRO.macros().clear();
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 		});
+	}
+
+	/**
+	 * 1.21.4 에서 저장한 매크로: 설정 파일의 키는 GLFW 값이다. 읽으면 26.3 키(SDL)로 바뀌고, 26.3 에 없는 키와 매크로로 쓸 수 없는 마우스 버튼(왼쪽·오른쪽)은
+	 * 키 없음이 된다. 숫자패드 점(GLFW 330)은 이름이 같은 SDL KP_DECIMAL 이 아니라 실제 키 KP_PERIOD 로 읽는다.
+	 * 다시 저장하면 같은 GLFW 값(키 없음은 -1)으로 적히고 조합 키는 그대로다.
+	 */
+	private static void testMacroKeyFile(ClientGameTestContext context) {
+		JsonObject saved = context.computeOnClient(minecraft -> Modules.MACRO.toJson());
+		// F8 + Ctrl, 오른쪽 Ctrl, 1 + Ctrl + Shift, 마우스 엄지(GLFW 3), F25(26.3 에 없음), 없는 키 500, 키 없음, 마우스 왼쪽(GLFW 0)·오른쪽(GLFW 1), 숫자패드 점.
+		String file = "[{\"key\":297,\"modifiers\":2,\"text\":\"a\"},{\"key\":345,\"text\":\"b\"},{\"key\":49,\"modifiers\":3,\"text\":\"c\"},"
+			+ "{\"key\":3,\"mouse\":true,\"text\":\"d\"},{\"key\":314,\"text\":\"e\"},{\"key\":500,\"text\":\"f\"},{\"key\":-1,\"text\":\"g\"},"
+			+ "{\"key\":0,\"mouse\":true,\"text\":\"h\"},{\"key\":1,\"mouse\":true,\"text\":\"i\"},{\"key\":330,\"text\":\"j\"}]";
+		JsonObject json = saved.deepCopy();
+		json.add("macros", com.google.gson.JsonParser.parseString(file));
+		int unknown = InputConstants.UNKNOWN.getValue();
+		int control = KeyCodes.GLFW_MOD_CONTROL;
+		int controlShift = KeyCodes.GLFW_MOD_CONTROL | KeyCodes.GLFW_MOD_SHIFT;
+		// 메모리에 둘 값: {키, 마우스(1/0), 조합 키}.
+		int[][] expected = {
+			{InputConstants.KEY_F8, 0, control}, {InputConstants.KEY_RCONTROL, 0, 0}, {InputConstants.KEY_1, 0, controlShift}, {InputConstants.MOUSE_BUTTON_4, 1, 0},
+			{unknown, 0, 0}, {unknown, 0, 0}, {unknown, 0, 0}, {unknown, 0, 0}, {unknown, 0, 0}, {SDLScancode.SDL_SCANCODE_KP_PERIOD, 0, 0}
+		};
+		// 다시 저장할 값: {키, 조합 키}. mouse 항목은 넷째(마우스 엄지)에만 있다.
+		int[][] written = {{297, control}, {345, 0}, {49, controlShift}, {3, 0}, {-1, 0}, {-1, 0}, {-1, 0}, {-1, 0}, {-1, 0}, {330, 0}};
+		String texts = "abcdefghij";
+
+		try {
+			List<String> memory = context.computeOnClient(minecraft -> {
+				Modules.MACRO.fromJson(json);
+				return Modules.MACRO.macros().stream().map(macro -> macro.key + "/" + (macro.mouse ? 1 : 0) + "/" + macro.modifiers + "/" + macro.text).toList();
+			});
+			List<String> expectedMemory = new ArrayList<>();
+
+			for (int i = 0; i < expected.length; i++) {
+				expectedMemory.add(expected[i][0] + "/" + expected[i][1] + "/" + expected[i][2] + "/" + texts.charAt(i));
+			}
+
+			check(memory.equals(expectedMemory), "1.21.4 매크로 파일을 읽은 키가 다릅니다 (키/마우스/조합 키/글): " + memory + " (기대 " + expectedMemory + ")");
+
+			com.google.gson.JsonArray list = context.computeOnClient(minecraft -> Modules.MACRO.toJson().getAsJsonArray("macros"));
+			List<String> saveFile = new ArrayList<>();
+			List<String> expectedFile = new ArrayList<>();
+
+			for (int i = 0; i < list.size(); i++) {
+				JsonObject entry = list.get(i).getAsJsonObject();
+				saveFile.add(entry.get("key").getAsInt() + "/" + entry.get("modifiers").getAsInt() + "/" + entry.has("mouse") + "/" + entry.get("text").getAsString());
+			}
+
+			for (int i = 0; i < written.length; i++) {
+				expectedFile.add(written[i][0] + "/" + written[i][1] + "/" + (i == 3) + "/" + texts.charAt(i));
+			}
+
+			check(saveFile.equals(expectedFile), "매크로를 다시 저장한 파일이 1.21.4 형식과 다릅니다 (키/조합 키/mouse 항목/글): " + saveFile + " (기대 " + expectedFile + ")");
+		} finally {
+			context.runOnClient(minecraft -> Modules.MACRO.fromJson(saved));
+		}
 	}
 
 	/** 시계: 기본은 꺼져 있고, 형식 글자대로 보이며, 틀린 형식은 "형식 오류"로 알려 준다. */
@@ -2228,12 +2429,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		context.takeScreenshot("clock-hud");
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.CLOCK));
-		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.CLOCK.format.id()) instanceof net.minecraft.client.gui.components.EditBox),
+		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(Modules.CLOCK.format.id()) instanceof net.minecraft.client.gui.components.EditBox),
 			"시계 형식이 입력칸으로 나오지 않았습니다");
 		// 기본 형식 버튼: 누르면 형식이 그것으로 바뀌고 입력칸에도 보인다.
 		context.clickScreenButton("cafeteria.action.clock_preset_two_lines");
 		check(Modules.CLOCK.format.get().equals("yyyy.MM.dd (E)|HH:mm:ss"), "기본 형식 버튼으로 형식이 바뀌지 않았습니다: " + Modules.CLOCK.format.get());
-		String shown = context.computeOnClient(minecraft -> ((net.minecraft.client.gui.components.EditBox) ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.CLOCK.format.id())).getValue());
+		String shown = context.computeOnClient(minecraft -> ((net.minecraft.client.gui.components.EditBox) ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(Modules.CLOCK.format.id())).getValue());
 		check(shown.equals(Modules.CLOCK.format.get()), "기본 형식 버튼을 눌렀는데 입력칸이 그대로입니다: " + shown);
 		context.takeScreenshot("settings-clock");
 		context.runOnClient(minecraft -> Modules.CLOCK.format.reset());
@@ -2246,13 +2447,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(minecraft -> CafeteriaClient.hitboxKey.isUnbound()), "히트박스 키는 기본으로 정해지지 않아야 합니다");
 		boolean before = Modules.HITBOX.isEnabled();
 		context.runOnClient(minecraft -> {
-			CafeteriaClient.hitboxKey.setKey(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_H));
+			CafeteriaClient.hitboxKey.setKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_H));
 			KeyMapping.resetMapping();
 		});
-		input.pressKey(GLFW.GLFW_KEY_H);
+		input.pressKey(InputConstants.KEY_H);
 		context.waitTicks(2);
 		check(Modules.HITBOX.isEnabled() != before, "히트박스 키를 눌렀는데 바뀌지 않았습니다");
-		input.pressKey(GLFW.GLFW_KEY_H);
+		input.pressKey(InputConstants.KEY_H);
 		context.waitTicks(2);
 		check(Modules.HITBOX.isEnabled() == before, "히트박스 키를 다시 눌렀는데 돌아오지 않았습니다");
 		context.runOnClient(minecraft -> {
@@ -2323,7 +2524,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int[] layout = context.computeOnClient(minecraft -> {
 			int[] result = {-1, -1, -1, -1};
 
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof net.minecraft.client.gui.components.Button button
 					&& button.getMessage().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents contents) {
 					if (contents.getKey().equals("cafeteria.server_list.button")) {
@@ -2345,7 +2546,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int[] split = context.computeOnClient(minecraft -> {
 			var mods = net.minecraft.client.gui.components.Button.builder(Component.translatable("modmenu.title").append(" (42)"), button -> {}).bounds(100, 80, 204, 20).build();
 			java.util.List<net.minecraft.client.gui.components.AbstractWidget> buttons = new java.util.ArrayList<>(java.util.List.of(mods));
-			Modules.SERVER_LIST.addPauseButton(minecraft, (net.minecraft.client.gui.screens.PauseScreen) minecraft.screen, buttons);
+			Modules.SERVER_LIST.addPauseButton(minecraft, (net.minecraft.client.gui.screens.PauseScreen) minecraft.gui.screen(), buttons);
 			var list = buttons.get(buttons.size() - 1);
 			return new int[] {buttons.size(), mods.getWidth(), list.getX(), list.getY(), list.getWidth()};
 		});
@@ -2359,7 +2560,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.clickScreenButton("gui.back");
 		context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 	}
 
 	/** 좌표 HUD 는 지금 좌표 글자에 딱 맞는 폭이다 (양옆 여백 3픽셀씩). */
@@ -2409,43 +2610,43 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 세부 설정 화면의 [사용] 버튼으로 모듈을 켜고 끄고, 색 버튼은 사용자 지정 색상 화면을 연다 (16진수 입력, 취소, 완료). */
 	private static void testSettingsToggleAndColor(ClientGameTestContext context, TestInput input) {
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.CHAT_TIME));
-		context.runOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).enabledButton().onPress());
+		context.runOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.gui.screen()).enabledButton().onPress(mouse(0, 0, InputConstants.MOUSE_BUTTON_LEFT)));
 		check(!Modules.CHAT_TIME.isEnabled(), "설정 화면의 [사용] 버튼으로 모듈이 꺼지지 않았습니다");
-		context.runOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).enabledButton().onPress());
+		context.runOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.gui.screen()).enabledButton().onPress(mouse(0, 0, InputConstants.MOUSE_BUTTON_LEFT)));
 		check(Modules.CHAT_TIME.isEnabled(), "설정 화면의 [사용] 버튼으로 모듈이 다시 켜지지 않았습니다");
 		context.takeScreenshot("settings-enabled-button");
 
 		int before = Modules.CHAT_TIME.color.get();
-		context.runOnClient(minecraft -> ((AbstractButton) ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.CHAT_TIME.color.id())).onPress());
+		context.runOnClient(minecraft -> ((AbstractButton) ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(Modules.CHAT_TIME.color.id())).onPress(mouse(0, 0, InputConstants.MOUSE_BUTTON_LEFT)));
 		context.waitForScreen(ColorPickerScreen.class);
 		check(ColorPickerScreen.parseHex("#123456") == 0xFF123456 && ColorPickerScreen.parseHex("80ABCDEF") == 0x80ABCDEF && ColorPickerScreen.parseHex("#12345") == null,
 			"16진수 색 읽기가 다릅니다");
 		context.runOnClient(minecraft -> {
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
 					box.setValue("#3A7BD5");
 				}
 			}
 		});
-		check(context.computeOnClient(minecraft -> ((ColorPickerScreen) minecraft.screen).color()) == 0xFF3A7BD5, "16진수로 입력한 색이 반영되지 않았습니다");
+		check(context.computeOnClient(minecraft -> ((ColorPickerScreen) minecraft.gui.screen()).color()) == 0xFF3A7BD5, "16진수로 입력한 색이 반영되지 않았습니다");
 		// 큰 네모의 왼쪽 위는 흰색, 아래쪽은 검정. 색상 막대를 누르면 색상이 바뀐다.
 		int[] picked = context.computeOnClient(minecraft -> {
-			ColorPickerScreen picker = (ColorPickerScreen) minecraft.screen;
+			ColorPickerScreen picker = (ColorPickerScreen) minecraft.gui.screen();
 			int[] square = picker.squareBounds();
-			picker.mouseClicked(square[0], square[1], 0);
-			picker.mouseReleased(square[0], square[1], 0);
+			picker.mouseClicked(mouse(square[0], square[1], InputConstants.MOUSE_BUTTON_LEFT), false);
+			picker.mouseReleased(mouse(square[0], square[1], InputConstants.MOUSE_BUTTON_LEFT));
 			int white = picker.color();
-			picker.mouseClicked(square[0] + square[2] - 1, square[1] + square[2] - 1, 0);
-			picker.mouseReleased(square[0] + square[2] - 1, square[1] + square[2] - 1, 0);
+			picker.mouseClicked(mouse(square[0] + square[2] - 1, square[1] + square[2] - 1, InputConstants.MOUSE_BUTTON_LEFT), false);
+			picker.mouseReleased(mouse(square[0] + square[2] - 1, square[1] + square[2] - 1, InputConstants.MOUSE_BUTTON_LEFT));
 			int black = picker.color();
-			picker.mouseClicked(square[0] + square[2] - 1, square[1], 0);
-			picker.mouseReleased(square[0] + square[2] - 1, square[1], 0);
+			picker.mouseClicked(mouse(square[0] + square[2] - 1, square[1], InputConstants.MOUSE_BUTTON_LEFT), false);
+			picker.mouseReleased(mouse(square[0] + square[2] - 1, square[1], InputConstants.MOUSE_BUTTON_LEFT));
 			int[] hueBar = picker.hueBarBounds();
-			picker.mouseClicked(hueBar[0] + 1, hueBar[1] + hueBar[3] / 2, 0);
-			picker.mouseReleased(hueBar[0] + 1, hueBar[1] + hueBar[3] / 2, 0);
+			picker.mouseClicked(mouse(hueBar[0] + 1, hueBar[1] + hueBar[3] / 2, InputConstants.MOUSE_BUTTON_LEFT), false);
+			picker.mouseReleased(mouse(hueBar[0] + 1, hueBar[1] + hueBar[3] / 2, InputConstants.MOUSE_BUTTON_LEFT));
 			int red = picker.color();
-			picker.mouseClicked(hueBar[0] + hueBar[2] / 3, hueBar[1] + hueBar[3] / 2, 0);
-			picker.mouseReleased(hueBar[0] + hueBar[2] / 3, hueBar[1] + hueBar[3] / 2, 0);
+			picker.mouseClicked(mouse(hueBar[0] + hueBar[2] / 3, hueBar[1] + hueBar[3] / 2, InputConstants.MOUSE_BUTTON_LEFT), false);
+			picker.mouseReleased(mouse(hueBar[0] + hueBar[2] / 3, hueBar[1] + hueBar[3] / 2, InputConstants.MOUSE_BUTTON_LEFT));
 			int green = picker.color();
 			return new int[] {white, black, red, green};
 		});
@@ -2456,10 +2657,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.clickScreenButton("gui.cancel");
 		context.waitForScreen(ModuleSettingsScreen.class);
 		check(Modules.CHAT_TIME.color.get() == before, "취소했는데 색이 바뀌었습니다");
-		context.runOnClient(minecraft -> ((AbstractButton) ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.CHAT_TIME.color.id())).onPress());
+		context.runOnClient(minecraft -> ((AbstractButton) ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(Modules.CHAT_TIME.color.id())).onPress(mouse(0, 0, InputConstants.MOUSE_BUTTON_LEFT)));
 		context.waitForScreen(ColorPickerScreen.class);
 		context.runOnClient(minecraft -> {
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof net.minecraft.client.gui.components.EditBox box) {
 					box.setValue("#3A7BD5");
 				}
@@ -2470,14 +2671,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(Modules.CHAT_TIME.color.get() == 0xFF3A7BD5, "완료했는데 사용자 지정 색이 들어가지 않았습니다: " + Integer.toHexString(Modules.CHAT_TIME.color.get()));
 		context.runOnClient(minecraft -> Modules.CHAT_TIME.color.reset());
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 	}
 
 	/** 채팅 시간을 붙인 긴 메시지: 넘어간 줄은 시간 아래가 아니라 본문 첫 글자 아래(시간 폭만큼 띄움)에서 시작한다. */
 	private static void testChatIndent(ClientGameTestContext context) {
 		List<String> lines = context.computeOnClient(minecraft -> {
-			minecraft.gui.getChat().clearMessages(false);
-			minecraft.gui.getChat().addMessage(Component.literal("긴 채팅 줄바꿈 들여쓰기 확인 ".repeat(12).strip()));
+			minecraft.gui.hud.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("긴 채팅 줄바꿈 들여쓰기 확인 ".repeat(12).strip()));
 			List<String> result = new ArrayList<>();
 
 			try {
@@ -2487,7 +2688,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 					}
 
 					field.setAccessible(true);
-					List<?> list = (List<?>) field.get(minecraft.gui.getChat());
+					List<?> list = (List<?>) field.get(minecraft.gui.hud.getChat());
 
 					if (!list.isEmpty() && list.get(0) instanceof GuiMessage.Line) {
 						for (Object item : list) {
@@ -2513,15 +2714,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(first.matches("\\[\\d\\d:\\d\\d] .*"), "첫 줄에 시간이 없습니다: " + first);
 		check(second.startsWith("    ") && !second.startsWith("["), "넘어간 줄이 들여 쓰이지 않았습니다: '" + second + "'");
 		context.takeScreenshot("chat-indent");
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
 	}
 
 	/** 월드에서 나가기 직전에 채팅 한 줄과 보낸 채팅 기록 한 줄을 남긴다. 나간 뒤에 testChatKeptAfterLeaving 이 확인한다. */
 	private static void prepareChatKeptAfterLeaving(ClientGameTestContext context) {
 		check(Modules.INFINITE_CHAT.isEnabled(), "무한 채팅이 켜져 있어야 합니다");
 		context.runOnClient(minecraft -> {
-			minecraft.gui.getChat().addMessage(Component.literal("나가기 전의 채팅"));
-			minecraft.gui.getChat().addRecentChat("나가기 전에 보낸 채팅");
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("나가기 전의 채팅"));
+			minecraft.gui.hud.getChat().addRecentChat("나가기 전에 보낸 채팅");
 		});
 	}
 
@@ -2532,9 +2733,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		String separator = context.computeOnClient(minecraft -> Component.translatable("cafeteria.chat.disconnected").getString());
 		check(messages.get(0).contains(separator), "나간 자리에 구분선이 없습니다: " + messages.get(0));
 		check(messages.get(1).endsWith("나가기 전의 채팅"), "나가기 전의 채팅이 남지 않았습니다: " + messages);
-		List<String> sent = context.computeOnClient(minecraft -> List.copyOf(minecraft.gui.getChat().getRecentChat()));
+		List<String> sent = context.computeOnClient(minecraft -> List.copyOf(minecraft.gui.hud.getChat().getRecentChat()));
 		check(!sent.isEmpty() && sent.get(sent.size() - 1).equals("나가기 전에 보낸 채팅"), "보낸 채팅 기록이 지워졌습니다: " + sent);
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
 	}
 
 	/**
@@ -2543,11 +2744,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 */
 	private static void testHudAboveChat(ClientGameTestContext context) {
 		int[] area = context.computeOnClient(minecraft -> {
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 
 			// 흰색 꽉 찬 글자로 채팅창을 덮는다.
 			for (int i = 0; i < 8; i++) {
-				minecraft.gui.getChat().addMessage(Component.literal("\u2588".repeat(30)));
+				minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("\u2588".repeat(30)));
 			}
 
 			int width = minecraft.getWindow().getGuiScaledWidth();
@@ -2599,7 +2800,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.FPS.textColor.reset();
 			Modules.FPS.shadow.reset();
 			Modules.FPS.resetPosition();
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 		});
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 채팅 위의 HUD — HUD 글자 {}픽셀, HUD 위로 비친 채팅 {}픽셀, HUD 옆 채팅 {}픽셀", hudText, chatWhite, besideHud);
 		check(besideHud > 200, "채팅 글자가 HUD 자리 주변을 덮지 않아서 비교할 수 없습니다: " + besideHud);
@@ -2614,9 +2815,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void testScreenshotCopy(ClientGameTestContext context, TestInput input) {
 		check(Modules.SCREENSHOT.isEnabled(), "스크린샷 도구는 기본으로 켜져 있어야 합니다");
 		String copyLabel = context.computeOnClient(minecraft -> Component.translatable("cafeteria.screenshot.copy").getString());
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
 
-		input.pressKey(GLFW.GLFW_KEY_F2);
+		input.pressKey(InputConstants.KEY_F2);
 		context.waitFor(minecraft -> readChat(minecraft).stream().anyMatch(message -> message.contains(copyLabel)), 400);
 		String notice = chatMessages(context).get(0);
 		java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\d{4}-\\d\\d-\\d\\d_\\d\\d\\.\\d\\d\\.\\d\\d(_\\d+)?\\.png").matcher(notice);
@@ -2625,13 +2826,17 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		Path file = context.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("screenshots").resolve(fileName));
 		check(Files.isRegularFile(file), "스크린샷 파일이 없습니다: " + file);
 		check(ScreenshotClipboard.lastCopied() == null, "자동 복사를 켜지 않았는데 이미 복사됐습니다");
-		context.setScreen(() -> new ChatScreen(""));
+		context.setScreen(() -> new ChatScreen("", false));
 		context.waitTicks(3);
 		context.takeScreenshot("screenshot-copy-button");
 		context.setScreen(() -> null);
 
-		// [복사] 버튼이 실행하는 명령어를 그대로 실행한다.
-		boolean handled = context.computeOnClient(minecraft -> minecraft.player.connection.sendUnsignedCommand(ScreenshotModule.COPY_COMMAND + fileName));
+		// [복사] 버튼이 실행하는 명령어를 그대로 실행한다. 26.3 에서 글자의 명령어 실행(RunCommand)은 sendUnattendedCommand 로 보낸다.
+		// 클라이언트 명령어가 받지 않으면 바닐라가 서버에 보내기 전에 확인 창(명령어를 알 수 없음)을 연다.
+		boolean handled = context.computeOnClient(minecraft -> {
+			minecraft.player.connection.sendUnattendedCommand(ScreenshotModule.COPY_COMMAND + fileName, null);
+			return minecraft.gui.screen() == null;
+		});
 		check(handled, "복사 명령어가 실행되지 않았습니다");
 		context.waitFor(minecraft -> file.equals(ScreenshotClipboard.lastCopied()), 400);
 		BufferedImage saved = readImage(file);
@@ -2644,9 +2849,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 스크린샷 폴더 밖의 파일이나 없는 파일은 복사하지 않는다.
 		context.runOnClient(minecraft -> {
-			minecraft.gui.getChat().clearMessages(false);
-			minecraft.player.connection.sendUnsignedCommand(ScreenshotModule.COPY_COMMAND + "../options.txt");
-			minecraft.player.connection.sendUnsignedCommand(ScreenshotModule.COPY_COMMAND + "없는파일.png");
+			minecraft.gui.hud.getChat().clearMessages(false);
+			minecraft.player.connection.sendUnattendedCommand(ScreenshotModule.COPY_COMMAND + "../options.txt", null);
+			minecraft.player.connection.sendUnattendedCommand(ScreenshotModule.COPY_COMMAND + "없는파일.png", null);
 		});
 		context.waitTicks(5);
 		check(chatMessages(context).size() == 2 && file.equals(ScreenshotClipboard.lastCopied()), "잘못된 파일 이름을 거르지 못했습니다: " + chatMessages(context));
@@ -2655,22 +2860,22 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> Modules.SCREENSHOT.autoCopy.set(true));
 		// 파일 이름이 초 단위라서, 같은 이름이 되지 않게 1초 넘게 기다렸다가 찍는다.
 		context.waitTicks(30);
-		input.pressKey(GLFW.GLFW_KEY_F2);
+		input.pressKey(InputConstants.KEY_F2);
 		context.waitFor(minecraft -> ScreenshotClipboard.lastCopied() != null && !file.equals(ScreenshotClipboard.lastCopied()), 400);
 		context.runOnClient(minecraft -> {
 			Modules.SCREENSHOT.autoCopy.reset();
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 		});
 
 		// 모듈을 끄면 바닐라 안내 그대로다.
 		context.runOnClient(minecraft -> Modules.SCREENSHOT.setEnabled(false));
 		context.waitTicks(30);
-		input.pressKey(GLFW.GLFW_KEY_F2);
+		input.pressKey(InputConstants.KEY_F2);
 		context.waitFor(minecraft -> !readChat(minecraft).isEmpty(), 400);
 		check(!chatMessages(context).get(0).contains(copyLabel), "모듈을 껐는데 [복사] 버튼이 붙었습니다");
 		context.runOnClient(minecraft -> {
 			Modules.SCREENSHOT.setEnabled(true);
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 		});
 	}
 
@@ -2750,11 +2955,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitForScreen(CafeteriaScreen.class);
 		check(Arrays.equals(position(context, Modules.FPS), home), "확인 창에서 초기화를 눌렀는데 FPS 가 기본 위치가 아닙니다");
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 	}
 
 	private static Set<HudElement> selection(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> Set.copyOf(((HudEditScreen) minecraft.screen).selection()));
+		return context.computeOnClient(minecraft -> Set.copyOf(((HudEditScreen) minecraft.gui.screen()).selection()));
 	}
 
 	/** HUD 요소가 기본으로 켜져 있는지. 좌표·콤보·리치·인벤토리만 꺼져 있고 나머지는 켜져 있다. */
@@ -2767,19 +2972,19 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(Modules.FPS.isEnabled() && Modules.CHAT.isEnabled(), "FPS 와 채팅 요소는 켜져 있어야 합니다");
 		context.setScreen(() -> new HudEditScreen(null));
 		context.runOnClient(minecraft -> {
-			int x = Modules.FPS.x(minecraft, minecraft.screen.width) + 2;
-			int y = Modules.FPS.y(minecraft, minecraft.screen.height) + 2;
-			minecraft.screen.mouseClicked(x, y, 0);
-			minecraft.screen.mouseReleased(x, y, 0);
+			int x = Modules.FPS.x(minecraft, minecraft.gui.screen().width) + 2;
+			int y = Modules.FPS.y(minecraft, minecraft.gui.screen().height) + 2;
+			minecraft.gui.screen().mouseClicked(mouse(x, y, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(x, y, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(selection(context).contains(Modules.FPS), "FPS 가 선택되지 않았습니다: " + names(selection(context)));
-		input.pressKey(GLFW.GLFW_KEY_DELETE);
+		input.pressKey(InputConstants.KEY_DELETE);
 		check(!Modules.FPS.isEnabled(), "Delete 를 눌렀는데 FPS 가 꺼지지 않았습니다");
 		check(selection(context).isEmpty(), "끈 요소가 선택에 남아 있습니다");
 		context.takeScreenshot("hud-edit-delete");
 		context.runOnClient(minecraft -> Modules.FPS.setEnabled(true));
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 	}
 
 	/** HUD 위치 편집: 빈 곳을 끌어 박스로 여러 개 선택하고 함께 옮긴다. */
@@ -2793,25 +2998,25 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			// 채팅 검색칸도 켜져 있으면 배치 화면에 나와서 Ctrl+A 에 들어간다. 이 검사 동안 끈다.
 			Modules.CHAT_SEARCH.setEnabled(false);
 
-			Modules.FPS.setPosition(minecraft, 100, 100, minecraft.screen.width, minecraft.screen.height);
-			Modules.CPS.setPosition(minecraft, 100, 120, minecraft.screen.width, minecraft.screen.height);
-			Modules.PING.setPosition(minecraft, 300, 150, minecraft.screen.width, minecraft.screen.height);
+			Modules.FPS.setPosition(minecraft, 100, 100, minecraft.gui.screen().width, minecraft.gui.screen().height);
+			Modules.CPS.setPosition(minecraft, 100, 120, minecraft.gui.screen().width, minecraft.gui.screen().height);
+			Modules.PING.setPosition(minecraft, 300, 150, minecraft.gui.screen().width, minecraft.gui.screen().height);
 		});
 
 		// 1) 빈 곳에서 끌면 박스가 그려지고, 박스에 닿은 요소(FPS, CPS)만 선택된다.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(90, 90, 0);
-			minecraft.screen.mouseDragged(160, 135, 0, 0, 0);
+			minecraft.gui.screen().mouseClicked(mouse(90, 90, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(160, 135, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
 		});
 		context.takeScreenshot("hud-edit-box-select");
-		context.runOnClient(minecraft -> minecraft.screen.mouseReleased(160, 135, 0));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseReleased(mouse(160, 135, InputConstants.MOUSE_BUTTON_LEFT)));
 		check(selection(context).equals(Set.of(Modules.FPS, Modules.CPS)), "박스 선택 결과가 다릅니다: " + names(selection(context)));
 
 		// 2) 선택한 것 중 하나를 끌면 함께 움직이고, 선택하지 않은 요소는 그대로 있다.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(103, 103, 0);
-			minecraft.screen.mouseDragged(133, 123, 0, 0, 0);
-			minecraft.screen.mouseReleased(133, 123, 0);
+			minecraft.gui.screen().mouseClicked(mouse(103, 103, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(133, 123, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(133, 123, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		int[] fps = position(context, Modules.FPS);
 		int[] cps = position(context, Modules.CPS);
@@ -2822,14 +3027,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("hud-edit-group-moved");
 
 		// 3) 방향키도 선택한 요소 전부를 옮긴다.
-		input.pressKey(GLFW.GLFW_KEY_RIGHT);
+		input.pressKey(InputConstants.KEY_RIGHT);
 		check(position(context, Modules.FPS)[0] == 131 && position(context, Modules.CPS)[0] == 131, "방향키가 선택한 요소 전부를 옮기지 않았습니다");
 
 		// 4) 화면 밖으로 끌어도 묶음의 간격이 유지된 채 화면 안에 머문다.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(134, 123, 0);
-			minecraft.screen.mouseDragged(-900, -900, 0, 0, 0);
-			minecraft.screen.mouseReleased(-900, -900, 0);
+			minecraft.gui.screen().mouseClicked(mouse(134, 123, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(-900, -900, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(-900, -900, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		fps = position(context, Modules.FPS);
 		cps = position(context, Modules.CPS);
@@ -2838,39 +3043,39 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 5) Ctrl+클릭: 선택에 추가하고, 다시 누르면 뺀다.
 		input.holdControl();
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(303, 153, 0);
-			minecraft.screen.mouseReleased(303, 153, 0);
+			minecraft.gui.screen().mouseClicked(mouse(303, 153, InputConstants.MOUSE_BUTTON_LEFT, heldModifiers(minecraft)), false);
+			minecraft.gui.screen().mouseReleased(mouse(303, 153, InputConstants.MOUSE_BUTTON_LEFT, heldModifiers(minecraft)));
 		});
 		check(selection(context).equals(Set.of(Modules.FPS, Modules.CPS, Modules.PING)), "Ctrl+클릭으로 선택에 추가되지 않았습니다: " + names(selection(context)));
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(3, 23, 0);
-			minecraft.screen.mouseReleased(3, 23, 0);
+			minecraft.gui.screen().mouseClicked(mouse(3, 23, InputConstants.MOUSE_BUTTON_LEFT, heldModifiers(minecraft)), false);
+			minecraft.gui.screen().mouseReleased(mouse(3, 23, InputConstants.MOUSE_BUTTON_LEFT, heldModifiers(minecraft)));
 		});
 		input.releaseControl();
 		check(selection(context).equals(Set.of(Modules.FPS, Modules.PING)), "Ctrl+클릭으로 선택에서 빠지지 않았습니다: " + names(selection(context)));
 
 		// 6) 여러 개 선택한 상태에서 그중 하나를 끌지 않고 누르면 그것만 선택된다.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(303, 153, 0);
-			minecraft.screen.mouseReleased(303, 153, 0);
+			minecraft.gui.screen().mouseClicked(mouse(303, 153, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(303, 153, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(selection(context).equals(Set.of(Modules.PING)), "하나만 눌렀는데 선택이 줄지 않았습니다: " + names(selection(context)));
 
 		// 7) 빈 곳을 누르면 선택이 풀리고, Ctrl+A 는 전부 선택한다.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(200, 200, 0);
-			minecraft.screen.mouseReleased(200, 200, 0);
+			minecraft.gui.screen().mouseClicked(mouse(200, 200, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(200, 200, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(selection(context).isEmpty(), "빈 곳을 눌렀는데 선택이 남아 있습니다: " + names(selection(context)));
 		input.holdControl();
-		input.pressKey(GLFW.GLFW_KEY_A);
+		pressKeyWithModifiers(context, InputConstants.KEY_A);
 		input.releaseControl();
 		check(selection(context).size() == 3, "Ctrl+A 로 전부 선택되지 않았습니다: " + names(selection(context)));
 		context.takeScreenshot("hud-edit-select-all");
 
 		clickResetAll(context);
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		// 기본 상태로 되돌린다.
 		context.runOnClient(minecraft -> {
 			for (HudElement element : Modules.HUD) {
@@ -2973,7 +3178,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(!context.computeOnClient(Modules.REACH::hasContent), "아직 때리지 않았는데 리치가 표시됩니다");
 
 		for (int i = 0; i < 5; i++) {
-			input.pressMouse(0);
+			input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		}
 
 		int cps = context.computeOnClient(minecraft -> ClickTracker.cps(ClickTracker.LEFT));
@@ -2993,7 +3198,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(minecraft -> CombatTracker.reach()) < 0.0, "시간이 지나도 리치 표시가 남아 있습니다");
 
 		// 내가 맞으면 콤보가 끊긴다.
-		input.pressMouse(0);
+		input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		context.waitTicks(3);
 		check(context.computeOnClient(minecraft -> CombatTracker.combo()) == 1, "다시 때렸는데 콤보가 1이 아닙니다");
 		context.runOnClient(minecraft -> minecraft.player.hurtTime = 10);
@@ -3051,6 +3256,85 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
+	 * 켠 HUD 요소가 실제로 화면에 보인다: 틱을 멈추고 구름을 꺼서 같은 장면을 만든 뒤, HUD 요소를 모두 끈 스크린샷과 모두 켠 스크린샷을 비교한다.
+	 * 지금 보여 줄 내용이 있는(hasContent) 요소마다 그 상자 안에서 달라진 픽셀이 20 개 이상이어야 한다.
+	 * 26.3 은 HUD 를 그리는 단계가 1.21.4 와 달라서, 요소가 그려지지 않아도 위치·크기를 묻는 검사는 통과할 수 있기 때문에 둔다.
+	 * testStatusHuds 바로 뒤라 갑옷을 입고 있다 (갑옷 HUD 도 내용이 있다). 바닐라를 옮기는 요소(제목, 스코어보드, 보스바, 채팅)는 바닐라가 그려서 내용이 없다고 답한다.
+	 */
+	private static void testEveryHudElementVisible(ClientGameTestContext context, TestServerContext server) {
+		List<HudElement> wasEnabled = context.computeOnClient(minecraft -> Modules.HUD.stream().filter(HudElement::isEnabled).toList());
+		server.runCommand("tick freeze");
+		net.minecraft.client.CloudStatus clouds = context.computeOnClient(minecraft -> {
+			net.minecraft.client.CloudStatus before = minecraft.options.cloudStatus().get();
+			minecraft.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF);
+			minecraft.gui.toastManager().clear();
+			Modules.HUD.forEach(element -> element.setEnabled(false));
+			return before;
+		});
+
+		try {
+			context.waitTicks(5);
+			BufferedImage off = readImage(context.takeScreenshot("hud-every-element-off"));
+			context.runOnClient(minecraft -> Modules.HUD.forEach(element -> element.setEnabled(true)));
+			context.waitTicks(3);
+			BufferedImage on = readImage(context.takeScreenshot("hud-every-element-on"));
+			// 내용이 있는 요소와 그 상자 (스크린샷 픽셀: x, y, 너비, 높이).
+			Map<HudElement, int[]> boxes = context.computeOnClient(minecraft -> {
+				int width = minecraft.getWindow().getGuiScaledWidth();
+				int height = minecraft.getWindow().getGuiScaledHeight();
+				int scale = (int) minecraft.getWindow().getGuiScale();
+				Map<HudElement, int[]> found = new java.util.LinkedHashMap<>();
+
+				for (HudElement element : Modules.HUD) {
+					if (element.hasContent(minecraft)) {
+						found.put(element, new int[] {element.x(minecraft, width) * scale, element.y(minecraft, height) * scale, element.width(minecraft) * scale, element.height(minecraft) * scale});
+					}
+				}
+
+				return found;
+			});
+			List<String> counts = new ArrayList<>();
+			List<String> unseen = new ArrayList<>();
+
+			for (Map.Entry<HudElement, int[]> entry : boxes.entrySet()) {
+				int changed = changedPixels(off, on, entry.getValue());
+				counts.add(entry.getKey().id() + " " + Arrays.toString(entry.getValue()) + " " + changed);
+
+				if (changed < 20) {
+					unseen.add(entry.getKey().id() + " " + changed + "픽셀");
+				}
+			}
+
+			CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: HUD 요소마다 상자 안에서 달라진 픽셀 — {}", counts);
+			check(boxes.keySet().containsAll(List.of(Modules.FPS, Modules.COORDINATES, Modules.CLOCK, Modules.CPS, Modules.KEYSTROKES)),
+				"보여 줄 내용이 있는 HUD 요소에 FPS·좌표·시계·CPS·키 입력이 다 들어 있지 않습니다: " + counts);
+			check(unseen.isEmpty(), "켰는데 화면에 보이지 않는 HUD 요소가 있습니다 (상자 안에서 달라진 픽셀): " + unseen);
+		} finally {
+			context.runOnClient(minecraft -> {
+				Modules.HUD.forEach(element -> element.setEnabled(wasEnabled.contains(element)));
+				minecraft.options.cloudStatus().set(clouds);
+			});
+			server.runCommand("tick unfreeze");
+			context.waitTicks(2);
+		}
+	}
+
+	/** 두 스크린샷에서 상자(x, y, 너비, 높이) 안의 색이 다른 픽셀 수. */
+	private static int changedPixels(BufferedImage before, BufferedImage after, int[] box) {
+		int count = 0;
+
+		for (int y = Math.max(0, box[1]); y < Math.min(before.getHeight(), box[1] + box[3]); y++) {
+			for (int x = Math.max(0, box[0]); x < Math.min(before.getWidth(), box[0] + box[2]); x++) {
+				if ((before.getRGB(x, y) & 0xFFFFFF) != (after.getRGB(x, y) & 0xFFFFFF)) {
+					count++;
+				}
+			}
+		}
+
+		return count;
+	}
+
+	/**
 	 * 포션 효과 HUD: 효과 아이콘이 이름·시간 옆에 그려지고, 아이콘을 끄면 글자만 남는다.
 	 * "기본 아이콘 숨김"을 켜면 화면 오른쪽 위의 바닐라 효과 아이콘이 사라진다.
 	 * 속도 II·힘 효과가 걸려 있는 상태에서 부른다. 배경색이 비교에 섞이지 않도록 실명 효과로 화면을 검게 만든 뒤에 잰다.
@@ -3069,7 +3353,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 발전 과제 알림이 오른쪽 위를 가리지 않게 치우고, 다른 HUD 도 잠시 끈다.
 		List<HudElement> others = context.computeOnClient(minecraft -> Modules.HUD.stream().filter(element -> element.isEnabled() && element != Modules.POTIONS).toList());
 		int[] area = context.computeOnClient(minecraft -> {
-			minecraft.getToastManager().clear();
+			minecraft.gui.toastManager().clear();
 			others.forEach(element -> element.setEnabled(false));
 			int width = minecraft.getWindow().getGuiScaledWidth();
 			int height = minecraft.getWindow().getGuiScaledHeight();
@@ -3163,22 +3447,22 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void testKeysWorkDespiteConflicts(ClientGameTestContext context, TestInput input) {
 		context.runOnClient(minecraft -> {
 			// 바닐라 키 두 개를 Cafeteria 메뉴 키·풀브라이트 키와 같은 키로 바꿔 놓는다.
-			minecraft.options.keySocialInteractions.setKey(KeyBindingHelper.getBoundKeyOf(CafeteriaClient.menuKey));
-			minecraft.options.keyAdvancements.setKey(KeyBindingHelper.getBoundKeyOf(CafeteriaClient.fullbrightKey));
+			minecraft.options.keySocialInteractions.setKey(KeyMappingHelper.getBoundKeyOf(CafeteriaClient.menuKey));
+			minecraft.options.keyAdvancements.setKey(KeyMappingHelper.getBoundKeyOf(CafeteriaClient.fullbrightKey));
 			KeyMapping.resetMapping();
 		});
 
-		input.pressKey(KeyBindingHelper.getBoundKeyOf(CafeteriaClient.fullbrightKey));
+		input.pressKey(KeyMappingHelper.getBoundKeyOf(CafeteriaClient.fullbrightKey));
 		context.waitTicks(2);
 		check(Modules.FULLBRIGHT.isEnabled(), "키가 겹친 상태에서 풀브라이트 키가 동작하지 않았습니다");
 		// 같은 키를 쓰는 바닐라 화면(발전 과제)이 같이 열렸을 수 있으므로 닫고 다시 누른다.
 		context.setScreen(() -> null);
-		input.pressKey(KeyBindingHelper.getBoundKeyOf(CafeteriaClient.fullbrightKey));
+		input.pressKey(KeyMappingHelper.getBoundKeyOf(CafeteriaClient.fullbrightKey));
 		context.waitTicks(2);
 		check(!Modules.FULLBRIGHT.isEnabled(), "키가 겹친 상태에서 풀브라이트 키를 다시 눌러도 꺼지지 않았습니다");
 		context.setScreen(() -> null);
 
-		input.pressKey(KeyBindingHelper.getBoundKeyOf(CafeteriaClient.menuKey));
+		input.pressKey(KeyMappingHelper.getBoundKeyOf(CafeteriaClient.menuKey));
 		context.waitTicks(3);
 		context.waitForScreen(HudEditScreen.class);
 		context.setScreen(() -> null);
@@ -3206,9 +3490,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int[] settingsButton = context.computeOnClient(minecraft -> {
 			String label = Component.translatable("cafeteria.hud_edit.settings").getString();
 
-			for (var child : minecraft.screen.children()) {
+			for (var child : minecraft.gui.screen().children()) {
 				if (child instanceof net.minecraft.client.gui.components.Button button && button.getMessage().getString().equals(label)) {
-					return new int[] {button.getY(), button.getHeight(), minecraft.screen.height};
+					return new int[] {button.getY(), button.getHeight(), minecraft.gui.screen().height};
 				}
 			}
 
@@ -3224,11 +3508,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.clickScreenButton("cafeteria.hud_edit.settings");
 		context.waitForScreen(CafeteriaScreen.class);
 		input.pressKey(CafeteriaClient.menuKey);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		input.pressKey(CafeteriaClient.menuKey);
 		context.waitForScreen(HudEditScreen.class);
 		input.pressKey(CafeteriaClient.menuKey);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 
 		// 주 사용 언어인 한국어로 바꿔서 글자가 깨지거나 넘치지 않는지 확인한다.
 		context.runOnClient(minecraft -> {
@@ -3237,7 +3521,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			minecraft.reloadResourcePacks();
 		});
 		context.waitTicks(5);
-		context.waitFor(minecraft -> minecraft.getOverlay() == null, 2400);
+		context.waitFor(minecraft -> minecraft.gui.overlay() == null, 2400);
 		context.waitTicks(10);
 
 		// 한국어 번역 파일이 깨지면 바닐라는 경고만 남기고 파일 전체를 건너뛰어 모든 글자가 영어로 나온다 (1.8.3 에서 실제로 있었다).
@@ -3253,37 +3537,37 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 목록이 화면보다 길므로 아래로 굴려서 마지막 카드(리치)까지 보이는지 확인한다.
 		int last = Modules.ALL.size() - 1;
-		int before = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(last));
-		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, -50));
-		int after = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(last));
-		int listTop = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).listTop());
-		int listBottom = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).listBottom());
+		int before = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).cardY(last));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseScrolled(100, 100, 0, -50));
+		int after = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).cardY(last));
+		int listTop = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).listTop());
+		int listBottom = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).listBottom());
 		check(after < before && after + 35 <= listBottom, "메뉴를 끝까지 내려도 마지막 카드가 보이지 않습니다: " + before + " → " + after);
 		context.takeScreenshot("menu-scrolled");
-		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, 50));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseScrolled(100, 100, 0, 50));
 
 		// 기능 묶음의 끝은 위 두 장 어디에도 찍히지 않는다. 기능 묶음의 마지막 카드가 목록 맨 아래에 닿을 만큼만 내려서 찍는다.
 		// 내릴 거리를 그 카드의 위치에서 구하므로 카드가 늘어도 따라간다.
 		int lastFeature = Modules.FEATURES.size() - 1;
-		int hidden = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(lastFeature));
-		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, -(hidden + 35 - listBottom) / 16.0));
-		int shown = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(lastFeature));
+		int hidden = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).cardY(lastFeature));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseScrolled(100, 100, 0, -(hidden + 35 - listBottom) / 16.0));
+		int shown = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).cardY(lastFeature));
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 메뉴 — 기능 묶음 마지막 카드의 세로 위치 {} → {} (목록 {}~{})", hidden, shown, listTop, listBottom);
 		check(hidden + 35 > listBottom && shown >= listTop && shown + 35 <= listBottom, "기능 묶음의 마지막 카드가 목록 안에 들어오지 않습니다: " + hidden + " → " + shown);
 		context.takeScreenshot("menu-features-end");
-		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, 50));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseScrolled(100, 100, 0, 50));
 
 		// 탭: 누르면 그 묶음의 모듈만 보이고, "전체"로 돌아오면 모든 모듈이 보인다.
 		for (CafeteriaScreen.Tab tab : CafeteriaScreen.Tab.values()) {
-			int[] center = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tabCenter(tab.ordinal()));
-			context.runOnClient(minecraft -> minecraft.screen.mouseClicked(center[0], center[1], 0));
-			check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tab()) == tab, tab + " 탭을 눌렀는데 바뀌지 않았습니다");
+			int[] center = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).tabCenter(tab.ordinal()));
+			context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(center[0], center[1], InputConstants.MOUSE_BUTTON_LEFT), false));
+			check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).tab()) == tab, tab + " 탭을 눌렀는데 바뀌지 않았습니다");
 			int expected = tab.modules() == null ? Modules.ALL.size() : tab.modules().size();
-			int count = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardCount());
+			int count = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).cardCount());
 			check(count == expected, tab + " 탭의 카드 수가 다릅니다: " + count + " (기대 " + expected + ")");
 
 			if (tab.modules() != null) {
-				Module first = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardModule(0));
+				Module first = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).cardModule(0));
 				check(first == tab.modules().get(0), tab + " 탭의 첫 카드가 다릅니다: " + first.id());
 			}
 
@@ -3300,7 +3584,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 검색: 이름·설명·설정 이름에 검색어가 들어간 모듈만 보이고, 지우면 다시 탭대로다.
 		int[] found = context.computeOnClient(minecraft -> {
-			CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
+			CafeteriaScreen screen = (CafeteriaScreen) minecraft.gui.screen();
 			screen.setQuery("핑 숫자");
 			int foodCount = screen.cardCount();
 			boolean food = foodCount > 0 && screen.cardModule(0) == Modules.TAB_PING;
@@ -3313,27 +3597,27 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(found[0] == 1 && found[1] == 1, "\"핑 숫자\" 검색 결과가 다릅니다: " + found[0]);
 		check(found[2] == 1, "설정 이름(전환 속도)으로 줌이 검색되지 않았습니다");
 		check(found[3] == 0, "없는 이름인데 검색 결과가 나왔습니다");
-		context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).setQuery("핑"));
+		context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).setQuery("핑"));
 		context.takeScreenshot("menu-search");
-		context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).setQuery(""));
-		int[] allTab = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tabCenter(0));
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(allTab[0], allTab[1], 0));
-		check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tab()) == CafeteriaScreen.Tab.ALL, "전체 탭으로 돌아오지 않았습니다");
+		context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).setQuery(""));
+		int[] allTab = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).tabCenter(0));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(allTab[0], allTab[1], InputConstants.MOUSE_BUTTON_LEFT), false));
+		check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).tab()) == CafeteriaScreen.Tab.ALL, "전체 탭으로 돌아오지 않았습니다");
 
 		// 첫 번째 카드(프리룩)의 위치와 스위치 위치
 		int[] card = context.computeOnClient(minecraft -> {
-			CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
+			CafeteriaScreen screen = (CafeteriaScreen) minecraft.gui.screen();
 			return new int[] {screen.cardX(0), screen.cardY(0), screen.switchCenterX(0)};
 		});
 		int switchX = card[2];
 		int switchY = card[1] + 12;
 
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(switchX, switchY, 0));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(switchX, switchY, InputConstants.MOUSE_BUTTON_LEFT), false));
 		check(!Modules.FREELOOK.isEnabled(), "스위치를 눌러도 프리룩이 꺼지지 않았습니다");
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(switchX, switchY, 0));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(switchX, switchY, InputConstants.MOUSE_BUTTON_LEFT), false));
 		check(Modules.FREELOOK.isEnabled(), "스위치를 다시 눌러도 프리룩이 켜지지 않았습니다");
 
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(card[0] + 20, card[1] + 28, 0));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(card[0] + 20, card[1] + 28, InputConstants.MOUSE_BUTTON_LEFT), false));
 		context.waitForScreen(ModuleSettingsScreen.class);
 		context.takeScreenshot("settings-freelook");
 		context.clickScreenButton("gui.done");
@@ -3351,7 +3635,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("settings-health-bar");
 
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 	}
 
 	private static int[] position(ClientGameTestContext context, HudElement element) {
@@ -3374,29 +3658,29 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(minecraft -> Modules.COMBO.hasContent(minecraft) || HudElement.isEditing()), "편집 화면에서 편집 상태가 켜지지 않았습니다");
 		context.takeScreenshot("hud-edit");
 
-		int screenWidth = context.computeOnClient(minecraft -> minecraft.screen.width);
-		int screenHeight = context.computeOnClient(minecraft -> minecraft.screen.height);
+		int screenWidth = context.computeOnClient(minecraft -> minecraft.gui.screen().width);
+		int screenHeight = context.computeOnClient(minecraft -> minecraft.gui.screen().height);
 		int fpsWidth = context.computeOnClient(Modules.FPS::width);
 		int fpsHeight = context.computeOnClient(Modules.FPS::height);
 
 		// 1) 그냥 끌면 놓은 자리에 그대로 간다.
 		int[] start = position(context, Modules.FPS);
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(start[0] + 3, start[1] + 3, 0);
-			minecraft.screen.mouseDragged(203, 83, 0, 0, 0);
-			minecraft.screen.mouseReleased(203, 83, 0);
+			minecraft.gui.screen().mouseClicked(mouse(start[0] + 3, start[1] + 3, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(203, 83, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(203, 83, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		int[] moved = position(context, Modules.FPS);
 		check(moved[0] == 200 && moved[1] == 80, "HUD 드래그 위치가 다릅니다: " + moved[0] + ", " + moved[1]);
 
 		// 2) 방향키: 1픽셀, Shift 와 함께면 10픽셀.
-		input.pressKey(GLFW.GLFW_KEY_RIGHT);
-		input.pressKey(GLFW.GLFW_KEY_DOWN);
+		input.pressKey(InputConstants.KEY_RIGHT);
+		input.pressKey(InputConstants.KEY_DOWN);
 		int[] nudged = position(context, Modules.FPS);
 		check(nudged[0] == 201 && nudged[1] == 81, "방향키로 1픽셀 이동하지 않았습니다: " + nudged[0] + ", " + nudged[1]);
 		input.holdShift();
-		input.pressKey(GLFW.GLFW_KEY_LEFT);
-		input.pressKey(GLFW.GLFW_KEY_UP);
+		pressKeyWithModifiers(context, InputConstants.KEY_LEFT);
+		pressKeyWithModifiers(context, InputConstants.KEY_UP);
 		input.releaseShift();
 		int[] jumped = position(context, Modules.FPS);
 		check(jumped[0] == 191 && jumped[1] == 71, "Shift+방향키로 10픽셀 이동하지 않았습니다: " + jumped[0] + ", " + jumped[1]);
@@ -3410,7 +3694,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 			// 채팅 검색칸도 켜져 있으면 배치 화면에 나와서 안내선이 된다. 이 검사 동안 끈다.
 			Modules.CHAT_SEARCH.setEnabled(false);
-			Modules.CPS.setPosition(minecraft, 20, 30, minecraft.screen.width, minecraft.screen.height);
+			Modules.CPS.setPosition(minecraft, 20, 30, minecraft.gui.screen().width, minecraft.gui.screen().height);
 		});
 
 		// 3) Shift 없이 화면 가운데 근처로 끌면 붙지 않는다.
@@ -3419,9 +3703,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int centerX = (int) Math.round(screenWidth / 2.0 - fpsWidth / 2.0);
 		int centerY = (int) Math.round(screenHeight / 2.0 - fpsHeight / 2.0);
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(jumped[0] + 3, jumped[1] + 3, 0);
-			minecraft.screen.mouseDragged(centerX + 4 + 3, centerY - 4 + 3, 0, 0, 0);
-			minecraft.screen.mouseReleased(centerX + 4 + 3, centerY - 4 + 3, 0);
+			minecraft.gui.screen().mouseClicked(mouse(jumped[0] + 3, jumped[1] + 3, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(centerX + 4 + 3, centerY - 4 + 3, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(centerX + 4 + 3, centerY - 4 + 3, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		int[] free = position(context, Modules.FPS);
 		check(free[0] == centerX + 4 && free[1] == centerY - 4, "Shift 를 누르지 않았는데 위치가 바뀌었습니다: " + free[0] + ", " + free[1]);
@@ -3429,11 +3713,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 4) Shift 를 누른 채 끌면 화면 가운데 안내선에 붙는다.
 		input.holdShift();
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(free[0] + 3, free[1] + 3, 0);
-			minecraft.screen.mouseDragged(free[0] + 3 - 1, free[1] + 3 + 1, 0, 0, 0);
+			minecraft.gui.screen().mouseClicked(mouse(free[0] + 3, free[1] + 3, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(free[0] + 3 - 1, free[1] + 3 + 1, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
 		});
 		context.takeScreenshot("hud-edit-snap-center");
-		context.runOnClient(minecraft -> minecraft.screen.mouseReleased(free[0] + 2, free[1] + 4, 0));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseReleased(mouse(free[0] + 2, free[1] + 4, InputConstants.MOUSE_BUTTON_LEFT)));
 		int[] snapped = position(context, Modules.FPS);
 		check(snapped[0] == centerX && snapped[1] == centerY, "화면 가운데에 붙지 않았습니다: " + snapped[0] + ", " + snapped[1] + " (기대 " + centerX + ", " + centerY + ")");
 
@@ -3443,9 +3727,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int[] cps = position(context, Modules.CPS);
 		int cpsHeight = context.computeOnClient(Modules.CPS::height);
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(snapped[0] + 3, snapped[1] + 3, 0);
-			minecraft.screen.mouseDragged(cps[0] + 3, cps[1] + cpsHeight + 5 + 3, 0, 0, 0);
-			minecraft.screen.mouseReleased(cps[0] + 3, cps[1] + cpsHeight + 5 + 3, 0);
+			minecraft.gui.screen().mouseClicked(mouse(snapped[0] + 3, snapped[1] + 3, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(cps[0] + 3, cps[1] + cpsHeight + 5 + 3, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(cps[0] + 3, cps[1] + cpsHeight + 5 + 3, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		input.releaseShift();
 		int[] aligned = position(context, Modules.FPS);
@@ -3453,20 +3737,20 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 6) 화면 밖으로 끌어도 화면 안에 머문다.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(aligned[0] + 3, aligned[1] + 3, 0);
-			minecraft.screen.mouseDragged(-500, 9999, 0, 0, 0);
-			minecraft.screen.mouseReleased(-500, 9999, 0);
+			minecraft.gui.screen().mouseClicked(mouse(aligned[0] + 3, aligned[1] + 3, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(-500, 9999, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(-500, 9999, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		int[] clamped = position(context, Modules.FPS);
 		check(clamped[0] == 0 && clamped[1] == screenHeight - fpsHeight, "화면 밖으로 나갔습니다: " + clamped[0] + ", " + clamped[1]);
 
 		// 7) 휠: 크기 조절 (왼쪽 위 모서리는 제자리).
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(clamped[0] + 3, clamped[1] + 3, 0);
-			minecraft.screen.mouseDragged(150 + 3, 60 + 3, 0, 0, 0);
-			minecraft.screen.mouseReleased(150 + 3, 60 + 3, 0);
-			minecraft.screen.mouseScrolled(153, 63, 0, 1);
-			minecraft.screen.mouseScrolled(153, 63, 0, 1);
+			minecraft.gui.screen().mouseClicked(mouse(clamped[0] + 3, clamped[1] + 3, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(150 + 3, 60 + 3, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(150 + 3, 60 + 3, InputConstants.MOUSE_BUTTON_LEFT));
+			minecraft.gui.screen().mouseScrolled(153, 63, 0, 1);
+			minecraft.gui.screen().mouseScrolled(153, 63, 0, 1);
 		});
 		check(near(Modules.FPS.scale.get(), 1.2), "휠로 크기가 바뀌지 않았습니다: " + Modules.FPS.scale.get());
 		int[] scaled = position(context, Modules.FPS);
@@ -3475,15 +3759,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("hud-edit-selected-scaled");
 
 		// 8) 우클릭: 그 요소의 설정 화면이 열리고, 완료하면 편집 화면으로 돌아온다.
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(153, 63, 1));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(153, 63, InputConstants.MOUSE_BUTTON_RIGHT), false));
 		context.waitForScreen(ModuleSettingsScreen.class);
 		context.clickScreenButton("gui.done");
 		context.waitForScreen(HudEditScreen.class);
 
 		// 9) 개별 초기화: 요소를 우클릭한 설정 화면의 "위치 초기화"는 그 요소만 기본 위치로 돌리고 크기는 그대로다. R 키도 같다.
-		context.runOnClient(minecraft -> ((HudEditScreen) minecraft.screen).clearSelection());
+		context.runOnClient(minecraft -> ((HudEditScreen) minecraft.gui.screen()).clearSelection());
 		int[] cpsMoved = position(context, Modules.CPS);
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(153, 63, 1));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(153, 63, InputConstants.MOUSE_BUTTON_RIGHT), false));
 		context.waitForScreen(ModuleSettingsScreen.class);
 		context.takeScreenshot("hud-element-settings-reset");
 		context.clickScreenButton("cafeteria.action.hud_reset_position");
@@ -3497,12 +3781,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(java.util.Arrays.equals(position(context, Modules.CPS), cpsMoved), "선택하지 않은 CPS 까지 초기화됐습니다");
 		check(near(Modules.FPS.scale.get(), 1.2), "위치 초기화가 크기까지 바꿨습니다: " + Modules.FPS.scale.get());
 		context.runOnClient(minecraft -> {
-			((HudEditScreen) minecraft.screen).clearSelection();
-			minecraft.screen.mouseClicked(cpsMoved[0] + 3, cpsMoved[1] + 3, 0);
-			minecraft.screen.mouseReleased(cpsMoved[0] + 3, cpsMoved[1] + 3, 0);
+			((HudEditScreen) minecraft.gui.screen()).clearSelection();
+			minecraft.gui.screen().mouseClicked(mouse(cpsMoved[0] + 3, cpsMoved[1] + 3, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(cpsMoved[0] + 3, cpsMoved[1] + 3, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(selection(context).equals(Set.of(Modules.CPS)), "CPS 만 선택되지 않았습니다: " + names(selection(context)));
-		input.pressKey(GLFW.GLFW_KEY_R);
+		input.pressKey(InputConstants.KEY_R);
 		int[] cpsReset = position(context, Modules.CPS);
 		check(!java.util.Arrays.equals(cpsReset, cpsMoved), "R 키로 CPS 위치가 초기화되지 않았습니다");
 		context.runOnClient(minecraft -> Modules.CPS.resetPosition());
@@ -3513,7 +3797,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int[] reset = position(context, Modules.FPS);
 		check(reset[0] == start[0] && reset[1] == start[1], "위치 초기화 후 원래 자리가 아닙니다: " + reset[0] + ", " + reset[1]);
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		check(!context.computeOnClient(minecraft -> HudElement.isEditing()), "편집 화면을 닫았는데 편집 상태가 남아 있습니다");
 
 		// 기본 상태로 되돌린다.
@@ -3524,6 +3808,56 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 			Modules.CHAT_SEARCH.setEnabled(true);
 		});
+	}
+
+	/**
+	 * 실제 마우스 우클릭: 화면에 직접 부르지 않고 TestInput 으로 창에 누른다. 26.3 의 버튼 번호는 SDL 값(오른쪽 3)이라 1.21.4 의 GLFW 번호(오른쪽 1)가
+	 * 남아 있으면 다른 버튼으로 읽힌다. HUD 배치 화면에서 요소를 우클릭하면 그 요소의 설정 화면이 열리고 (testHudEditor 의 8번과 같은 결과),
+	 * 게임 중에 누른 우클릭은 CPS 의 오른쪽으로만 센다.
+	 */
+	private static void testRightClickRealInput(ClientGameTestContext context, TestInput input) {
+		List<HudElement> wasEnabled = context.computeOnClient(minecraft -> Modules.HUD.stream().filter(HudElement::isEnabled).toList());
+		context.runOnClient(minecraft -> {
+			Modules.FPS.setEnabled(true);
+			Modules.FPS.resetPosition();
+		});
+		context.setScreen(() -> new HudEditScreen(null));
+		context.waitTicks(2);
+		// FPS 요소의 가운데. 창 픽셀 = GUI 좌표 × GUI 배율.
+		double[] center = context.computeOnClient(minecraft -> {
+			int width = minecraft.getWindow().getGuiScaledWidth();
+			int height = minecraft.getWindow().getGuiScaledHeight();
+			double scale = minecraft.getWindow().getGuiScale();
+			return new double[] {(Modules.FPS.x(minecraft, width) + Modules.FPS.width(minecraft) / 2.0) * scale, (Modules.FPS.y(minecraft, height) + Modules.FPS.height(minecraft) / 2.0) * scale};
+		});
+		input.setCursorPos(center[0], center[1]);
+		input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		context.waitForScreen(ModuleSettingsScreen.class);
+		check(context.computeOnClient(minecraft -> fieldOfType(minecraft.gui.screen(), Module.class) == Modules.FPS), "FPS 요소를 실제 마우스로 우클릭했는데 FPS 의 설정 화면이 열리지 않았습니다");
+		context.clickScreenButton("gui.done");
+		context.waitForScreen(HudEditScreen.class);
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
+		context.runOnClient(minecraft -> Modules.HUD.forEach(element -> element.setEnabled(wasEnabled.contains(element))));
+
+		// 게임 중 우클릭 다섯 번 (1초 안에). 앞에서 센 클릭이 1초 창에서 빠진 뒤에 누른다.
+		// 고개를 들어 하늘을 보고 누른다: 앞에 선 주민이나 블록을 누르면 상호작용이 일어나 뒤 검사의 장면이 바뀔 수 있다.
+		context.waitFor(minecraft -> ClickTracker.cps(ClickTracker.LEFT) == 0 && ClickTracker.cps(ClickTracker.RIGHT) == 0, 100);
+		int leftBefore = context.computeOnClient(minecraft -> ClickTracker.cps(ClickTracker.LEFT));
+		float pitch = context.computeOnClient(minecraft -> {
+			float before = minecraft.player.getXRot();
+			minecraft.player.setXRot(-90.0F);
+			return before;
+		});
+
+		for (int i = 0; i < 5; i++) {
+			input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		}
+
+		int[] cps = context.computeOnClient(minecraft -> new int[] {ClickTracker.cps(ClickTracker.RIGHT), ClickTracker.cps(ClickTracker.LEFT)});
+		context.runOnClient(minecraft -> minecraft.player.setXRot(pitch));
+		check(cps[0] == 5, "게임 중 실제 마우스로 우클릭을 다섯 번 눌렀는데 오른쪽 CPS 가 5 가 아닙니다: " + cps[0]);
+		check(cps[1] == leftBefore, "우클릭을 눌렀는데 왼쪽 CPS 가 바뀌었습니다: " + leftBefore + " → " + cps[1]);
 	}
 
 	/** HUD 위치 편집: 꼭짓점 손잡이를 끌어 크기를 1% 단위로 바꾼다. 반대쪽 꼭짓점은 제자리에 있다. */
@@ -3542,23 +3876,23 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				element.scale.reset();
 			}
 
-			Modules.FPS.setPosition(minecraft, 100, 100, minecraft.screen.width, minecraft.screen.height);
-			Modules.CPS.setPosition(minecraft, 300, 150, minecraft.screen.width, minecraft.screen.height);
+			Modules.FPS.setPosition(minecraft, 100, 100, minecraft.gui.screen().width, minecraft.gui.screen().height);
+			Modules.CPS.setPosition(minecraft, 300, 150, minecraft.gui.screen().width, minecraft.gui.screen().height);
 		});
-		int screenWidth = context.computeOnClient(minecraft -> minecraft.screen.width);
-		int screenHeight = context.computeOnClient(minecraft -> minecraft.screen.height);
+		int screenWidth = context.computeOnClient(minecraft -> minecraft.gui.screen().width);
+		int screenHeight = context.computeOnClient(minecraft -> minecraft.gui.screen().height);
 		int w = context.computeOnClient(Modules.FPS::width);
 		int h = context.computeOnClient(Modules.FPS::height);
 
 		// 1) 오른쪽 아래 손잡이를 1.37배 자리로 끈다: 배율이 1% 단위로 따라오고 왼쪽 위는 제자리.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(100 + w, 100 + h, 0);
-			minecraft.screen.mouseDragged(100 + w * 1.37, 100 + h * 1.37, 0, 0, 0);
+			minecraft.gui.screen().mouseClicked(mouse(100 + w, 100 + h, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(100 + w * 1.37, 100 + h * 1.37, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
 		});
-		check(context.computeOnClient(minecraft -> ((HudEditScreen) minecraft.screen).isResizing()), "손잡이를 끄는 중인데 크기 조절 상태가 아닙니다");
+		check(context.computeOnClient(minecraft -> ((HudEditScreen) minecraft.gui.screen()).isResizing()), "손잡이를 끄는 중인데 크기 조절 상태가 아닙니다");
 		context.takeScreenshot("hud-edit-resize-handle");
-		context.runOnClient(minecraft -> minecraft.screen.mouseReleased(100 + w * 1.37, 100 + h * 1.37, 0));
-		check(!context.computeOnClient(minecraft -> ((HudEditScreen) minecraft.screen).isResizing()), "손잡이를 놓았는데 크기 조절 상태가 남았습니다");
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseReleased(mouse(100 + w * 1.37, 100 + h * 1.37, InputConstants.MOUSE_BUTTON_LEFT)));
+		check(!context.computeOnClient(minecraft -> ((HudEditScreen) minecraft.gui.screen()).isResizing()), "손잡이를 놓았는데 크기 조절 상태가 남았습니다");
 		double grown = Modules.FPS.scale.get();
 		check(Math.abs(grown - 1.37) < 0.011, "꼭짓점을 끈 만큼 커지지 않았습니다: " + grown);
 		check(Math.abs(grown * 100 - Math.round(grown * 100)) < 1.0e-6, "크기가 1% 단위가 아닙니다: " + grown);
@@ -3569,9 +3903,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int right = 100 + context.computeOnClient(Modules.FPS::width);
 		int bottom = 100 + context.computeOnClient(Modules.FPS::height);
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(100, 100, 0);
-			minecraft.screen.mouseDragged(100 + w * 0.2, 100 + h * 0.2, 0, 0, 0);
-			minecraft.screen.mouseReleased(100 + w * 0.2, 100 + h * 0.2, 0);
+			minecraft.gui.screen().mouseClicked(mouse(100, 100, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(100 + w * 0.2, 100 + h * 0.2, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(100 + w * 0.2, 100 + h * 0.2, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		double shrunk = Modules.FPS.scale.get();
 		check(shrunk < grown - 0.1, "왼쪽 위를 안쪽으로 끌었는데 작아지지 않았습니다: " + shrunk);
@@ -3583,9 +3917,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 3) 화면 밖까지 끌어도 범위(50~200%)와 화면 안에 머문다.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(shrunkRight, shrunkBottom, 0);
-			minecraft.screen.mouseDragged(9999, 9999, 0, 0, 0);
-			minecraft.screen.mouseReleased(9999, 9999, 0);
+			minecraft.gui.screen().mouseClicked(mouse(shrunkRight, shrunkBottom, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(9999, 9999, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(9999, 9999, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		double largest = Modules.FPS.scale.get();
 		int[] largestAt = position(context, Modules.FPS);
@@ -3600,19 +3934,19 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(largestAt[0] + largestWidth, largestAt[1] + largestHeight, 0);
-			minecraft.screen.mouseDragged(-500, -500, 0, 0, 0);
-			minecraft.screen.mouseReleased(-500, -500, 0);
+			minecraft.gui.screen().mouseClicked(mouse(largestAt[0] + largestWidth, largestAt[1] + largestHeight, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(-500, -500, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(-500, -500, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(exactly(Modules.FPS.scale.get(), 0.5), "끝까지 줄였는데 최소 크기가 아닙니다: " + Modules.FPS.scale.get());
 
 		// 4) 손잡이가 아닌 가운데를 끌면 예전처럼 이동하고 크기는 그대로다.
 		context.runOnClient(minecraft -> {
 			Modules.FPS.scale.reset();
-			Modules.FPS.setPosition(minecraft, 100, 100, minecraft.screen.width, minecraft.screen.height);
-			minecraft.screen.mouseClicked(100 + w / 2.0, 100 + h / 2.0, 0);
-			minecraft.screen.mouseDragged(130 + w / 2.0, 120 + h / 2.0, 0, 0, 0);
-			minecraft.screen.mouseReleased(130 + w / 2.0, 120 + h / 2.0, 0);
+			Modules.FPS.setPosition(minecraft, 100, 100, minecraft.gui.screen().width, minecraft.gui.screen().height);
+			minecraft.gui.screen().mouseClicked(mouse(100 + w / 2.0, 100 + h / 2.0, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(130 + w / 2.0, 120 + h / 2.0, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(130 + w / 2.0, 120 + h / 2.0, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		int[] dragged = position(context, Modules.FPS);
 		check(dragged[0] == 130 && dragged[1] == 120, "가운데를 끌었는데 이동하지 않았습니다: " + dragged[0] + ", " + dragged[1]);
@@ -3620,15 +3954,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 5) 여러 개를 선택한 상태에서 손잡이를 끌면 잡은 요소만 바뀌고 선택은 그대로다.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(90, 90, 0);
-			minecraft.screen.mouseDragged(380, 200, 0, 0, 0);
-			minecraft.screen.mouseReleased(380, 200, 0);
+			minecraft.gui.screen().mouseClicked(mouse(90, 90, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(380, 200, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(380, 200, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(selection(context).equals(Set.of(Modules.FPS, Modules.CPS)), "박스 선택 결과가 다릅니다: " + names(selection(context)));
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(130 + w, 120 + h, 0);
-			minecraft.screen.mouseDragged(130 + w * 1.5, 120 + h * 1.5, 0, 0, 0);
-			minecraft.screen.mouseReleased(130 + w * 1.5, 120 + h * 1.5, 0);
+			minecraft.gui.screen().mouseClicked(mouse(130 + w, 120 + h, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(130 + w * 1.5, 120 + h * 1.5, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(130 + w * 1.5, 120 + h * 1.5, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(Math.abs(Modules.FPS.scale.get() - 1.5) < 0.011, "선택 묶음 안의 요소가 손잡이로 커지지 않았습니다: " + Modules.FPS.scale.get());
 		check(exactly(Modules.CPS.scale.get(), 1.0), "잡지 않은 요소의 크기가 바뀌었습니다: " + Modules.CPS.scale.get());
@@ -3646,7 +3980,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		clickResetAll(context);
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		// 기본 상태로 되돌린다.
 		context.runOnClient(minecraft -> {
 			for (HudElement element : Modules.HUD) {
@@ -3892,7 +4226,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(sampleBox[2] > 20 && sampleBox[3] >= 36, "편집 화면의 타이틀 예시 크기가 이상합니다: " + java.util.Arrays.toString(sampleBox));
 		BufferedImage editing = readImage(context.takeScreenshot("hud-edit-title-sample"));
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		context.waitTicks(3);
 		BufferedImage plain = readImage(context.takeScreenshot("title-no-sample"));
 		int sampleWhite = whitePixels(context, editing, sampleBox);
@@ -3955,9 +4289,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(Modules.SCOREBOARD::isLive), "편집 화면에서 스코어보드를 예시로 바꿔 그렸습니다");
 		int[] before = elementBox(context, Modules.SCOREBOARD);
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(before[0], before[1] + before[3], 0);
-			minecraft.screen.mouseDragged(before[0] - before[2] * 0.3, before[1] + before[3] * 1.3, 0, 0, 0);
-			minecraft.screen.mouseReleased(before[0] - before[2] * 0.3, before[1] + before[3] * 1.3, 0);
+			minecraft.gui.screen().mouseClicked(mouse(before[0], before[1] + before[3], InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(before[0] - before[2] * 0.3, before[1] + before[3] * 1.3, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(before[0] - before[2] * 0.3, before[1] + before[3] * 1.3, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		int[] dragged = elementBox(context, Modules.SCOREBOARD);
 		check(Math.abs(Modules.SCOREBOARD.scale.get() - 1.3) < 0.03, "스코어보드가 꼭짓점을 끈 만큼 커지지 않았습니다: " + Modules.SCOREBOARD.scale.get());
@@ -3970,7 +4304,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(!Modules.SCOREBOARD.isMoved(), "위치 초기화를 눌렀는데 바닐라 자리로 돌아가지 않았습니다");
 		context.runOnClient(minecraft -> Modules.SCOREBOARD.scale.reset());
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		context.waitTicks(3);
 		check(java.util.Arrays.equals(markerBounds(context, "scoreboard-restored"), vanilla), "되돌린 스코어보드가 바닐라와 다릅니다");
 
@@ -4020,7 +4354,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				calls[0]++;
 				return new int[] {width - 61, 50, 60, 40};
 			};
-			net.minecraft.client.gui.GuiGraphics graphics = new net.minecraft.client.gui.GuiGraphics(minecraft, minecraft.renderBuffers().bufferSource());
+			GuiGraphicsExtractor graphics = new GuiGraphicsExtractor(minecraft, new GuiRenderState(), 0, 0);
 			StringBuilder problems = new StringBuilder();
 
 			if (Modules.SCOREBOARD.begin(graphics, box) || calls[0] != 0) {
@@ -4039,7 +4373,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			boolean transformed = Modules.SCOREBOARD.begin(graphics, box);
 
 			if (transformed) {
-				graphics.pose().popPose();
+				graphics.pose().popMatrix();
 			}
 
 			Modules.SCOREBOARD.scale.reset();
@@ -4155,7 +4489,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(sampleBox[1] == 3 && sampleBox[2] >= 182 && sampleBox[3] == 14, "편집 화면의 보스바 예시 상자가 이상합니다: " + java.util.Arrays.toString(sampleBox));
 		BufferedImage editing = readImage(context.takeScreenshot("hud-edit-bossbar-sample"));
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		context.waitTicks(3);
 		BufferedImage plain = readImage(context.takeScreenshot("bossbar-no-sample"));
 		int sampleBar = sampleBarPixels(context, editing, sampleBox);
@@ -4174,10 +4508,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 채팅창을 비우고 표시 색(aqua) 꽉 찬 글자 한 메시지를 넣는다. 채팅은 10초 뒤에 흐려지므로 잴 때마다 새로 넣는다. */
 	private static void showChatMarker(ClientGameTestContext context, int characters) {
 		context.runOnClient(minecraft -> {
-			minecraft.gui.getChat().clearMessages(false);
-			minecraft.gui.getChat().addMessage(Component.literal("█".repeat(characters)).withStyle(style -> style
+			minecraft.gui.hud.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("█".repeat(characters)).withStyle(style -> style
 				.withColor(net.minecraft.ChatFormatting.AQUA)
-				.withClickEvent(new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.SUGGEST_COMMAND, "/cafeteria-test"))));
+				.withClickEvent(new ClickEvent.SuggestCommand("/cafeteria-test"))));
 		});
 		context.waitTicks(3);
 	}
@@ -4206,9 +4540,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 채팅창을 비우고 메시지 하나를 넣은 뒤, 그 메시지가 채팅창에서 몇 줄로 나뉘었는지 돌려준다. (필드 이름이 환경마다 달라서 형식으로 찾는다.) */
 	private static int chatLines(ClientGameTestContext context, String text) {
 		return context.computeOnClient(minecraft -> {
-			ChatComponent chat = minecraft.gui.getChat();
+			ChatComponent chat = minecraft.gui.hud.getChat();
 			chat.clearMessages(false);
-			chat.addMessage(Component.literal(text));
+			chat.addClientSystemMessage(Component.literal(text));
 			return countChatLines(chat);
 		});
 	}
@@ -4237,23 +4571,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return lines;
 	}
 
-	/** 채팅의 (x, y) 자리에 있는 글자에 달린 클릭 명령. 없으면 null. 메서드 이름이 환경마다 달라서 형식(Style 을 돌려주고 double 두 개를 받는)으로 찾는다. */
+	/** 채팅의 (x, y) 자리를 누르면 걸리는 글자에 달린 클릭 명령(명령어 넣기). 없으면 null. */
 	private static String chatClickValueAt(ClientGameTestContext context, double x, double y) {
-		try {
-			return context.computeOnClient(minecraft -> {
-				for (Method method : ChatComponent.class.getDeclaredMethods()) {
-					if (method.getReturnType() == net.minecraft.network.chat.Style.class && java.util.Arrays.equals(method.getParameterTypes(), new Class<?>[] {double.class, double.class})) {
-						method.setAccessible(true);
-						net.minecraft.network.chat.Style style = (net.minecraft.network.chat.Style) method.invoke(minecraft.gui.getChat(), x, y);
-						return style == null || style.getClickEvent() == null ? null : style.getClickEvent().getValue();
-					}
-				}
-
-				throw new AssertionError("채팅에서 글자 스타일을 찾는 메서드가 없습니다");
-			});
-		} catch (ReflectiveOperationException e) {
-			throw new AssertionError("채팅에서 글자 스타일을 읽을 수 없습니다", e);
-		}
+		return context.computeOnClient(minecraft -> clickableStyleAt(minecraft, x, y) instanceof Style style
+			&& style.getClickEvent() instanceof ClickEvent.SuggestCommand(String command) ? command : null);
 	}
 
 	/**
@@ -4266,7 +4587,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int height = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScaledHeight());
 		int chatBottom = height - 40;
 		context.runOnClient(minecraft -> {
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 
 			for (HudElement element : Modules.HUD) {
 				element.setEnabled(element == Modules.CHAT);
@@ -4298,7 +4619,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(inside(doubled, elementBox(context, Modules.CHAT)), "키운 채팅 글자가 채팅 요소 상자 밖에 있습니다: " + describe(doubled));
 
 		// 3) 채팅을 열었을 때 글자 위에서 클릭이 맞는 자리에 걸린다 (화면 좌표를 채팅 좌표로 바꾸는 쪽도 같은 배율을 쓴다).
-		context.setScreen(() -> new ChatScreen(""));
+		context.setScreen(() -> new ChatScreen("", false));
 		context.waitTicks(3);
 		double[] focused = markerBounds(context, "chat-double-open");
 		check(focused[0] > 100, "채팅을 열었는데 글자가 보이지 않습니다");
@@ -4306,7 +4627,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check("/cafeteria-test".equals(clicked), "키운 채팅에서 글자 위의 클릭이 걸리지 않습니다: " + clicked);
 		check(chatClickValueAt(context, (focused[1] + focused[3]) / 2, focused[2] - 30) == null, "글자가 없는 곳에서 클릭이 걸렸습니다");
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 
 		// 4) 한 줄에 들어가는 글자 수는 그대로다: 여러 줄로 나뉘는 긴 메시지가 125%에서도 같은 줄 수로, 1.25배 크기로 보인다.
 		context.runOnClient(minecraft -> Modules.CHAT.scale.set(1.0));
@@ -4340,7 +4661,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		context.runOnClient(minecraft -> {
 			Modules.CHAT_TIME.setEnabled(chatTime);
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 		});
 
 		// 5) 요소를 끄면 배율이 남아 있어도 바닐라 그대로다.
@@ -4356,7 +4677,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 6) 편집 화면: 채팅은 혼자서만 선택되고 옮길 수 없다.
 		context.runOnClient(minecraft -> {
 			Modules.CHAT.scale.reset();
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 
 			for (HudElement element : Modules.HUD) {
 				element.setEnabled(element == Modules.CHAT || element == Modules.FPS || element == Modules.CPS);
@@ -4378,20 +4699,20 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		double insideY = chatBox[1] + chatBox[3] / 2.0;
 
 		input.holdControl();
-		input.pressKey(GLFW.GLFW_KEY_A);
+		pressKeyWithModifiers(context, InputConstants.KEY_A);
 		input.releaseControl();
 		check(selection(context).equals(Set.of(Modules.FPS, Modules.CPS)), "Ctrl+A 에 채팅이 들어갔거나 다른 요소가 빠졌습니다: " + names(selection(context)));
 
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(width - 2, 2, 0);
-			minecraft.screen.mouseDragged(1, chatBottom - 2, 0, 0, 0);
-			minecraft.screen.mouseReleased(1, chatBottom - 2, 0);
+			minecraft.gui.screen().mouseClicked(mouse(width - 2, 2, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(1, chatBottom - 2, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(1, chatBottom - 2, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(selection(context).equals(Set.of(Modules.FPS, Modules.CPS)), "화면 전체를 박스로 골랐는데 선택이 다릅니다: " + names(selection(context)));
 
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(insideX, insideY, 0);
-			minecraft.screen.mouseReleased(insideX, insideY, 0);
+			minecraft.gui.screen().mouseClicked(mouse(insideX, insideY, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(insideX, insideY, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(selection(context).equals(Set.of(Modules.CHAT)), "채팅창 안을 눌렀는데 채팅만 선택되지 않았습니다: " + names(selection(context)));
 		context.takeScreenshot("hud-edit-chat-selected");
@@ -4399,12 +4720,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 채팅을 고른 채로 방향키를 누르거나 채팅창 안에서 끌어도 아무것도 움직이지 않는다.
 		int[] fpsBefore = position(context, Modules.FPS);
 		int[] cpsBefore = position(context, Modules.CPS);
-		input.pressKey(GLFW.GLFW_KEY_RIGHT);
+		input.pressKey(InputConstants.KEY_RIGHT);
 		check(selection(context).equals(Set.of(Modules.CHAT)), "방향키를 눌렀더니 채팅 선택이 풀렸습니다");
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(insideX, insideY, 0);
-			minecraft.screen.mouseDragged(insideX + 40, insideY - 20, 0, 0, 0);
-			minecraft.screen.mouseReleased(insideX + 40, insideY - 20, 0);
+			minecraft.gui.screen().mouseClicked(mouse(insideX, insideY, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(insideX + 40, insideY - 20, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(insideX + 40, insideY - 20, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(java.util.Arrays.equals(elementBox(context, Modules.CHAT), chatBox), "채팅창이 움직였습니다: " + java.util.Arrays.toString(elementBox(context, Modules.CHAT)));
 		check(java.util.Arrays.equals(position(context, Modules.FPS), fpsBefore) && java.util.Arrays.equals(position(context, Modules.CPS), cpsBefore), "채팅을 끌었는데 다른 요소가 움직였습니다");
@@ -4412,27 +4733,27 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// Ctrl+클릭으로는 채팅이 선택에 섞이지 않는다.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(width - 67, 23, 0);
-			minecraft.screen.mouseReleased(width - 67, 23, 0);
+			minecraft.gui.screen().mouseClicked(mouse(width - 67, 23, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(width - 67, 23, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		check(selection(context).equals(Set.of(Modules.FPS)), "FPS 를 눌렀는데 선택이 다릅니다: " + names(selection(context)));
 		input.holdControl();
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(insideX, insideY, 0);
-			minecraft.screen.mouseReleased(insideX, insideY, 0);
+			minecraft.gui.screen().mouseClicked(mouse(insideX, insideY, InputConstants.MOUSE_BUTTON_LEFT, heldModifiers(minecraft)), false);
+			minecraft.gui.screen().mouseReleased(mouse(insideX, insideY, InputConstants.MOUSE_BUTTON_LEFT, heldModifiers(minecraft)));
 		});
 		input.releaseControl();
 		check(selection(context).equals(Set.of(Modules.FPS)), "Ctrl+클릭으로 채팅이 선택에 섞였습니다: " + names(selection(context)));
 
 		// 채팅을 고른 뒤 다른 요소를 Ctrl+클릭하면 채팅은 선택에서 빠진다.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(insideX, insideY, 0);
-			minecraft.screen.mouseReleased(insideX, insideY, 0);
+			minecraft.gui.screen().mouseClicked(mouse(insideX, insideY, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(insideX, insideY, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		input.holdControl();
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(width - 67, 53, 0);
-			minecraft.screen.mouseReleased(width - 67, 53, 0);
+			minecraft.gui.screen().mouseClicked(mouse(width - 67, 53, InputConstants.MOUSE_BUTTON_LEFT, heldModifiers(minecraft)), false);
+			minecraft.gui.screen().mouseReleased(mouse(width - 67, 53, InputConstants.MOUSE_BUTTON_LEFT, heldModifiers(minecraft)));
 		});
 		input.releaseControl();
 		check(selection(context).equals(Set.of(Modules.CPS)), "채팅과 다른 요소가 함께 선택됐습니다: " + names(selection(context)));
@@ -4449,21 +4770,21 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		double boardX = boardBox[0] + boardBox[2] / 2.0;
 		double boardY = boardBox[1] + boardBox[3] / 2.0;
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(boardX, boardY, 0);
-			minecraft.screen.mouseDragged(boardX + 12, boardY + 6, 0, 0, 0);
-			minecraft.screen.mouseReleased(boardX + 12, boardY + 6, 0);
+			minecraft.gui.screen().mouseClicked(mouse(boardX, boardY, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(boardX + 12, boardY + 6, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
+			minecraft.gui.screen().mouseReleased(mouse(boardX + 12, boardY + 6, InputConstants.MOUSE_BUTTON_LEFT));
 		});
 		int[] draggedBoard = elementBox(context, Modules.SCOREBOARD);
 		check(selection(context).equals(Set.of(Modules.SCOREBOARD)), "채팅창 자리에 놓인 스코어보드를 눌렀는데 그것이 선택되지 않았습니다: " + names(selection(context)));
 		check(Math.abs(draggedBoard[0] - boardBox[0] - 12) <= 1 && Math.abs(draggedBoard[1] - boardBox[1] - 6) <= 1,
 			"채팅창 자리에 놓인 스코어보드가 끌리지 않았습니다: " + java.util.Arrays.toString(boardBox) + " → " + java.util.Arrays.toString(draggedBoard));
-		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(boardX + 12, boardY + 6, 0, 1));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseScrolled(boardX + 12, boardY + 6, 0, 1));
 		check(Math.abs(Modules.SCOREBOARD.scale.get() - 1.1) < 0.02 && exactly(Modules.CHAT.scale.get(), 1.0),
 			"채팅창 자리에 놓인 스코어보드 위에서 휠을 굴렸는데 크기가 다릅니다: 스코어보드 " + Modules.SCOREBOARD.scale.get() + ", 채팅 " + Modules.CHAT.scale.get());
 		context.takeScreenshot("hud-edit-scoreboard-over-chat");
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(width - 67, 23, 0);
-			minecraft.screen.mouseReleased(width - 67, 23, 0);
+			minecraft.gui.screen().mouseClicked(mouse(width - 67, 23, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(width - 67, 23, InputConstants.MOUSE_BUTTON_LEFT));
 			Modules.SCOREBOARD.resetPosition();
 			Modules.SCOREBOARD.scale.reset();
 			Modules.SCOREBOARD.setEnabled(false);
@@ -4471,32 +4792,32 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 오른쪽 위 손잡이를 끌면 왼쪽 아래를 기준으로 커지고, 채팅만 선택된다.
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(chatBox[0] + chatBox[2], chatBox[1], 0);
-			minecraft.screen.mouseDragged(chatBox[2] * 1.2, chatBox[1] - chatBox[3] * 0.2, 0, 0, 0);
+			minecraft.gui.screen().mouseClicked(mouse(chatBox[0] + chatBox[2], chatBox[1], InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseDragged(mouse(chatBox[2] * 1.2, chatBox[1] - chatBox[3] * 0.2, InputConstants.MOUSE_BUTTON_LEFT), 0, 0);
 		});
-		check(context.computeOnClient(minecraft -> ((HudEditScreen) minecraft.screen).isResizing()), "채팅의 오른쪽 위 손잡이가 잡히지 않았습니다");
-		context.runOnClient(minecraft -> minecraft.screen.mouseReleased(chatBox[2] * 1.2, chatBox[1] - chatBox[3] * 0.2, 0));
+		check(context.computeOnClient(minecraft -> ((HudEditScreen) minecraft.gui.screen()).isResizing()), "채팅의 오른쪽 위 손잡이가 잡히지 않았습니다");
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseReleased(mouse(chatBox[2] * 1.2, chatBox[1] - chatBox[3] * 0.2, InputConstants.MOUSE_BUTTON_LEFT)));
 		int[] resized = elementBox(context, Modules.CHAT);
 		check(Math.abs(Modules.CHAT.scale.get() - 1.2) < 0.02, "채팅이 꼭짓점을 끈 만큼 커지지 않았습니다: " + Modules.CHAT.scale.get());
 		check(resized[0] == 0 && resized[1] + resized[3] == chatBottom, "채팅을 키웠는데 왼쪽 아래가 움직였습니다: " + java.util.Arrays.toString(resized));
 		check(selection(context).equals(Set.of(Modules.CHAT)), "채팅 손잡이를 끌었는데 채팅만 선택되지 않았습니다: " + names(selection(context)));
 		// 왼쪽 위에는 손잡이가 없다: 그 자리를 눌러도 크기 조절이 시작되지 않는다.
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(resized[0], resized[1], 0));
-		check(!context.computeOnClient(minecraft -> ((HudEditScreen) minecraft.screen).isResizing()), "채팅의 왼쪽 위에서 크기 조절이 시작됐습니다");
-		context.runOnClient(minecraft -> minecraft.screen.mouseReleased(resized[0], resized[1], 0));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(resized[0], resized[1], InputConstants.MOUSE_BUTTON_LEFT), false));
+		check(!context.computeOnClient(minecraft -> ((HudEditScreen) minecraft.gui.screen()).isResizing()), "채팅의 왼쪽 위에서 크기 조절이 시작됐습니다");
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseReleased(mouse(resized[0], resized[1], InputConstants.MOUSE_BUTTON_LEFT)));
 
 		// 휠도 채팅 배율을 바꾸고, 위치 초기화는 채팅을 건드리지 않는다.
-		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(insideX, insideY, 0, 1));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseScrolled(insideX, insideY, 0, 1));
 		check(Math.abs(Modules.CHAT.scale.get() - 1.3) < 0.02, "휠로 채팅 배율이 바뀌지 않았습니다: " + Modules.CHAT.scale.get());
 		clickResetAll(context);
 		int[] afterReset = elementBox(context, Modules.CHAT);
 		check(Math.abs(Modules.CHAT.scale.get() - 1.3) < 0.02 && afterReset[0] == 0 && afterReset[1] + afterReset[3] == chatBottom, "위치 초기화가 채팅을 건드렸습니다");
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 
 		context.runOnClient(minecraft -> {
 			Modules.CHAT.scale.reset();
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 
 			for (HudElement element : Modules.HUD) {
 				element.setEnabled(defaultHudEnabled(element));
@@ -4523,7 +4844,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(!Modules.FULLBRIGHT.isEnabled(), "풀브라이트 단축키로 꺼지지 않았습니다");
 
 		// 채팅창 같은 화면이 열려 있을 때 누른 키는 무시한다.
-		context.setScreen(() -> new ChatScreen(""));
+		context.setScreen(() -> new ChatScreen("", false));
 		input.pressKey(CafeteriaClient.fullbrightKey);
 		context.waitTicks(2);
 		context.setScreen(() -> null);
@@ -4556,7 +4877,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 * 끄면 벽이 안개에 묻히고, 켜면 공기 중에서 본 색 그대로여야 한다 (물속 무늬가 남아 있으면 파란색이 10 가까이 올라간다).
 	 * 통로를 바다 랜턴으로 만들어 블록 밝기가 최대로 고정되므로 공기·물·용암 속에서 벽의 밝기가 같다.
 	 */
-	private static void testNoFog(ClientGameTestContext context, TestInput input, TestServerContext server, TestClientWorldContext clientWorld) {
+	private static void testNoFog(ClientGameTestContext context, TestInput input, TestServerContext server, TestServerConnection clientWorld) {
 		check(!Modules.NO_FOG.isEnabled(), "안개 제거는 기본으로 꺼져 있어야 합니다");
 		String here = "execute at @a run ";
 		String channel = "fill ~ ~0.5 ~-26 ~ ~2.5 ~ minecraft:";
@@ -4574,7 +4895,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		ParticleStatus particles = context.computeOnClient(minecraft -> {
 			ParticleStatus before = minecraft.options.particles().get();
 			minecraft.options.particles().set(ParticleStatus.MINIMAL);
-			minecraft.options.hideGui = true;
+			hideHud(minecraft, true);
 			return before;
 		});
 		context.waitTicks(5);
@@ -4633,19 +4954,19 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 3) 거리 안개. 바닐라가 쓰게 될 값을 직접 확인한다 (렌더 거리 192칸이면 바닐라는 172.8 ~ 192).
 		server.runCommand(here + channel + "air");
 		context.waitTicks(10);
-		FogParameters cleared = fog(context, FogRenderer.FogMode.FOG_TERRAIN);
-		check(cleared.start() >= NoFogModule.FAR_START, "거리 안개가 없어지지 않았습니다: " + cleared);
-		FogParameters sky = fog(context, FogRenderer.FogMode.FOG_SKY);
-		check(sky.end() <= 192.0F, "하늘의 안개까지 없어졌습니다: " + sky);
+		// 26.3 의 안개 값(FogData)은 지형의 환경 안개와 렌더 거리 안개, 하늘 안개를 한꺼번에 담는다.
+		FogData cleared = fog(context);
+		check(cleared.environmentalStart >= NoFogModule.FAR_START && cleared.renderDistanceStart >= NoFogModule.FAR_START, "거리 안개가 없어지지 않았습니다: " + fogText(cleared));
+		check(cleared.skyEnd <= 192.0F, "하늘의 안개까지 없어졌습니다: " + fogText(cleared));
 		context.runOnClient(minecraft -> Modules.NO_FOG.distance.set(false));
-		FogParameters kept = fog(context, FogRenderer.FogMode.FOG_TERRAIN);
-		check(kept.end() <= 192.0F, "거리 스위치를 껐는데 안개가 없어졌습니다: " + kept);
+		FogData kept = fog(context);
+		check(kept.renderDistanceEnd <= 192.0F, "거리 스위치를 껐는데 안개가 없어졌습니다: " + fogText(kept));
 		context.runOnClient(minecraft -> Modules.NO_FOG.distance.reset());
 
 		context.runOnClient(minecraft -> {
 			Modules.NO_FOG.setEnabled(false);
 			Modules.NO_FOG.resetSettings();
-			minecraft.options.hideGui = false;
+			hideHud(minecraft, false);
 			minecraft.options.particles().set(particles);
 		});
 		server.runCommand("effect clear @a minecraft:fire_resistance");
@@ -4699,16 +5020,24 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void checkEffectFogKept(ClientGameTestContext context, TestServerContext server, Holder<MobEffect> effect, String id, String label) {
 		server.runCommand("effect give @a minecraft:" + id + " 30 0 true");
 		context.waitFor(minecraft -> minecraft.player.hasEffect(effect), 200);
-		FogParameters kept = fog(context, FogRenderer.FogMode.FOG_TERRAIN);
-		check(kept.end() <= 192.0F, label + " 효과의 안개까지 없어졌습니다: " + kept);
+		FogData kept = fog(context);
+		check(kept.environmentalEnd <= 192.0F && kept.renderDistanceEnd <= 192.0F, label + " 효과의 안개까지 없어졌습니다: " + fogText(kept));
 		server.runCommand("effect clear @a minecraft:" + id);
 		context.waitFor(minecraft -> !minecraft.player.hasEffect(effect), 200);
 	}
 
-	/** 지금 카메라가 있는 곳에서 바닐라가 쓰게 될 안개 값 (렌더 거리 192칸 기준). */
-	private static FogParameters fog(ClientGameTestContext context, FogRenderer.FogMode mode) {
-		return context.computeOnClient(minecraft ->
-			FogRenderer.setupFog(minecraft.gameRenderer.getMainCamera(), mode, new Vector4f(1.0F, 1.0F, 1.0F, 1.0F), 192.0F, false, 1.0F));
+	/**
+	 * 지금 카메라가 있는 곳에서 바닐라가 쓰게 될 안개 값 (렌더 거리 12청크 = 192칸 기준).
+	 * 26.3 에서는 게임 렌더러가 가진 FogRenderer 가 프레임마다 구한다 (그 칸을 형식으로 찾는다).
+	 */
+	private static FogData fog(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> ((FogRenderer) fieldOfType(minecraft.gameRenderer, FogRenderer.class))
+			.setupFog(minecraft.gameRenderer.mainCamera(), 12, minecraft.getDeltaTracker(), 0.0F, minecraft.level));
+	}
+
+	private static String fogText(FogData fog) {
+		return "환경 " + fog.environmentalStart + "~" + fog.environmentalEnd + ", 렌더 거리 " + fog.renderDistanceStart + "~" + fog.renderDistanceEnd
+			+ ", 하늘 " + fog.skyEnd + ", 구름 " + fog.cloudEnd;
 	}
 
 	/**
@@ -4742,7 +5071,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 여기부터는 스크린샷으로 본다. 떠 있는 알림을 치우고, 다른 HUD 가 겹치지 않게 인벤토리 HUD 만 켠다.
 		context.runOnClient(minecraft -> {
-			minecraft.getToastManager().clear();
+			minecraft.gui.toastManager().clear();
 
 			for (HudElement element : Modules.HUD) {
 				element.setEnabled(element == Modules.INVENTORY);
@@ -4808,7 +5137,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int sample = colorfulPixels(editing, first[0], first[1], first[2], first[2]) + brightPixels(editing, first[0], first[1], first[2], first[2]);
 		int sampleBlank = colorfulPixels(editing, sixth[0], sixth[1], sixth[2], sixth[2]) + brightPixels(editing, sixth[0], sixth[1], sixth[2], sixth[2]);
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		context.runOnClient(minecraft -> Modules.CHAT_SEARCH.setEnabled(true));
 		check(!context.computeOnClient(Modules.INVENTORY::hasContent), "편집 화면을 닫았는데 빈 인벤토리 HUD 가 표시됩니다");
 
@@ -4860,7 +5189,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static void checkInventoryDefaultLayout(ClientGameTestContext context) {
 		context.runOnClient(minecraft -> {
 			// 알림(토스트)도 오른쪽 위에 뜬다. 스크린샷에서 인벤토리 HUD 를 가리지 않게 치운다.
-			minecraft.getToastManager().clear();
+			minecraft.gui.toastManager().clear();
 
 			for (HudElement element : Modules.HUD) {
 				element.resetPosition();
@@ -4877,12 +5206,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 이 검사가 겹침을 실제로 잡아내는지: 인벤토리 HUD 를 키스트로크 자리로 옮기면 키스트로크와 겹친다고 나와야 한다.
 		int[] keystrokes = elementBox(context, Modules.KEYSTROKES);
-		context.runOnClient(minecraft -> Modules.INVENTORY.setPosition(minecraft, keystrokes[0], keystrokes[1], minecraft.screen.width, minecraft.screen.height));
+		context.runOnClient(minecraft -> Modules.INVENTORY.setPosition(minecraft, keystrokes[0], keystrokes[1], minecraft.gui.screen().width, minecraft.gui.screen().height));
 		List<String> moved = inventoryOverlaps(context);
 		context.runOnClient(minecraft -> Modules.INVENTORY.resetPosition());
 
 		context.clickScreenButton("gui.done");
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		context.runOnClient(minecraft -> Modules.INVENTORY.setEnabled(false));
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 기본 배치 — 인벤토리 HUD 상자 {}, 겹치는 요소(겹친 크기) {} / 키스트로크 자리로 옮겼을 때 {}",
 			Arrays.toString(inventory), overlaps, moved);
@@ -4962,11 +5291,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(tooltipLineCount(context, tooBig) == tooBigLines, "격자에 다 못 그리는 컨테이너의 글자 줄이 Shift 를 누르자 바뀌었습니다: " + tooBigLines + " → " + tooltipLineCount(context, tooBig));
 
 		// 숨김 표시가 붙은 아이템과 아직 열지 않은 전리품 상자의 내용은 드러내지 않는다. 표시만 다른 위의 셜커 상자는 미리보기가 나왔다.
+		// 26.3 에서는 숨김 표시가 tooltip_display 하나로 모였다. 1.21.4 의 "추가 툴팁 숨김"에 해당하는 것은 내용물(container) 줄을 숨긴 표시다.
 		ItemStack hiddenAdditional = shulker.copy();
-		hiddenAdditional.set(DataComponents.HIDE_ADDITIONAL_TOOLTIP, Unit.INSTANCE);
+		hiddenAdditional.set(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay.DEFAULT.withHidden(DataComponents.CONTAINER, true));
 		check(tooltipImage(context, hiddenAdditional).isEmpty(), "추가 툴팁 숨김 표시가 붙은 셜커 상자에 미리보기가 나옵니다");
 		ItemStack hidden = shulker.copy();
-		hidden.set(DataComponents.HIDE_TOOLTIP, Unit.INSTANCE);
+		hidden.set(DataComponents.TOOLTIP_DISPLAY, new TooltipDisplay(true, TooltipDisplay.DEFAULT.hiddenComponents()));
 		check(tooltipImage(context, hidden).isEmpty(), "툴팁 숨김 표시가 붙은 셜커 상자에 미리보기가 나옵니다");
 		check(tooltipImage(context, loot).isEmpty(), "아직 열지 않은 전리품 셜커 상자에 미리보기가 나옵니다");
 		check(tooltipLineCount(context, loot) == lootLines, "전리품 셜커 상자의 글자 줄이 Shift 를 누르자 바뀌었습니다: " + lootLines + " → " + tooltipLineCount(context, loot));
@@ -4977,14 +5307,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 꾸러미는 바닐라의 그림 그대로다. 컨테이너 내용물까지 넣어서 미리보기 조건이 맞게 해도 바닐라 그림이 우선한다.
 		ItemStack bundle = new ItemStack(Items.BUNDLE);
-		bundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(diamonds.copy())));
+		bundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(ItemStackTemplate.fromNonEmptyStack(diamonds))));
 		check(tooltipImage(context, bundle).orElse(null) instanceof BundleTooltip, "내용물이 든 꾸러미의 툴팁 그림이 바닐라와 다릅니다: " + tooltipImage(context, bundle));
 		ItemStack bundleWithContainer = containerItem(Items.BUNDLE, diamonds, 0);
-		bundleWithContainer.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(diamonds.copy())));
+		bundleWithContainer.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(ItemStackTemplate.fromNonEmptyStack(diamonds))));
 		check(context.computeOnClient(minecraft -> Modules.CONTAINER_PREVIEW.preview(bundleWithContainer).isPresent()), "컨테이너 내용물을 넣은 꾸러미가 미리보기 조건에 맞지 않아 비교할 수 없습니다");
 		check(tooltipImage(context, bundleWithContainer).orElse(null) instanceof BundleTooltip, "바닐라가 그림을 준 아이템인데 미리보기로 바뀌었습니다: " + tooltipImage(context, bundleWithContainer));
 		// 내용물 글자 줄을 숨길지는 툴팁이 실제로 보여 주는 그림으로 정한다. 그림이 미리보기가 아닌 아이템(다른 모드가 그림을 준 경우도 같다)에서
-		// 글자 줄까지 숨기면 내용물이 어디에도 보이지 않는다. 셜커 상자가 글자 줄을 넣는 그 자리를 직접 불러서 본다.
+		// 글자 줄까지 숨기면 내용물이 어디에도 보이지 않는다. 컨테이너 내용물이 글자 줄을 넣는 그 자리를 직접 불러서 본다.
 		int[] contentLines = context.computeOnClient(minecraft -> new int[] {shulkerContentLines(bundleWithContainer), shulkerContentLines(shulker)});
 		check(contentLines[0] > 0, "툴팁 그림이 미리보기가 아닌 아이템인데 내용물 글자 줄이 숨겨졌습니다");
 		check(contentLines[1] == 0, "미리보기가 나오는 셜커 상자인데 내용물 글자 줄이 남아 있습니다: " + contentLines[1] + "줄");
@@ -5024,13 +5354,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(5);
 		check(context.computeOnClient(minecraft -> minecraft.player.getInventory().getItem(9).is(Items.SHULKER_BOX)), "인벤토리에 넣은 셜커 상자가 보이지 않아 비교할 수 없습니다");
 		context.runOnClient(minecraft -> {
-			minecraft.getToastManager().clear();
-			minecraft.setScreen(new InventoryScreen(minecraft.player));
+			minecraft.gui.toastManager().clear();
+			minecraft.gui.setScreen(new InventoryScreen(minecraft.player));
 		});
 		context.waitForScreen(InventoryScreen.class);
 		// 인벤토리 창(176x166)은 화면 가운데에 있고, 첫 번째 인벤토리 칸은 창 안 (8, 84) 에서 시작한다. 그 칸의 가운데를 가리킨다.
 		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
-		int[] slotCenter = context.computeOnClient(minecraft -> new int[] {(minecraft.screen.width - 176) / 2 + 8 + 8, (minecraft.screen.height - 166) / 2 + 84 + 8});
+		int[] slotCenter = context.computeOnClient(minecraft -> new int[] {(minecraft.gui.screen().width - 176) / 2 + 8 + 8, (minecraft.gui.screen().height - 166) / 2 + 84 + 8});
 		input.setCursorPos(slotCenter[0] * scale, slotCenter[1] * scale);
 		context.waitTicks(3);
 		// 이 실행에서 격자를 그린 적이 아직 없다. Shift 없이 커서만 올린 지금도 그려지지 않아야 한다.
@@ -5046,8 +5376,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		BufferedImage plain = readImage(context.takeScreenshot("container-preview-off"));
 
 		// 정리: 화면을 닫고 인벤토리를 비운다 (Shift 는 위에서 뗐고 모듈은 켜 둔 그대로다).
-		context.runOnClient(minecraft -> minecraft.screen.onClose());
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.runOnClient(minecraft -> minecraft.gui.screen().onClose());
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		server.runCommand("clear @a");
 		context.waitTicks(5);
 
@@ -5064,10 +5394,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(released == 0, "Shift 를 뗐는데 0번 칸 자리에 그림이 남아 있습니다: " + released + "픽셀");
 	}
 
-	/** 셜커 상자가 이 아이템의 툴팁에 넣는 내용물 글자 줄의 수. 컨테이너 미리보기가 숨기면 0 이다. 게임 스레드에서 부른다. */
+	/**
+	 * 컨테이너 내용물이 이 아이템의 툴팁에 넣는 내용물 글자 줄의 수. 컨테이너 미리보기가 숨기면 0 이다. 게임 스레드에서 부른다.
+	 * (26.3 에서는 셜커 상자 블록이 아니라 컨테이너 컴포넌트(ItemContainerContents)가 ItemStack.addToTooltip 으로 넣는다.)
+	 */
 	private static int shulkerContentLines(ItemStack stack) {
 		List<Component> lines = new ArrayList<>();
-		Blocks.SHULKER_BOX.appendHoverText(stack, Item.TooltipContext.EMPTY, lines, TooltipFlag.NORMAL);
+		stack.addToTooltip(DataComponents.CONTAINER, Item.TooltipContext.EMPTY, TooltipDisplay.DEFAULT, lines::add, TooltipFlag.NORMAL);
 		return lines.size();
 	}
 
@@ -5129,7 +5462,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 다른 HUD 와 알림을 치우고, 주민이 옮긴 자리에 다 올 때까지 기다린다.
 		context.runOnClient(minecraft -> {
-			minecraft.getToastManager().clear();
+			minecraft.gui.toastManager().clear();
 			Modules.HUD.forEach(element -> element.setEnabled(false));
 		});
 		context.waitTicks(10);
@@ -5216,7 +5549,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 줌을 하면 보이는 범위가 좁아진다. 줌을 해도 기준점이 화면 안에 남도록 고개를 기준점보다 3도 아래까지 든다.
 		double elevation = context.computeOnClient(minecraft -> {
 			Entity villager = minecraft.level.getEntity(villagerId);
-			Vec3 offset = villager.position().add(0.0, villager.getBbHeight() + 0.5, 0.0).subtract(minecraft.gameRenderer.getMainCamera().getPosition());
+			Vec3 offset = villager.position().add(0.0, villager.getBbHeight() + 0.5, 0.0).subtract(minecraft.gameRenderer.mainCamera().position());
 			return Math.toDegrees(Math.atan2(offset.y, offset.horizontalDistance()));
 		});
 		turnPlayer(context, server, 0.0, 3.0 - elevation);
@@ -5258,11 +5591,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static double[] expectedHealthBarPoint(ClientGameTestContext context, int entityId, double zoom, double lift) {
 		return context.computeOnClient(minecraft -> {
 			Entity entity = minecraft.level.getEntity(entityId);
-			Camera camera = minecraft.gameRenderer.getMainCamera();
-			Vec3 offset = entity.position().add(0.0, entity.getBbHeight() + 0.5 + lift, 0.0).subtract(camera.getPosition());
-			double depth = offset.dot(new Vec3(camera.getLookVector()));
-			double up = offset.dot(new Vec3(camera.getUpVector()));
-			double right = -offset.dot(new Vec3(camera.getLeftVector()));
+			Camera camera = minecraft.gameRenderer.mainCamera();
+			Vec3 offset = entity.position().add(0.0, entity.getBbHeight() + 0.5 + lift, 0.0).subtract(camera.position());
+			double depth = offset.dot(new Vec3(camera.forwardVector()));
+			double up = offset.dot(new Vec3(camera.upVector()));
+			double right = -offset.dot(new Vec3(camera.leftVector()));
 			double tangent = Math.tan(Math.toRadians(minecraft.options.fov().get() / zoom) / 2.0);
 			double aspect = (double) minecraft.getWindow().getWidth() / minecraft.getWindow().getHeight();
 			double width = minecraft.getWindow().getGuiScaledWidth();
@@ -5401,7 +5734,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int fakeId = context.computeOnClient(minecraft -> {
 			RemotePlayer fake = new RemotePlayer(minecraft.level, new GameProfile(UUID.randomUUID(), "Tester"));
 			// 정면 4칸, 주민과 겹치지 않게 옆(서쪽)으로 1칸.
-			fake.moveTo(minecraft.player.getX() - 1.0, minecraft.player.getY(), minecraft.player.getZ() + 4.0);
+			fake.snapTo(minecraft.player.getX() - 1.0, minecraft.player.getY(), minecraft.player.getZ() + 4.0);
 			fake.setHealth(10.0F);
 			// 흡수 체력은 최대 흡수 체력까지만 들어가는데 그 기본값이 0 이다. 바닐라에서는 흡수 효과가 이 값을 올린다.
 			fake.getAttribute(Attributes.MAX_ABSORPTION).setBaseValue(4.0);
@@ -5440,7 +5773,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			// 앞 20칸, 위 30칸의 공중에 둔다 (카메라에서 약 35칸). 평지 월드라 사이에 블록이 없다.
 			context.runOnClient(minecraft -> {
 				Modules.HEALTH_BAR.distance.set(64.0);
-				minecraft.level.getEntity(fakeId).moveTo(minecraft.player.getX(), minecraft.player.getY() + 30.0, minecraft.player.getZ() + 20.0);
+				minecraft.level.getEntity(fakeId).snapTo(minecraft.player.getX(), minecraft.player.getY() + 30.0, minecraft.player.getZ() + 20.0);
 			});
 			context.waitTicks(5);
 			HealthBarRenderer.Drawn high = healthBar(context, fakeId);
@@ -5469,51 +5802,27 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	/**
 	 * 겹친 체력바: 가까운 것이 먼 것의 글자까지 덮어야 한다. 가짜 플레이어를 주민(3칸 앞)과 나 사이 1.5칸 앞에 세우면 그 바가 주민의 이름 줄 위에 놓인다.
-	 * GUI 는 깊이 검사를 하고 그림자 있는 글자는 본 글자가 조금 앞에 그려지므로, 두 체력바를 같은 깊이에 그리면 먼 쪽의 흰 글자가 가까운 쪽의 바를 뚫고 보인다.
+	 * 26.3 의 GUI 는 깊이 검사가 없고 나중에 그린 것이 겹치는 앞의 것보다 위에 온다. 그래서 체력바를 먼 것부터 그려야 하고, 순서가 틀리면 먼 쪽의 흰 글자가 가까운 쪽의 바 위에 보인다.
+	 * (1.21.4 는 깊이로 겹침을 정해서, 두 체력바가 같은 깊이를 쓰게 만든 장면을 대조로 찍었다. 26.3 에는 깊이가 없으므로 그 대신 그린 순서를 직접 본다.)
 	 * 가까운 쪽의 바 사각형은 불투명한 어두운 바탕과 채움 색뿐이라, 제대로 덮였으면 그 안에 흰 픽셀이 없다.
 	 * 주민에게는 바닐라 이름표가 없으므로, 그 자리에서 보이는 흰 글자는 우리가 그린 주민의 체력바뿐이다.
-	 * 같은 사각형을 두 장면과 비교한다: 둘이 같은 깊이를 쓰게 만든 장면(흰 글자가 뚫고 보여야 한다)과 먼 쪽만 그린 장면(흰 글자가 있어야 한다).
-	 * 들어올 때와 나갈 때 대상은 플레이어다.
+	 * 같은 사각형을 먼 쪽만 그린 장면과 비교한다 (그 자리에 먼 쪽의 흰 글자가 있어야 덮였는지 잴 수 있다). 들어올 때와 나갈 때 대상은 플레이어다.
 	 */
 	private static void checkHealthBarOverlap(ClientGameTestContext context, int villagerId, int fakeId) {
 		context.runOnClient(minecraft -> {
-			minecraft.level.getEntity(fakeId).moveTo(minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ() + 1.5);
+			minecraft.level.getEntity(fakeId).snapTo(minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ() + 1.5);
 			Modules.HEALTH_BAR.target.set("living");
 		});
 		context.waitTicks(5);
 		BufferedImage both = readImage(context.takeScreenshot("health-bar-overlap"));
+		List<HealthBarRenderer.Drawn> order = healthBars(context);
 		HealthBarRenderer.Drawn near = healthBar(context, fakeId);
 		HealthBarRenderer.Drawn far = healthBar(context, villagerId);
+		int nearIndex = order.indexOf(near);
+		int farIndex = order.indexOf(far);
 
-		// 대조 1: 두 체력바가 같은 깊이를 쓰면 먼 쪽의 글자가 뚫고 보이고, 아래의 픽셀 검사가 그것을 잡아낸다.
-		// 깊이를 따로 받는 체력바는 MAX_LAYERS 개까지라서, 그만큼의 대상을 더 가까이에 두면 가장 먼 둘(주민과 가짜 플레이어)이 맨 뒤 깊이를 같이 쓴다.
-		// 클라이언트에만 있는 돼지를 머리 위 20칸에 겹쳐 둔다. 카메라 앞쪽으로는 약 0.9칸이라 둘보다 가깝고, 화면에서는 위쪽 밖이라 장면을 가리지 않는다.
-		List<Integer> crowd = context.computeOnClient(minecraft -> {
-			List<Integer> ids = new ArrayList<>();
-
-			for (int index = 0; index < HealthBarRenderer.MAX_LAYERS; index++) {
-				Pig pig = new Pig(EntityType.PIG, minecraft.level);
-				pig.setSilent(true);
-				pig.moveTo(minecraft.player.getX(), minecraft.player.getY() + 20.0, minecraft.player.getZ() + 2.6);
-				minecraft.level.addEntity(pig);
-				ids.add(pig.getId());
-			}
-
-			return ids;
-		});
-		BufferedImage sameDepth;
-		int crowded;
-
-		try {
-			context.waitTicks(5);
-			sameDepth = readImage(context.takeScreenshot("health-bar-overlap-same-depth"));
-			crowded = healthBars(context).size();
-		} finally {
-			context.runOnClient(minecraft -> crowd.forEach(id -> minecraft.level.removeEntity(id, Entity.RemovalReason.DISCARDED)));
-		}
-
-		// 대조 2: 가까운 쪽을 등 뒤로 치우면 먼 쪽(주민)만 남는다. 같은 자리에 먼 쪽의 흰 글자가 실제로 있는지 본다.
-		context.runOnClient(minecraft -> minecraft.level.getEntity(fakeId).moveTo(minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ() - 3.0));
+		// 대조: 가까운 쪽을 등 뒤로 치우면 먼 쪽(주민)만 남는다. 같은 자리에 먼 쪽의 흰 글자가 실제로 있는지 본다.
+		context.runOnClient(minecraft -> minecraft.level.getEntity(fakeId).snapTo(minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ() - 3.0));
 		context.waitTicks(5);
 		BufferedImage farOnly = readImage(context.takeScreenshot("health-bar-overlap-far-only"));
 		List<HealthBarRenderer.Drawn> remaining = healthBars(context);
@@ -5525,15 +5834,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int top = Mth.ceil(near.barTop() + 1);
 		int[] inside = {left, top, Mth.floor(near.barRight() - 1) - left, Mth.floor(near.barBottom() - 1) - top};
 		int uncovered = whitePixels(context, farOnly, inside);
-		int bleeding = whitePixels(context, sameDepth, inside);
 		int covered = whitePixels(context, both, inside);
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겹친 체력바 — 가까운 것 {} / 먼 것 {} / 가까운 바 사각형 안쪽 {} 의 흰 픽셀: 먼 것만 그렸을 때 {}, 둘이 같은 깊이를 쓸 때 {} (그린 체력바 {}개), 둘 다 제 깊이에 그렸을 때 {} / 돼지를 지운 뒤 그린 체력바 {}개",
-			near, far, Arrays.toString(inside), uncovered, bleeding, crowded, covered, remaining.size());
-		check(remaining.stream().noneMatch(drawn -> drawn.entityId() == fakeId || crowd.contains(drawn.entityId())),
-			"등 뒤로 옮긴 플레이어나 지운 돼지의 체력바가 아직 그려져서 비교할 수 없습니다: " + remaining.size() + "개");
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겹친 체력바 — 가까운 것 {} (그린 차례 {}) / 먼 것 {} (그린 차례 {}) / 가까운 바 사각형 안쪽 {} 의 흰 픽셀: 먼 것만 그렸을 때 {}, 둘 다 그렸을 때 {} / 등 뒤로 옮긴 뒤 그린 체력바 {}개",
+			near, nearIndex, far, farIndex, Arrays.toString(inside), uncovered, covered, remaining.size());
+		check(remaining.stream().noneMatch(drawn -> drawn.entityId() == fakeId),
+			"등 뒤로 옮긴 플레이어의 체력바가 아직 그려져서 비교할 수 없습니다: " + remaining.size() + "개");
 		check(uncovered >= 50, "먼 체력바의 글자가 가까운 체력바의 바 자리에 걸치지 않아 비교할 수 없습니다: 흰 픽셀 " + uncovered + "개");
-		check(crowded >= HealthBarRenderer.MAX_LAYERS + 2, "더 가까이에 둔 돼지들의 체력바가 다 그려지지 않아 두 체력바가 같은 깊이를 쓰지 않았습니다: " + crowded + "개");
-		check(bleeding >= 50, "같은 깊이를 쓰는 두 체력바에서 먼 쪽의 글자가 뚫고 보이지 않습니다. 이 픽셀 검사로는 그 경우를 잡아낼 수 없습니다: 흰 픽셀 " + bleeding + "개");
+		check(farIndex >= 0 && nearIndex > farIndex, "가까운 체력바가 먼 체력바보다 먼저 그려졌습니다 (26.3 의 GUI 는 나중에 그린 것이 위에 옵니다): 가까운 것 " + nearIndex + "번째, 먼 것 " + farIndex + "번째");
 		check(covered == 0, "먼 체력바의 글자가 가까운 체력바의 바를 뚫고 보입니다: 흰 픽셀 " + covered + "개");
 	}
 
@@ -5762,10 +6069,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> {
 			Modules.FASTPACK.resetSettings();
 			Modules.FASTPACK.setEnabled(true);
-			minecraft.setScreen(null);
+			minecraft.gui.setScreen(null);
 			ConfigManager.save();
 		});
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 	}
 
 	/**
@@ -5862,9 +6169,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	/** 리소스팩 화면을 연다. 완료를 눌렀을 때의 처리는 바닐라의 설정 화면이 넘기는 것과 같다 (고른 팩을 적용하고 화면을 닫는다). ServerResourcePackTest 도 쓴다. */
 	static void openPackScreen(ClientGameTestContext context) {
-		context.runOnClient(minecraft -> minecraft.setScreen(new PackSelectionScreen(minecraft.getResourcePackRepository(), repository -> {
+		context.runOnClient(minecraft -> minecraft.gui.setScreen(new PackSelectionScreen(minecraft.getResourcePackRepository(), repository -> {
 			minecraft.options.updateResourcePacks(repository);
-			minecraft.setScreen(null);
+			minecraft.gui.setScreen(null);
 		}, minecraft.getResourcePackDirectory(), Component.translatable("resourcePack.title"))));
 		context.waitForScreen(PackSelectionScreen.class);
 	}
@@ -5876,9 +6183,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	static void clickDoneOnPackScreen(ClientGameTestContext context) {
 		context.clickScreenButton("gui.done");
 		context.waitTicks(20);
-		context.waitFor(minecraft -> minecraft.getOverlay() == null, 2400);
+		context.waitFor(minecraft -> minecraft.gui.overlay() == null, 2400);
 		context.waitTicks(5);
-		check(context.computeOnClient(minecraft -> minecraft.level == null ? minecraft.screen instanceof TitleScreen : minecraft.screen == null), "완료를 눌렀는데 리소스팩 화면이 닫히지 않았습니다");
+		check(context.computeOnClient(minecraft -> minecraft.level == null ? minecraft.gui.screen() instanceof TitleScreen : minecraft.gui.screen() == null), "완료를 눌렀는데 리소스팩 화면이 닫히지 않았습니다");
 	}
 
 	/**
@@ -5899,37 +6206,37 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		for (Setting<?> setting : Modules.FASTPACK.settings()) {
 			boolean described = context.computeOnClient(minecraft -> {
-				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
-				return widget != null && widget.getTooltip() != null;
+				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(setting.id());
+				return widget != null && tooltipOf(widget) != null;
 			});
 			check(described, "설정 화면에서 " + setting.id() + " 의 위젯이나 설명 툴팁을 찾을 수 없습니다");
 			// 스위치가 늘어도 화면 밖으로 밀려나지 않는다 (이 화면은 굴릴 수 없다).
 			int[] box = context.computeOnClient(minecraft -> {
-				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
-				return new int[] {widget.getX(), widget.getY(), widget.getRight(), widget.getBottom(), minecraft.screen.width, minecraft.screen.height};
+				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(setting.id());
+				return new int[] {widget.getX(), widget.getY(), widget.getRight(), widget.getBottom(), minecraft.gui.screen().width, minecraft.gui.screen().height};
 			});
 			check(box[0] >= 0 && box[1] >= 0 && box[2] <= box[4] && box[3] <= box[5], "설정 화면에서 " + setting.id() + " 의 위젯이 화면 밖에 있습니다: " + Arrays.toString(box));
 		}
 
-		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget("fastpack_no_such_setting") == null), "없는 설정의 위젯이 나옵니다");
+		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget("fastpack_no_such_setting") == null), "없는 설정의 위젯이 나옵니다");
 
 		// 스위치의 값을 바꾼 뒤에도 설명 툴팁이 남는다: 눌러서 켜고, 휠을 굴려서 다시 끈다.
 		// 바닐라의 이 버튼은 값이 바뀔 때마다 툴팁을 다시 정하므로, 화면을 연 직후에만 보면 사라지는 것을 놓친다.
 		String switchId = Modules.FASTPACK.reapplyOnDone.id();
 		boolean keptAfterClick = context.computeOnClient(minecraft -> {
-			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(switchId);
+			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(switchId);
 			double x = widget.getX() + widget.getWidth() / 2.0;
 			double y = widget.getY() + widget.getHeight() / 2.0;
-			minecraft.screen.mouseClicked(x, y, 0);
-			minecraft.screen.mouseReleased(x, y, 0);
-			return widget.getTooltip() != null;
+			minecraft.gui.screen().mouseClicked(mouse(x, y, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseReleased(mouse(x, y, InputConstants.MOUSE_BUTTON_LEFT));
+			return tooltipOf(widget) != null;
 		});
 		check(Modules.FASTPACK.reapplyOnDone.get(), "설정 화면에서 스위치를 눌렀는데 값이 바뀌지 않았습니다");
 		check(keptAfterClick, "스위치를 누른 뒤 설명 툴팁이 사라졌습니다");
 		boolean keptAfterScroll = context.computeOnClient(minecraft -> {
-			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(switchId);
-			minecraft.screen.mouseScrolled(widget.getX() + widget.getWidth() / 2.0, widget.getY() + widget.getHeight() / 2.0, 0, -1);
-			return widget.getTooltip() != null;
+			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(switchId);
+			minecraft.gui.screen().mouseScrolled(widget.getX() + widget.getWidth() / 2.0, widget.getY() + widget.getHeight() / 2.0, 0, -1);
+			return tooltipOf(widget) != null;
 		});
 		check(!Modules.FASTPACK.reapplyOnDone.get(), "설정 화면에서 스위치에 휠을 굴렸는데 값이 돌아오지 않았습니다");
 		check(keptAfterScroll, "스위치에 휠을 굴린 뒤 설명 툴팁이 사라졌습니다");
@@ -5941,14 +6248,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int before = reloads.get();
 		context.clickScreenButton("cafeteria.action.fastpack_cleanup");
 		context.waitTicks(20);
-		check(reloads.get() == before && context.computeOnClient(minecraft -> minecraft.getOverlay() == null && minecraft.screen instanceof ModuleSettingsScreen),
+		check(reloads.get() == before && context.computeOnClient(minecraft -> minecraft.gui.overlay() == null && minecraft.gui.screen() instanceof ModuleSettingsScreen),
 			"남겨 둔 팩이 없는데 정리 버튼이 리소스를 다시 읽거나 화면을 바꿨습니다");
 
 		// 설명 번역이 없는 설정에는 툴팁이 달리지 않는다.
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ZOOM));
 		boolean plain = context.computeOnClient(minecraft -> {
-			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.ZOOM.factor.id());
-			return widget != null && widget.getTooltip() == null;
+			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(Modules.ZOOM.factor.id());
+			return widget != null && tooltipOf(widget) == null;
 		});
 		check(plain, "설명 번역이 없는 설정(줌 배율)의 위젯이 없거나 툴팁이 달려 있습니다");
 
@@ -5968,13 +6275,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			String kind = setting.getClass().getSimpleName();
 			String oldValue = setting.toJson().toString();
 			boolean[] tooltips = context.computeOnClient(minecraft -> {
-				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
-				boolean atOpen = widget.getTooltip() != null;
+				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(setting.id());
+				boolean atOpen = tooltipOf(widget) != null;
 				double x = widget.getX() + widget.getWidth() / 2.0;
 				double y = widget.getY() + widget.getHeight() / 2.0;
-				minecraft.screen.mouseClicked(x, y, 0);
-				minecraft.screen.mouseReleased(x, y, 0);
-				return new boolean[] {atOpen, widget.getTooltip() != null};
+				minecraft.gui.screen().mouseClicked(mouse(x, y, InputConstants.MOUSE_BUTTON_LEFT), false);
+				minecraft.gui.screen().mouseReleased(mouse(x, y, InputConstants.MOUSE_BUTTON_LEFT));
+				return new boolean[] {atOpen, tooltipOf(widget) != null};
 			});
 			check(tooltips[0], kind + " 의 위젯에 설명 툴팁이 달리지 않았습니다");
 
@@ -5992,7 +6299,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 설정 화면 — 값을 바꾼 뒤에도 설명 툴팁이 남아 있습니다 (스위치 클릭·휠, 선택지 버튼, 슬라이더, 색 버튼)");
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 	}
 
 	/**
@@ -6102,16 +6409,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.clickScreenButton("cafeteria.action.fastpack_cleanup");
 		check(drops.get() == 3, "정리 버튼을 눌렀는데 남겨 둔 팩을 정리하지 않았습니다: " + drops.get() + "번");
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 		context.runOnClient(minecraft -> FastPack.setKeeper(real));
 	}
 
 	/** 메뉴 카드: 스위치로 켜고 끄고, 카드를 누르면 설정 화면이 열린다. */
 	private static void checkFastPackCard(ClientGameTestContext context, TestInput input) {
 		int[] card = openMenuAt(context, Modules.FASTPACK);
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(card[2], card[1] + 12, 0));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(card[2], card[1] + 12, InputConstants.MOUSE_BUTTON_LEFT), false));
 		check(!Modules.FASTPACK.isEnabled(), "스위치를 눌러도 FastPack 이 꺼지지 않았습니다");
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(card[2], card[1] + 12, 0));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(card[2], card[1] + 12, InputConstants.MOUSE_BUTTON_LEFT), false));
 		check(Modules.FASTPACK.isEnabled(), "스위치를 다시 눌러도 FastPack 이 켜지지 않았습니다");
 
 		// 커서를 구석으로 치워서 카드가 평소 모습으로 찍히게 한다.
@@ -6119,12 +6426,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 		context.takeScreenshot("menu-fastpack");
 
-		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(card[0] + 60, card[1] + 17, 0));
+		context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(card[0] + 60, card[1] + 17, InputConstants.MOUSE_BUTTON_LEFT), false));
 		context.waitForScreen(ModuleSettingsScreen.class);
-		String title = context.computeOnClient(minecraft -> minecraft.screen.getTitle().getString());
+		String title = context.computeOnClient(minecraft -> minecraft.gui.screen().getTitle().getString());
 		check(title.equals(context.computeOnClient(minecraft -> Modules.FASTPACK.name().getString())), "FastPack 카드를 눌렀는데 다른 설정 화면이 열렸습니다: " + title);
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 	}
 
 	/**
@@ -6134,16 +6441,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static int[] openMenuAt(ClientGameTestContext context, Module module) {
 		int index = Modules.ALL.indexOf(module);
 		context.setScreen(() -> new CafeteriaScreen(null));
-		int listTop = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).listTop());
-		int listBottom = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).listBottom());
-		int hidden = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(index));
+		int listTop = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).listTop());
+		int listBottom = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).listBottom());
+		int hidden = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).cardY(index));
 
 		if (hidden + 35 > listBottom) {
-			context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, -(hidden + 35 - listBottom) / 16.0));
+			context.runOnClient(minecraft -> minecraft.gui.screen().mouseScrolled(100, 100, 0, -(hidden + 35 - listBottom) / 16.0));
 		}
 
 		int[] card = context.computeOnClient(minecraft -> {
-			CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
+			CafeteriaScreen screen = (CafeteriaScreen) minecraft.gui.screen();
 			return new int[] {screen.cardX(index), screen.cardY(index), screen.switchCenterX(index)};
 		});
 		check(card[1] >= listTop && card[1] + 35 <= listBottom, "메뉴를 굴려도 " + module.id() + " 카드가 목록 안에 들어오지 않습니다: " + Arrays.toString(card));
@@ -6153,7 +6460,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 채팅 알림: 나만 보이는 채팅으로 나오고, "채팅 알림"을 끄면 나오지 않으며, 한꺼번에 밀려도 최근 20개까지만 나온다. */
 	private static void checkFastPackNotices(ClientGameTestContext context) {
 		context.runOnClient(minecraft -> {
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 			FastPack.notice("게임 테스트 알림", Component.literal("게임 테스트 알림"));
 		});
 		context.waitTicks(2);
@@ -6162,7 +6469,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(shown.size() == 1 && shown.get(0).endsWith("[FastPack] 게임 테스트 알림"), "FastPack 알림이 채팅에 나오지 않았습니다: " + shown);
 
 		context.runOnClient(minecraft -> {
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 			Modules.FASTPACK.chat.set(false);
 			FastPack.notice("채팅 알림을 끈 동안의 알림", Component.literal("채팅 알림을 끈 동안의 알림"));
 			Modules.FASTPACK.chat.set(true);
@@ -6178,7 +6485,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		List<String> capped = chatMessages(context);
 		check(capped.size() == 20 && capped.get(0).endsWith("밀린 알림 25번") && capped.get(19).endsWith("밀린 알림 6번"), "한꺼번에 밀린 알림이 최근 20개만 나오지 않았습니다: " + capped);
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
 	}
 
 	/**
@@ -6400,12 +6707,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	private static Pack fakePack(String id, PackSource source, PackSelectionConfig selection) {
 		Pack.ResourcesSupplier unopened = new Pack.ResourcesSupplier() {
 			@Override
-			public PackResources openPrimary(PackLocationInfo location) {
+			public net.minecraft.server.packs.PackMetadataResources openMetadata(PackLocationInfo location) {
 				throw new UnsupportedOperationException("가짜 팩은 열 수 없습니다: " + id);
 			}
 
 			@Override
-			public PackResources openFull(PackLocationInfo location, Pack.Metadata metadata) {
+			public java.util.stream.Stream<PackResources> openResources(PackLocationInfo location, Pack.Metadata metadata) {
 				throw new UnsupportedOperationException("가짜 팩은 열 수 없습니다: " + id);
 			}
 		};
@@ -6439,13 +6746,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 		int plainFrame = tooltipFramePixels(readImage(context.takeScreenshot("menu-fastpack-locked")));
 		context.runOnClient(minecraft -> {
-			minecraft.screen.mouseClicked(card[2], card[1] + 12, 0);
-			minecraft.screen.mouseClicked(card[0] + 60, card[1] + 17, 0);
-			minecraft.screen.mouseClicked(card[0] + 60, card[1] + 17, 1);
+			minecraft.gui.screen().mouseClicked(mouse(card[2], card[1] + 12, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseClicked(mouse(card[0] + 60, card[1] + 17, InputConstants.MOUSE_BUTTON_LEFT), false);
+			minecraft.gui.screen().mouseClicked(mouse(card[0] + 60, card[1] + 17, InputConstants.MOUSE_BUTTON_RIGHT), false);
 		});
 		context.waitTicks(2);
 		check(Modules.FASTPACK.isEnabled(), "잠긴 FastPack 카드를 눌렀는데 켜짐 값이 바뀌었습니다");
-		check(context.computeOnClient(minecraft -> minecraft.screen instanceof CafeteriaScreen), "잠긴 FastPack 카드를 눌렀는데 화면이 바뀌었습니다");
+		check(context.computeOnClient(minecraft -> minecraft.gui.screen() instanceof CafeteriaScreen), "잠긴 FastPack 카드를 눌렀는데 화면이 바뀌었습니다");
 
 		// 카드에 커서를 올리면 잠긴 까닭을 풀어 쓴 툴팁이 뜬다. 메뉴에는 바닐라 툴팁 테두리의 보라색이 없으므로 그 색의 픽셀 수로 본다.
 		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
@@ -6456,7 +6763,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(hoverFrame >= plainFrame + 300, "잠긴 FastPack 카드에 커서를 올렸는데 툴팁이 뜨지 않았습니다: " + plainFrame + " → " + hoverFrame + "픽셀");
 		input.setCursorPos(2, 2);
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 
 		// 완료 처리는 바닐라 그대로다: 바닐라가 다시 읽을 상황(testFastPack 과 같은 확인)에서 완료를 누르면 다시 읽는다. 내장 쪽 고침이 끼어들지 않는다.
 		AtomicInteger reloads = countReloads(context);
@@ -6556,7 +6863,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		expectQuietLine(context, server, "tellraw @a {\"text\":\"hey \\u00a7" + me + "\"}", me, "§ 가 닉네임의 첫 글자를 삼켜서 화면에는 닉네임이 없는 줄에 울렸습니다");
 
 		// 닉네임이 든 줄이 한꺼번에 와도 한 번만 울린다. 다시 울리기까지의 시간이 지나면 또 울린다.
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
 		expectDing(context, () -> server.runOnServer(minecraftServer -> {
 			minecraftServer.getCommands().performPrefixedCommand(minecraftServer.createCommandSourceStack(), called);
 			minecraftServer.getCommands().performPrefixedCommand(minecraftServer.createCommandSourceStack(), called);
@@ -6576,12 +6883,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		expectDing(context, () -> server.runCommand("tellraw @a {\"translate\":\"chat.type.text\",\"with\":[\"Other\",\"hey " + me + "\"]}"), "채팅 형식(chat.type.text)으로 온 서버 줄에 울리지 않았습니다");
 
 		// 액션바(핫바 위에 뜨는 줄)는 채팅이 아니다.
-		expectQuiet(() -> context.runOnClient(minecraft -> minecraft.getChatListener().handleSystemMessage(Component.literal(me), true)), "액션바에 뜨는 줄에 울렸습니다");
+		expectQuiet(() -> context.runOnClient(minecraft -> minecraft.gui.chatListener().handleSystemMessage(Component.literal(me), true)), "액션바에 뜨는 줄에 울렸습니다");
 
 		// 내가 한 채팅: 돌아온 줄에 내 닉네임이 있지만(줄 앞의 "<닉네임>" 과 내용) 보낸 사람이 나라서 울리지 않는다.
 		int beforeOwnChat = mention.dings();
 		context.runOnClient(minecraft -> {
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 			minecraft.player.connection.sendChat("hello " + me);
 		});
 		context.waitTicks(20);
@@ -6604,7 +6911,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		for (String sent : List.of("hello", "/list")) {
 			int beforeSent = mention.dings();
 			context.runOnClient(minecraft -> {
-				minecraft.gui.getChat().clearMessages(false);
+				minecraft.gui.hud.getChat().clearMessages(false);
 
 				if (sent.startsWith("/")) {
 					minecraft.player.connection.sendCommand(sent.substring(1));
@@ -6612,7 +6919,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 					minecraft.player.connection.sendChat(sent);
 				}
 
-				minecraft.getChatListener().handleSystemMessage(Component.literal("Other: hey " + me), false);
+				minecraft.gui.chatListener().handleSystemMessage(Component.literal("Other: hey " + me), false);
 			});
 			context.waitTicks(20);
 			check(linesNaming(context, me) == 2, "\"" + sent + "\" 을 보낸 뒤 따라오는 줄이 20틱 안에 오지 않아서 검사할 수 없습니다: " + chatMessages(context));
@@ -6645,16 +6952,16 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			minecraft.getPlayerSocialManager().addPlayer(new PlayerInfo(new GameProfile(hiddenId, "Hidden"), false));
 			minecraft.getPlayerSocialManager().hidePlayer(hiddenId);
 			minecraft.options.hideMatchedNames().set(true);
-			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.hud.getChat().clearMessages(false);
 		});
-		expectQuiet(() -> context.runOnClient(minecraft -> minecraft.getChatListener().handleSystemMessage(fromHidden, false)), "바닐라가 채팅창에 올리지 않는 숨긴 사람의 줄에 울렸습니다");
+		expectQuiet(() -> context.runOnClient(minecraft -> minecraft.gui.chatListener().handleSystemMessage(fromHidden, false)), "바닐라가 채팅창에 올리지 않는 숨긴 사람의 줄에 울렸습니다");
 		check(linesNaming(context, me) == 0, "바닐라가 숨긴 사람의 줄을 채팅창에 올려서 검사할 수 없습니다: " + chatMessages(context));
 		// 보낸 사람 없이 오는 채팅 패킷(서버의 /say)은 바닐라가 이름을 보지 않고 올린다. 같은 글이라도 채팅창에 올라오고, 울린다.
 		expectDing(context, () -> server.runCommand("say <Hidden> hey " + me), "보낸 사람 없이 온 채팅은 바닐라가 숨기지 않는데 울리지 않았습니다");
 		check(linesNaming(context, me) == 1, "숨긴 사람의 이름을 적어 /say 로 한 말이 채팅창에 올라오지 않았습니다: " + chatMessages(context));
 		// "일치하는 이름 숨기기"를 끄면 바닐라가 숨긴 사람의 줄도 올리고, 울린다.
 		context.runOnClient(minecraft -> minecraft.options.hideMatchedNames().set(false));
-		expectDing(context, () -> context.runOnClient(minecraft -> minecraft.getChatListener().handleSystemMessage(fromHidden, false)), "\"일치하는 이름 숨기기\"를 껐는데 숨긴 사람의 줄에 울리지 않았습니다");
+		expectDing(context, () -> context.runOnClient(minecraft -> minecraft.gui.chatListener().handleSystemMessage(fromHidden, false)), "\"일치하는 이름 숨기기\"를 껐는데 숨긴 사람의 줄에 울리지 않았습니다");
 		check(linesNaming(context, me) == 2, "\"일치하는 이름 숨기기\"를 껐는데 숨긴 사람의 줄이 채팅창에 올라오지 않았습니다: " + chatMessages(context));
 		// 되돌린다: 설정, 숨김, 그리고 소셜 관리자가 기억한 이름.
 		context.runOnClient(minecraft -> {
@@ -6671,7 +6978,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		List<Integer> heardWhileHidden = context.computeOnClient(minecraft -> {
 			ChatVisiblity visibility = minecraft.options.chatVisibility().get();
 			minecraft.options.chatVisibility().set(ChatVisiblity.HIDDEN);
-			minecraft.getChatListener().handleSystemMessage(Component.literal("Other: hey " + me), false);
+			minecraft.gui.chatListener().handleSystemMessage(Component.literal("Other: hey " + me), false);
 			int afterServerLine = mention.dings();
 			mention.onPlayerChat(calling, other);
 			minecraft.options.chatVisibility().set(visibility);
@@ -6681,7 +6988,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(heardWhileHidden.get(1).equals(heardWhileHidden.get(0)), "채팅을 숨겨 뒀는데 다른 사람의 채팅에 울렸습니다: 울린 횟수 " + heardWhileHidden.get(0) + " → " + heardWhileHidden.get(1));
 
 		// 서버가 /say 로 한 말: 보낸 사람 없는 채팅 패킷으로 와서 서버 메시지처럼 다룬다. 채팅 설정이 되돌아와 있으니 채팅창에 올라오고, 울린다.
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
 		expectDing(context, () -> server.runCommand("say hey " + me), "서버가 /say 로 한 말에 울리지 않았습니다");
 		check(linesNaming(context, me) == 1, "서버가 /say 로 한 말이 채팅창에 올라오지 않았습니다: " + chatMessages(context));
 
@@ -6699,12 +7006,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(notes == dings * 2, "한 번 울릴 때마다 두 음을 내야 합니다: " + dings + "번 울리고 음 " + notes + "개");
 
 		// 설정 화면: 음량과 "서버 메시지도 확인". 커서는 구석으로 치워 둔다.
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
 		input.setCursorPos(2, 2);
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.MENTION));
 		context.takeScreenshot("settings-mention");
 		context.setScreen(() -> null);
-		context.waitFor(minecraft -> minecraft.screen == null);
+		context.waitFor(minecraft -> minecraft.gui.screen() == null);
 
 		context.runOnClient(minecraft -> {
 			mention.resetSettings();
@@ -6744,7 +7051,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 서버 명령어로 보낸 줄에 10틱이 지나도 멘션 알림이 울리지 않는지 본다. 줄이 오지 않아서 조용했던 것이 아닌지는 채팅창에 올라온 닉네임으로 확인한다. */
 	private static void expectQuietLine(ClientGameTestContext context, TestServerContext server, String command, String name, String message) {
 		int before = Modules.MENTION.dings();
-		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+		context.runOnClient(minecraft -> minecraft.gui.hud.getChat().clearMessages(false));
 		server.runCommand(command);
 		context.waitTicks(10);
 		check(linesNaming(context, name) == 1, message + " (서버 줄이 10틱 안에 오지 않아서 검사할 수 없습니다): " + chatMessages(context));
@@ -6948,7 +7255,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	private static int selectedSlot(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> minecraft.player.getInventory().selected);
+		return context.computeOnClient(minecraft -> minecraft.player.getInventory().getSelectedSlot());
 	}
 
 	private static float playerYaw(ClientGameTestContext context) {
@@ -6956,7 +7263,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	private static float cameraYaw(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> minecraft.gameRenderer.getMainCamera().getYRot());
+		return context.computeOnClient(minecraft -> minecraft.gameRenderer.mainCamera().yRot());
 	}
 
 	private static CameraType cameraType(ClientGameTestContext context) {
@@ -6970,6 +7277,55 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 계산 오차만 허용하는 비교 (1% 단위 크기처럼 near 보다 촘촘해야 하는 값). */
 	private static boolean exactly(double actual, double expected) {
 		return Math.abs(actual - expected) < 1.0e-6;
+	}
+
+	/** 화면에 직접 넘기는 마우스 이벤트. 버튼은 숫자가 아니라 InputConstants.MOUSE_BUTTON_* 로 준다 (26.3 은 SDL 번호: 왼쪽 1, 가운데 2, 오른쪽 3). */
+	private static MouseButtonEvent mouse(double x, double y, int button) {
+		return mouse(x, y, button, 0);
+	}
+
+	/** 조합 키(SDL 값, heldModifiers)를 실은 마우스 이벤트. */
+	private static MouseButtonEvent mouse(double x, double y, int button, int modifiers) {
+		return new MouseButtonEvent(x, y, new MouseButtonInfo(button, modifiers));
+	}
+
+	/**
+	 * 키 이벤트. 둘째 값은 SDL 이 같은 키에 함께 보내는 키 코드다 (바닐라의 Ctrl+A·지우기 같은 단축키는 이 값을 본다).
+	 * TestInput 이 키를 누를 때와 같은 방법으로 구한다. 클라이언트 스레드에서 부른다.
+	 */
+	private static KeyEvent key(int key, int modifiers) {
+		return new KeyEvent(key, SDLKeyboard.SDL_GetKeyFromScancode(key, (short) 0, false), modifiers);
+	}
+
+	/**
+	 * TestInput 으로 누르고 있는 조합 키(holdShift·holdControl·holdAlt)를 실제 SDL 입력처럼 이벤트에 싣는 값 (왼쪽 키를 누른 것으로).
+	 * 26.3 의 TestInput 은 키·마우스 이벤트에 조합 키를 싣지 않는다 (늘 0). 바닐라와 모드는 이벤트의 조합 키를 보므로,
+	 * 조합 키를 누른 채 누르는 검사는 이 값을 실어 보낸다. 클라이언트 스레드에서 부른다.
+	 */
+	private static int heldModifiers(Minecraft minecraft) {
+		return (minecraft.hasShiftDown() ? SDLKeycode.SDL_KMOD_LSHIFT : 0)
+			| (minecraft.hasControlDown() ? SDLKeycode.SDL_KMOD_LCTRL : 0)
+			| (minecraft.hasAltDown() ? SDLKeycode.SDL_KMOD_LALT : 0);
+	}
+
+	/** 실제 마우스처럼(바닐라 MouseHandler 와 Fabric 화면 이벤트를 거쳐) 지금 커서 자리에서 button 을 눌렀다 뗀다. 누르고 있는 조합 키를 싣는다. */
+	private static void pressMouseWithModifiers(ClientGameTestContext context, int button) {
+		context.runOnClient(minecraft -> {
+			MouseButtonInfo info = new MouseButtonInfo(button, heldModifiers(minecraft));
+			minecraft.mouseHandler.onButton(minecraft.getWindow().handle(), info, InputConstants.PRESS);
+			minecraft.mouseHandler.onButton(minecraft.getWindow().handle(), info, InputConstants.RELEASE);
+		});
+		context.waitTick();
+	}
+
+	/** 실제 키보드처럼(바닐라 KeyboardHandler 를 거쳐) key 를 눌렀다 뗀다. 누르고 있는 조합 키를 싣는다. */
+	private static void pressKeyWithModifiers(ClientGameTestContext context, int key) {
+		context.runOnClient(minecraft -> {
+			KeyEvent event = key(key, heldModifiers(minecraft));
+			minecraft.keyboardHandler.keyPress(minecraft.getWindow().handle(), InputConstants.PRESS, event);
+			minecraft.keyboardHandler.keyPress(minecraft.getWindow().handle(), InputConstants.RELEASE, event);
+		});
+		context.waitTick();
 	}
 
 	private static void check(boolean condition, String message) {
