@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.module;
 
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
+import io.github.lhj080902.cafeteria.Modules;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -24,7 +25,7 @@ import java.util.Comparator;
 /**
  * 겉날개 스왑. 키(기본 없음)를 누르면 가슴 칸의 흉갑과 인벤토리의 겉날개를 바꿔 입는다. 겉날개를 입고 있으면 흉갑으로 되돌린다.
  * 바꿔 입기는 인벤토리 화면에서 칸에 커서를 두고 숫자 키를 누른 것과 같은 SWAP 클릭으로 서버에 보낸다. 커서를 쓰지 않으므로
- * 서버가 어느 클릭을 거절해도 물건은 칸 사이에서만 움직인다 (잃거나 늘지 않는다).
+ * 서버가 어느 클릭을 거절해도 물건은 칸 사이에서만 움직인다 (잃거나 늘지 않는다). 핫바 빠른 변경이 묶음을 보낸 직후의 누름은 잠시 미룬다 (HOTBAR_WAIT_TICKS).
  */
 public class ElytraSwapModule extends Module {
 	/** 누름 하나를 처리한 결과. ELYTRA·CHESTPLATE 는 그것을 입는 클릭을 보냈고, 나머지는 클릭 없이 같은 이름의 안내를 띄웠다. */
@@ -34,6 +35,12 @@ public class ElytraSwapModule extends Module {
 
 	/** 플레이어 인벤토리 메뉴의 가슴 칸 (갑옷 칸 5~8 이 머리·가슴·다리·발). */
 	private static final int CHEST_SLOT = 6;
+	/**
+	 * 핫바 빠른 변경이 묶음을 보낸 뒤 누름을 미루는 틱 수 (0.5 초). 그동안 클라이언트의 인벤토리는 서버가 아직 답하지 않은 예상 배치일 수 있다:
+	 * 서버가 그 묶음을 되돌리면 예상 배치로 계산한 SWAP 클릭이 다른 물건에 닿아, 귀속 저주가 걸린 흉갑을 입힐 수도 있다.
+	 * 왕복이 이보다 느린 서버에서는 막지 못한다.
+	 */
+	private static final int HOTBAR_WAIT_TICKS = 10;
 
 	private Result lastResult;
 	/** 이 모듈이 마지막으로 벗긴 흉갑과 겉날개 (복사본). 되돌릴 때 같은 물건이 있으면 그것을 입어서, 누를 때마다 같은 두 물건 사이를 오간다. */
@@ -60,6 +67,12 @@ public class ElytraSwapModule extends Module {
 		// 꺼져 있는 동안의 누름은 버린다 (다시 켰을 때 한꺼번에 바꿔 입지 않게).
 		if (!isEnabled()) {
 			KeyState.clearClicks(CafeteriaClient.elytraSwapKey);
+			return;
+		}
+
+		// 핫바 빠른 변경이 HOTBAR_WAIT_TICKS 안에 묶음을 보냈거나 자리 잡기를 기다리는 중이면 누름을 버리지 않고 남겨 두었다가, 그것이 끝난 첫 틱에 처리한다
+		// (그때 바꿔 입을 수 없으면 다른 누름처럼 버린다). 핫바 빠른 변경은 이 모듈보다 먼저 틱을 돌므로 (Modules.FEATURES 차례) 같은 틱에 보낸 묶음도 여기서 보인다.
+		if (Modules.HOTBAR_CYCLE.unsettled(HOTBAR_WAIT_TICKS)) {
 			return;
 		}
 

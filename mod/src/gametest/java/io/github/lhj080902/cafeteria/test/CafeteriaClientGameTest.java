@@ -302,6 +302,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testElytraSwapToughnessTieBreak(context, input, server);
 			testElytraSwapEnchantedTieBreak(context, input, server);
 			testElytraSwapFullHotbarWearable(context, input, server);
+			testElytraSwapWaitsForHotbarCycle(context, input, server);
 			testRain(context);
 			testClock(context);
 			testKeepSprint(context);
@@ -4609,6 +4610,80 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(dropped == droppedBefore, "핫바가 꽉 찼을 때 물건이 땅에 떨어졌습니다: 둘레의 물건 " + droppedBefore + " → " + dropped);
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapFullHotbarWearable — 핫바가 꽉 차면 가슴 칸에 입는 물건이 든 칸은 거치지 않고, 거칠 칸이 없으면 누름을 버림");
 		finishElytraSwap(context, server, start);
+	}
+
+	/**
+	 * 핫바 빠른 변경과 같은 틱에 누르면 기다린다: 다이아 흉갑을 입고 겉날개가 인벤토리 31(줄 2, 열 4)에 있을 때, 핫바 빠른 변경 키를 누른 채 휠 위 1칸(줄 2)과
+	 * 겉날개 스왑 키를 한 틱에 넣는다. 그 틱에 핫바 빠른 변경이 묶음(줄 2 ↔ 핫바)을 보내고, 겉날개 스왑은 그 묶음을 보낸 지 10틱이 될 때까지 누름을 미룬다
+	 * (서버가 묶음을 되돌리면 예상 배치로 계산한 클릭이 다른 물건에 닿기 때문이다). 10틱째에 버리지 않고 한 번, 겉날개가 와 있는 핫바 4 를 SWAP 한 번으로 입는다.
+	 * 그 뒤 확인을 마친 핫바 빠른 변경이 줄을 고치지 않았는지 보고 (겉날개 스왑이 묶음이 건드린 칸을 바꿨다), 휠 아래 1칸으로 제자리에 돌린다.
+	 * 최근 묶음이 없으면 바로 바꿔 입는 것은 다른 겉날개 스왑 검사가 본다 (testElytraSwapDoublePress 는 누른 틱에 처리됨을 본다).
+	 */
+	private static void testElytraSwapWaitsForHotbarCycle(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart hotbarStart = startHotbarCycle(context, server);
+		ElytraSwapStart start = startElytraSwap(context, server);
+		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), Map.of(31, new ItemStack(Items.ELYTRA)));
+		Map<Integer, String> before = serverSwapSlots(server);
+		String chestplate = before.get(ELYTRA_SWAP_CHEST);
+		String elytra = before.get(31);
+		Map<Integer, String> waiting = Map.of(4, elytra, ELYTRA_SWAP_CHEST, chestplate);
+		Map<Integer, String> expected = Map.of(4, chestplate, ELYTRA_SWAP_CHEST, elytra);
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			ElytraSwapModule.Result last = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+			// pressKey 는 한 틱을 보내므로 키를 눌렀다 떼기만 하고, 휠과 함께 한 틱을 보낸다.
+			input.scroll(1);
+			input.holdKey(CafeteriaClient.elytraSwapKey);
+			input.releaseKey(CafeteriaClient.elytraSwapKey);
+
+			// 휠과 누름을 넣은 틱(0)부터 9틱째까지: 묶음은 보냈고 (줄 2, 겉날개는 핫바 4) 겉날개 스왑은 아직 하지 않았다.
+			for (int tick = 0; tick < 10; tick++) {
+				context.waitTick();
+				int row = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.row());
+				Map<Integer, String> shown = clientSwapSlots(context);
+				ElytraSwapModule.Result result = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+				check(row == 2 && shown.equals(waiting) && result == last, "핫바 빠른 변경 묶음을 보낸 지 " + tick + "틱째인데 겉날개 스왑이 기다리지 않았습니다: 줄 " + row
+					+ ", 클라이언트 " + shown + " (기대 " + waiting + "), 결과 " + result + " (기대 " + last + ")");
+			}
+
+			// 10틱째: 미룬 누름을 처리한다.
+			context.waitTick();
+			Map<Integer, String> swapped = clientSwapSlots(context);
+			ElytraSwapModule.Result result = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+			check(swapped.equals(expected) && result == ElytraSwapModule.Result.ELYTRA,
+				"핫바 빠른 변경 묶음을 보낸 지 10틱째에 미룬 겉날개 스왑을 하지 않았습니다: 클라이언트 " + swapped + " (기대 " + expected + "), 결과 " + result);
+
+			// 클릭이 서버에 닿아 처리되는 데 몇 틱 걸린다. 그 뒤로 더 보낸 클릭이 없는지도 보려고 조금 더 기다린다.
+			for (int tick = 0; tick < 40 && !serverSwapSlots(server).equals(expected); tick++) {
+				context.waitTick();
+			}
+
+			context.waitTicks(3);
+			List<String> sent = clicks.take();
+			List<String> want = new ArrayList<>(swapClicks(2));
+			want.add("0:6:4:SWAP");
+			check(sent.equals(want), "핫바 빠른 변경과 미룬 겉날개 스왑이 서버로 보낸 클릭이 다릅니다: " + sent + " (기대 " + want + ")");
+			Map<Integer, String> serverShown = serverSwapSlots(server);
+			Map<Integer, String> clientShown = clientSwapSlots(context);
+			check(serverShown.equals(expected) && clientShown.equals(expected),
+				"미룬 겉날개 스왑 뒤 인벤토리가 다릅니다: 서버 " + serverShown + ", 클라이언트 " + clientShown + " (기대 " + expected + ")");
+
+			// 겉날개 스왑이 묶음이 건드린 칸(핫바 4)을 바꿨으므로 어느 앞부분과도 맞지 않아, 확인을 마친 핫바 빠른 변경은 줄을 고치지 않는다.
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			int[] rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 2, "겉날개 스왑 뒤 핫바 빠른 변경이 줄을 고쳤습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			// 제자리로: 휠 아래 1칸 (줄 2 를 되돌린다. 흉갑은 31 로 간다). 정리하기 전에 그 묶음의 확인도 끝낸다.
+			input.scroll(-1);
+			context.waitTick();
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겉날개 스왑 testElytraSwapWaitsForHotbarCycle — 핫바 빠른 변경 묶음과 같은 틱에 누르면 10틱째까지 미뤘다가 한 번 바꿔 입음");
+		finishElytraSwap(context, server, start);
+		finishHotbarCycle(context, input, server, hotbarStart);
 	}
 
 	/** Inventory 기준 가슴 칸 번호: 핫바·인벤토리 36칸 다음의 갑옷 칸(발·다리·가슴·머리) 가운데 가슴 = 38. InventoryMenu 에서는 칸 6 이다. */

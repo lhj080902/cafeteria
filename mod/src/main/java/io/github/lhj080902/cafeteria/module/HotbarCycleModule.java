@@ -134,6 +134,14 @@ public class HotbarCycleModule extends Module {
 		return !pending.isEmpty();
 	}
 
+	/**
+	 * 마지막 묶음을 보낸 지 ticks 틱이 지나지 않았거나 (확인하는 동안만 센다), 앞부분만 받은 것 같은 배치가 자리 잡기를 기다리는 중인지.
+	 * 그동안 클라이언트의 인벤토리는 서버가 아직 답하지 않은 예상 배치일 수 있다. 겉날개 스왑이 이 동안의 누름을 미룬다.
+	 */
+	public boolean unsettled(int ticks) {
+		return tentative >= 0 || !pending.isEmpty() && CHECK_TICKS - checkTicks < ticks;
+	}
+
 	/** 마지막으로 줄을 바꾼 방향: -1 위, +1 아래. 휠을 돌린 방향이라서 0 → 3 처럼 끝에서 넘어가도 위로 돌렸으면 -1 이다. 바꾼 적이 없으면 0. */
 	public int switchDirection() {
 		return switchDirection;
