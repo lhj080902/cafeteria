@@ -4,6 +4,7 @@
 # 배포용 jar 를 id 가 fastpack 인 빈 모드와 함께도 한 번 돌려서, 독립 FastPack 모드가 있을 때 내장 FastPack 이 잠기는지 본다.
 # 서버 리소스팩 작업(serverpack)은 리소스팩을 요구하는 서버에 드나들며 내장 FastPack 이 팩을 남겨 두는지, 게임을 다시 켠 뒤에도 남는지, 잠겼을 때는 손대지 않는지,
 # 서버 팩을 내 팩 아래로 옮길 수 있고 그 자리가 기억되는지를 게임을 다섯 번 켜서 본다.
+# 게임 테스트 작업(여섯)은 먼저 Gradle 캐시 채우기 작업(dependencies)을 기다린다. 빈 캐시로 한꺼번에 시작하면 Maven Central 이 429 로 막는다.
 # 게임이 꺼질 때마다(모든 작업, 서버 리소스팩 작업은 다섯 번 모두) 모드가 실행 표지 파일(config/cafeteria.running)을 지웠는지도 본다.
 # Linux 에서 소프트웨어 렌더링으로 돌리므로 Windows 전용 동작은 여기서 확인되지 않는다.
 name: 모드 게임 테스트
@@ -23,8 +24,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Gradle 캐시 채우기. 게임 테스트 작업 여섯이 빈 캐시로 한꺼번에 시작하면 Maven Central 이 요청을 막아서(429 Too Many Requests) 의존성을 받지 못하는 작업이 생긴다
+  # (2.0.0 릴리스 커밋의 main 실행에서 여섯 중 셋이 그렇게 실패했다).
+  # 그래서 이 작업 하나가 먼저 의존성을 받아 컴파일까지 하고 캐시를 저장하며, 게임 테스트 작업들은 그 캐시로 시작한다.
+  # setup-java 는 작업이 성공했을 때만 캐시를 저장하므로, 게임 테스트가 실패하더라도 캐시가 남게 하려면 게임을 띄우지 않는 이 작업에서 저장해야 한다.
+  # 캐시 열쇠가 이미 있으면 받을 것이 없어서 컴파일은 건너뛴다. 그래서 이 작업이 받는 것을 바꿔도 이미 저장된 캐시에는 들어가지 않는다:
+  # 그때는 그 캐시를 지운다 (gh cache delete <열쇠>, 열쇠는 이 작업 로그의 "Cache saved with the key").
+  dependencies:
+    name: Gradle 캐시 채우기
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: mod
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          # 캐시 열쇠를 mod 의 Gradle 파일로만 만든다. 적지 않으면 저장소 전체의 Gradle 파일로 만들어서 launcher.yml 과 같은 열쇠가 되고, mod-26.3 이 바뀔 때마다 열쇠가 달라진다.
+          cache-dependency-path: |
+            mod/*.gradle*
+            mod/gradle.properties
+            mod/gradle/wrapper/gradle-wrapper.properties
+
+      - name: 의존성 받기와 컴파일
+        if: steps.java.outputs.cache-hit != 'true'
+        run: |
+          ./gradlew compileJava compileGametestJava --console=plain
+
   gametest:
     name: ${{ matrix.name }}
+    needs: dependencies
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -68,6 +104,11 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
+          # 캐시 열쇠는 위 Gradle 캐시 채우기 작업과 같다.
+          cache-dependency-path: |
+            mod/*.gradle*
+            mod/gradle.properties
+            mod/gradle/wrapper/gradle-wrapper.properties
 
       # xclip 은 스크린샷 복사 검사가 게임 밖에서 클립보드를 읽어 볼 때 쓴다.
       - name: 가상 화면과 그래픽 라이브러리 설치
@@ -161,6 +202,7 @@ jobs:
   # 서버가 팩을 바꾼 경우, 깨진 팩을 보낸 경우도 본다. 거기에 쓸 팩 둘은 따로 내보낸다.
   serverpack:
     name: productionClientGameTest-serverpack
+    needs: dependencies
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -186,6 +228,11 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
+          # 캐시 열쇠는 위 Gradle 캐시 채우기 작업과 같다.
+          cache-dependency-path: |
+            mod/*.gradle*
+            mod/gradle.properties
+            mod/gradle/wrapper/gradle-wrapper.properties
 
       - name: 가상 화면과 그래픽 라이브러리 설치
         run: |
