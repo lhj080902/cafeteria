@@ -256,7 +256,8 @@ async function ensureMods({ gameDir, resourcesDir, modManager, minecraft, onProg
  * ensureInstalled 가 화면에 알리는 문구와 구간이 모드 설치를 떼어 내기 전과 같게 유지된다.
  */
 async function installMods({ gameDir, resourcesDir, modManager, minecraft, onProgress }) {
-  onProgress({ message: 'Cafeteria 모드를 설치하는 중...', fraction: 0 });
+  // Cafeteria 가 없는 버전은 Cafeteria 모드를 넣지 않는다 (남은 cafeteria-client 파일만 지운다).
+  onProgress({ message: hasCafeteria(minecraft) ? 'Cafeteria 모드를 설치하는 중...' : '모드를 준비하는 중...', fraction: 0 });
   await installBundledMod({ gameDir, resourcesDir, minecraft });
 
   onProgress({ message: 'Fabric API를 확인하는 중...', fraction: 0.25 });

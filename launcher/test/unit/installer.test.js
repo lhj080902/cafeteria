@@ -495,3 +495,20 @@ test('공식 런처에 옵티파인 버전 정보를 쓰지 못하면 OPTIFINE_P
   assert.ok(!shown.includes(path.basename(path.dirname(minecraftDir))) && !shown.includes('.minecraft'), shown);
   assert.equal(readProfiles(minecraftDir).profiles['cafeteria-client'], undefined, '공식 런처 항목을 쓰지 않는다');
 });
+
+test('Cafeteria 가 없는 버전의 Fabric 프로필은 모드를 준비할 때 "Cafeteria 모드를 설치하는 중..." 이라고 하지 않는다', async (t) => {
+  for (const [minecraft, expected] of [['1.21.4', 'Cafeteria 모드를 설치하는 중...'], ['26.3', '모드를 준비하는 중...'], ['1.20.1', '모드를 준비하는 중...']]) {
+    const { resourcesDir } = setup(t);
+    const dir = path.join(tempDir(t), 'p');
+    makeJar(path.join(dir, 'mods', 'fabric-api-x.jar'), { id: 'fabric-api' });
+    const messages = [];
+
+    await installer.ensureMods({ gameDir: dir, resourcesDir, modManager: new ModManager(dir), minecraft, onProgress: ({ message }) => messages.push(message) });
+
+    assert.equal(messages[0], expected, minecraft);
+
+    if (minecraft !== '1.21.4') {
+      assert.ok(messages.every((message) => !message.includes('Cafeteria')), `${minecraft}: ${messages.join(', ')}`);
+    }
+  }
+});
