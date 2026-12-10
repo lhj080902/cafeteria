@@ -3234,7 +3234,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	/**
 	 * 켠 HUD 요소의 글자가 실제로 화면에 보인다. 26.3 의 text() 는 알파가 0 인 색을 오류 없이 건너뛰어서, 글자색이 알파를 잃으면 글자만 조용히 사라진다.
-	 * 틱을 멈추고 구름을 꺼서 같은 장면을 만든 뒤, 지금 보여 줄 내용이 있는(hasContent) 요소마다 그 상자 안에서 글자 때문에 달라진 픽셀이 20 개 이상이어야 한다.
+	 * 틱을 멈추고 구름을 꺼서 같은 장면을 만든 뒤, 지금 보여 줄 내용이 있는(hasContent) 요소마다 그 상자 안에서 글자 때문에 뚜렷이 달라진 픽셀이
+	 * 20 개 이상이어야 한다 (changedPixels: 찍을 때마다 생기는 작은 색 흔들림은 세지 않는다).
 	 * - 글자 HUD(TextHudElement): HUD 를 모두 끈 스크린샷과 모두 켠 스크린샷을 비교하되, 켠 쪽은 배경을 끄고 찍는다.
 	 *   기본 배경(50% 검정)은 상자의 모든 픽셀을 바꿔서, 글자가 없어도 상자 넓이만큼 세어진다.
 	 * - 키 입력과 갑옷: 키 입력은 키마다 늘 배경을 깔고(배경 설정이 없다), 갑옷은 글자 말고 아이템도 그린다.
@@ -3322,13 +3323,21 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 	}
 
-	/** 두 스크린샷에서 상자(x, y, 너비, 높이) 안의 색이 다른 픽셀 수. */
+	/**
+	 * 두 스크린샷에서 상자(x, y, 너비, 높이) 안의 색이 뚜렷이 다른 픽셀 수: 빨강·초록·파랑 가운데 하나라도 32 이상 차이 나는 픽셀.
+	 * 틱을 멈춰도 화면의 색은 찍을 때마다 조금씩(CI 에서 1~15) 흔들려서, 조금이라도 다른 픽셀을 세면 글자가 없는 상자에서도 10~360 개가 나온다.
+	 * 글자는 훨씬 크게 다르다 (흰 글자와 배경은 100 이상, 흰 글자와 검은 글자는 255).
+	 */
 	private static int changedPixels(BufferedImage before, BufferedImage after, int[] box) {
 		int count = 0;
 
 		for (int y = Math.max(0, box[1]); y < Math.min(before.getHeight(), box[1] + box[3]); y++) {
 			for (int x = Math.max(0, box[0]); x < Math.min(before.getWidth(), box[0] + box[2]); x++) {
-				if ((before.getRGB(x, y) & 0xFFFFFF) != (after.getRGB(x, y) & 0xFFFFFF)) {
+				int first = before.getRGB(x, y);
+				int second = after.getRGB(x, y);
+
+				if (Math.abs((first >> 16 & 0xFF) - (second >> 16 & 0xFF)) >= 32 || Math.abs((first >> 8 & 0xFF) - (second >> 8 & 0xFF)) >= 32
+					|| Math.abs((first & 0xFF) - (second & 0xFF)) >= 32) {
 					count++;
 				}
 			}
