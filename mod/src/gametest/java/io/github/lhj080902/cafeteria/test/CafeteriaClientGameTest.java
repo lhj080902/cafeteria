@@ -3357,11 +3357,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/**
 	 * 핫바 빠른 변경 검사 정리: 키를 떼고, 모듈을 끄고, 인벤토리를 비우고, 게임 모드를 되돌린다.
 	 * 프리룩 키도 같은 왼쪽 Alt 라서 함께 눌려 있었다. 키를 떼면 프리룩이 끝나고 시점이 검사 전으로 돌아와야 한다.
+	 * 인벤토리는 모듈이 마지막 묶음을 서버가 받아들였는지 다 확인한 뒤(40틱, 꺼져 있어도 확인한다)에 비운다. 확인하는 동안 인벤토리를 통째로 바꾸면
+	 * (다음 검사의 처음 배치) 모듈이 그것을 서버가 묶음을 되돌린 것으로 보거나, 다음 검사의 묶음을 옛 배치에서부터 맞춰 보게 된다 (testHotbarCycleServerRevert).
 	 */
 	private static void finishHotbarCycle(ClientGameTestContext context, TestInput input, TestServerContext server, HotbarCycleStart start) {
 		input.releaseKey(CafeteriaClient.hotbarCycleKey);
 		context.setScreen(() -> null);
 		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(false));
+		context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
 		server.runCommand("clear @a");
 
 		if (start.mode() != GameType.SURVIVAL) {

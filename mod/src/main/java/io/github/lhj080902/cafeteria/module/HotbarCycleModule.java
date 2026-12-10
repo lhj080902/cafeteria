@@ -107,6 +107,11 @@ public class HotbarCycleModule extends Module {
 		return indicatorAtMillis;
 	}
 
+	/** 보낸 클릭을 서버가 받아들였는지 아직 확인하고 있는지 (마지막 묶음부터 CHECK_TICKS 동안, checkPending). */
+	public boolean checking() {
+		return !pending.isEmpty();
+	}
+
 	/** 마지막으로 줄을 바꾼 방향: -1 위, +1 아래. 휠을 돌린 방향이라서 0 → 3 처럼 끝에서 넘어가도 위로 돌렸으면 -1 이다. 바꾼 적이 없으면 0. */
 	public int switchDirection() {
 		return switchDirection;
