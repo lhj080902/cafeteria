@@ -1,6 +1,7 @@
 package io.github.lhj080902.cafeteria.gui;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.module.MacroModule;
 import io.github.lhj080902.cafeteria.module.Module;
@@ -130,6 +131,8 @@ public class ModuleSettingsScreen extends Screen {
 			.create(width / 2 - 150 - GAP, buttonY, 100, 20, Component.translatable("cafeteria.screen.module_enabled"), (button, value) -> {
 				module.setEnabled(value);
 				ConfigManager.save();
+				// 키 겹침 표시는 모듈이 켜져 있는지에 따라 달라질 수 있다 (KeyState#overlapAllowed).
+				refreshKeyButton();
 			}));
 		addRenderableWidget(Button.builder(Component.translatable("cafeteria.screen.reset"), button -> {
 			module.resetSettings();
@@ -161,9 +164,9 @@ public class ModuleSettingsScreen extends Screen {
 		} else if (key.isUnbound()) {
 			shown = Component.translatable("cafeteria.macro.no_key");
 		} else {
-			// 바닐라 조작 설정(KeyBindsList)과 같은 기준: 같은 키를 쓰는 다른 키 설정.
+			// 바닐라 조작 설정(KeyBindsList)과 같은 기준: 같은 키를 쓰는 다른 키 설정. 프리룩·핫바 빠른 변경은 둘 다 켜져 있을 때만 (KeyState#overlapAllowed).
 			for (KeyMapping other : minecraft.options.keyMappings) {
-				if (other != key && key.same(other)) {
+				if (other != key && key.same(other) && !KeyState.overlapAllowed(key, other)) {
 					if (conflict) {
 						others.append(", ");
 					}
