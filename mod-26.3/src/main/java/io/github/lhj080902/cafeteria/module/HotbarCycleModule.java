@@ -407,7 +407,7 @@ public class HotbarCycleModule extends Module {
 			for (int slot = 0; slot < seen.length; slot++) {
 				seen[slot] = touched[slot] ? inventory.getItem(slot).copy() : ItemStack.EMPTY;
 			}
-		} else if (++settledTicks >= SETTLE_TICKS) {
+		} else if (++settledTicks >= SETTLE_TICKS && Util.getMillis() - seenAtMillis >= SETTLE_MILLIS) {
 			accept(found);
 			return;
 		}
