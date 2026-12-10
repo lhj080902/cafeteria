@@ -27,7 +27,8 @@ import java.util.Arrays;
  * 핫바의 열마다 지금 와 있는 줄을 따로 센다 (columnRows, 보통 모두 같다). 줄을 바꿀 때는 열마다 그 열의 줄에서 가고 싶은 줄로 간다.
  * 보낸 뒤 CHECK_TICKS 동안 서버가 클릭을 그대로 받아들였는지 본다 (checkPending). 서버가 묶음을 모두나 뒷부분을 되돌렸으면 (클릭 도중 GUI 가 열림,
  * 플러그인·안티치트가 클릭을 취소하거나 막음) 열마다의 줄을 실제에 맞춘다. 되돌리려고 클릭을 더 보내지는 않는다.
- * 되돌린 것 같은 배치는 SETTLE_TICKS 동안 그대로여야 맞추고, 그동안에는 묶음을 보내지 않는다 (휠은 가고 싶은 줄을 계속 옮긴다).
+ * 되돌린 것 같은 배치는 SETTLE_TICKS 틱 동안, 그리고 SETTLE_MILLIS 가 지나도록 그대로여야 맞추고, 그동안에는 묶음을 보내지 않는다
+ * (휠은 가고 싶은 줄을 계속 옮기고, 화면이 열리는 등 바꿀 수 없게 되면 되돌린다).
  */
 public class HotbarCycleModule extends Module {
 	/** 핫바 자리의 줄 번호. */
@@ -44,6 +45,11 @@ public class HotbarCycleModule extends Module {
 	private static final int MAX_PENDING = 144;
 	/** 서버가 묶음의 앞부분만 받은 것 같은 배치를 고치기 전에, 묶음이 건드린 칸과 메뉴의 stateId 가 그대로여야 하는 틱 수 (checkPending). */
 	private static final int SETTLE_TICKS = 3;
+	/**
+	 * SETTLE_TICKS 와 함께, 앞부분만 받은 것 같은 배치를 처음 본 뒤로(무엇이 바뀌었으면 다시 본 뒤로) 지나야 하는 시간 (Util.getMillis).
+	 * 끊겼던 게임은 한 프레임에 패킷을 한 번 처리하고 틱을 여러 번(많아야 10번) 몰아서 돌므로, 틱 수만 세면 그 사이에 오는 패킷을 보지 않고 고칠 수 있다.
+	 */
+	private static final long SETTLE_MILLIS = 150;
 
 	private int row = HOTBAR_ROW;
 	private int targetRow = HOTBAR_ROW;
@@ -72,9 +78,10 @@ public class HotbarCycleModule extends Module {
 	private int checkTicks;
 	/** 자리 잡기를 기다리는 앞부분 맞음: 서버가 확인 중인 클릭 가운데 앞의 몇 번만 받은 것 같은지 (checkPending). 없으면 -1. */
 	private int tentative = -1;
-	/** tentative 를 보기 시작했을 때(무엇이 바뀌었으면 다시 볼 때) 묶음이 건드린 칸의 물건(복사본)과 메뉴의 stateId, 그 뒤로 그대로였던 틱 수. */
+	/** tentative 를 보기 시작했을 때(무엇이 바뀌었으면 다시 볼 때) 묶음이 건드린 칸의 물건(복사본)과 메뉴의 stateId, 그 시각, 그 뒤로 그대로였던 틱 수. */
 	private final ItemStack[] seen = new ItemStack[Inventory.INVENTORY_SIZE];
 	private int seenStateId;
+	private long seenAtMillis;
 	private int settledTicks;
 
 	public HotbarCycleModule() {
@@ -229,22 +236,22 @@ public class HotbarCycleModule extends Module {
 			checkPending(player.getInventory(), player.inventoryMenu.getStateId());
 		}
 
-		// 앞부분만 받은 것 같은 배치가 자리 잡기를 기다리는 동안에는 묶음을 보내지 않는다. 휠은 가고 싶은 줄을 계속 옮기고,
-		// 자리 잡기가 끝나면 (고치거나 버리거나) 그 줄로 간다.
-		if (tentative >= 0) {
-			return;
-		}
-
 		if (targetRow == row) {
 			steps = 0;
 			return;
 		}
 
-		// 휠을 돌린 뒤 이 틱 안에 화면이 열렸거나(인벤토리 등) 해서 지금은 바꿀 수 없으면, 클릭하지 않고 가고 싶은 줄을 되돌린다.
-		// 키를 뗀 것은 되돌릴 이유가 아니다 (키는 휠을 가져갈 때 이미 봤다).
+		// 휠을 돌린 뒤 이 틱 안에 (자리 잡기를 기다리는 동안이면 그 사이에) 화면이 열렸거나(인벤토리 등) 해서 지금은 바꿀 수 없으면,
+		// 클릭하지 않고 가고 싶은 줄을 되돌린다. 키를 뗀 것은 되돌릴 이유가 아니다 (키는 휠을 가져갈 때 이미 봤다).
 		if (!canSwitch(minecraft)) {
 			targetRow = row;
 			steps = 0;
+			return;
+		}
+
+		// 앞부분만 받은 것 같은 배치가 자리 잡기를 기다리는 동안에는 묶음을 보내지 않는다. 휠로 옮긴 가고 싶은 줄은 남겨 두었다가
+		// 자리 잡기가 끝나면 (고치거나 버리거나) 그 줄로 간다.
+		if (tentative >= 0) {
 			return;
 		}
 
@@ -336,8 +343,9 @@ public class HotbarCycleModule extends Module {
 	 * (첫 열의 두 칸이 비어 있으면 모두 되돌림과 앞의 1번만 받음이 구별되지 않는데, 둘은 실제로 같은 배치이고 앞의 것이라야 줄이 맞는다).
 	 * 찾은 k 는 바로 고치지 않고 자리 잡기를 기다린다 (tentative). 서버의 stateId 가 앞서 있으면 (같은 틱의 공격으로 무기가 닳음 등) 바닐라 서버는 묶음을
 	 * 다 받으면서도 클릭마다 메뉴 전체를 다시 보내서, 클라이언트는 앞의 1..n 번만 한 배치를 잇달아 보기 때문이다. 묶음이 건드린 칸의 물건(개수·닳은 정도까지)과
-	 * 메뉴의 stateId 가 SETTLE_TICKS 틱 동안 그대로여야 고친다. 그 사이 무엇이든 바뀌면 다시 세고, 클릭을 모두 한 배치로 돌아오거나 맞는 k 가
-	 * 없어지면 버린다 (고치지 않음). 확인 시간은 그동안에도 줄고, 자리 잡기 전에 다 되면 고치지 않는다.
+	 * 메뉴의 stateId 가 SETTLE_TICKS 틱 동안, 그리고 처음 본 뒤로 SETTLE_MILLIS 가 지나도록 그대로여야 고친다. 그 사이 무엇이든 바뀌면 다시 세고
+	 * (시각도 다시 잰다), 클릭을 모두 한 배치로 돌아오거나 맞는 k 가 없어지면 버린다 (고치지 않음). 확인 시간은 그동안에도 줄고, 자리 잡기 전에 다 되면
+	 * 고치지 않는다.
 	 * 고칠 때는 열마다의 줄을 그 k 번까지로 고치고 확인을 끝낸다. 모든 열이 같은 줄이 되면 그 줄을 보이는 줄로 하고 줄 표시를 다시 띄워서 줄 바꾸기가
 	 * 되지 않았음을 보인다. 열마다 다르면 보이는 줄은 그대로 두고 다음 줄 바꾸기가 모든 열을 맞춘다.
 	 * 맞는 k 가 없으면(빈 칸에 물건을 주움, 마지막 하나를 먹음 등) 계속 보다가 시간이 다 되면 예상대로 된 것으로 본다. 되돌리려고 클릭을 더 보내지는 않는다.
@@ -385,12 +393,13 @@ public class HotbarCycleModule extends Module {
 			// 처음 봤거나 그 사이 무엇이 바뀌었다: 지금부터 다시 센다.
 			tentative = found;
 			seenStateId = stateId;
+			seenAtMillis = Util.getMillis();
 			settledTicks = 0;
 
 			for (int slot = 0; slot < seen.length; slot++) {
 				seen[slot] = touched[slot] ? inventory.getItem(slot).copy() : ItemStack.EMPTY;
 			}
-		} else if (++settledTicks >= SETTLE_TICKS) {
+		} else if (++settledTicks >= SETTLE_TICKS && Util.getMillis() - seenAtMillis >= SETTLE_MILLIS) {
 			accept(found);
 			return;
 		}
