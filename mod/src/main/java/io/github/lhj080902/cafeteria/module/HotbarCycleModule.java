@@ -27,6 +27,7 @@ import java.util.Arrays;
  * 핫바의 열마다 지금 와 있는 줄을 따로 센다 (columnRows, 보통 모두 같다). 줄을 바꿀 때는 열마다 그 열의 줄에서 가고 싶은 줄로 간다.
  * 보낸 뒤 CHECK_TICKS 동안 서버가 클릭을 그대로 받아들였는지 본다 (checkPending). 서버가 묶음을 모두나 뒷부분을 되돌렸으면 (클릭 도중 GUI 가 열림,
  * 플러그인·안티치트가 클릭을 취소하거나 막음) 열마다의 줄을 실제에 맞춘다. 되돌리려고 클릭을 더 보내지는 않는다.
+ * 되돌린 것 같은 배치는 SETTLE_TICKS 동안 그대로여야 맞추고, 그동안에는 묶음을 보내지 않는다 (휠은 가고 싶은 줄을 계속 옮긴다).
  */
 public class HotbarCycleModule extends Module {
 	/** 핫바 자리의 줄 번호. */
@@ -41,6 +42,8 @@ public class HotbarCycleModule extends Module {
 	private static final int CHECK_TICKS = 40;
 	/** 한 번에 확인하는 클릭 수의 한도 (꽉 찬 묶음 여덟 개). 휠을 쉬지 않고 돌려도 확인하는 일이 한없이 늘지 않게 한다. */
 	private static final int MAX_PENDING = 144;
+	/** 서버가 묶음의 앞부분만 받은 것 같은 배치를 고치기 전에, 묶음이 건드린 칸과 메뉴의 stateId 가 그대로여야 하는 틱 수 (checkPending). */
+	private static final int SETTLE_TICKS = 3;
 
 	private int row = HOTBAR_ROW;
 	private int targetRow = HOTBAR_ROW;
@@ -67,6 +70,12 @@ public class HotbarCycleModule extends Module {
 	private final IntArrayList pending = new IntArrayList();
 	/** 확인을 끝낼 때까지 남은 틱. */
 	private int checkTicks;
+	/** 자리 잡기를 기다리는 앞부분 맞음: 서버가 확인 중인 클릭 가운데 앞의 몇 번만 받은 것 같은지 (checkPending). 없으면 -1. */
+	private int tentative = -1;
+	/** tentative 를 보기 시작했을 때(무엇이 바뀌었으면 다시 볼 때) 묶음이 건드린 칸의 물건(복사본)과 메뉴의 stateId, 그 뒤로 그대로였던 틱 수. */
+	private final ItemStack[] seen = new ItemStack[Inventory.INVENTORY_SIZE];
+	private int seenStateId;
+	private int settledTicks;
 
 	public HotbarCycleModule() {
 		super("hotbar_cycle", false);
@@ -85,7 +94,7 @@ public class HotbarCycleModule extends Module {
 		return row;
 	}
 
-	/** 휠로 고른 줄. 다음 틱 끝에 그 줄로 바꾸고, 그때 바꿀 수 없으면 지금 줄로 돌아간다. */
+	/** 휠로 고른 줄. 다음 틱 끝에 (앞부분만 받은 것 같은 배치가 자리 잡기를 기다리는 중이면 그 뒤에) 그 줄로 바꾸고, 그때 바꿀 수 없으면 지금 줄로 돌아간다. */
 	public int targetRow() {
 		return targetRow;
 	}
@@ -207,6 +216,7 @@ public class HotbarCycleModule extends Module {
 			switchedAtMillis = Long.MIN_VALUE;
 			indicatorAtMillis = Long.MIN_VALUE;
 			pending.clear();
+			tentative = -1;
 		}
 
 		// 키를 떼거나 모듈을 끄면 모으던 휠 값을 버린다.
@@ -216,7 +226,13 @@ public class HotbarCycleModule extends Module {
 
 		// 보낸 클릭을 서버가 받아들였는지 본다. 이번 틱에 보낼 묶음은 그 결과를 따른다.
 		if (player != null && !pending.isEmpty()) {
-			checkPending(player.getInventory());
+			checkPending(player.getInventory(), player.inventoryMenu.getStateId());
+		}
+
+		// 앞부분만 받은 것 같은 배치가 자리 잡기를 기다리는 동안에는 묶음을 보내지 않는다. 휠은 가고 싶은 줄을 계속 옮기고,
+		// 자리 잡기가 끝나면 (고치거나 버리거나) 그 줄로 간다.
+		if (tentative >= 0) {
+			return;
 		}
 
 		if (targetRow == row) {
@@ -318,11 +334,15 @@ public class HotbarCycleModule extends Module {
 	 * 배치가 지금과 같은 k 가운데 가장 큰 것 (k 는 클릭 수보다 작다, 0 이면 모두 되돌림, 차례는 보낸 차례이고 이어 보낸 묶음에 걸친다).
 	 * 빈 칸끼리나 같은 물건끼리 바꾼 클릭은 보이지 않아서 맞는 k 가 여럿일 수 있다. 그때는 모든 열이 같은 줄이 되는 k 가 있으면 그 가운데 가장 큰 것을 고른다
 	 * (첫 열의 두 칸이 비어 있으면 모두 되돌림과 앞의 1번만 받음이 구별되지 않는데, 둘은 실제로 같은 배치이고 앞의 것이라야 줄이 맞는다).
-	 * 찾으면 열마다의 줄을 그 k 번까지로 고치고 확인을 끝낸다. 모든 열이 같은 줄이 되면 그 줄을 보이는 줄로 하고 줄 표시를 다시 띄워서 줄 바꾸기가
+	 * 찾은 k 는 바로 고치지 않고 자리 잡기를 기다린다 (tentative). 서버의 stateId 가 앞서 있으면 (같은 틱의 공격으로 무기가 닳음 등) 바닐라 서버는 묶음을
+	 * 다 받으면서도 클릭마다 메뉴 전체를 다시 보내서, 클라이언트는 앞의 1..n 번만 한 배치를 잇달아 보기 때문이다. 묶음이 건드린 칸의 물건(개수·닳은 정도까지)과
+	 * 메뉴의 stateId 가 SETTLE_TICKS 틱 동안 그대로여야 고친다. 그 사이 무엇이든 바뀌면 다시 세고, 클릭을 모두 한 배치로 돌아오거나 맞는 k 가
+	 * 없어지면 버린다 (고치지 않음). 확인 시간은 그동안에도 줄고, 자리 잡기 전에 다 되면 고치지 않는다.
+	 * 고칠 때는 열마다의 줄을 그 k 번까지로 고치고 확인을 끝낸다. 모든 열이 같은 줄이 되면 그 줄을 보이는 줄로 하고 줄 표시를 다시 띄워서 줄 바꾸기가
 	 * 되지 않았음을 보인다. 열마다 다르면 보이는 줄은 그대로 두고 다음 줄 바꾸기가 모든 열을 맞춘다.
 	 * 맞는 k 가 없으면(빈 칸에 물건을 주움, 마지막 하나를 먹음 등) 계속 보다가 시간이 다 되면 예상대로 된 것으로 본다. 되돌리려고 클릭을 더 보내지는 않는다.
 	 */
-	private void checkPending(Inventory inventory) {
+	private void checkPending(Inventory inventory, int stateId) {
 		boolean[] touched = new boolean[base.length];
 		ItemStack[] layout = base.clone();
 
@@ -332,6 +352,8 @@ public class HotbarCycleModule extends Module {
 			touched[slot % 9] = true;
 			swapInLayout(layout, slot);
 		}
+
+		int found = -1;
 
 		if (!matches(layout, inventory, touched)) {
 			int accepted = -1;
@@ -353,19 +375,49 @@ public class HotbarCycleModule extends Module {
 				moveColumn(rows, slot);
 			}
 
-			if (accepted >= 0) {
-				accept(agreed >= 0 ? agreed : accepted);
-				return;
+			found = agreed >= 0 ? agreed : accepted;
+		}
+
+		if (found < 0) {
+			// 클릭을 모두 한 배치이거나 (잠깐 보인 앞부분이었다) 어느 앞부분과도 다르다.
+			tentative = -1;
+		} else if (found != tentative || stateId != seenStateId || !unchanged(inventory, touched)) {
+			// 처음 봤거나 그 사이 무엇이 바뀌었다: 지금부터 다시 센다.
+			tentative = found;
+			seenStateId = stateId;
+			settledTicks = 0;
+
+			for (int slot = 0; slot < seen.length; slot++) {
+				seen[slot] = touched[slot] ? inventory.getItem(slot).copy() : ItemStack.EMPTY;
 			}
+		} else if (++settledTicks >= SETTLE_TICKS) {
+			accept(found);
+			return;
 		}
 
 		if (--checkTicks <= 0) {
 			pending.clear();
+			tentative = -1;
 		}
 	}
 
-	/** 서버가 확인 중인 클릭 가운데 앞의 accepted 번만 받아들였다: 열마다의 줄을 그만큼으로 고치고 확인을 끝낸다 (checkPending). */
+	/** 묶음이 건드린 칸(touched)의 물건이 자리 잡기를 기다리기 시작할 때(seen)와 똑같은지 (개수·닳은 정도까지). */
+	private boolean unchanged(Inventory inventory, boolean[] touched) {
+		for (int slot = 0; slot < seen.length; slot++) {
+			if (touched[slot] && !ItemStack.matches(seen[slot], inventory.getItem(slot))) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * 서버가 확인 중인 클릭 가운데 앞의 accepted 번만 받아들였다: 열마다의 줄을 그만큼으로 고치고 확인을 끝낸다 (checkPending).
+	 * 자리 잡기를 기다리는 동안 휠로 가고 싶은 줄을 옮겼으면 그 줄은 그대로 두어서, 이번 틱에 고친 줄에서부터 그 줄로 간다.
+	 */
 	private void accept(int accepted) {
+		boolean moved = targetRow != row;
 		System.arraycopy(baseColumnRows, 0, columnRows, 0, columnRows.length);
 
 		for (int i = 0; i < accepted; i++) {
@@ -373,14 +425,17 @@ public class HotbarCycleModule extends Module {
 		}
 
 		pending.clear();
-		// 받아들여지지 않은 줄 바꾸기를 다시 보내지 않는다.
-		targetRow = row;
-		steps = 0;
+		tentative = -1;
 
 		if (allSame(columnRows)) {
 			row = columnRows[0];
-			targetRow = row;
 			indicatorAtMillis = Util.getMillis();
+		}
+
+		// 휠을 돌리지 않았으면 받아들여지지 않은 줄 바꾸기를 다시 보내지 않는다.
+		if (!moved) {
+			targetRow = row;
+			steps = 0;
 		}
 	}
 
