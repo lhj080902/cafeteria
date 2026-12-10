@@ -20,7 +20,6 @@ import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 
 import java.util.Comparator;
-import java.util.Locale;
 
 /**
  * 겉날개 스왑. 키(기본 없음)를 누르면 가슴 칸의 흉갑과 인벤토리의 겉날개를 바꿔 입는다. 겉날개를 입고 있으면 흉갑으로 되돌린다.
@@ -159,8 +158,10 @@ public class ElytraSwapModule extends Module {
 	}
 
 	/**
-	 * 후보인지: 가슴 칸에 입는 물건이고 (바닐라 갑옷 칸이 받는 조건), 하나만 있고, 최대보다 많이 든 묶음이 아니고, 입으면 다시 벗지 못하는 귀속 저주가 없다.
+	 * 후보인지: 가슴 칸에 입는 물건이고 (바닐라 갑옷 칸이 받는 조건), 하나만 있고, 입으면 다시 벗지 못하는 귀속 저주가 없다.
 	 * 가슴 칸에는 하나만 들어가므로 여럿 겹친 묶음(최대 묶음 수를 바꾼 물건)을 SWAP 하면 바닐라가 하나만 입히고, 입고 있던 물건을 인벤토리에 넣거나 인벤토리가 차 있으면 땅에 떨어뜨린다.
+	 * 최대 묶음 수는 1 이상이므로 하나만 있으면 최대보다 많이 든 묶음일 수 없다. 그래도 최대보다 많이 든 묶음 검사를 따로 남겨,
+	 * 입은 물건·거쳐 갈 칸과 같은 규칙(최대보다 많이 든 묶음은 건드리지 않는다)을 여기서도 그대로 읽을 수 있게 한다.
 	 * 흉갑은 GLIDER 가 없는 것, 겉날개는 GLIDER 가 있고 다음 피해로 부서지지 않는 것 (바닐라가 활공을 허락하는 조건).
 	 */
 	private static boolean isCandidate(LocalPlayer player, ItemStack stack, boolean chestplate) {
@@ -232,9 +233,15 @@ public class ElytraSwapModule extends Module {
 		minecraft.gameMode.handleInventoryMouseClick(player.inventoryMenu.containerId, slot, hotbar, ClickType.SWAP, player);
 	}
 
-	/** 클릭 없이 끝난 누름: 결과를 남기고 핫바 위에 같은 이름의 안내(cafeteria.message.elytra_swap.no_elytra 등)를 띄운다. */
+	/** 클릭 없이 끝난 누름: 결과를 남기고 핫바 위에 그 결과의 안내를 띄운다. */
 	private void fail(Minecraft minecraft, Result result) {
 		lastResult = result;
-		minecraft.gui.setOverlayMessage(Component.translatable("cafeteria.message.elytra_swap." + result.name().toLowerCase(Locale.ROOT)), false);
+		String key = switch (result) {
+			case NO_ELYTRA -> "cafeteria.message.elytra_swap.no_elytra";
+			case NO_CHESTPLATE -> "cafeteria.message.elytra_swap.no_chestplate";
+			case BINDING -> "cafeteria.message.elytra_swap.binding";
+			case ELYTRA, CHESTPLATE -> throw new IllegalArgumentException("바꿔 입은 결과에는 안내가 없습니다: " + result);
+		};
+		minecraft.gui.setOverlayMessage(Component.translatable(key), false);
 	}
 }
