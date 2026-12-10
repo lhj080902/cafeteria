@@ -55,6 +55,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.AttackIndicatorStatus;
 import net.minecraft.client.Camera;
@@ -70,6 +71,8 @@ import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.options.controls.KeyBindsList;
+import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
 import net.minecraft.client.gui.screens.social.PlayerSocialManager;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -80,6 +83,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MessageSignature;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -246,6 +250,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testChatCopy(context, input);
 			testChatSearch(context, input);
 			testChatSearchInHudEditor(context, input);
+			testFreelookHotbarCycleKeyConflict(context);
 			testModuleKeyButton(context, input);
 			testTabPing();
 			testChatAnimation(context);
@@ -267,6 +272,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHotbarCycleDeathReset(context, input, server, world.getClientWorld());
 			testHotbarCycleOversizedStack(context, input, server);
 			testHotbarCycleFreelookToggle(context, input, server);
+			testHotbarCycleFreelookToggleScreen(context, input, server);
+			testHotbarCycleServerRevert(context, input, server);
 			testRain(context);
 			testClock(context);
 			testKeepSprint(context);
@@ -1871,6 +1878,133 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
+	 * 프리룩과 핫바 빠른 변경은 일부러 같은 키(기본 왼쪽 Alt)를 쓴다 (핫바 빠른 변경은 기본으로 꺼져 있다). 그래서 이 둘은 두 모듈이 모두 켜져 있을 때만
+	 * 키가 겹친다고 표시한다: 바닐라 조작 설정의 그 줄(빨간 [ ] 와 겹친 키 설정을 적은 툴팁, 그 옆의 빨간 막대)과 모드 설정 화면의 키 버튼. 다른 겹침은 지금처럼 표시한다.
+	 *  1) 기본(프리룩 켜짐, 핫바 빠른 변경 꺼짐)과, 프리룩을 끄고 핫바 빠른 변경만 켠 경우: 조작 설정의 프리룩 줄도 프리룩 설정 화면의 키 버튼도 빨갛지 않다.
+	 *  2) 둘 다 켜면 둘 다 빨갛고 툴팁에 핫바 빠른 변경이 있다.
+	 *  3) 핫바 빠른 변경 설정 화면에서 [사용] 을 누르면 그 화면의 키 버튼도 바로 따라 바뀐다. 끝나면 되돌린다.
+	 */
+	private static void testFreelookHotbarCycleKeyConflict(ClientGameTestContext context) {
+		check(Modules.FREELOOK.isEnabled() && !Modules.HOTBAR_CYCLE.isEnabled(), "프리룩은 기본으로 켜져 있고 핫바 빠른 변경은 꺼져 있어야 합니다");
+		check(CafeteriaClient.freelookKey.same(CafeteriaClient.hotbarCycleKey), "프리룩 키와 핫바 빠른 변경 키는 기본으로 같은 키(왼쪽 Alt)여야 합니다");
+		List<String> others = context.computeOnClient(minecraft -> {
+			List<String> names = new ArrayList<>();
+
+			for (KeyMapping other : minecraft.options.keyMappings) {
+				if (other != CafeteriaClient.freelookKey && other != CafeteriaClient.hotbarCycleKey && other.same(CafeteriaClient.freelookKey)) {
+					names.add(other.getName());
+				}
+			}
+
+			return names;
+		});
+		check(others.isEmpty(), "핫바 빠른 변경 말고도 프리룩 키를 쓰는 키 설정이 있어서 이 검사를 할 수 없습니다: " + others);
+		String label = context.computeOnClient(minecraft -> Component.translatable("cafeteria.screen.key", "").getString());
+
+		try {
+			checkFreelookKeyConflict(context, label, false, "기본(핫바 빠른 변경 꺼짐)", "default");
+			context.runOnClient(minecraft -> {
+				Modules.FREELOOK.setEnabled(false);
+				Modules.HOTBAR_CYCLE.setEnabled(true);
+			});
+			checkFreelookKeyConflict(context, label, false, "프리룩을 끄고 핫바 빠른 변경만 켜면", "freelook-off");
+			context.runOnClient(minecraft -> Modules.FREELOOK.setEnabled(true));
+			checkFreelookKeyConflict(context, label, true, "프리룩과 핫바 빠른 변경을 둘 다 켜면", "conflict");
+
+			// 3) 핫바 빠른 변경 설정 화면의 [사용]: 끄면 그 자리에서 키 버튼이 빨갛지 않게, 다시 켜면 빨갛게 바뀐다.
+			context.setScreen(() -> new ModuleSettingsScreen(null, Modules.HOTBAR_CYCLE));
+			String both = keyButtonText(context, label);
+			check(both != null && both.startsWith(label + "[ ") && keyButtonHasTooltip(context, label), "둘 다 켜져 있는데 핫바 빠른 변경 설정 화면의 키 버튼이 겹침으로 표시되지 않았습니다: " + both);
+			context.clickScreenButton("cafeteria.screen.module_enabled");
+			String off = keyButtonText(context, label);
+			check(!Modules.HOTBAR_CYCLE.isEnabled() && !off.startsWith(label + "[ ") && !keyButtonHasTooltip(context, label),
+				"핫바 빠른 변경 설정 화면에서 [사용] 으로 끄면 키 버튼이 바로 겹침 표시를 지워야 합니다 (켜짐 " + Modules.HOTBAR_CYCLE.isEnabled() + "): " + off);
+			context.clickScreenButton("cafeteria.screen.module_enabled");
+			String on = keyButtonText(context, label);
+			check(Modules.HOTBAR_CYCLE.isEnabled() && on.startsWith(label + "[ ") && keyButtonHasTooltip(context, label),
+				"핫바 빠른 변경 설정 화면에서 [사용] 으로 다시 켜면 키 버튼이 바로 겹침으로 표시해야 합니다 (켜짐 " + Modules.HOTBAR_CYCLE.isEnabled() + "): " + on);
+		} finally {
+			context.runOnClient(minecraft -> {
+				Modules.FREELOOK.setEnabled(true);
+				Modules.HOTBAR_CYCLE.setEnabled(false);
+			});
+			context.setScreen(() -> null);
+		}
+
+		context.waitFor(minecraft -> minecraft.screen == null);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 프리룩·핫바 빠른 변경 키 — 두 모듈이 다 켜져 있을 때만 겹침으로 표시 (바닐라 조작 설정, 모드 설정 화면의 키 버튼)");
+	}
+
+	/** 조작 설정의 키 줄 하나가 보이는 모습: 키 버튼의 글자, 빨간 [ ] 인지, 툴팁 글자 (공백 없이, 없으면 빈 글자). */
+	private record ControlsKeyShown(String text, boolean red, String tooltip) {
+	}
+
+	/**
+	 * 바닐라 조작 설정의 프리룩 줄과 프리룩 설정 화면의 키 버튼이 키 겹침을 보이는지가 conflict 와 같은지 본다.
+	 * 겹침이면 조작 설정은 빨간 [ 키 ] 와 핫바 빠른 변경을 적은 툴팁, 키 버튼은 [ 키 ] 와 핫바 빠른 변경을 적은 툴팁이다. 아니면 둘 다 그냥 키 이름이고 툴팁이 없다.
+	 * 키 버튼 화면은 module-settings-freelook-key-<name> 으로 찍어 둔다.
+	 */
+	private static void checkFreelookKeyConflict(ClientGameTestContext context, String label, boolean conflict, String when, String name) {
+		String cycleName = context.computeOnClient(minecraft -> Component.translatable(CafeteriaClient.hotbarCycleKey.getName()).getString().replaceAll("\\s", ""));
+		context.setScreen(() -> new KeyBindsScreen(null, Minecraft.getInstance().options));
+		ControlsKeyShown controls = context.computeOnClient(minecraft -> {
+			AbstractWidget button = controlsKeyButton(minecraft, CafeteriaClient.freelookKey);
+
+			if (button == null) {
+				return null;
+			}
+
+			Component message = button.getMessage();
+			boolean red = message.getString().startsWith("[ ") && TextColor.fromLegacyFormat(ChatFormatting.RED).equals(message.getStyle().getColor());
+			return new ControlsKeyShown(message.getString(), red, button.getTooltip() == null ? "" : tooltipText(minecraft, button));
+		});
+		check(controls != null, "조작 설정 화면에서 프리룩 키 줄을 찾지 못했습니다");
+		check(controls.red() == conflict && controls.tooltip().isEmpty() != conflict && controls.tooltip().contains(cycleName) == conflict,
+			when + " 조작 설정의 프리룩 키가 " + (conflict ? "겹침(빨간 [ ], 핫바 빠른 변경을 적은 툴팁)으로 표시돼야" : "겹침으로 표시되지 않아야") + " 합니다: 글자 "
+				+ controls.text() + ", 빨강 " + controls.red() + ", 툴팁 " + controls.tooltip());
+
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.FREELOOK));
+		String shown = keyButtonText(context, label);
+		String tooltip = context.computeOnClient(minecraft -> {
+			AbstractWidget button = keyButton(minecraft, label);
+			return button == null || button.getTooltip() == null ? "" : tooltipText(minecraft, button);
+		});
+		check(shown != null && shown.startsWith(label + "[ ") == conflict && tooltip.isEmpty() != conflict && tooltip.contains(cycleName) == conflict,
+			when + " 프리룩 설정 화면의 키 버튼이 " + (conflict ? "겹침([ ], 핫바 빠른 변경을 적은 툴팁)으로 표시돼야" : "겹침으로 표시되지 않아야") + " 합니다: " + shown + ", 툴팁 " + tooltip);
+		context.takeScreenshot("module-settings-freelook-key-" + name);
+		context.setScreen(() -> null);
+	}
+
+	/** 열린 조작 설정 화면(KeyBindsScreen)에서 key 의 줄에 있는 키 버튼(줄의 첫 위젯). 줄의 키 설정 필드는 배포 환경에서 이름이 바뀌므로 형식으로 찾는다. */
+	private static AbstractWidget controlsKeyButton(Minecraft minecraft, KeyMapping key) {
+		for (var child : minecraft.screen.children()) {
+			if (child instanceof KeyBindsList list) {
+				for (KeyBindsList.Entry entry : list.children()) {
+					if (entry instanceof KeyBindsList.KeyEntry keyEntry && fieldOfType(keyEntry, KeyMapping.class) == key) {
+						return (AbstractWidget) keyEntry.children().get(0);
+					}
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/** 위젯 툴팁의 글자 (공백 없이). */
+	private static String tooltipText(Minecraft minecraft, AbstractWidget widget) {
+		StringBuilder text = new StringBuilder();
+
+		for (var line : widget.getTooltip().toCharSequence(minecraft)) {
+			line.accept((index, style, codePoint) -> {
+				text.appendCodePoint(codePoint);
+				return true;
+			});
+		}
+
+		return text.toString().replaceAll("\\s", "");
+	}
+
+	/**
 	 * 모드 설정 화면의 키 버튼 (1.9.1): 누르고 새 키를 누르면 조작 설정의 그 키가 바뀌고(같은 값, options.txt 에 저장), Esc 는 키 없음,
 	 * 마우스 가운데·엄지 버튼도 된다. 다른 키 설정과 겹치면 바닐라 조작 설정처럼 빨간 [ ] 와 툴팁. "기본값으로"는 키도 되돌린다.
 	 * 키가 있는 다른 모듈(줌·프리룩·풀브라이트·히트박스·매크로)에도 같은 버튼이 있고, 키가 없는 모듈에는 없다.
@@ -2035,7 +2169,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			String name = mapping.getTranslatedKeyMessage().getString();
 
 			for (KeyMapping other : minecraft.options.keyMappings) {
-				if (other != mapping && other.same(mapping)) {
+				// 프리룩과 핫바 빠른 변경은 일부러 같은 키를 쓰므로 두 모듈이 다 켜져 있을 때만 겹침이다 (testFreelookHotbarCycleKeyConflict).
+				boolean pair = mapping == CafeteriaClient.freelookKey && other == CafeteriaClient.hotbarCycleKey
+					|| mapping == CafeteriaClient.hotbarCycleKey && other == CafeteriaClient.freelookKey;
+
+				if (other != mapping && other.same(mapping) && (!pair || Modules.FREELOOK.isEnabled() && Modules.HOTBAR_CYCLE.isEnabled())) {
 					return label + "[ " + name + " ]";
 				}
 			}
@@ -2908,6 +3046,255 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 같은 키의 토글 방식 프리룩은 뗄 때 바뀌고, 휠로 줄을 바꾼 누름에서는 바뀌지 않음");
 		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 같은 키의 토글 방식 프리룩(뗄 때 바뀐다)에서, 키를 누르고 있는 동안 화면이 열리거나 창이 비활성이 되어 게임이 키를 뗀 것으로 보면 바꾸지 않는다
+	 * (Alt+Tab 으로 프리룩이 바뀌면 안 된다).
+	 *  1) 키를 누른 채 채팅을 열면 프리룩은 꺼진 채이고, 채팅을 닫고 키를 떼도 꺼진 채다.
+	 *  2) 키를 누른 채 창이 비활성이 되어도 꺼진 채이고, 키를 떼고 창이 돌아와도 꺼진 채다. 실제로 창의 포커스를 잃게 할 수는 없어서
+	 *     게임이 보는 창 활성 값(Minecraft#setWindowActive)만 바꾼다.
+	 *  3) 그다음 휠 없이 짧게 누르면 지금처럼 켜지고, 다시 짧게 누르면 꺼진다.
+	 */
+	private static void testHotbarCycleFreelookToggleScreen(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> {
+			Modules.FREELOOK.mode.set("toggle");
+			Modules.HOTBAR_CYCLE.setEnabled(true);
+		});
+
+		try {
+			// 1) 채팅.
+			input.holdKey(CafeteriaClient.freelookKey);
+			context.waitTick();
+			checkFreelook(context, false, start.camera(), "토글 방식이고 핫바 빠른 변경과 키가 같은데, 키를 누르고 있는 동안");
+			context.setScreen(() -> new ChatScreen(""));
+			context.waitTicks(2);
+			checkFreelook(context, false, start.camera(), "토글 방식에서 같은 키를 누른 채 채팅을 열었는데");
+			context.setScreen(() -> null);
+			context.waitTick();
+			input.releaseKey(CafeteriaClient.freelookKey);
+			context.waitTick();
+			checkFreelook(context, false, start.camera(), "토글 방식에서 키를 누른 채 연 채팅을 닫고 키를 뗐는데");
+
+			// 2) 창 비활성.
+			input.holdKey(CafeteriaClient.freelookKey);
+			context.waitTick();
+			context.runOnClient(minecraft -> minecraft.setWindowActive(false));
+
+			try {
+				context.waitTick();
+				checkFreelook(context, false, start.camera(), "토글 방식에서 같은 키를 누른 채 창이 비활성이 됐는데");
+				input.releaseKey(CafeteriaClient.freelookKey);
+			} finally {
+				context.runOnClient(minecraft -> minecraft.setWindowActive(true));
+			}
+
+			context.waitTick();
+			checkFreelook(context, false, start.camera(), "토글 방식에서 키를 누른 채 창이 비활성이 됐다가, 키를 떼고 창이 돌아왔는데");
+
+			// 3) 그다음 짧은 누름은 지금처럼 바뀐다.
+			input.pressKey(CafeteriaClient.freelookKey);
+			checkFreelook(context, true, CameraType.THIRD_PERSON_BACK, "토글 방식에서 그다음 휠 없이 짧게 누른 틱에");
+			input.pressKey(CafeteriaClient.freelookKey);
+			checkFreelook(context, false, start.camera(), "토글 방식에서 그다음 다시 짧게 누른 틱에");
+		} finally {
+			context.runOnClient(minecraft -> Modules.FREELOOK.mode.set("hold"));
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 같은 키의 토글 방식 프리룩은 키를 누른 채 화면이 열리거나 창이 비활성이 되면 바뀌지 않음");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 서버가 줄 바꾸기 클릭을 다 받지 않고 인벤토리를 다시 보내는 경우 (클릭 도중 GUI 가 열림, 플러그인·안티치트가 클릭을 취소하거나 막음).
+	 * 내장 서버에서 흉내 낸다: 묶음이 서버에 닿은 뒤 서버의 칸을 되돌리고 메뉴 전체를 다시 보낸다 (sendAllDataToRemote).
+	 * 모듈은 자기가 보낸 클릭만 맞춰 보고, 되돌리려고 클릭을 더 보내지 않는다.
+	 *  a) 3→2 묶음(클릭 9번)을 모두 되돌리고, 그때 서버가 묶음이 건드린 칸 하나의 개수와 다른 칸 하나의 닳은 정도도 바꾼다 → 알아채서 줄 3 으로 돌아오고
+	 *     줄 표시를 다시 띄운다. 다음 휠 위 1칸이면 클라이언트·서버 모두 정확히 "핫바에 줄 2" 이고 물건 수는 그대로, 바닥에 떨어진 것은 없다.
+	 *  b) 앞의 5번만 받고 나머지 4번을 되돌린다 → 보이는 줄은 2 그대로. 다음 휠 위 1칸(줄 1)은 앞 다섯 열을 먼저 제자리로 되돌리고(5번) 아홉 열을 줄 1 과 바꿔서(9번)
+	 *     모든 물건이 "핫바에 줄 1" 의 자리에 간다 (양쪽 36칸 전체). 물건 수 그대로.
+	 *  c) 묶음과 상관없는 변화: 묶음이 비운 핫바 칸에 서버가 물건을 넣고 다시 보낸다 (되돌림 아님) → 고치지 않고 (확인 시간 40틱이 지나도 줄 2), 다음 칸도 맞다.
+	 */
+	private static void testHotbarCycleServerRevert(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		// 개수가 바뀔 수 있는 물건을 묶음이 건드리는 칸(줄 2 의 0번 열)에 둔다. 포션과 칼은 한 칸에 하나씩만 쌓인다.
+		server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().get(0).getInventory().setItem(cycleSlot(2, 0), new ItemStack(Items.GOLD_INGOT, 20)));
+		context.waitFor(minecraft -> minecraft.player.getInventory().getItem(cycleSlot(2, 0)).is(Items.GOLD_INGOT));
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		List<UUID> droppedBefore = droppedItems(server);
+		List<HudElement> shown = hideHudElements(context);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			// a) 모두 되돌림 + 개수·닳은 정도 바뀜.
+			List<ItemStack> home = serverStacks(server);
+			flickHotbarRow(context, input, 1.0, 2);
+			checkStacksBothSides(context, server, swappedStacks(home, 2), "a) 휠 위 1칸(줄 2) 뒤");
+			check(clicks.take().equals(swapClicks(2)), "a) 휠 위 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			long revertedAt = context.computeOnClient(minecraft -> Util.getMillis());
+			server.runOnServer(minecraftServer -> {
+				var player = minecraftServer.getPlayerList().getPlayers().get(0);
+
+				for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+					player.getInventory().setItem(slot, home.get(slot).copy());
+				}
+
+				player.getInventory().getItem(cycleSlot(2, 0)).setCount(19);
+				player.getInventory().getItem(cycleSlot(3, 3)).setDamageValue(31);
+				player.inventoryMenu.sendAllDataToRemote();
+			});
+			context.waitTicks(5);
+			List<ItemStack> changed = serverStacks(server);
+			check(changed.get(cycleSlot(2, 0)).getCount() == 19 && changed.get(cycleSlot(3, 3)).getDamageValue() == 31, "a) 서버에서 바꾼 개수나 닳은 정도가 들어가지 않았습니다");
+			int[] rows = cycleRows(context);
+			check(rows[0] == 3 && rows[1] == 3, "a) 서버가 줄 2 묶음을 모두 되돌렸는데 알아채지 못했습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			checkStacksBothSides(context, server, changed, "a) 서버가 모두 되돌린 뒤");
+			check(clicks.take().isEmpty(), "a) 되돌린 것을 알아채고 클릭을 보냈습니다");
+			long indicatorAt = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis());
+			check(indicatorAt >= revertedAt, "a) 되돌린 것을 알아챘는데 줄 표시를 다시 띄우지 않았습니다");
+			HumanoidArm arm = context.computeOnClient(minecraft -> minecraft.player.getMainArm());
+			checkIndicatorCells(context, readImage(screenshotAt(context, "hotbar-cycle-revert-indicator", indicatorAt + 100)), indicatorBox(guiSize(context), arm), 3,
+				"a) 서버가 되돌린 것을 알아채고 0.1 초 뒤");
+			int total = itemCount(changed);
+			flickHotbarRow(context, input, 1.0, 2);
+			checkStacksBothSides(context, server, swappedStacks(changed, 2), "a) 되돌린 뒤 다음 휠 위 1칸(줄 2) 뒤");
+			check(clicks.take().equals(swapClicks(2)), "a) 되돌린 뒤 다음 휠 위 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			check(itemCount(serverStacks(server)) == total, "a) 되돌린 뒤 다음 휠에 물건 수가 바뀌었습니다");
+			flickHotbarRow(context, input, -1.0, 3);
+			checkStacksBothSides(context, server, changed, "a) 제자리로 돌아온 뒤");
+			check(clicks.take().equals(swapClicks(2)), "a) 제자리로 돌아오는 클릭이 줄 2 묶음(9번)이 아닙니다");
+
+			// b) 앞의 다섯 번만 받음.
+			flickHotbarRow(context, input, 1.0, 2);
+			checkStacksBothSides(context, server, swappedStacks(changed, 2), "b) 휠 위 1칸(줄 2) 뒤");
+			check(clicks.take().equals(swapClicks(2)), "b) 휠 위 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			long switchedAt = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis());
+			server.runOnServer(minecraftServer -> {
+				var player = minecraftServer.getPlayerList().getPlayers().get(0);
+
+				for (int column = 5; column < 9; column++) {
+					player.getInventory().setItem(cycleSlot(3, column), changed.get(cycleSlot(3, column)).copy());
+					player.getInventory().setItem(cycleSlot(2, column), changed.get(cycleSlot(2, column)).copy());
+				}
+
+				player.inventoryMenu.sendAllDataToRemote();
+			});
+			context.waitTicks(5);
+			List<ItemStack> partial = swappedStacks(changed, 2, 2, 2, 2, 2, 3, 3, 3, 3);
+			checkStacksBothSides(context, server, partial, "b) 서버가 뒤의 네 번을 되돌린 뒤");
+			rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 2, "b) 열마다 줄이 달라졌을 때는 보이는 줄을 그대로 두어야 합니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			check(clicks.take().isEmpty(), "b) 앞부분만 받은 것을 알아채고 클릭을 보냈습니다");
+			long afterPartial = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis());
+			check(afterPartial == switchedAt, "b) 열마다 줄이 달라졌을 때는 줄 표시를 다시 띄우지 않아야 합니다");
+			flickHotbarRow(context, input, 1.0, 1);
+			checkStacksBothSides(context, server, swappedStacks(changed, 1), "b) 다음 휠 위 1칸(줄 1) 뒤");
+			List<String> realign = new ArrayList<>();
+
+			for (int column = 0; column < 5; column++) {
+				realign.add("0:" + cycleSlot(2, column) + ":" + column + ":SWAP");
+			}
+
+			realign.addAll(swapClicks(1));
+			List<String> sent = clicks.take();
+			check(sent.equals(realign), "b) 다음 휠 위 1칸에 보낸 클릭이 다릅니다 (" + sent.size() + "번, 기대 " + realign.size() + "번): " + sent);
+			check(itemCount(serverStacks(server)) == total, "b) 다음 휠에 물건 수가 바뀌었습니다");
+			flickHotbarRow(context, input, -2.0, 3);
+			checkStacksBothSides(context, server, changed, "b) 제자리로 돌아온 뒤");
+			check(clicks.take().equals(swapClicks(1)), "b) 제자리로 돌아오는 클릭이 줄 1 묶음(9번)이 아닙니다");
+
+			// c) 묶음이 비운 칸에 서버가 물건을 넣음 (되돌림 아님). 앞 묶음들의 확인 시간(40틱)이 끝난 뒤에 시작해서, 이번 묶음 직전의 배치에서부터 맞춰 보게 한다.
+			context.waitTicks(45);
+			server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().get(0).getInventory().setItem(cycleSlot(2, 4), ItemStack.EMPTY));
+			context.waitFor(minecraft -> minecraft.player.getInventory().getItem(cycleSlot(2, 4)).isEmpty());
+			List<ItemStack> gap = serverStacks(server);
+			flickHotbarRow(context, input, 1.0, 2);
+			checkStacksBothSides(context, server, swappedStacks(gap, 2), "c) 휠 위 1칸(줄 2) 뒤");
+			check(clicks.take().equals(swapClicks(2)), "c) 휠 위 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			long gapSwitchedAt = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis());
+			server.runOnServer(minecraftServer -> {
+				var player = minecraftServer.getPlayerList().getPlayers().get(0);
+				player.getInventory().setItem(cycleSlot(3, 4), new ItemStack(Items.APPLE, 3));
+				player.inventoryMenu.sendAllDataToRemote();
+			});
+			context.waitTicks(45);
+			List<ItemStack> picked = new ArrayList<>(swappedStacks(gap, 2));
+			picked.set(cycleSlot(3, 4), new ItemStack(Items.APPLE, 3));
+			checkStacksBothSides(context, server, picked, "c) 서버가 빈 핫바 칸에 사과를 넣은 뒤");
+			rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 2, "c) 되돌림이 아닌 변화(빈 칸에 물건이 들어옴)를 되돌림으로 보고 줄을 고쳤습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			check(clicks.take().isEmpty(), "c) 빈 칸에 물건이 들어오자 클릭을 보냈습니다");
+			check(context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis()) == gapSwitchedAt, "c) 되돌림이 아닌 변화에 줄 표시를 다시 띄웠습니다");
+			int gapTotal = itemCount(picked);
+			flickHotbarRow(context, input, -1.0, 3);
+			List<ItemStack> back = new ArrayList<>(gap);
+			back.set(cycleSlot(2, 4), new ItemStack(Items.APPLE, 3));
+			checkStacksBothSides(context, server, back, "c) 다음 휠 아래 1칸(제자리) 뒤");
+			check(clicks.take().equals(swapClicks(2)), "c) 다음 휠 아래 1칸에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			check(itemCount(serverStacks(server)) == gapTotal, "c) 다음 휠에 물건 수가 바뀌었습니다");
+		} finally {
+			context.runOnClient(minecraft -> shown.forEach(element -> element.setEnabled(true)));
+		}
+
+		List<UUID> dropped = new ArrayList<>(droppedItems(server));
+		dropped.removeAll(droppedBefore);
+		check(dropped.isEmpty(), "서버가 클릭을 되돌리는 동안 바닥에 떨어진 물건이 있습니다: " + dropped.size() + "개");
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 서버가 묶음을 모두·앞부분만 되돌리면 열마다 줄을 맞추고, 상관없는 변화는 그대로 (클릭을 더 보내지 않음)");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/** 서버 플레이어 인벤토리 36칸의 복사본. */
+	private static List<ItemStack> serverStacks(TestServerContext server) {
+		return server.computeOnServer(minecraftServer -> inventoryStacks(minecraftServer.getPlayerList().getPlayers().get(0).getInventory()));
+	}
+
+	/** stacks(36칸)에서 열마다 rows[열] 줄을 같은 열의 핫바 칸과 바꾼 배치. rows 가 하나면 모든 열이 그 줄이고, 3 인 열은 그대로다. */
+	private static List<ItemStack> swappedStacks(List<ItemStack> stacks, int... rows) {
+		List<ItemStack> layout = new ArrayList<>(stacks);
+
+		for (int column = 0; column < 9; column++) {
+			int row = rows[rows.length == 1 ? 0 : column];
+
+			if (row != HotbarCycleModule.HOTBAR_ROW) {
+				layout.set(column, stacks.get(cycleSlot(row, column)));
+				layout.set(cycleSlot(row, column), stacks.get(column));
+			}
+		}
+
+		return layout;
+	}
+
+	private static int itemCount(List<ItemStack> stacks) {
+		return stacks.stream().mapToInt(ItemStack::getCount).sum();
+	}
+
+	/** 클라이언트·서버 인벤토리 36칸이 모두 stacks 가 될 때까지 많아야 40틱 기다린 뒤 (개수·구성 요소까지) 같은지 본다. */
+	private static void checkStacksBothSides(ClientGameTestContext context, TestServerContext server, List<ItemStack> stacks, String when) {
+		for (int tick = 0; tick < 40; tick++) {
+			if (server.computeOnServer(minecraftServer -> sameStacks(minecraftServer.getPlayerList().getPlayers().get(0).getInventory(), stacks))
+				&& context.computeOnClient(minecraft -> sameStacks(minecraft.player.getInventory(), stacks))) {
+				return;
+			}
+
+			context.waitTick();
+		}
+
+		String serverDifferences = server.computeOnServer(minecraftServer -> stackDifferences(minecraftServer.getPlayerList().getPlayers().get(0).getInventory(), stacks));
+		String clientDifferences = context.computeOnClient(minecraft -> stackDifferences(minecraft.player.getInventory(), stacks));
+		throw new AssertionError(when + " 인벤토리가 기대와 다릅니다 (칸: 지금 ≠ 기대) 클라이언트 " + clientDifferences + ", 서버 " + serverDifferences);
+	}
+
+	/** inventory 가 stacks 와 다른 칸 ("칸: 지금 ≠ 기대"), 앞에서부터 많아야 여섯 개. */
+	private static String stackDifferences(Inventory inventory, List<ItemStack> stacks) {
+		List<String> differences = new ArrayList<>();
+
+		for (int slot = 0; slot < Inventory.INVENTORY_SIZE && differences.size() < 6; slot++) {
+			if (!ItemStack.matches(inventory.getItem(slot), stacks.get(slot))) {
+				differences.add(slot + ": " + inventory.getItem(slot) + " ≠ " + stacks.get(slot));
+			}
+		}
+
+		return differences.toString();
 	}
 
 	/** 프리룩이 켜져 있는지(on)와 시점(camera)이 기대대로인지 본다. */
@@ -4535,6 +4922,26 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 	}
 
+	/** 방향키 key 를 눌렀다 떼고 (shift 면 Shift 를 누른 채로, 틱은 보내지 않는다) 선택한 FPS 가 (dx, dy) 만큼 옮겨 갔는지 본다. */
+	private static void checkArrowMove(ClientGameTestContext context, TestInput input, int key, boolean shift, int dx, int dy) {
+		int[] before = position(context, Modules.FPS);
+
+		if (shift) {
+			input.holdShift();
+		}
+
+		input.holdKey(key);
+		input.releaseKey(key);
+
+		if (shift) {
+			input.releaseShift();
+		}
+
+		int[] after = position(context, Modules.FPS);
+		check(after[0] == before[0] + dx && after[1] == before[1] + dy,
+			(shift ? "Shift+" : "") + "방향키로 " + Math.abs(dx + dy) + "픽셀 이동하지 않았습니다: " + Arrays.toString(before) + " → " + Arrays.toString(after));
+	}
+
 	/** HUD 위치 편집: 끌기, Shift 맞춤, 방향키 세밀 조정, 휠 크기 조절, 우클릭 설정. */
 	private static void testHudEditor(ClientGameTestContext context, TestInput input) {
 		context.runOnClient(minecraft -> {
@@ -4565,16 +4972,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(moved[0] == 200 && moved[1] == 80, "HUD 드래그 위치가 다릅니다: " + moved[0] + ", " + moved[1]);
 
 		// 2) 방향키: 1픽셀, Shift 와 함께면 10픽셀.
-		input.pressKey(GLFW.GLFW_KEY_RIGHT);
-		input.pressKey(GLFW.GLFW_KEY_DOWN);
-		int[] nudged = position(context, Modules.FPS);
-		check(nudged[0] == 201 && nudged[1] == 81, "방향키로 1픽셀 이동하지 않았습니다: " + nudged[0] + ", " + nudged[1]);
-		input.holdShift();
-		input.pressKey(GLFW.GLFW_KEY_LEFT);
-		input.pressKey(GLFW.GLFW_KEY_UP);
-		input.releaseShift();
+		//    FPS 상자의 폭은 글자의 자릿수를 따라 바뀌고(Sodium 에서는 FPS 가 100 언저리라 99 ↔ 100 이 잦다), 위치는 (화면 − 폭)에 대한 비율로 저장되므로
+		//    폭이 바뀌면 그려지는 x 도 몇 픽셀 옮겨 간다. 그래서 키마다 누르기 직전과 직후의 자리를 틱을 보내지 않고 잰다 (그 사이에는 FPS 가 바뀌지 않는다).
+		checkArrowMove(context, input, GLFW.GLFW_KEY_RIGHT, false, 1, 0);
+		checkArrowMove(context, input, GLFW.GLFW_KEY_DOWN, false, 0, 1);
+		checkArrowMove(context, input, GLFW.GLFW_KEY_LEFT, true, -10, 0);
+		checkArrowMove(context, input, GLFW.GLFW_KEY_UP, true, 0, -10);
 		int[] jumped = position(context, Modules.FPS);
-		check(jumped[0] == 191 && jumped[1] == 71, "Shift+방향키로 10픽셀 이동하지 않았습니다: " + jumped[0] + ", " + jumped[1]);
 
 		// 맞춤 검사는 가장 가까운 안내선에 붙는지를 보는 것이라, 기준이 분명하도록 FPS 와 CPS 만 남긴다.
 		// CPS 는 화면 가운데 안내선과 헷갈리지 않는 곳(왼쪽 위)에 고정해 둔다. 기본 위치는 미니맵 모드 유무에 따라 달라진다.
@@ -4589,7 +4993,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 
 		// 3) Shift 없이 화면 가운데 근처로 끌면 붙지 않는다.
-		//    (191, 71) 의 FPS 는 배치 화면의 [설정] 버튼(y 63~83)에 걸쳐 버튼 밖으로 아래 2픽셀만 나와 있다. 버튼 밖에 잡을 곳이 없는 요소는
+		//    (191, 71) 언저리의 FPS 는 배치 화면의 [설정] 버튼(y 63~83)에 걸쳐 버튼 밖으로 아래 2픽셀만 나와 있다. 버튼 밖에 잡을 곳이 없는 요소는
 		//    버튼보다 먼저 잡혀야 한다 (HudEditScreen.aboveButtons). 그래서 버튼 위를 눌러도 FPS 가 끌린다.
 		int centerX = (int) Math.round(screenWidth / 2.0 - fpsWidth / 2.0);
 		int centerY = (int) Math.round(screenHeight / 2.0 - fpsHeight / 2.0);
@@ -4610,7 +5014,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("hud-edit-snap-center");
 		context.runOnClient(minecraft -> minecraft.screen.mouseReleased(free[0] + 2, free[1] + 4, 0));
 		int[] snapped = position(context, Modules.FPS);
-		check(snapped[0] == centerX && snapped[1] == centerY, "화면 가운데에 붙지 않았습니다: " + snapped[0] + ", " + snapped[1] + " (기대 " + centerX + ", " + centerY + ")");
+		// 가운데 자리는 지금 폭으로 센다: 처음 잰 폭과 달라졌을 수 있다 (2번 참고. 위의 스크린샷을 찍는 동안에도 FPS 가 바뀐다).
+		int snappedCenterX = context.computeOnClient(minecraft -> (int) Math.round(screenWidth / 2.0 - Modules.FPS.width(minecraft) / 2.0));
+		check(snapped[0] == snappedCenterX && snapped[1] == centerY, "화면 가운데에 붙지 않았습니다: " + snapped[0] + ", " + snapped[1] + " (기대 " + snappedCenterX + ", " + centerY + ")");
 
 		// 5) Shift 를 누른 채 다른 요소(CPS) 바로 아래 근처로 끌면 그 요소의 아래쪽에 붙는다.
 		// 가로는 CPS 의 왼쪽 가장자리에 그대로 둔다: 상자 폭이 글자에 맞춰 바뀌므로 가로로 비켜 두면 다른 요소의 가장자리가 더 가까울 수 있다
