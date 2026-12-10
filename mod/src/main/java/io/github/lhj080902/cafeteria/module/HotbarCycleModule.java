@@ -2,12 +2,14 @@ package io.github.lhj080902.cafeteria.module;
 
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.minecraft.Util;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Inventory;
@@ -22,6 +24,8 @@ import java.util.Arrays;
  * 서로 바뀌고 다른 줄은 그대로다. 3 으로 돌아오면 처음 배치가 된다. 물건을 따라다니지 않고 자리로만 센다 (접속·리스폰·월드가 바뀌면 그때 놓인 상태가 3).
  * 휠(MouseHandlerMixin)은 가고 싶은 줄만 옮기고, 실제 자리 바꾸기는 틱 끝(tick)에서 한 틱에 한 번, 지금 줄에서 가고 싶은 줄로 곧장 한다.
  * 그래서 휠을 빨리 여러 칸 돌려도 클릭이 쌓이지 않는다. 자리 바꾸기는 인벤토리 화면에서 칸에 커서를 두고 숫자 키를 누른 것과 같은 SWAP 클릭으로 서버에 보낸다.
+ * 보낸 뒤 CHECK_TICKS 동안 서버가 클릭을 그대로 받아들였는지 본다 (checkPending). 서버가 묶음을 되돌렸으면 (클릭 도중 GUI 가 열림, 플러그인·안티치트가
+ * 클릭을 취소함) 줄을 되돌린다. 되돌리려고 클릭을 더 보내지는 않는다.
  */
 public class HotbarCycleModule extends Module {
 	/** 핫바 자리의 줄 번호. */
@@ -32,6 +36,8 @@ public class HotbarCycleModule extends Module {
 	/** 줄을 바꾼 뒤 줄 표시가 보이는 시간. 마지막 FADE_MILLIS 동안 흐려진다. */
 	public static final long INDICATOR_MILLIS = 1000;
 	private static final long FADE_MILLIS = 200;
+	/** 묶음을 보낸 뒤 서버가 그대로 받아들였는지 지켜보는 틱 수 (마지막 묶음부터). */
+	private static final int CHECK_TICKS = 40;
 
 	private int row = HOTBAR_ROW;
 	private int targetRow = HOTBAR_ROW;
@@ -47,8 +53,15 @@ public class HotbarCycleModule extends Module {
 	private final ItemStack[] previous = new ItemStack[Inventory.getSelectionSize()];
 	private long switchedAtMillis = Long.MIN_VALUE;
 	private int switchDirection;
-	/** 줄 표시를 마지막으로 띄운 시각 (Util.getMillis). 줄을 바꿀 때 띄운다. */
+	/** 줄 표시를 마지막으로 띄운 시각 (Util.getMillis). 줄을 바꿀 때와, 서버가 줄 바꾸기를 되돌린 것을 알아챘을 때 띄운다. */
 	private long indicatorAtMillis = Long.MIN_VALUE;
+	/** 확인 중인 첫 묶음을 보내기 직전의 인벤토리 36칸(핫바 0~8, 인벤토리 9~35)과 그때의 줄. */
+	private final ItemStack[] base = new ItemStack[Inventory.INVENTORY_SIZE];
+	private int baseRow = HOTBAR_ROW;
+	/** 서버가 받아들였는지 확인 중인 클릭 (보낸 차례대로): 같은 열의 핫바 칸과 바꾼 인벤토리 칸 (9~35, 열은 칸 % 9). */
+	private final IntArrayList pending = new IntArrayList();
+	/** 확인을 끝낼 때까지 남은 틱. */
+	private int checkTicks;
 
 	public HotbarCycleModule() {
 		super("hotbar_cycle", false);
@@ -181,11 +194,17 @@ public class HotbarCycleModule extends Module {
 			steps = 0;
 			switchedAtMillis = Long.MIN_VALUE;
 			indicatorAtMillis = Long.MIN_VALUE;
+			pending.clear();
 		}
 
 		// 키를 떼거나 모듈을 끄면 모으던 휠 값을 버린다.
 		if (!isEnabled() || !KeyState.isHeld(CafeteriaClient.hotbarCycleKey)) {
 			scroll = 0.0;
+		}
+
+		// 보낸 클릭을 서버가 받아들였는지 본다. 이번 틱에 보낼 묶음은 그 결과를 따른다.
+		if (player != null && !pending.isEmpty()) {
+			checkPending(player.getInventory());
 		}
 
 		if (targetRow == row) {
@@ -202,6 +221,15 @@ public class HotbarCycleModule extends Module {
 		}
 
 		Inventory inventory = player.getInventory();
+
+		// 확인 중인 묶음이 없으면 이 묶음이 첫 묶음이다. 보내기 직전의 배치를 남겨 둔다.
+		if (pending.isEmpty()) {
+			for (int slot = 0; slot < base.length; slot++) {
+				base[slot] = inventory.getItem(slot).copy();
+			}
+
+			baseRow = row;
+		}
 
 		for (int column = 0; column < previous.length; column++) {
 			previous[column] = inventory.getItem(column).copy();
@@ -222,6 +250,7 @@ public class HotbarCycleModule extends Module {
 			swapWithHotbar(minecraft, player, targetRow);
 		}
 
+		checkTicks = CHECK_TICKS;
 		switchDirection = steps > 0 ? -1 : 1;
 		switchedAtMillis = Util.getMillis();
 		indicatorAtMillis = switchedAtMillis;
@@ -255,10 +284,70 @@ public class HotbarCycleModule extends Module {
 		return false;
 	}
 
-	/** 줄 row 의 아홉 칸을 같은 열의 핫바 칸과 바꾼다. */
-	private static void swapWithHotbar(Minecraft minecraft, LocalPlayer player, int row) {
+	/** 줄 row 의 아홉 칸을 같은 열의 핫바 칸과 바꾼다. 보낸 클릭은 확인할 클릭(pending)에 더한다. */
+	private void swapWithHotbar(Minecraft minecraft, LocalPlayer player, int row) {
 		for (int column = 0; column < Inventory.getSelectionSize(); column++) {
-			minecraft.gameMode.handleInventoryMouseClick(player.inventoryMenu.containerId, 9 + 9 * row + column, column, ClickType.SWAP, player);
+			int slot = 9 + 9 * row + column;
+			minecraft.gameMode.handleInventoryMouseClick(player.inventoryMenu.containerId, slot, column, ClickType.SWAP, player);
+			pending.add(slot);
 		}
+	}
+
+	/**
+	 * 확인 중인 클릭(pending)이 서버에서 그대로 받아들여졌는지 본다 (마지막 묶음부터 CHECK_TICKS 동안 매 틱). 묶음이 건드린 칸(핫바와 그 인벤토리 칸)을
+	 * 첫 묶음 직전의 배치(base)에 클릭을 모두 한 배치와 비교해서, 다르고 base 그대로이면 서버가 묶음을 모두 되돌린 것이다: 줄을 base 때로 되돌리고
+	 * 줄 표시를 다시 띄워서 줄이 바뀌지 않았음을 보인다. 그 밖의 다름(빈 칸에 물건을 주움, 마지막 하나를 먹음 등)이면 계속 보다가, 시간이 다 되면
+	 * 예상대로 된 것으로 본다. 되돌리려고 클릭을 더 보내지는 않는다.
+	 */
+	private void checkPending(Inventory inventory) {
+		ItemStack[] layout = base.clone();
+
+		for (int i = 0; i < pending.size(); i++) {
+			swapInLayout(layout, pending.getInt(i));
+		}
+
+		if (!matches(layout, inventory) && matches(base, inventory)) {
+			pending.clear();
+			row = baseRow;
+			// 받아들여지지 않은 줄 바꾸기를 다시 보내지 않는다.
+			targetRow = baseRow;
+			steps = 0;
+			indicatorAtMillis = Util.getMillis();
+			return;
+		}
+
+		if (--checkTicks <= 0) {
+			pending.clear();
+		}
+	}
+
+	/** layout 에서 클릭 하나(인벤토리 칸 slot 과 같은 열의 핫바 칸을 바꿈)를 한다. */
+	private static void swapInLayout(ItemStack[] layout, int slot) {
+		ItemStack stack = layout[slot];
+		layout[slot] = layout[slot % 9];
+		layout[slot % 9] = stack;
+	}
+
+	/** 확인 중인 클릭이 건드린 칸에서 inventory 가 layout 과 같은 물건인지 (sameStack). */
+	private boolean matches(ItemStack[] layout, Inventory inventory) {
+		for (int i = 0; i < pending.size(); i++) {
+			int slot = pending.getInt(i);
+
+			if (!sameStack(layout[slot], inventory.getItem(slot)) || !sameStack(layout[slot % 9], inventory.getItem(slot % 9))) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/** 같은 물건인지: 둘 다 비었거나, 같은 아이템이고 닳은 정도(DAMAGE)를 뺀 구성 요소가 같다. 개수는 보지 않는다 (먹기·줍기·쓰기로 바뀔 수 있다). */
+	private static boolean sameStack(ItemStack first, ItemStack second) {
+		if (first.isEmpty() || second.isEmpty()) {
+			return first.isEmpty() && second.isEmpty();
+		}
+
+		return first.getItem() == second.getItem()
+			&& first.getComponentsPatch().forget(type -> type == DataComponents.DAMAGE).equals(second.getComponentsPatch().forget(type -> type == DataComponents.DAMAGE));
 	}
 }
