@@ -127,7 +127,10 @@ public abstract class EditBoxMixin {
 		// 길이 제한 등으로 넣지 못했으면 조합을 끝낸다 (입력창의 글자와 조합기가 어긋나지 않게).
 		// 폭 제한(26.4 의 표지판 줄)으로 거절되면 바닐라는 위에서 골라 둔 글자를 선택된 채로 둔다. 그러면 다음 글자가 그 글자를 덮어쓰므로 선택을 푼다
 		// (조합 중이던 글자는 보통 글자로 남는다).
-		if (cafeteria$self().getValue().length() != before.length() - edit.delete() + edit.insert().length()) {
+		// 같은 길이로 바꾸는 키(가 → 각)가 거절되면 글자 수는 그대로라서, 선택이 남은 것으로 알아본다 (받아들인 insertText 는 언제나 선택을 비운다).
+		// 바닐라 글꼴은 한글 폭이 모두 같아 이 거절이 생기지 않고, 한글 폭이 서로 다른 리소스팩 글꼴에서 생긴다.
+		if (cafeteria$self().getValue().length() != before.length() - edit.delete() + edit.insert().length()
+			|| !cafeteria$self().getHighlighted().isEmpty()) {
 			cafeteria$composer.reset();
 			cafeteria$self().setHighlightPos(cafeteria$self().getCursorPosition());
 		}
