@@ -5125,7 +5125,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 * HUD 글자색이 그대로 보이는지, 채팅의 흰 글자가 HUD 위로 비치지 않는지 픽셀로 확인한다.
 	 */
 	private static void testHudAboveChat(ClientGameTestContext context) {
-		int[] area = context.computeOnClient(minecraft -> {
+		context.runOnClient(minecraft -> {
 			minecraft.gui.getChat().clearMessages(false);
 
 			// 흰색 꽉 찬 글자로 채팅창을 덮는다.
@@ -5138,15 +5138,21 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.FPS.textColor.set(0xFF55FF55);
 			Modules.FPS.shadow.set(false);
 			Modules.FPS.setPosition(minecraft, 60, height - 80, width, height);
-			int scale = (int) minecraft.getWindow().getGuiScale();
-			return new int[] {
-				Modules.FPS.x(minecraft, width) * scale, Modules.FPS.y(minecraft, height) * scale,
-				Modules.FPS.width(minecraft) * scale, Modules.FPS.height(minecraft) * scale
-			};
 		});
 		// 버릴 줄: FPS 글자의 자릿수가 줄어든 것처럼 상자를 줄인다 (잴 자리를 먼저 재면 실패하는지 확인용).
 		context.runOnClient(minecraft -> Modules.FPS.scale.set(0.5));
 		context.waitTicks(3);
+		// FPS 상자의 폭은 글자의 자릿수를 따라 바뀌고, 위치는 (화면 − 폭)에 대한 비율이라 폭이 바뀌면 x 도 옮겨 간다.
+		// FPS 는 틱에서만 바뀌므로 잴 자리는 스크린샷 바로 앞에서 틱 없이 잰다 (스크린샷도 틱 없이 한 프레임을 그린다). 끝의 값은 그때의 FPS (로그용).
+		int[] area = context.computeOnClient(minecraft -> {
+			int width = minecraft.getWindow().getGuiScaledWidth();
+			int height = minecraft.getWindow().getGuiScaledHeight();
+			int scale = (int) minecraft.getWindow().getGuiScale();
+			return new int[] {
+				Modules.FPS.x(minecraft, width) * scale, Modules.FPS.y(minecraft, height) * scale,
+				Modules.FPS.width(minecraft) * scale, Modules.FPS.height(minecraft) * scale, minecraft.getFps()
+			};
+		});
 		BufferedImage image = readImage(context.takeScreenshot("hud-above-chat"));
 		int hudText = 0;
 		int chatWhite = 0;
@@ -5187,7 +5193,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.FPS.resetPosition();
 			minecraft.gui.getChat().clearMessages(false);
 		});
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 채팅 위의 HUD — HUD 글자 {}픽셀, HUD 위로 비친 채팅 {}픽셀, HUD 옆 채팅 {}픽셀", hudText, chatWhite, besideHud);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 채팅 위의 HUD — HUD 글자 {}픽셀, HUD 위로 비친 채팅 {}픽셀, HUD 옆 채팅 {}픽셀 (잴 때 {} FPS)", hudText, chatWhite, besideHud, area[4]);
 		check(besideHud > 200, "채팅 글자가 HUD 자리 주변을 덮지 않아서 비교할 수 없습니다: " + besideHud);
 		check(hudText > 40, "HUD 글자가 채팅에 가려졌습니다: " + hudText + "픽셀");
 		check(chatWhite == 0, "채팅 글자가 HUD 위에 그려졌습니다: " + chatWhite + "픽셀");
