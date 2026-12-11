@@ -93,7 +93,7 @@ async function stageForVersion({ wanted, minecraft, present, temporary, cafeteri
       } else if (groups.has(projectId)) {
         groups.get(projectId).members.push(mod);
       } else {
-        groups.set(projectId, { projectId, leader: mod, members: [mod], version: latest[mod.sha1], needs: [] });
+        groups.set(projectId, { projectId, leader: mod, members: [mod], version: latest[mod.sha1], needs: [], requires: new Set() });
       }
     }
   }
@@ -132,6 +132,7 @@ async function stageForVersion({ wanted, minecraft, present, temporary, cafeteri
     }
 
     const needed = new Map();
+    const covered = (other) => (other === group ? null : group.requires.add(other));
     let missing = false;
     const walk = async (info, depth) => {
       if (depth >= MAX_DEPENDENCY_DEPTH) {
@@ -141,7 +142,13 @@ async function stageForVersion({ wanted, minecraft, present, temporary, cafeteri
       for (const dependency of info.dependencies) {
         const id = String(dependency);
 
-        if (missing || SKIPPED_PROJECTS.has(id) || groups.has(id) || needed.has(id) || present.find({ projectId: id })) {
+        // 다른 모드가 받는 같은 프로젝트면 그 모드의 결과를 따른다 (그 모드를 못 놓으면 이 모드도 못 놓는다).
+        if (groups.has(id)) {
+          covered(groups.get(id));
+          continue;
+        }
+
+        if (missing || SKIPPED_PROJECTS.has(id) || needed.has(id) || present.find({ projectId: id })) {
           continue;
         }
 
@@ -154,7 +161,12 @@ async function stageForVersion({ wanted, minecraft, present, temporary, cafeteri
 
         const key = String(found.projectId);
 
-        if (SKIPPED_PROJECTS.has(key) || groups.has(key) || needed.has(key)) {
+        if (groups.has(key)) {
+          covered(groups.get(key));
+          continue;
+        }
+
+        if (SKIPPED_PROJECTS.has(key) || needed.has(key)) {
           continue;
         }
 
@@ -188,6 +200,24 @@ async function stageForVersion({ wanted, minecraft, present, temporary, cafeteri
   for (const group of groups.values()) {
     group.bad = Boolean(group.info) && (unusable(group.info, limits) || dependencyBad(group));
   }
+
+  // 필요로 하는 모드를 못 받는 모드는 받지 않는다 (이어서도). 못 받은 까닭이 없던 쪽(noVersion)이 먼저다.
+  const settle = () => {
+    for (let changed = true; changed; ) {
+      changed = false;
+
+      for (const group of groups.values()) {
+        for (const other of group.requires) {
+          if (other.noVersion && !group.noVersion) {
+            group.noVersion = changed = true;
+          } else if (other.bad && !group.bad) {
+            group.bad = changed = true;
+          }
+        }
+      }
+    }
+  };
+  settle();
 
   const live = [...groups.values()].filter((group) => !group.noVersion && !group.bad);
   const needsOf = (groupsToCheck) => new Set(groupsToCheck.flatMap((group) => group.needs));
@@ -243,6 +273,12 @@ async function stageForVersion({ wanted, minecraft, present, temporary, cafeteri
   }
 
   // ⑥ 결과를 모은다. 못 받은 의존 모드가 있으면 그것이 필요한 모드도 못 받은 것이고, 아무도 필요로 하지 않는 의존 모드는 지운다.
+  for (const group of groups.values()) {
+    const item = items.find((candidate) => candidate.group === group);
+    group.bad = group.bad || Boolean(item && item.bad) || dependencyBad(group);
+  }
+
+  settle();
   const survivors = [];
 
   for (const group of groups.values()) {
@@ -251,7 +287,7 @@ async function stageForVersion({ wanted, minecraft, present, temporary, cafeteri
 
     if (group.noVersion) {
       members.forEach((mod) => fates.set(mod, { noVersion: true }));
-    } else if (!item || item.bad || dependencyBad(group)) {
+    } else if (group.bad) {
       members.forEach((mod) => fates.set(mod, { failed: 'bad-file' }));
     } else if (item.existing) {
       members.forEach((mod) => fates.set(mod, { present: item.existing }));

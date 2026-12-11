@@ -484,6 +484,45 @@ test('크기 한도: 한 파일이 넘으면 failed(bad-file), 합이 넘으면 
   }
 });
 
+test('의존 모드가 다른 모드가 받는 것과 같은 프로젝트인데 그 모드의 판이 없으면(404) 필요로 하는 모드도 noVersion (이어서도)', async (t) => {
+  const { site, options } = setup(t);
+  site.project('A', { release: { deps: ['B'] } });
+  site.project('B', { release: { describe404: true } });
+  site.project('C', { release: { deps: ['A'] } });
+  site.project('E', { release: {} });
+  site.know(sha(1), 'A');
+  site.know(sha(2), 'B');
+  site.know(sha(3), 'C');
+  site.know(sha(4), 'E');
+  options.wanted = [want(1), want(2), want(3), want(4)];
+
+  const result = await stageForVersion(options);
+
+  assert.deepEqual(result.noVersion, ['모드1', '모드2', '모드3']);
+  assert.deepEqual(result.staged.map((staged) => staged.key), ['key4']);
+  assert.equal(site.calls.download.length, 1);
+});
+
+test('의존 모드가 다른 모드가 받는 것과 같은 프로젝트인데 그 모드가 받은 뒤 bad-file 이면 필요로 하는 모드도 failed (이어서도), 그 모드의 의존 모드는 지운다', async (t) => {
+  const { site, options } = setup(t);
+  site.project('A', { release: { deps: ['B', 'D'] } });
+  site.project('B', { release: { modId: 'fabric-api' } });
+  site.project('C', { release: { deps: ['A'] } });
+  site.project('D', { release: {} });
+  site.project('E', { release: {} });
+  site.know(sha(1), 'A');
+  site.know(sha(2), 'B');
+  site.know(sha(3), 'C');
+  site.know(sha(4), 'E');
+  options.wanted = [want(1), want(2), want(3), want(4)];
+
+  const result = await stageForVersion(options);
+
+  assert.deepEqual(result.failed.map((entry) => [entry.title, entry.reason]), [['모드1', 'bad-file'], ['모드2', 'bad-file'], ['모드3', 'bad-file']]);
+  assert.deepEqual(result.staged.map((staged) => staged.key), ['key4']);
+  assert.deepEqual(fs.readdirSync(options.temporary), ['e.jar'], '실패한 모드와 그 의존 모드의 파일은 지운다');
+});
+
 test('진행 알림은 짧은 한국어 문구와 줄지 않는 0..1 값', async (t) => {
   const { site, reports, options } = setup(t);
   site.project('A', { release: {} });
