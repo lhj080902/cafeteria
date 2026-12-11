@@ -171,3 +171,38 @@ test('[실제 서버] 26.3 용 모드 검색 결과가 비어 있지 않다', li
   const result = await modrinth.search('', { limit: 5, minecraft: '26.3' });
   assert.ok(result.items.length > 0);
 });
+
+const UPDATE_URL = 'https://api.modrinth.com/v2/version_files/update';
+
+test('여러 파일의 다른 버전 판을 한 번에 묻는다 (정식판만)', async () => {
+  const answer = { a: { project_id: 'P1', id: 'V1', version_number: '1.0', version_type: 'release', files: [], dependencies: [] } };
+  const fetch = fakeFetch({ [UPDATE_URL]: { json: answer } });
+  http.setFetch(fetch);
+  const result = await modrinth.latestVersionsForFiles(['a', 'b'], { minecraft: '26.4', releaseOnly: true });
+  assert.deepEqual(result, answer);
+  assert.equal(fetch.calls.length, 1);
+  assert.equal(fetch.calls[0].method, 'POST');
+  assert.deepEqual(JSON.parse(fetch.calls[0].body), { hashes: ['a', 'b'], algorithm: 'sha1', loaders: ['fabric'], game_versions: ['26.4'], version_types: ['release'] });
+});
+
+test('releaseOnly 가 false 면 판 종류를 가리지 않는다', async () => {
+  const fetch = fakeFetch({ [UPDATE_URL]: { json: {} } });
+  http.setFetch(fetch);
+  await modrinth.latestVersionsForFiles(['a'], { minecraft: '26.4', releaseOnly: false });
+  assert.deepEqual(JSON.parse(fetch.calls[0].body), { hashes: ['a'], algorithm: 'sha1', loaders: ['fabric'], game_versions: ['26.4'] });
+});
+
+test('빈 목록이면 묻지 않는다', async () => {
+  const fetch = fakeFetch({});
+  http.setFetch(fetch);
+  assert.deepEqual(await modrinth.latestVersionsForFiles([], { minecraft: '26.4', releaseOnly: true }), {});
+  assert.equal(fetch.calls.length, 0);
+});
+
+test('[실제 서버] sodium 의 1.20.1 파일로 1.21.4 판을 찾는다', live, async () => {
+  const sha1 = 'bcdbf37d9494e405cba210d7a80ed58e756297b5';
+  const result = await modrinth.latestVersionsForFiles([sha1], { minecraft: '1.21.4', releaseOnly: true });
+  assert.equal(result[sha1].project_id, SODIUM);
+  assert.ok(result[sha1].game_versions.includes('1.21.4'));
+  assert.equal(result[sha1].version_type, 'release');
+});
