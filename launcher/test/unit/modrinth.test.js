@@ -130,9 +130,18 @@ test('정식 버전을 베타보다 우선하고, 버전만 지정된 의존성�
   assert.equal(file.versionId, 'v-release');
   assert.equal(file.fileName, 'main.jar');
   assert.deepEqual(file.dependencies, ['DEP1', 'DEP2']);
+  assert.equal(file.size, null, '크기를 알려 주지 않은 파일은 null');
   const versionsCall = fetch.calls.find((call) => call.url.includes('/version?'));
   assert.equal(new URL(versionsCall.url).searchParams.get('loaders'), '["fabric"]');
   assert.equal(new URL(versionsCall.url).searchParams.get('game_versions'), '["1.21.4"]');
+});
+
+test('describeVersion: 사이트가 알려 준 파일 크기를 돌려준다', async () => {
+  const described = await modrinth.describeVersion(
+    { id: 'v1', project_id: 'P1', version_number: '1', files: [{ filename: 'a.jar', url: 'https://cdn.modrinth.com/a.jar', size: 1234, hashes: {} }] },
+    '모드',
+  );
+  assert.equal(described.size, 1234);
 });
 
 test('검색: 프로필의 Minecraft 버전으로 묻는다', async () => {

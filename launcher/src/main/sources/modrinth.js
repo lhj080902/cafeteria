@@ -46,7 +46,7 @@ async function listVersions(projectId, { minecraft } = {}) {
 
 /**
  * Modrinth 의 버전 하나를 런처가 설치할 수 있는 파일 정보로 바꾼다.
- * @returns {Promise<{projectId: string, title: string, versionId: string, version: string, fileName: string, url: string, hashes: object, dependencies: string[]}>}
+ * @returns {Promise<{projectId: string, title: string, versionId: string, version: string, fileName: string, url: string, size: number | null, hashes: object, dependencies: string[]}>}
  */
 async function describeVersion(version, title) {
   const file = (version.files || []).find((candidate) => candidate.primary) || (version.files || [])[0];
@@ -78,6 +78,7 @@ async function describeVersion(version, title) {
     version: version.version_number,
     fileName: file.filename,
     url: file.url,
+    size: typeof file.size === 'number' ? file.size : null,
     hashes: { sha1: file.hashes && file.hashes.sha1, sha512: file.hashes && file.hashes.sha512 },
     dependencies: [...new Set(dependencies)],
   };

@@ -695,4 +695,4 @@ async function applyProfile({
   }
 }
 
-module.exports = { PROFILE_EXTENSION, LIMITS, RESERVED_MOD_IDS, exportProfile, inspectProfile, applyProfile };
+module.exports = { PROFILE_EXTENSION, LIMITS, RESERVED_MOD_IDS, forbiddenModIds, exportProfile, inspectProfile, applyProfile };
