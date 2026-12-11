@@ -1207,7 +1207,7 @@ async function runSettingsImport(event) {
     `${source.name} → ${target.name}`,
     `받는 프로필(${target.name})의 설정이 바뀝니다: ${chosen.map((part) => part.label).join(', ')}`,
     `보내는 프로필(${source.name})은 바뀌지 않습니다.`,
-    BACKUP_NOTE,
+    chosen.some((part) => part.id !== 'mods') && BACKUP_NOTE, // 모드만 옮기면 설정 파일을 바꾸지 않아 백업도 없다
     withMods && '모드는 받는 프로필에 더하며, 이미 있는 모드는 그대로 둡니다.',
   ].filter(Boolean);
 

@@ -9,7 +9,7 @@ const path = require('node:path');
 const { makeJar, tempDir } = require('./helpers');
 const { ModManager } = require('../../src/main/mods');
 const { TEMPORARY_PREFIX } = require('../../src/main/profile');
-const { listBackups } = require('../../src/main/settings-backups');
+const { createBackup, listBackups } = require('../../src/main/settings-backups');
 const { PARTS, DEFAULT_PARTS, availableParts, isFresh, importSettings } = require('../../src/main/profile-settings-import');
 
 const profile = (id, dir, extra = {}) => ({ id, name: id, minecraft: '1.21.4', loader: 'fabric', dir, javaPath: '', createdAt: 0, lastPlayed: 0, ...extra });
@@ -186,6 +186,32 @@ test('쓰다 실패하면 이미 바꾼 파일을 원래대로 되돌리고, 새
   assert.equal(has(dst, 'servers.dat'), false);
   assert.equal(has(dst, 'config/cafeteria.json.bak'), false);
   assert.deepEqual(await listBackups(dst), [], '아무것도 바뀌지 않았으므로 이번 백업은 남기지 않는다');
+});
+
+test('백업이 다섯 개일 때 가져오기가 실패하면 다섯 개가 모두 그대로 남는다', async (t) => {
+  const { src, dst, source, target } = setup(t);
+  put(src, 'config/cafeteria.json', 'new');
+  put(src, 'servers.dat', 'srv');
+  put(dst, 'config/cafeteria.json', 'old');
+  const ids = [];
+  for (let i = 1; i <= 5; i += 1) ids.push(await createBackup(dst, ['config/cafeteria.json'], { kind: 'settings-file' }));
+  const { writeFileAtomic } = require('../../src/main/fs-util');
+  let calls = 0;
+  const writeFile = async (file, content) => {
+    calls += 1;
+    if (calls === 2) throw Object.assign(new Error('boom'), { code: 'EPERM' });
+    return writeFileAtomic(file, content);
+  };
+  await assert.rejects(importSettings({ source, target, parts: { cafeteria: true, servers: true }, isTargetRunning: never, writeFile }), { code: 'SETTINGS_IMPORT_FAILED' });
+  assert.deepEqual((await listBackups(dst)).map((entry) => entry.id), [...ids].reverse());
+  assert.equal(read(dst, 'config/cafeteria.json').toString(), 'old');
+
+  // 성공하면 그때 가장 옛 것이 밀려난다
+  await importSettings({ source, target, parts: { cafeteria: true }, isTargetRunning: never });
+  const list = await listBackups(dst);
+  assert.equal(list.length, 5);
+  assert.equal(list[0].kind, 'profile-import');
+  assert.ok(!list.some((entry) => entry.id === ids[0]));
 });
 
 test('파일 시스템 오류는 경로 없이 한국어로 알린다', async (t) => {

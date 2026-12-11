@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { writeFileAtomic } = require('../../src/main/fs-util');
 const { tempDir } = require('./helpers');
 const { BACKUP_DIR, createBackup, listBackups, restoreBackup } = require('../../src/main/settings-backups');
 
@@ -120,7 +121,7 @@ test('백업이 다섯 개여서 가장 옛 것을 되돌려도 먼저 읽어 �
   assert.equal((await listBackups(dir)).length, 5);
 });
 
-test('되돌리다 실패하면 바꾼 것을 원래대로 돌린다', async (t) => {
+test('지금 파일을 읽지 못하면 아무것도 바꾸지 않는다', async (t) => {
   const dir = tempDir(t);
   put(dir, 'options.txt', 'ORIGINAL');
   put(dir, 'config/cafeteria.json', 'C1');
@@ -190,4 +191,81 @@ test('백업을 만들지 못하면 빈 백업 폴더도 남기지 않는다', a
   fs.mkdirSync(path.join(dir, 'options.txt')); // 파일 자리에 폴더가 있어 읽지 못한다
   await assert.rejects(createBackup(dir, ['options.txt'], { kind: 'settings-file' }));
   assert.equal(has(dir, BACKUP_DIR), false);
+});
+
+/** 파일 두 개를 담은 백업 n 개를 오래된 것부터 만든다. 각 백업의 options.txt 는 `v<번호>`. */
+async function fiveBackups(dir) {
+  const ids = [];
+  for (let i = 1; i <= 5; i += 1) {
+    put(dir, 'options.txt', `v${i}`);
+    put(dir, 'servers.dat', `s${i}`);
+    ids.push(await createBackup(dir, ['options.txt', 'servers.dat'], { kind: 'profile-import', from: 'x' }));
+  }
+  return ids;
+}
+
+test('되돌리다 두 번째 쓰기에서 실패하면 첫 파일을 원래대로 돌리고, 되돌리려던 백업은 목록에 남고, 새 백업은 없다', async (t) => {
+  const dir = tempDir(t);
+  const ids = await fiveBackups(dir);
+  put(dir, 'options.txt', 'NOW-OPT');
+  put(dir, 'servers.dat', 'NOW-SRV');
+  let calls = 0;
+  const writeFile = async (file, content) => {
+    calls += 1;
+    if (calls === 2) throw Object.assign(new Error('boom'), { code: 'EPERM' });
+    return writeFileAtomic(file, content);
+  };
+
+  await assert.rejects(restoreBackup(dir, ids[0], { writeFile }), (error) => error.code === 'BACKUP_RESTORE_FAILED' && error.details.cause === 'EPERM');
+  assert.equal(calls, 2, '첫 파일은 썼고 두 번째에서 실패했다');
+  assert.equal(read(dir, 'options.txt'), 'NOW-OPT', '이미 되돌린 파일을 원래대로 돌린다');
+  assert.equal(read(dir, 'servers.dat'), 'NOW-SRV');
+  assert.deepEqual((await listBackups(dir)).map((entry) => entry.id), [...ids].reverse(), '가장 옛 백업도 그대로 있고 restore 백업은 남지 않는다');
+
+  // 다시 시도하면 되돌려진다
+  await restoreBackup(dir, ids[0]);
+  assert.equal(read(dir, 'options.txt'), 'v1');
+  assert.equal(read(dir, 'servers.dat'), 's1');
+});
+
+test('백업이 다섯 개일 때 되돌리기가 성공하면 가장 옛 것 하나가 밀려난다', async (t) => {
+  const dir = tempDir(t);
+  const ids = await fiveBackups(dir);
+  await restoreBackup(dir, ids[4]);
+  const list = await listBackups(dir);
+  assert.equal(list.length, 5);
+  assert.equal(list[0].kind, 'restore');
+  assert.deepEqual(list.slice(1).map((entry) => entry.id), [ids[4], ids[3], ids[2], ids[1]]);
+});
+
+test('legacy 항목은 servers.dat.bak 도 포함한다 (일부만 있어도 있는 것만)', async (t) => {
+  const dir = tempDir(t);
+  put(dir, 'servers.dat', 'NOW-SRV');
+  put(dir, 'servers.dat.bak', 'OLD-SRV');
+  assert.deepEqual((await listBackups(dir))[0].files, ['servers.dat']);
+  put(dir, 'options.txt', 'NOW-OPT');
+  put(dir, 'options.txt.bak', 'OLD-OPT');
+  put(dir, 'config/cafeteria.json.bak', 'OLD-CAF');
+  const [entry] = await listBackups(dir);
+  assert.deepEqual([...entry.files].sort(), ['config/cafeteria.json', 'options.txt', 'servers.dat']);
+
+  await restoreBackup(dir, 'legacy');
+  assert.equal(read(dir, 'servers.dat'), 'OLD-SRV');
+  assert.equal(read(dir, 'options.txt'), 'OLD-OPT');
+  assert.equal(read(dir, 'config/cafeteria.json'), 'OLD-CAF');
+  const restore = (await listBackups(dir)).find((item) => item.kind === 'restore');
+  assert.deepEqual([...restore.files].sort(), ['config/cafeteria.json', 'options.txt', 'servers.dat']);
+  await restoreBackup(dir, restore.id);
+  assert.equal(read(dir, 'servers.dat'), 'NOW-SRV');
+  assert.equal(has(dir, 'config/cafeteria.json'), false, '이전엔 없던 파일은 다시 없어진다');
+});
+
+test('createBackup 은 prune: false 면 오래된 백업을 지우지 않고, pruneBackups 가 지운다', async (t) => {
+  const dir = tempDir(t);
+  await fiveBackups(dir);
+  const { pruneBackups } = require('../../src/main/settings-backups');
+  await createBackup(dir, ['options.txt'], { kind: 'settings-file', prune: false });
+  assert.equal((await listBackups(dir)).length, 6);
+  await pruneBackups(dir);
+  assert.equal((await listBackups(dir)).length, 5);
 });

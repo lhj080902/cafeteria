@@ -14,7 +14,7 @@ const BACKUP_DIR = '.cafeteria-backups';
 const KEEP = 5;
 const KINDS = ['profile-import', 'settings-file', 'bundle', 'other-client', 'restore', 'legacy'];
 /** 이전 런처(2.2.0)가 설정 파일 옆에 남긴 .bak 이 있을 수 있는 설정 파일. */
-const LEGACY_FILES = ['options.txt', 'config/cafeteria.json'];
+const LEGACY_FILES = ['options.txt', 'config/cafeteria.json', 'servers.dat'];
 const LEGACY_ID = 'legacy';
 const ID_PATTERN = /^(\d{8}-\d{6})(?:-(\d+))?$/;
 
@@ -125,14 +125,14 @@ async function legacyEntry(profileDir) {
 
 /**
  * 바꾸기 전의 파일을 백업으로 남긴다. relPaths 중 있는 파일은 복사하고, 없던 파일은 없었다고만 적는다.
- * 만든 뒤 프로필마다 가장 새 5개만 남긴다.
+ * 기본으로는 만든 뒤 프로필마다 가장 새 5개만 남긴다.
  *
  * @param {string} profileDir
  * @param {string[]} relPaths 프로필 폴더 기준 상대 경로 ('/' 로 쓴다)
- * @param {{ kind: string, from?: string | null }} info
+ * @param {{ kind: string, from?: string | null, prune?: boolean }} info prune 를 false 로 하면 오래된 백업을 지우지 않는다 (pruneBackups 로 따로)
  * @returns {Promise<string>} 백업 id
  */
-async function createBackup(profileDir, relPaths, { kind, from = null }) {
+async function createBackup(profileDir, relPaths, { kind, from = null, prune = true }) {
   if (!KINDS.includes(kind)) throw new LauncherError('BAD_REQUEST', '알 수 없는 백업 종류입니다.');
   const unique = [...new Set(relPaths)];
   unique.forEach(checkRelPath);
@@ -160,12 +160,20 @@ async function createBackup(profileDir, relPaths, { kind, from = null }) {
     throw error;
   }
 
-  // 오래된 것을 지운다. 지우지 못해도 백업은 만들어졌으므로 알리지 않는다.
+  if (prune) await pruneBackups(profileDir);
+  return id;
+}
+
+/**
+ * 가장 새 5개만 남기고 오래된 백업을 지운다. 지우지 못해도 알리지 않는다.
+ * 설정을 바꾸는 일은 백업을 { prune: false } 로 만들고 일이 성공한 뒤에 부른다 (실패한 일 때문에 쓸 수 있는 백업이 사라지지 않게).
+ */
+async function pruneBackups(profileDir) {
+  const root = path.join(profileDir, BACKUP_DIR);
   const all = await listNormal(profileDir);
   for (const old of all.slice(KEEP)) {
     await fsp.rm(path.join(root, old.id), { recursive: true, force: true }).catch(() => {});
   }
-  return id;
 }
 
 /**
@@ -184,9 +192,10 @@ async function listBackups(profileDir) {
  *
  * @param {string} profileDir
  * @param {string} id listBackups 가 준 id 만 받는다
+ * @param {{ writeFile?: (file: string, content: Buffer) => Promise<void> }} [options] writeFile: 테스트에서 쓰다 실패하게 하는 자리
  * @returns {Promise<{ files: string[] }>}
  */
-async function restoreBackup(profileDir, id) {
+async function restoreBackup(profileDir, id, { writeFile = writeFileAtomic } = {}) {
   const entry = typeof id === 'string' ? (await listNormalAndLegacy(profileDir)).find((item) => item.id === id) : undefined;
   if (!entry) throw new LauncherError('BACKUP_NOT_FOUND', '되돌릴 백업을 찾을 수 없습니다. 목록을 다시 열어 주세요.');
 
@@ -205,9 +214,10 @@ async function restoreBackup(profileDir, id) {
 
   const touched = [...writes.map((item) => item.rel), ...removes];
   const before = new Map();
+  let restoreId;
   try {
     for (const rel of touched) before.set(rel, await readIfExists(abs(profileDir, rel)));
-    await createBackup(profileDir, touched, { kind: 'restore' });
+    restoreId = await createBackup(profileDir, touched, { kind: 'restore', prune: false });
   } catch (error) {
     throw new LauncherError('BACKUP_RESTORE_FAILED', '설정을 되돌리지 못했습니다. 지금 설정을 남겨 두지 못했습니다.', { cause: error.code });
   }
@@ -215,7 +225,7 @@ async function restoreBackup(profileDir, id) {
   const done = [];
   try {
     for (const { rel, content } of writes) {
-      await writeFileAtomic(abs(profileDir, rel), content);
+      await writeFile(abs(profileDir, rel), content);
       done.push(rel);
     }
     for (const rel of removes) {
@@ -223,18 +233,21 @@ async function restoreBackup(profileDir, id) {
       done.push(rel);
     }
   } catch (error) {
+    let rolledBack = true;
     for (const rel of done.reverse()) {
       const original = before.get(rel);
       try {
         if (original === null) await fsp.rm(abs(profileDir, rel), { force: true });
         else await writeFileAtomic(abs(profileDir, rel), original);
       } catch {
-        // 되돌리지 못해도 원래 오류를 알린다. 지금 설정은 restore 백업에 남아 있다.
+        rolledBack = false; // 되돌리지 못해도 원래 오류를 알린다. 지금 설정은 restore 백업에 남아 있다.
       }
     }
+    if (rolledBack) await discardBackup(profileDir, restoreId); // 아무것도 바뀌지 않았으므로 이번 백업은 남기지 않는다
     throw new LauncherError('BACKUP_RESTORE_FAILED', '설정을 되돌리지 못했습니다. 게임을 끈 뒤 다시 시도해 주세요.', { cause: error.code });
   }
 
+  await pruneBackups(profileDir);
   return { files: touched };
 }
 
@@ -252,4 +265,4 @@ async function listNormalAndLegacy(profileDir) {
   return legacy ? [...entries, legacy] : entries;
 }
 
-module.exports = { BACKUP_DIR, KEEP, createBackup, discardBackup, listBackups, restoreBackup };
+module.exports = { BACKUP_DIR, KEEP, createBackup, discardBackup, listBackups, pruneBackups, restoreBackup };

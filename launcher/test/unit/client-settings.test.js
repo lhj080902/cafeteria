@@ -14,7 +14,7 @@ const {
   readClientSettingsFile,
   validateClientSettings,
 } = require('../../src/main/client-settings');
-const { listBackups } = require('../../src/main/settings-backups');
+const { createBackup, listBackups } = require('../../src/main/settings-backups');
 const { tempDir } = require('./helpers');
 
 const SAMPLE = { modules: { zoom: { enabled: true, settings: { zoom_factor: 6 } } } };
@@ -114,6 +114,17 @@ test('가져올 때 기존 설정을 .bak 이 아니라 백업 하나로 남긴�
   assert.deepEqual(await applyClientSettings({ gameDir: empty, settings: SAMPLE, kind: 'settings-file' }), { backedUp: false });
   assert.equal(fs.existsSync(`${settingsFile(empty)}.bak`), false);
   assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile(empty), 'utf8')), SAMPLE);
+});
+
+test('백업이 다섯 개일 때 가져오기가 성공하면 가장 옛 것이 밀려난다', async (t) => {
+  const dir = tempDir(t);
+  writeGameSettings(dir, OLD);
+  const ids = [];
+  for (let i = 1; i <= 5; i += 1) ids.push(await createBackup(dir, ['config/cafeteria.json'], { kind: 'settings-file' }));
+  await applyClientSettings({ gameDir: dir, settings: SAMPLE, kind: 'settings-file' });
+  const list = await listBackups(dir);
+  assert.equal(list.length, 5);
+  assert.ok(!list.some((entry) => entry.id === ids[0]));
 });
 
 test('설정이 없으면 내보내지 않는다', async (t) => {

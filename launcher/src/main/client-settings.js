@@ -5,7 +5,7 @@ const path = require('node:path');
 const { LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const { assertGameNotRunning } = require('./game-running');
-const { createBackup, discardBackup } = require('./settings-backups');
+const { createBackup, discardBackup, pruneBackups } = require('./settings-backups');
 
 /*
  * 게임 안 Cafeteria 설정(모드가 <게임 폴더>/config/cafeteria.json 에 저장하는 모듈 설정과 HUD 위치)을
@@ -140,7 +140,7 @@ async function applyClientSettings({ gameDir, settings, kind }) {
   let backupId = null;
 
   try {
-    backupId = await createBackup(gameDir, ['config/cafeteria.json'], { kind });
+    backupId = await createBackup(gameDir, ['config/cafeteria.json'], { kind, prune: false });
 
     // config 폴더가 없으면 writeFileAtomic 이 만든다.
     await writeFileAtomic(file, content);
@@ -149,6 +149,7 @@ async function applyClientSettings({ gameDir, settings, kind }) {
     throw new LauncherError('SETTINGS_WRITE_FAILED', '설정 파일을 쓰지 못했습니다. 게임을 끈 뒤 다시 시도해 주세요.', { cause: error.code });
   }
 
+  await pruneBackups(gameDir); // 성공한 뒤에야 오래된 백업을 지운다
   return { backedUp };
 }
 

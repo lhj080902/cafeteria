@@ -6,7 +6,7 @@ const { LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const { assertGameNotRunning } = require('./game-running');
 const { transferNotice } = require('./mod-transfer');
-const { createBackup, discardBackup } = require('./settings-backups');
+const { createBackup, discardBackup, pruneBackups } = require('./settings-backups');
 const { parseOptions, serializeOptions, mergeOptions, isKeyLine, isOptionLine } = require('./options-file');
 
 const { applyModsImport, discardModsImport, listMovableMods, prepareModsImport, recordModsImport } = require('./profile-mods-import');
@@ -144,7 +144,7 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
     let placing = false;
     try {
       if (writes.length > 0) {
-        backupId = await createBackup(target.dir, writes.map((item) => item.rel), { kind: 'profile-import', from: source.name });
+        backupId = await createBackup(target.dir, writes.map((item) => item.rel), { kind: 'profile-import', from: source.name, prune: false });
       }
       for (const { file, content } of writes) {
         const before = await readIfExists(file);
@@ -179,6 +179,7 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
       throw placing && IN_USE_CODES.includes(error.code) ? new LauncherError('FILE_IN_USE', '모드 파일을 바꿀 수 없습니다. 게임이 켜져 있으면 끄고 다시 시도해 주세요.') : wrap(error);
     }
 
+    if (backupId) await pruneBackups(target.dir); // 성공한 뒤에야 오래된 백업을 지운다
     result = { copied: PARTS.filter((part) => chosen[part]) };
     if (plan) {
       // 되돌릴 수 있는 구간이 끝난 뒤에야 출처 기록을 쓴다. 모든 것이 이미 적용됐으므로 기록을 쓰지 못해도 성공으로 알린다

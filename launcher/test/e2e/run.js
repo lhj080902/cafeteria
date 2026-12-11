@@ -706,7 +706,7 @@ async function main() {
     await page.locator('#settings-import-run').click();
     assert.equal(
       (await sameAsked).message(),
-      '설정을 가져올까요?\n모드 원본 → 모드 받는 쪽\n받는 프로필(모드 받는 쪽)의 설정이 바뀝니다: 모드\n보내는 프로필(모드 원본)은 바뀌지 않습니다.\n바꾸기 전 설정은 남겨 두며, 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다.\n모드는 받는 프로필에 더하며, 이미 있는 모드는 그대로 둡니다.',
+      '설정을 가져올까요?\n모드 원본 → 모드 받는 쪽\n받는 프로필(모드 받는 쪽)의 설정이 바뀝니다: 모드\n보내는 프로필(모드 원본)은 바뀌지 않습니다.\n모드는 받는 프로필에 더하며, 이미 있는 모드는 그대로 둡니다.',
     );
     await settingsImportDialog.waitFor({ state: 'hidden' });
     await waitForText('.toast.success', '모드 1개');
@@ -2126,6 +2126,17 @@ async function main() {
     assert.deepEqual(await takeDialogCalls(), [], '게임이 켜져 있으면 파일을 고르게 하기 전에 거절한다');
     assert.deepEqual(readJson(clientSettingsFile), otherClientSettings, '설정 파일은 그대로여야 한다');
     await shot('settings-share-game-running');
+    // 설정 되돌리기도 게임이 켜져 있으면 같은 문구로 거절하고, 파일도 백업도 바꾸지 않는다 (카드는 런처 창에 있고 알림도 그 창에 뜬다)
+    const backupsBefore = fs.readdirSync(backupsDir).sort();
+    await nav('profiles');
+    await cardOf(firstProfile.id).locator('.profile-restore').click();
+    await page.locator('#settings-restore-dialog').waitFor();
+    await page.locator('#settings-restore-run').click();
+    await page.locator('.toast.error', { hasText: '게임이 실행 중입니다. 게임을 끈 뒤 다시 시도해 주세요.' }).first().waitFor({ timeout: 60_000 });
+    await page.locator('#settings-restore-dialog').waitFor({ state: 'hidden' });
+    assert.deepEqual(readJson(clientSettingsFile), otherClientSettings, '되돌리기를 거절했으니 설정 파일은 그대로여야 한다');
+    assert.deepEqual(fs.readdirSync(backupsDir).sort(), backupsBefore, '거절했으면 백업도 늘지 않는다');
+    await page.locator('.toast.error').first().waitFor({ state: 'detached', timeout: 15_000 });
     fs.rmSync(runningMarker);
     // 뒤의 검사가 누르는 window.confirm 은 다시 Playwright 가 답하게 한다.
     await answerDialogs({ message: null });
