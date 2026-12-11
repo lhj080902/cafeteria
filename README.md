@@ -145,8 +145,8 @@ PvP에 필요한 기능만 기본으로 넣고, 나머지는 런처에서 원하
 
 ## 사용 방법
 
-1. `Cafeteria-Setup-2.2.1.exe` 를 실행해서 설치합니다. 바탕화면과 시작 메뉴에 `Cafeteria` 바로가기가 생깁니다.
-   (설치 없이 쓰고 싶으면 `Cafeteria-2.2.1-win-x64.zip` 의 압축을 풀고 `Cafeteria.exe` 를 실행해도 됩니다.)
+1. `Cafeteria-Setup-2.3.0.exe` 를 실행해서 설치합니다. 바탕화면과 시작 메뉴에 `Cafeteria` 바로가기가 생깁니다.
+   (설치 없이 쓰고 싶으면 `Cafeteria-2.3.0-win-x64.zip` 의 압축을 풀고 `Cafeteria.exe` 를 실행해도 됩니다.)
 2. 런처를 열고 **Microsoft 계정으로 로그인**합니다. (정품 Minecraft: Java Edition 계정 필요. 로그인하지 않고 플레이를 누르면 로그인 창이 먼저 뜹니다.)
 3. 홈의 플레이 버튼 왼쪽에서 켤 **프로필**을 고르고(처음에는 `1.21.4 Fabric` 하나뿐입니다) **플레이**를 누르면 게임 파일을 확인하고(없으면 받고) 마인크래프트가 바로 켜집니다. 공식 Minecraft 런처는 없어도 됩니다. 다른 버전이나 로더는 프로필 탭에서 새 프로필을 만들면 됩니다.
    - 처음 한 번은 약 630MB 를 받습니다. 공식 런처로 1.21.4 를 해 본 PC 는 그 파일(게임 본체, 라이브러리, 에셋)을 복사해서 쓰고, Java 약 100MB 만 받습니다.
@@ -331,7 +331,7 @@ cd mod-1.20.1     # 1.20.1, JDK 21 (만든 jar 는 Java 17 용)
 ./gradlew build
 ```
 
-결과물: `mod/build/libs/cafeteria-client-2.2.1+1.21.4.jar`, `mod-26.3/build/libs/cafeteria-client-2.2.1+26.3.jar`, `mod-26.4/build/libs/cafeteria-client-2.2.1+26.4.jar`, `mod-1.20.1/build/libs/cafeteria-client-2.2.1+1.20.1.jar`
+결과물: `mod/build/libs/cafeteria-client-2.3.0+1.21.4.jar`, `mod-26.3/build/libs/cafeteria-client-2.3.0+26.3.jar`, `mod-26.4/build/libs/cafeteria-client-2.3.0+26.4.jar`, `mod-1.20.1/build/libs/cafeteria-client-2.3.0+1.20.1.jar`
 
 아래 게임 테스트 명령은 네 폴더에서 같습니다 (`mod-26.3` 과 `mod-26.4` 도 `runClientGameTest`, `runProductionClientGameTest`, 게임 없이 도는 `test`. `mod-1.20.1` 은 앞의 둘, 1.20.1 용 Fabric API 에는 클라이언트 게임 테스트 API 가 없어서 4.1.1 을 옮겨 둔 것으로 돕니다). 스크린샷 경로는 각 폴더의 `build/run/*/screenshots/` 입니다.
 
@@ -384,7 +384,7 @@ npm run build:win
   - 맨 마지막 단계(창 닫기 버튼을 누르는 검사)는 2026-11-30 에 GitHub Actions 에서 한 번 실패한 적이 있습니다. 테스트 도구가 클릭을 마무리하기 전에 런처 창이 먼저 닫혀서 클릭이 오류로 끝난 것이고, 런처의 동작은 맞았습니다. 지금은 클릭과 함께 런처가 꺼지기를 기다리고, 창이 닫혀서 생기는 그 오류만 넘기도록 고쳤습니다.
   - `CAFETERIA_E2E_REAL_MOD` 에 실제 모드 jar(Xaero's Minimap) 경로를 주면 "이름을 바꿔 넣은 모드도 이름·아이콘이 나오는지"를 더 검사합니다. 이 구간은 GitHub Actions 에서는 돌지 않습니다.
 - 실제 게임 실행 확인(`launcher/test/smoke/launch-smoke.js`) – GitHub Actions 의 `launch-smoke` 작업이 Windows 러너에서 버전 넷 × 로더 열 칸(1.20.1 · 1.21.4 · 26.3 · 26.4 × Fabric · 바닐라, 1.20.1 · 1.21.4 × 옵티파인)의 게임을 런처의 메인 모듈로 실제로 띄워 로그를 봅니다 (Fabric 칸은 로그의 모드 목록에 `cafeteria` 가 있어야 통과합니다. 1.20.1 칸도 2.3.0 부터 그렇습니다) (로그인 없이 오프라인 이름, 소프트웨어 GL). 경로에 띄어쓰기와 `é` 를 넣었고, 한글 경로는 영어 Windows 러너에서 확인할 수 없습니다. 옵티파인 칸은 그 안에서 optifine.net 에서 파일을 받아 해시를 확인하고, 저장소·캐시·아티팩트에는 넣지 않습니다. 개발 PC 에서는 게임 창이 뜨므로 직접 돌리지 않고 CI 로 확인합니다.
-- `npm run build:win` – `launcher/dist/` 에 설치 파일 `Cafeteria-Setup-2.2.1.exe`, 압축본 `Cafeteria-2.2.1-win-x64.zip`, 자동 업데이트용 `latest.yml` 과 `.blockmap` 을 만듭니다. Windows 에서는 릴리스마다 이것으로 설치 파일을 만듭니다 (2.2.1 까지). Linux 빌드는 1.4.0 까지 확인했고, macOS 에서는 확인하지 못했습니다.
+- `npm run build:win` – `launcher/dist/` 에 설치 파일 `Cafeteria-Setup-2.3.0.exe`, 압축본 `Cafeteria-2.3.0-win-x64.zip`, 자동 업데이트용 `latest.yml` 과 `.blockmap` 을 만듭니다. Windows 에서는 릴리스마다 이것으로 설치 파일을 만듭니다 (2.3.0 까지). Linux 빌드는 1.4.0 까지 확인했고, macOS 에서는 확인하지 못했습니다.
   - Windows 가 아닌 곳에서 설치 파일을 만들려면 원래 Wine 이 필요하지만, `scripts/build-win.js` 가 electron-builder 에 들어 있는 "실행하지 않고 언인스톨러를 꺼내는" 구현을 쓰도록 해서 Wine 없이 빌드합니다. 이 때문에 electron-builder 버전은 고정해 두었습니다.
   - 빌드가 끝나면 설치 파일과 언인스톨러에 대해 NSIS 무결성 검사(CRC)를 미리 해 보고, 실패하면 빌드를 중단합니다.
 
@@ -450,7 +450,7 @@ npm run build:win
 
 2.2.1(런처: 다른 프로필에서 설정을 가져올 때 모드도 옮기기, 다른 버전용 모드 묶음 적용. 모드: 26.4 표지판 한글 고침)도 **자동 테스트로만 확인했습니다.** 런처 단위 테스트, Linux 의 화면 흐름 검사, Windows 러너의 게임 실행 확인 10칸, 모드 게임 테스트는 GitHub Actions 에서 돌았습니다. **확인하지 못한 것: 실제 Windows PC 에서 모드를 다른 버전 프로필로 옮기는 것** (Modrinth 에서 받아 넣기, 맞는 파일이 없는 모드 안내).
 
-2.3.0(모드: 1.20.1 판 Cafeteria 클라이언트 모드 `mod-1.20.1/`, 런처: 1.20.1 프로필에 그 모드를 넣기)도 **자동 테스트로만 확인했습니다.** 1.20.1 모드의 게임 테스트(개발 환경, 배포용 jar, Xaero's Minimap·World Map 과 함께, Sodium 과 함께, 빈 FastPack 모드와 함께, 서버 리소스팩)는 GitHub Actions 에서 돌아 모두 통과했고(실행 `48759845741`), 런처 단위 테스트와 화면 흐름 검사, Windows 러너의 게임 실행 확인 10칸(1.20.1 Fabric 칸은 Java 17 런타임에서 모드 목록에 `cafeteria` 가 올라와야 통과)도 통과했습니다(실행 `48771563075`). **확인하지 못한 것**: 실제 Windows PC 와 실제 1.20.1 서버에서 쓰는 것, **Java 17 과 LWJGL 3.3.1 에서 Sodium 과 함께 쓰는 것**(CI 의 Sodium 작업은 러너의 Java 21 때문에 LWJGL 3.3.2 로, Sodium 의 LWJGL 검사를 끄고 돕니다), 한국어 입력기, 다른 프로필의 설정을 1.20.1 로 가져와 쓰는 것.
+2.3.0(모드: 1.20.1 판 Cafeteria 클라이언트 모드 `mod-1.20.1/`, 런처: 1.20.1 프로필에 그 모드를 넣기)도 **자동 테스트로만 확인했습니다.** 1.20.1 모드의 게임 테스트(개발 환경, 배포용 jar, Xaero's Minimap·World Map 과 함께, Sodium 과 함께, 빈 FastPack 모드와 함께, 서버 리소스팩)는 GitHub Actions 에서 돌아 모두 통과했고(실행 `48784083722`), 런처 단위 테스트와 화면 흐름 검사, Windows 러너의 게임 실행 확인 10칸(1.20.1 Fabric 칸은 Java 17 런타임에서 모드 목록에 `cafeteria` 가 올라와야 통과)도 통과했습니다(실행 `48771563075`). **확인하지 못한 것**: 실제 Windows PC 와 실제 1.20.1 서버에서 쓰는 것, **Java 17 과 LWJGL 3.3.1 에서 Sodium 과 함께 쓰는 것**(CI 의 Sodium 작업은 러너의 Java 21 때문에 LWJGL 3.3.2 로, Sodium 의 LWJGL 검사를 끄고 돕니다), 한국어 입력기, 다른 프로필의 설정을 1.20.1 로 가져와 쓰는 것.
 
 ## 참고 자료
 
