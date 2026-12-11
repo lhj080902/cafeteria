@@ -112,6 +112,12 @@ public class ChatSearchBar extends EditBox {
 		return isActive() && mouseX >= left && mouseX < fieldRight() + countWidth(Modules.CHAT_SEARCH.countText()) && mouseY >= top && mouseY < top + HEIGHT;
 	}
 
+	/** 1.20.1 의 위젯은 누른 곳을 isMouseOver 가 아니라 이 메서드(글자 칸의 범위)로 본다. 1.21.4 처럼 손잡이와 개수 글자를 눌러도 받게 한다. */
+	@Override
+	protected boolean clicked(double mouseX, double mouseY) {
+		return isMouseOver(mouseX, mouseY);
+	}
+
 	/** 손잡이를 누르면 끌기를 시작하고, 그 밖을 누르면 누른 자리로 커서를 옮긴다. */
 	@Override
 	public void onClick(double mouseX, double mouseY) {

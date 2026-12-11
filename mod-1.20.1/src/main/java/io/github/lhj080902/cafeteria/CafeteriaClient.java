@@ -102,8 +102,9 @@ public class CafeteriaClient implements ClientModInitializer {
 		TooltipComponentCallback.EVENT.register(data -> data instanceof ContainerPreviewTooltip preview ? new ContainerPreviewTooltip.Renderer(preview) : null);
 		// 멘션 알림에 받은 채팅 줄과, 내가 채팅이나 명령어를 보낸 때를 알려 준다.
 		// 바닐라에서는 넷 다 클라이언트 스레드에서 불린다 (받은 줄은 패킷 처리가 클라이언트 스레드로 넘긴 뒤에, 보내기는 채팅 화면에서).
+		// 서버가 보낸 줄(시스템 메시지)은 1.21.4 처럼 ClientReceiveMessageEvents.GAME 으로 받지 않고 ChatListenerMixin 이 알린다
+		// (1.20.1 의 Fabric API 는 채팅 설정 "일치하는 이름 숨기기"가 꺼져 있으면 그 이벤트를 부르지 않는다).
 		ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> Modules.MENTION.onPlayerChat(message, sender));
-		ClientReceiveMessageEvents.GAME.register(Modules.MENTION::onSystemMessage);
 		ClientSendMessageEvents.CHAT.register(message -> Modules.MENTION.onSent());
 		ClientSendMessageEvents.COMMAND.register(command -> Modules.MENTION.onSent());
 		// 게임 중 서버 목록: Esc 메뉴에 "서버 목록" 버튼을 붙인다.
