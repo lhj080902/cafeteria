@@ -37,12 +37,12 @@ public final class HudLayers {
 	private HudLayers() {
 	}
 
-	/** Gui.render 의 맨 처음: 체력바. 월드보다는 앞이고 조준선·핫바·채팅을 비롯한 모든 HUD 보다는 뒤다. */
+	/** Gui.render 의 맨 처음: 체력바. 월드보다는 앞이고 조준선·핫바·채팅을 비롯한 모든 HUD 보다는 뒤다 (깊이는 drawHealthBars). */
 	public static void beforeAll(GuiGraphics graphics, float partialTick) {
 		healthBarCalled = true;
 
 		if (!hidden()) {
-			HealthBarRenderer.render(graphics, partialTick);
+			drawHealthBars(graphics, partialTick);
 		}
 	}
 
@@ -71,7 +71,7 @@ public final class HudLayers {
 		}
 
 		if (!healthBarCalled) {
-			HealthBarRenderer.render(graphics, partialTick);
+			drawHealthBars(graphics, partialTick);
 		}
 
 		if (!hotbarCycleCalled) {
@@ -85,6 +85,19 @@ public final class HudLayers {
 		healthBarCalled = false;
 		hotbarCycleCalled = false;
 		hudCalled = false;
+	}
+
+	/**
+	 * 1.21.4 는 체력바를 첫 층에 그려서 모든 바닐라 HUD 가 그 위를 덮는다. 1.20.1 의 바닐라 HUD 는 층마다 깊이를 띄우지 않고 깊이 0 에 그리며,
+	 * 핫바 바탕과 선택 칸, 왼손 칸은 90 뒤(-90)에 그린다 (깊이 검사가 켜져 있다). 체력바는 가까운 것일수록 0.1 씩 앞에 그려서 0 부터 100 앞까지 쓰므로,
+	 * 그대로 그리면 핫바 바탕과 그 밖의 바닐라 HUD 를 뚫고 보인다. 층 간격만큼 뒤로 밀어 -200 부터 -100 까지에 그리면 가장 앞의 체력바도 핫바 바탕보다 뒤다.
+	 * 대체 경로(fallback)에서는 바닐라 HUD 를 다 그린 뒤에 그리지만, 같은 깊이에 그리므로 바닐라 HUD 가 그린 자리에서는 체력바가 그 아래로 간다.
+	 */
+	private static void drawHealthBars(GuiGraphics graphics, float partialTick) {
+		graphics.pose().pushPose();
+		graphics.pose().translate(0.0F, 0.0F, -LAYER_DEPTH);
+		HealthBarRenderer.render(graphics, partialTick);
+		graphics.pose().popPose();
 	}
 
 	/**

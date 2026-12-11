@@ -45,7 +45,8 @@ public final class HealthBarRenderer {
 	 */
 	private static final float Z_STEP = 0.1F;
 	/**
-	 * 깊이를 따로 주는 체력바의 수. 다 써도 0.1 x 999 + 0.04 로 100 을 넘지 않아서, 200 앞에 있는 다음 HUD 층에 닿지 않는다.
+	 * 깊이를 따로 주는 체력바의 수. 다 써도 0.1 x 999 + 0.04 로 100 을 넘지 않는다. 1.20.1 에서는 HudLayers 가 체력바를 200 뒤에서부터 그리므로,
+	 * 가장 앞의 체력바도 바닐라 HUD 가운데 가장 뒤에 그리는 핫바 바탕(90 뒤)에 닿지 않는다.
 	 * 체력바가 이보다 많으면 넘는 만큼의 가장 먼 것들이 맨 뒤 깊이를 같이 쓴다. 게임 테스트가 그 경우를 만들 때도 쓴다.
 	 */
 	public static final int MAX_LAYERS = 1000;

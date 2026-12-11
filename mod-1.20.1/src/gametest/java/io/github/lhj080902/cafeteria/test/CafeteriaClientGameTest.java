@@ -201,6 +201,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testStatusHuds(context, server);
 			testHudFallback(context);
 			testTabListOverHud(context, server, input);
+			testHealthBarUnderHotbar(context, server);
 			testKeysWorkDespiteConflicts(context, input);
 			testMenuBackground(context, input);
 			testScreens(context, input);
@@ -5266,6 +5267,109 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		return count;
+	}
+
+	/**
+	 * 체력바가 바닐라 HUD 아래에 깔리는지. 1.21.4 는 체력바를 HUD 의 첫 층에 그려서 모든 바닐라 HUD 가 그 위를 덮는다.
+	 * 1.20.1 의 바닐라 HUD 는 깊이 0 에, 핫바 바탕은 그보다 90 뒤(-90)에 그리고 깊이 검사를 한다. 체력바가 그보다 앞에 그려지면 핫바 바탕을 뚫고 보인다.
+	 * 주민의 체력바를 높이 조정으로 화면 아래의 빈 핫바 위까지 끌어내리고, 체력바의 초록(63, 210, 63)이 핫바 안에 하나도 남지 않는지 본다.
+	 * 핫바 바탕은 테두리가 불투명하고 칸 안은 알파 186 의 어두운 색이라(바닐라 widgets.png), 그 밑에 깔린 초록은 어두워져 초록으로 세이지 않는다.
+	 * 체력바가 아예 보이지 않아서 통과하는 일이 없도록, 같은 체력바가 하늘에 떠 있을 때는 초록이 보이는지도 본다.
+	 */
+	private static void testHealthBarUnderHotbar(ClientGameTestContext context, TestServerContext server) {
+		List<HudElement> others = context.computeOnClient(minecraft -> Modules.HUD.stream().filter(HudElement::isEnabled).toList());
+		boolean enabled = Modules.HEALTH_BAR.isEnabled();
+		String target = Modules.HEALTH_BAR.target.get();
+		double offset = Modules.HEALTH_BAR.offset.get();
+		int villagerId = context.computeOnClient(minecraft -> nearestEntity(minecraft, Villager.class).getId());
+
+		// 앞의 전투 검사가 주민을 때려 두었으면 체력을 채운다. 체력이 절반 아래면 바가 초록이 아니다.
+		if (context.computeOnClient(minecraft -> entityHealth(minecraft, villagerId)) < 20.0F) {
+			villagerCommand(server, "data merge entity %s {Health:20f}");
+		}
+
+		context.runOnClient(minecraft -> {
+			others.forEach(element -> element.setEnabled(false));
+			Modules.HEALTH_BAR.setEnabled(true);
+			Modules.HEALTH_BAR.target.set("living");
+		});
+		context.waitTicks(5);
+
+		BufferedImage skyShot = readImage(context.takeScreenshot("health-bar-under-hotbar-sky"));
+		HealthBarRenderer.Drawn sky = healthBar(context, villagerId);
+		int[] skyGreen = sky == null ? new int[2] : healthBarFillGreen(context, skyShot, sky);
+
+		// 높이 조정을 낮출수록 체력바가 화면 아래로 내려간다. 바의 세로 가운데가 핫바(화면 아래 22픽셀)의 가운데에 오는 값을 반씩 좁혀 찾는다.
+		int[] screen = context.computeOnClient(minecraft -> new int[] {minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight()});
+		double hotbarTop = screen[1] - 22;
+		double lowest = -3.0;
+		double highest = 0.0;
+		double moved = 0.0;
+		HealthBarRenderer.Drawn placed = null;
+
+		for (int step = 0; step < 10 && !insideHotbar(placed, screen, hotbarTop); step++) {
+			double next = Math.round((lowest + highest) * 10.0) / 20.0;
+			context.runOnClient(minecraft -> Modules.HEALTH_BAR.offset.set(next));
+			context.waitTicks(2);
+			placed = healthBar(context, villagerId);
+			moved = next;
+
+			if (placed == null || barCenterY(placed) > hotbarTop + 11.0) {
+				lowest = next;
+			} else {
+				highest = next;
+			}
+		}
+
+		check(insideHotbar(placed, screen, hotbarTop), "주민의 체력바를 핫바 위로 옮기지 못해 비교할 수 없습니다: 높이 조정 " + moved + ", " + placed);
+		BufferedImage hotbarShot = readImage(context.takeScreenshot("health-bar-under-hotbar"));
+		HealthBarRenderer.Drawn overHotbar = healthBar(context, villagerId);
+		int[] hotbarGreen = overHotbar == null ? new int[2] : healthBarFillGreen(context, hotbarShot, overHotbar);
+
+		context.runOnClient(minecraft -> {
+			Modules.HEALTH_BAR.offset.set(offset);
+			Modules.HEALTH_BAR.target.set(target);
+			Modules.HEALTH_BAR.setEnabled(enabled);
+			others.forEach(element -> element.setEnabled(true));
+		});
+		context.waitTicks(2);
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 체력바와 핫바 — 하늘에 뜬 체력바의 초록 {}/{}픽셀, 핫바 위로 내린 체력바의 초록 {}/{}픽셀 (높이 조정 {}, 바 {})",
+			skyGreen[0], skyGreen[1], hotbarGreen[0], hotbarGreen[1], moved, overHotbar);
+		check(skyGreen[1] > 20 && skyGreen[0] * 2 > skyGreen[1], "하늘에 뜬 주민의 체력바에 초록이 보이지 않아 비교할 수 없습니다: " + skyGreen[0] + "/" + skyGreen[1] + "픽셀, " + sky);
+		check(insideHotbar(overHotbar, screen, hotbarTop) && hotbarGreen[1] > 20, "스크린샷을 찍은 프레임에서 체력바가 핫바 위에 없습니다: " + overHotbar);
+		check(hotbarGreen[0] == 0, "체력바가 핫바 바탕을 뚫고 보입니다: 핫바 안에서 체력바의 초록 " + hotbarGreen[0] + "/" + hotbarGreen[1] + "픽셀");
+	}
+
+	/** 체력바의 바 사각형이 핫바(화면 아래 22픽셀, 가운데 182픽셀) 안에 위아래로 한 픽셀씩 남기고 들어가 있는지 (GUI 좌표). */
+	private static boolean insideHotbar(HealthBarRenderer.Drawn bar, int[] screen, double hotbarTop) {
+		return bar != null && bar.barTop() >= hotbarTop + 1.0 && bar.barBottom() <= screen[1] - 1.0
+			&& bar.barLeft() >= screen[0] / 2.0 - 90.0 && bar.barRight() <= screen[0] / 2.0 + 90.0;
+	}
+
+	/** 스크린샷에서 체력바의 채운 칸 안쪽(가장자리 한 픽셀씩 뺌)의 픽셀 가운데 체력바의 초록인 것의 수와, 전체 픽셀 수. */
+	private static int[] healthBarFillGreen(ClientGameTestContext context, BufferedImage image, HealthBarRenderer.Drawn bar) {
+		double scale = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScale());
+		int left = (int) Math.ceil(bar.barLeft() * scale) + 1;
+		int right = (int) Math.floor((bar.barLeft() + (bar.barRight() - bar.barLeft()) * bar.fill()) * scale) - 1;
+		int top = (int) Math.ceil(bar.barTop() * scale) + 1;
+		int bottom = (int) Math.floor(bar.barBottom() * scale) - 1;
+		int green = 0;
+		int total = 0;
+
+		for (int y = Math.max(0, top); y < Math.min(image.getHeight(), bottom); y++) {
+			for (int x = Math.max(0, left); x < Math.min(image.getWidth(), right); x++) {
+				int rgb = image.getRGB(x, y);
+				int[] color = {rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF};
+				total++;
+
+				if (isGreen(color) && color[1] > 150) {
+					green++;
+				}
+			}
+		}
+
+		return new int[] {green, total};
 	}
 
 	/**
