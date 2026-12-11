@@ -29,6 +29,10 @@ import net.minecraft.server.packs.resources.ReloadableResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -61,6 +65,7 @@ import java.util.zip.ZipOutputStream;
  *   [-Dcafeteria.test.expectKept=true] [-Dcafeteria.test.startOnly=true]
  *   [-Dcafeteria.test.changedPackUrl=주소 -Dcafeteria.test.changedPackSha1=해시]   (pack_server.py --marker "CAFETERIA PACK TEST 2")
  *   [-Dcafeteria.test.brokenPackUrl=주소 -Dcafeteria.test.brokenPackSha1=해시]     (pack_server.py --broken)
+ *   [-Dcafeteria.test.latePackUrl=주소 -Dcafeteria.test.latePackSha1=해시]         (pack_server.py --hold --marker "CAFETERIA LATE PACK TEST")
  *   [-Dcafeteria.test.order=true]   ("서버 팩 순서 변경 허용"만 검사하고 끝낸다. 내장 FastPack 이 동작 중이어야 한다)
  * </pre>
  *
@@ -77,6 +82,9 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	/** 게임이 팩으로 읽지 못하는 파일. 줬을 때만 그 단계를 한다 (내장 FastPack 이 동작 중일 때). */
 	private static final String BROKEN_URL_PROPERTY = "cafeteria.test.brokenPackUrl";
 	private static final String BROKEN_SHA1_PROPERTY = "cafeteria.test.brokenPackSha1";
+	/** 팩 서버가 받기를 붙잡아 둘 수 있는 팩 (pack_server.py --hold). 줬을 때만 "늦게 온 팩" 단계를 한다 (내장 FastPack 이 동작 중일 때). */
+	private static final String LATE_URL_PROPERTY = "cafeteria.test.latePackUrl";
+	private static final String LATE_SHA1_PROPERTY = "cafeteria.test.latePackSha1";
 	private static final String PORT_PROPERTY = "cafeteria.test.serverPort";
 	/** true 면 "같은 서버 재접속" 단계만 하고 끝낸다 (서버에 있다가 게임을 끈 상황을 만들 때 쓴다) */
 	private static final String SAME_SERVER_ONLY_PROPERTY = "cafeteria.test.sameServerOnly";
@@ -93,6 +101,8 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static final String CHANGED_MARKER_VALUE = "CAFETERIA PACK TEST 2";
 	/** 싱글 월드의 폴더에 넣는 팩(resources.zip)이 같은 번역을 바꿔 놓는 값. */
 	private static final String WORLD_MARKER_VALUE = "CAFETERIA WORLD PACK TEST";
+	/** 서버에서 나간 뒤에야 다 받아지는 팩(latePackUrl)이 같은 번역을 바꿔 놓는 값. */
+	private static final String LATE_MARKER_VALUE = "CAFETERIA LATE PACK TEST";
 	/** 1.20.1 의 서버 팩 id. 서버 팩 자리가 하나라서 언제나 이 값이다 (1.21.4 는 접속마다 새로 받는 "server/팩 id"). */
 	private static final String SERVER_PACK_ID = "server";
 	/** 설정에 저장해 둔 팩 목록에 끼워 넣을, 실제로는 없는 팩 이름. 바닐라가 완료에서 리소스를 다시 읽을 상황을 만든다. */
@@ -251,8 +261,10 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		}
 
 		// 4) 같은 월드에 리소스팩을 넣고(resources.zip), 서버 팩을 남겨 둔 채로 다시 연다.
+		// 5) 서버에서 나간 뒤에야 다 받아진 팩.
 		if (mode == Mode.BUILT_IN) {
 			worldWithBundledPack(context, save, packUrl, packSha1, reloads);
+			latePacks(context, reloads);
 		}
 
 		CafeteriaClient.LOGGER.info("PACKTEST 완료");
@@ -903,6 +915,123 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 
 		if (applied != expected) {
 			throw new AssertionError(name + ": 월드에 든 리소스팩의 적용 여부가 기대와 다릅니다 (기대 " + (expected ? "적용됨" : "적용 안 됨") + ", 실제 " + (applied ? "적용됨" : "적용 안 됨") + ")");
+		}
+	}
+
+	/**
+	 * 늦게 온 팩: 서버가 보낸 팩을 받는 도중에 나가면, 1.20.1 바닐라는 받기를 멈추지 않아서 그 팩이 나중에(다른 서버나 메뉴에서) 올라간다.
+	 * 올라가는 것은 바닐라와 같게 두되, FastPack 이 그 팩을 기록하거나 남겨 두면 안 된다. 그러면 지금 있는 서버의 팩으로 굳어서 다시 들어가도, 게임을 다시 켜도 보인다.
+	 * 남겨 두지 않으면 바닐라처럼 다음에 나갈 때 내려간다.
+	 * 팩 서버(pack_server.py --hold)가 팩 전체를 보내는 요청을 붙잡아 두어 받는 도중을 만들고, 나간 뒤에 놓아준다.
+	 * 다른 서버에서 다 받아지는 경우와 메뉴에서 다 받아지는 경우를 본다. 경우마다 팩 주소의 물음표 뒤를 달리해서 새로 받게 한다 (받은 팩의 파일 이름은 팩 주소의 SHA-1).
+	 */
+	private static void latePacks(ClientGameTestContext context, AtomicInteger reloads) {
+		String lateUrl = System.getProperty(LATE_URL_PROPERTY);
+
+		if (lateUrl == null) {
+			return;
+		}
+
+		String lateSha1 = System.getProperty(LATE_SHA1_PROPERTY, "");
+		// 아래에서 기록이 생기면 이 단계에서 생긴 것이다.
+		requireRecord("늦게 온 팩: 시작", false);
+		latePack(context, reloads, "늦게 온 팩(다른 서버에서 받아짐)", lateUrl, lateUrl + "?case=1", lateSha1, true);
+		latePack(context, reloads, "늦게 온 팩(메뉴에서 받아짐)", lateUrl, lateUrl + "?case=2", lateSha1, false);
+	}
+
+	/**
+	 * 늦게 온 팩 한 경우. 팩을 보내는 서버에 들어가 받기가 붙잡힌 채로 나온 다음, 팩을 보내지 않는 다른 서버에 들어가서(onOtherServer) 또는 메뉴에서 받기를 놓아준다.
+	 * 다 받아진 팩은 올라가지만 기록되지 않아야 하고, 다른 서버에서 나갈 때 내려가야 한다.
+	 * serverUrl 은 팩 서버의 주소(물음표 없이), packUrl 은 서버가 보낼 팩 주소다.
+	 */
+	private static void latePack(ClientGameTestContext context, AtomicInteger reloads, String name, String serverUrl, String packUrl, String packSha1, boolean onOtherServer) {
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, false, 0))) {
+			int port = server.computeOnServer(MinecraftServer::getPort);
+
+			// 받기가 붙잡혀 있어서 팩은 올라가지 않는다. 받는 동안 진행 화면이 떠 있으므로 화면이 닫히기를 기다리지 않는다.
+			step(context, name + ": 접속", reloads, () -> {
+				startJoining(context, port, ServerData.ServerPackStatus.ENABLED);
+				waitOrFail(context, name + ": 접속", "월드에 들어감", minecraft -> minecraft.level != null && minecraft.player != null);
+				waitForHeldDownload(context, serverUrl, name + ": 접속");
+				context.waitTicks(5);
+			}, Expected.exactly(0, false));
+			// 올라간 팩이 없으므로 나가도 내릴 것이 없다.
+			step(context, name + ": 받는 중에 나가기", reloads, () -> leave(context), Expected.exactly(0, false));
+		}
+
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(null, null, false, 1))) {
+			int port = server.computeOnServer(MinecraftServer::getPort);
+
+			if (onOtherServer) {
+				step(context, name + ": 다른 서버 접속", reloads, () -> join(context, port), Expected.exactly(0, false));
+			}
+
+			// 다 받아진 팩이 올라가느라 한 번 다시 읽는다 (바닐라와 같다).
+			step(context, name + ": 다 받아짐", reloads, () -> releaseHeldDownload(context, serverUrl, name + ": 다 받아짐"), Expected.exactly(1, false));
+			requireLatePack(context, name + ": 다 받아짐", true);
+			requireRecord(name + ": 다 받아짐", false);
+
+			if (!onOtherServer) {
+				// 다른 서버에 들어가도 그대로 올라가 있다 (바닐라와 같다).
+				step(context, name + ": 다른 서버 접속", reloads, () -> join(context, port), Expected.exactly(0, false));
+				requireLatePack(context, name + ": 다른 서버 접속", true);
+			}
+
+			// 남겨 두지 않았으므로 바닐라처럼 내려가느라 한 번 다시 읽는다.
+			step(context, name + ": 다른 서버에서 나가기", reloads, () -> leave(context), Expected.exactly(1, false));
+			requireLatePack(context, name + ": 다른 서버에서 나가기", false);
+			requireRecord(name + ": 다른 서버에서 나가기", false);
+		}
+	}
+
+	/** 게임이 팩을 받기 시작해서 팩 서버가 그 요청을 붙잡을 때까지 기다린다. */
+	private static void waitForHeldDownload(ClientGameTestContext context, String serverUrl, String name) {
+		for (int tick = 0; tick < STUCK_TIMEOUT_TICKS; tick++) {
+			if (packServer(serverUrl, "held") > 0) {
+				return;
+			}
+
+			context.waitTick();
+		}
+
+		CafeteriaClient.LOGGER.error("PACKTEST 실패: {} | 기다린 것: {} | {}틱 안에 오지 않았습니다", name, "팩 서버가 붙잡은 받기", STUCK_TIMEOUT_TICKS);
+		throw new AssertionError(name + ": 기다린 것(팩 서버가 붙잡은 받기)이 " + STUCK_TIMEOUT_TICKS + "틱 안에 오지 않았습니다");
+	}
+
+	/** 팩 서버가 붙잡아 둔 받기를 놓아주고, 그 팩이 올라가 리소스 다시 읽기가 끝날 때까지 기다린다. */
+	private static void releaseHeldDownload(ClientGameTestContext context, String serverUrl, String name) {
+		if (packServer(serverUrl, "release") < 1) {
+			throw new AssertionError(name + ": 팩 서버가 붙잡아 둔 받기가 없습니다 (나가는 사이에 받기가 끊겼을 수 있습니다)");
+		}
+
+		waitOrFail(context, name, "늦게 온 팩의 적용과 리소스 다시 읽기의 끝", minecraft -> LATE_MARKER_VALUE.equals(I18n.get(MARKER_KEY)) && minecraft.getOverlay() == null);
+		context.waitTicks(20);
+	}
+
+	/** 팩 서버(pack_server.py --hold)에 묻는다. held 는 붙잡아 둔 받기의 수를, release 는 그것을 모두 놓아주고 놓아준 수를 돌려준다. */
+	private static int packServer(String serverUrl, String command) {
+		try {
+			HttpURLConnection connection = (HttpURLConnection) URI.create(serverUrl).resolve("/" + command).toURL().openConnection(Proxy.NO_PROXY);
+			connection.setConnectTimeout(5000);
+			connection.setReadTimeout(5000);
+
+			try (InputStream in = connection.getInputStream()) {
+				return Integer.parseInt(new String(in.readAllBytes(), StandardCharsets.UTF_8).trim());
+			} finally {
+				connection.disconnect();
+			}
+		} catch (IOException | IllegalArgumentException e) {
+			throw new AssertionError("팩 서버에 " + command + " 를 묻지 못했습니다", e);
+		}
+	}
+
+	/** 늦게 온 팩이 적용돼 있는지를 기록하고 단정한다. finishStep 이 보는 것은 처음 팩이다. */
+	private static void requireLatePack(ClientGameTestContext context, String name, boolean expected) {
+		boolean applied = context.computeOnClient(minecraft -> LATE_MARKER_VALUE.equals(I18n.get(MARKER_KEY)));
+		CafeteriaClient.LOGGER.info("PACKTEST {} | 늦게 온 팩 적용됨={} | 기대: {}", name, applied, expected ? "적용됨" : "적용 안 됨");
+
+		if (applied != expected) {
+			throw new AssertionError(name + ": 서버에서 나간 뒤에 다 받아진 서버 리소스팩의 적용 여부가 기대와 다릅니다 (기대 " + (expected ? "적용됨" : "적용 안 됨") + ", 실제 " + (applied ? "적용됨" : "적용 안 됨") + ")");
 		}
 	}
 

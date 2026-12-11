@@ -4,7 +4,7 @@
 # 배포용 jar 는 미니맵 모드(Xaero's Minimap, World Map), 렌더링 모드(Sodium)와 함께도 한 번씩 더 돌린다.
 # 배포용 jar 를 id 가 fastpack 인 빈 모드와 함께도 한 번 돌려서, 독립 FastPack 모드가 있을 때 내장 FastPack 이 잠기는지 본다.
 # 서버 리소스팩 작업(serverpack)은 리소스팩을 요구하는 서버에 드나들며 내장 FastPack 이 팩을 남겨 두는지, 게임을 다시 켠 뒤에도 남는지, 잠겼을 때는 손대지 않는지,
-# 서버 팩을 내 팩 아래로 옮길 수 있고 그 자리가 기억되는지를 게임을 다섯 번 켜서 본다.
+# 서버 팩을 내 팩 아래로 옮길 수 있고 그 자리가 기억되는지, 받는 도중에 나간 서버의 팩이 나중에 다 받아져도 남겨 두지 않는지를 게임을 다섯 번 켜서 본다.
 # 다른 모드를 함께 올리지 않는 작업(개발 환경, 배포용 jar, 빈 FastPack 모드)은 믹스인 엄격 검사(-PstrictMixins)를 켠다.
 # 엄격 검사는 게임에 올라온 모든 모드의 믹스인에 걸리므로 Xaero·Sodium 과 함께 도는 작업과 서버 리소스팩 작업은 켜지 않는다.
 # Gradle 캐시 채우기 작업은 배포용 jar 가 1.20.1 · Java 17 용으로 만들어졌는지도 본다 (fabric.mod.json 의 조건과 클래스 파일 버전).
@@ -272,6 +272,7 @@ jobs:
   # 기록의 서버 이름은 서버 주소에서 나오므로 전용 서버 포트를 실행마다 같게 고정한다 (1.20.1 은 받아 둔 팩을 팩 주소의 SHA-1 이름으로 server-resource-packs 에 두므로, 팩 서버의 포트도 실행마다 같다).
   # 실행 1 과 3 은 같은 주소의 서버를 다시 띄워 가며 팩을 거절한 경우(월드에 들어와 있다가 팩을 거절하는 경우: 필수 팩이라 접속이 끊기는 경우와, 필수가 아니라 잠깐 기다렸다 다시 읽는 경우 포함),
   # 서버가 팩을 바꾼 경우, 깨진 팩을 보낸 경우도 본다. 거기에 쓸 팩 둘은 따로 내보낸다.
+  # 실행 3 은 마지막에 서버 팩을 받는 도중에 나가서 그 팩이 다른 서버나 메뉴에서 다 받아지는 경우(늦게 온 팩)도 본다. 그 팩은 받기를 붙잡아 둘 수 있는 팩 서버(--hold)로 내보낸다.
   # 이 작업은 믹스인 엄격 검사를 켜지 않는다 (게임 테스트 작업들이 켠다).
   serverpack:
     name: productionClientGameTest-serverpack
@@ -316,24 +317,27 @@ jobs:
 
       # 작업이 끝날 때까지 켜 둔다. 12MB 라서 나눠 받기 대상이다 (8MB 이상).
       # 둘째는 내용이 바뀐 팩(바꿔 놓는 글이 다르다), 셋째는 게임이 읽지 못하는 깨진 팩이다. 둘 다 1MB 라서 나눠 받지 않는다.
+      # 넷째는 늦게 온 팩이다. 팩 전체를 달라는 요청을 테스트가 놓아줄 때까지 붙잡아 둔다 (--hold. 1MB 라서 FastPack 도 바닐라로 받는다).
       - name: 리소스팩을 내보낼 웹 서버 켜기
         run: |
           python3 tools/pack_server.py --size-mb 12 --port 18765 --info "$RUNNER_TEMP/pack-info.txt" > pack-server.log 2>&1 &
           python3 tools/pack_server.py --size-mb 1 --seed 2 --marker "CAFETERIA PACK TEST 2" --port 18766 --info "$RUNNER_TEMP/pack-changed-info.txt" > pack-server-changed.log 2>&1 &
           python3 tools/pack_server.py --size-mb 1 --seed 3 --broken --port 18767 --info "$RUNNER_TEMP/pack-broken-info.txt" > pack-server-broken.log 2>&1 &
+          python3 tools/pack_server.py --size-mb 1 --seed 4 --marker "CAFETERIA LATE PACK TEST" --hold --port 18768 --info "$RUNNER_TEMP/pack-late-info.txt" > pack-server-late.log 2>&1 &
 
           for i in $(seq 1 30); do
-            if [ -s "$RUNNER_TEMP/pack-info.txt" ] && [ -s "$RUNNER_TEMP/pack-changed-info.txt" ] && [ -s "$RUNNER_TEMP/pack-broken-info.txt" ]; then
+            if [ -s "$RUNNER_TEMP/pack-info.txt" ] && [ -s "$RUNNER_TEMP/pack-changed-info.txt" ] && [ -s "$RUNNER_TEMP/pack-broken-info.txt" ] && [ -s "$RUNNER_TEMP/pack-late-info.txt" ]; then
               break
             fi
 
             sleep 1
           done
 
-          cat pack-server.log pack-server-changed.log pack-server-broken.log
+          cat pack-server.log pack-server-changed.log pack-server-broken.log pack-server-late.log
           test -s "$RUNNER_TEMP/pack-info.txt"
           test -s "$RUNNER_TEMP/pack-changed-info.txt"
           test -s "$RUNNER_TEMP/pack-broken-info.txt"
+          test -s "$RUNNER_TEMP/pack-late-info.txt"
           value() {
             grep "^$2=" "$RUNNER_TEMP/$1" | cut -d= -f2-
           }
@@ -342,6 +346,8 @@ jobs:
           echo "PACK_SHA1=$(value pack-info.txt SHA1)" >> "$GITHUB_ENV"
           # 실행 1 과 3 에 더 넘기는 인수: 같은 서버가 보낼 다른 팩 둘.
           echo "OTHER_PACKS=-Dcafeteria.test.changedPackUrl=$(value pack-changed-info.txt URL) -Dcafeteria.test.changedPackSha1=$(value pack-changed-info.txt SHA1) -Dcafeteria.test.brokenPackUrl=$(value pack-broken-info.txt URL) -Dcafeteria.test.brokenPackSha1=$(value pack-broken-info.txt SHA1)" >> "$GITHUB_ENV"
+          # 실행 3 에 더 넘기는 인수: 늦게 온 팩.
+          echo "LATE_PACK=-Dcafeteria.test.latePackUrl=$(value pack-late-info.txt URL) -Dcafeteria.test.latePackSha1=$(value pack-late-info.txt SHA1)" >> "$GITHUB_ENV"
 
       # 실행 1: 기록이 없는 처음 상태. 첫 접속에서만 팩을 올리고, 나가도 남겨 두고, 다시 들어갈 때는 리소스를 다시 읽지 않는다.
       # 이어서 팩을 거절한 경우, 서버가 팩을 바꾼 경우, 깨진 팩을 보낸 경우를 보고 처음 팩을 남겨 둔 상태로 돌아와 끝난다.
@@ -410,10 +416,11 @@ jobs:
       # 실행 3: 게임을 다시 켠 상황. 지난번 서버 팩이 켤 때 이미 불려 있고, 같은 서버의 첫 접속에서도 리소스를 다시 읽지 않는다.
       # 이어서 다른 서버(포트 +1)와 싱글 월드까지 간다. 싱글 월드에서 남겨 둔 팩을 정리하므로 기록도 지워진다.
       # 마지막으로 서버 팩을 다시 남겨 둔 채, 리소스팩이 든 싱글 월드(월드 폴더의 resources.zip)를 연다. 리소스를 한 번만 다시 읽고 열려야 한다.
+      # 그다음 늦게 온 팩: 팩을 받는 도중에 나간 뒤 그 팩이 다른 서버나 메뉴에서 다 받아진다. 바닐라처럼 올라가되 기록되지 않고, 다음에 나갈 때 내려가야 한다.
       - name: 실행 3 (게임을 다시 켠 상황) - 미리 불러온 팩, 다른 서버, 싱글 월드
         timeout-minutes: 15
         run: |
-          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.expectKept=true $OTHER_PACKS" --console=plain 2>&1 | tee packtest-3.log
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.expectKept=true $OTHER_PACKS $LATE_PACK" --console=plain 2>&1 | tee packtest-3.log
           grep -q "PACKTEST 완료" packtest-3.log
           grep -q "PACKTEST 방식: 내장 FastPack" packtest-3.log
           grep -qF "PACKTEST 거절(필수 팩 끊기): 끊기" packtest-3.log
@@ -423,6 +430,8 @@ jobs:
           grep -qF "PACKTEST 깨진 팩 2번째: 나가기" packtest-3.log
           grep -qF "PACKTEST 처음 팩으로 돌아옴 나가기" packtest-3.log
           grep -qF "PACKTEST 월드 팩: 나가기" packtest-3.log
+          grep -qF "PACKTEST 늦게 온 팩(다른 서버에서 받아짐): 다른 서버에서 나가기" packtest-3.log
+          grep -qF "PACKTEST 늦게 온 팩(메뉴에서 받아짐): 다른 서버에서 나가기" packtest-3.log
           # 미리 불러온 채로 게임이 끝까지 켜졌으므로 미리 불러오기 표지는 지워져 있어야 한다.
           test ! -e "$LOADING_MARKER"
           test ! -e "$RECORD"
