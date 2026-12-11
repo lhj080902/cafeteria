@@ -60,7 +60,8 @@ const legacyGameFiles = {
 const clientSettings = { modules: { zoom: { enabled: true, settings: { zoom_factor: 6 } }, fps: { enabled: false, x: 4, y: 8 }, fullbright: { enabled: true } } };
 const otherClientSettings = { modules: { zoom: { enabled: false, settings: { zoom_factor: 3 } } } };
 
-const bundledMod = fs.readdirSync(path.join(launcherDir, 'resources', 'mods')).find((name) => /^cafeteria-client-.*\.jar$/.test(name));
+// E2E 의 프로필은 1.21.4 Fabric 이라 그 버전의 jar 를 고른다 (resources/mods 에는 네 버전의 jar 가 있다).
+const bundledMod = fs.readdirSync(path.join(launcherDir, 'resources', 'mods')).find((name) => /^cafeteria-client-.*\+1\.21\.4\.jar$/.test(name));
 /** 직접 넣은 모드 검사에 쓸 실제 모드 파일 (없으면 그 검사는 건너뛴다) */
 const realModJar = process.env.CAFETERIA_E2E_REAL_MOD;
 
@@ -439,7 +440,7 @@ async function main() {
     const profileDialog = page.locator('#profile-dialog');
     await page.locator('#profile-new').click();
     await profileDialog.waitFor();
-    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1 · Cafeteria 준비 중', '1.21.4 · Cafeteria 있음', '26.3 · Cafeteria 있음', '26.4 · Cafeteria 있음']);
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1 · Cafeteria 있음', '1.21.4 · Cafeteria 있음', '26.3 · Cafeteria 있음', '26.4 · Cafeteria 있음']);
     assert.equal(await page.locator('#profile-version').inputValue(), '1.21.4', '처음에는 Cafeteria 가 있는 버전');
     assert.equal(await page.locator('#profile-name').inputValue(), '1.21.4 Fabric 2', '기본 이름은 <버전> <로더>, 같은 이름이 있으면 번호를 붙인다');
     assert.equal(await page.locator('#profile-loader [data-loader="forge"]').isDisabled(), true, '포지는 준비 중');

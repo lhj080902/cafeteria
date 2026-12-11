@@ -1,5 +1,5 @@
 # 런처 검사: 단위 테스트를 돌리고, 런처를 가상 화면(xvfb)에 실제로 띄워서 화면 흐름을 처음부터 끝까지 확인한다 (launcher/test/e2e/run.js).
-# 런처에는 Cafeteria 모드 jar 가 들어가므로 먼저 mod/ (1.21.4, JDK 21), mod-26.3/ (26.3, JDK 25), mod-26.4/ (26.4, JDK 25)를 모두 빌드해서 런처 리소스로 복사한다.
+# 런처에는 Cafeteria 모드 jar 가 들어가므로 먼저 mod/ (1.21.4, JDK 21), mod-1.20.1/ (1.20.1, JDK 21), mod-26.3/ (26.3, JDK 25), mod-26.4/ (26.4, JDK 25)를 모두 빌드해서 런처 리소스로 복사한다.
 # 단위 테스트와 화면 흐름 검사 모두 Modrinth 와 Fabric 서버에 실제로 접속한다.
 # Linux 에서 소스를 바로 실행해서 돌리므로 Windows 전용 동작(설치 파일, 자동 업데이트 설치)은 여기서 확인되지 않는다.
 # 운영체제 대화상자(파일 고르기, 확인)도 실제로 뜨지 않는다. 화면 흐름 검사가 정해 둔 답으로 바꿔치기한다.
@@ -31,8 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # 26.3 모드(mod-26.3)와 26.4 모드(mod-26.4)는 JDK 25 로, 1.21.4 모드(mod)는 JDK 21 로 빌드한다. 순서도 이대로다 (copy-mod.js 가 셋 다 있어야 한다).
-      # 캐시 열쇠는 gametest-26.3.yml, gametest-26.4.yml 의 Gradle 캐시 채우기 작업과 같게 각각 mod-26.3, mod-26.4 의 Gradle 파일로만 만든다 (거기서 채운 캐시를 받는다).
+      # 26.3 모드(mod-26.3)와 26.4 모드(mod-26.4)는 JDK 25 로, 1.21.4 모드(mod)와 1.20.1 모드(mod-1.20.1)는 JDK 21 로 빌드한다. 순서도 이대로다 (copy-mod.js 가 넷 다 있어야 한다).
+      # 캐시 열쇠는 gametest-26.3.yml, gametest-26.4.yml, gametest-1.20.1.yml 의 Gradle 캐시 채우기 작업과 같게 각각 mod-26.3, mod-26.4, mod-1.20.1 의 Gradle 파일로만 만든다 (거기서 채운 캐시를 받는다).
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -69,6 +69,20 @@ jobs:
 
       - name: 1.21.4 모드 빌드 (런처에 넣어 둘 jar)
         working-directory: mod
+        run: ./gradlew build --console=plain
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            mod-1.20.1/*.gradle*
+            mod-1.20.1/gradle.properties
+            mod-1.20.1/gradle/wrapper/gradle-wrapper.properties
+
+      - name: 1.20.1 모드 빌드 (런처에 넣어 둘 jar)
+        working-directory: mod-1.20.1
         run: ./gradlew build --console=plain
 
       - uses: actions/setup-node@v7
@@ -143,11 +157,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Cafeteria 모드가 있는 버전(1.21.4, 26.3, 26.4)의 Fabric 칸만 모드를 빌드해서 런처 리소스에 넣는다.
-      # copy-mod.js 가 세 jar 를 모두 요구하므로 세 칸 모두 세 모드를 빌드한다: JDK 25 로 mod-26.3 과 mod-26.4, JDK 21 로 mod.
-      # 26.3 과 26.4 Fabric 칸은 로그의 모드 목록에 cafeteria 가 있어야 통과한다.
+      # Cafeteria 모드가 있는 버전(1.20.1, 1.21.4, 26.3, 26.4)의 Fabric 칸만 모드를 빌드해서 런처 리소스에 넣는다.
+      # copy-mod.js 가 네 jar 를 모두 요구하므로 네 칸 모두 네 모드를 빌드한다: JDK 25 로 mod-26.3 과 mod-26.4, JDK 21 로 mod 와 mod-1.20.1.
+      # 네 Fabric 칸 모두 로그의 모드 목록에 cafeteria 가 있어야 통과한다.
       - uses: actions/setup-java@v6
-        if: matrix.minecraft != '1.20.1' && matrix.loader == 'fabric'
+        if: matrix.loader == 'fabric'
         with:
           distribution: temurin
           java-version: "25"
@@ -159,13 +173,13 @@ jobs:
 
       # Windows 러너는 저장소의 gradlew 를 CRLF 로 받아서 bash 로는 돌지 않는다. gradlew.bat 을 쓴다.
       - name: 26.3 모드 빌드 (런처에 넣어 둘 jar)
-        if: matrix.minecraft != '1.20.1' && matrix.loader == 'fabric'
+        if: matrix.loader == 'fabric'
         working-directory: mod-26.3
         shell: pwsh
         run: ./gradlew.bat build --console=plain
 
       - uses: actions/setup-java@v6
-        if: matrix.minecraft != '1.20.1' && matrix.loader == 'fabric'
+        if: matrix.loader == 'fabric'
         with:
           distribution: temurin
           java-version: "25"
@@ -176,21 +190,38 @@ jobs:
             mod-26.4/gradle/wrapper/gradle-wrapper.properties
 
       - name: 26.4 모드 빌드 (런처에 넣어 둘 jar)
-        if: matrix.minecraft != '1.20.1' && matrix.loader == 'fabric'
+        if: matrix.loader == 'fabric'
         working-directory: mod-26.4
         shell: pwsh
         run: ./gradlew.bat build --console=plain
 
       - uses: actions/setup-java@v6
-        if: matrix.minecraft != '1.20.1' && matrix.loader == 'fabric'
+        if: matrix.loader == 'fabric'
         with:
           distribution: temurin
           java-version: "21"
           cache: gradle
 
       - name: 1.21.4 모드 빌드 (런처에 넣어 둘 jar)
-        if: matrix.minecraft != '1.20.1' && matrix.loader == 'fabric'
+        if: matrix.loader == 'fabric'
         working-directory: mod
+        shell: pwsh
+        run: ./gradlew.bat build --console=plain
+
+      - uses: actions/setup-java@v6
+        if: matrix.loader == 'fabric'
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            mod-1.20.1/*.gradle*
+            mod-1.20.1/gradle.properties
+            mod-1.20.1/gradle/wrapper/gradle-wrapper.properties
+
+      - name: 1.20.1 모드 빌드 (런처에 넣어 둘 jar)
+        if: matrix.loader == 'fabric'
+        working-directory: mod-1.20.1
         shell: pwsh
         run: ./gradlew.bat build --console=plain
 
@@ -205,7 +236,7 @@ jobs:
         run: npm ci --omit=dev
 
       - name: 모드 jar 를 런처 리소스로 복사
-        if: matrix.minecraft != '1.20.1' && matrix.loader == 'fabric'
+        if: matrix.loader == 'fabric'
         run: node scripts/copy-mod.js
 
       # 받은 게임 파일은 버전마다 한 벌만 보관하고, 저장은 Fabric 칸만 한다.

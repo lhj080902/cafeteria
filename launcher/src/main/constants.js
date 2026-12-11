@@ -37,7 +37,7 @@ const mavenFabricApi = (version, sha1, sha512) => ({
 const VERSIONS = {
   '1.20.1': {
     minecraft: '1.20.1',
-    cafeteria: false,
+    cafeteria: true,
     versionJson: {
       url: 'https://piston-meta.mojang.com/v1/packages/1da946f192ba586dbbd2b60f1283493caa532a42/1.20.1.json',
       sha1: '1da946f192ba586dbbd2b60f1283493caa532a42',
@@ -189,7 +189,7 @@ module.exports = {
    */
   SUPERSEDED_MOD_IDS: ['fastpack'],
 
-  USER_AGENT: 'CafeteriaLauncher/2.2.1',
+  USER_AGENT: 'CafeteriaLauncher/2.3.0',
 
   /** 새 버전 설치 파일이 올라오는 곳 (자동 업데이트를 지원하지 않는 실행 방식에서 안내하는 페이지). */
   RELEASES_URL: 'https://github.com/lhj080902/cafeteria/releases/latest',
