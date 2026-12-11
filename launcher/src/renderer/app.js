@@ -917,8 +917,8 @@ function openProfileDialog(profile) {
       .filter((version) => !profile || version.minecraft === profile.minecraft)
       .map((version) => el('option', { text: `${version.minecraft} · Cafeteria ${version.cafeteria ? '있음' : '준비 중'}`, attrs: { value: version.minecraft } })),
   );
-  // 새 프로필은 Cafeteria 가 있는 버전에서 시작한다.
-  select.value = profile ? profile.minecraft : (versions.find((version) => version.cafeteria) || versions[0]).minecraft;
+  // 새 프로필은 Cafeteria 가 있는 버전에서 시작한다. 모든 버전에 Cafeteria 가 있어도 처음 프로필과 같은 1.21.4 에서 시작한다 (표의 맨 앞은 가장 옛 버전인 1.20.1).
+  select.value = profile ? profile.minecraft : (versions.find((version) => version.cafeteria && version.minecraft === '1.21.4') || versions.find((version) => version.cafeteria) || versions[0]).minecraft;
   select.disabled = Boolean(profile);
   $('#profile-dialog-title').textContent = profile ? '프로필 편집' : '새 프로필';
   $('#profile-save').textContent = profile ? '저장' : '만들기';

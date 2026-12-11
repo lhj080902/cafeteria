@@ -59,8 +59,8 @@ test('옵티파인 칸은 그 버전의 옵티파인 줄이 있어야 한다', (
   assert.deepEqual(failed(evaluate(logs([START, other, LOADED]), cell('1.20.1', 'optifine'), STAYED)), ['옵티파인이 올라옴']);
 });
 
-test('Fabric 인데 모드 목록이 없으면 목록과 fabric-api 가 실패한다', () => {
-  assert.deepEqual(failed(evaluate(logs([START, LOADED]), cell('1.20.1', 'fabric'), STAYED)), ['Fabric 로더의 모드 목록', '모드 목록에 fabric-api']);
+test('Fabric 인데 모드 목록이 없으면 목록과 fabric-api, cafeteria 가 실패한다', () => {
+  assert.deepEqual(failed(evaluate(logs([START, LOADED]), cell('1.20.1', 'fabric'), STAYED)), ['Fabric 로더의 모드 목록', '모드 목록에 fabric-api', '모드 목록에 cafeteria']);
 });
 
 test('1.21.4 Fabric 은 모드 목록에 cafeteria 가 있어야 하고, 안에 든 모드 줄은 fabric-api 로 치지 않는다', () => {
@@ -70,8 +70,10 @@ test('1.21.4 Fabric 은 모드 목록에 cafeteria 가 있어야 하고, 안에 
   assert.deepEqual(listed('- cafeteria 1.9.1+1.21.4', '- fabric-api 0.119.4+1.21.4', '   |-- fabric-api-base 0.4.54+b47eab6b04'), []);
   assert.deepEqual(listed('- fabric-api 0.119.4+1.21.4', '- minecraft 1.21.4'), ['모드 목록에 cafeteria']);
   assert.deepEqual(listed('- cafeteria 1.9.1+1.21.4', '   |-- fabric-api-base 0.4.54+b47eab6b04'), ['모드 목록에 fabric-api']);
-  // Cafeteria 모드가 없는 버전(1.20.1)은 cafeteria 를 보지 않는다.
-  assert.ok(evaluate(logs([...modList('- fabric-api 0.92.2+1.20.1'), START, LOADED]), cell('1.20.1', 'fabric'), STAYED).every((check) => !check.name.includes('cafeteria')));
+  // 1.20.1 도 Cafeteria 모드가 있어서 모드 목록에 cafeteria 가 있어야 한다.
+  const fabric1201 = cell('1.20.1', 'fabric');
+  assert.deepEqual(failed(evaluate(logs([...modList('- fabric-api 0.92.13+1.20.1'), START, LOADED]), fabric1201, STAYED)), ['모드 목록에 cafeteria']);
+  assert.deepEqual(failed(evaluate(logs([...modList('- cafeteria 2.2.1+1.20.1', '- fabric-api 0.92.13+1.20.1'), START, LOADED]), fabric1201, STAYED)), []);
   // 26.3 도 Cafeteria 모드가 있어서 모드 목록에 cafeteria 가 있어야 한다.
   const fabric263 = cell('26.3', 'fabric');
   assert.deepEqual(failed(evaluate(logs([...modList('- fabric-api 0.168.0+26.3'), START, LOADED]), fabric263, STAYED)), ['모드 목록에 cafeteria']);
