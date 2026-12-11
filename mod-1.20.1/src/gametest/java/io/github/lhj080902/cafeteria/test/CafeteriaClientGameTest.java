@@ -986,6 +986,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("korean-xaero-waypoint");
 		check(names[0].equals("한글"), "Xaero 웨이포인트 이름칸에 한글이 들어가지 않았습니다: " + names[0]);
 		check(names[1].equals("한글"), "Xaero 웨이포인트에 저장될 이름이 이름칸과 다릅니다: 이름칸 " + names[0] + ", 저장될 이름 " + names[1]);
+		// CI 의 xaero 작업에서 이 검사가 돌았는지 로그로 확인할 수 있게 남긴다.
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: Xaero 웨이포인트 — 한글로 친 이름({})이 이름칸과 저장될 이름에 그대로 들어갔습니다", names[0]);
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
 		Modules.KOREAN_CHAT.setKorean(false);
@@ -4238,7 +4240,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		boolean mixed = java.util.Arrays.stream(net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen.class.getDeclaredMethods())
 			.anyMatch(method -> method.getName().contains("cafeteria$switchServer"));
 		check(mixed, "서버 목록에서 바꿔 접속하는 믹스인이 붙지 않았습니다");
-		context.clickScreenButton("gui.back");
+		// 1.20.1 의 서버 목록은 앞 화면으로 돌아가는 버튼의 글자가 "취소"(gui.cancel)다 (1.21.4 는 "뒤로"(gui.back)). 누르면 똑같이 앞 화면(Esc 메뉴)으로 돌아간다.
+		context.clickScreenButton("gui.cancel");
 		context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
@@ -9218,6 +9221,30 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(!Modules.TITLE.isMoved() && Modules.TITLE.isEnabled() && exactly(Modules.TITLE.scale.get(), 1.0), "예전 설정 파일을 읽은 뒤 타이틀 요소가 기본 상태가 아닙니다");
 		check(Modules.CHAT.isEnabled() && exactly(Modules.CHAT.scale.get(), 1.0), "예전 설정 파일을 읽은 뒤 채팅 요소가 기본 상태가 아닙니다");
 		context.runOnClient(minecraft -> Modules.FPS.scale.reset());
+
+		// 1.21.4 에서 가져온 설정 파일: 1.20.1 에 없는 겉날개 스왑(elytra_swap) 항목이 있어도 오류 없이 읽고, 다른 모듈의 값은 읽는다.
+		// 겉날개 스왑 항목을 줌보다 앞에 둔다. 모르는 id 에서 읽기를 멈추면 줌 배율을 읽지 못해 여기서 걸린다.
+		// 다시 저장하면 1.20.1 은 있는 모듈만 쓰므로 그 항목은 빠진다 (알려진 제한: 그 파일을 1.21.4 로 가져가면 겉날개 스왑 설정은 기본값이 된다).
+		try {
+			context.runOnClient(minecraft -> {
+				Modules.ZOOM.factor.set(4.0);
+				Files.writeString(file, "{\"modules\":{\"elytra_swap\":{\"enabled\":true,\"settings\":{}},\"zoom\":{\"enabled\":true,\"settings\":{\"zoom_factor\":6.0}}}}", StandardCharsets.UTF_8);
+				ConfigManager.load();
+			});
+		} catch (java.io.IOException e) {
+			throw new AssertionError("설정 파일을 쓸 수 없습니다: " + file, e);
+		}
+
+		check(near(Modules.ZOOM.factor.get(), 6.0), "겉날개 스왑 항목이 있는 1.21.4 설정 파일에서 줌 배율을 읽지 못했습니다: " + Modules.ZOOM.factor.get());
+		context.runOnClient(minecraft -> ConfigManager.save());
+
+		try {
+			json = Files.readString(file, StandardCharsets.UTF_8);
+		} catch (java.io.IOException e) {
+			throw new AssertionError("설정 파일을 읽을 수 없습니다: " + file, e);
+		}
+
+		check(!json.contains("elytra_swap") && json.contains("\"zoom_factor\": 6.0"), "다시 저장한 설정 파일에 겉날개 스왑 항목이 남았거나 줌 배율이 빠졌습니다");
 
 		// 깨진 설정 파일이 있어도 게임이 죽지 않고 현재 값을 유지해야 한다.
 		try {
