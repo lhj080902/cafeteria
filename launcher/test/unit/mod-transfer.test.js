@@ -4,8 +4,9 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { test } = require('node:test');
+const { test, mock } = require('node:test');
 const { DOWNLOAD_HOSTS } = require('../../src/main/constants');
 const { LauncherError } = require('../../src/main/errors');
 const { stageForVersion, transferNotice } = require('../../src/main/mod-transfer');
@@ -370,7 +371,7 @@ test('받은 파일을 읽지 못하면 bad-file 로 넘기지 않고 모드 이
   options.wanted = [want(1)];
   site.downloadAsDirectory = true;
 
-  await assert.rejects(stageForVersion(options), (error) => error.code === 'EISDIR' && error.message === '‘모드1’: 모드 파일을 준비하지 못했습니다.' && error.details.cause === 'EISDIR');
+  await assert.rejects(stageForVersion(options), (error) => error.code === 'EISDIR' && error.message === '‘모드1’: 모드 파일을 준비하지 못했습니다. 잠시 후 다시 시도해 주세요.' && error.details.cause === 'EISDIR');
 });
 
 test('mod-transfer 는 profile.js 를 불러오지 않는다 (profile.js 가 mod-transfer 를 쓰게 되어도 순환하지 않는다)', () => {
@@ -618,4 +619,86 @@ test('transferNotice: 사용자 문구와 까닭, 10 개 넘으면 외 N개', ()
   const names = 'ABCDEFGHIJKL'.split('');
   assert.deepEqual(transferNotice({ noVersion: names, failed: [] }), ['해당 버전에 맞는 모드가 없습니다. 나중에 다시 시도해주세요: A, B, C, D, E, F, G, H, I, J 외 2개']);
   assert.deepEqual(transferNotice({ noVersion: names.slice(0, 10), failed: [] }), ['해당 버전에 맞는 모드가 없습니다. 나중에 다시 시도해주세요: A, B, C, D, E, F, G, H, I, J']);
+});
+
+const LOCKED_PATH = 'C:\\Users\\someone\\mods\\.cafeteria-profile-tmp-1\\a.jar';
+const lockedRemove = (only) => {
+  const real = fsp.rm;
+  return mock.method(fsp, 'rm', async (file, options) => {
+    if (only && path.basename(file) !== only) return real(file, options);
+    throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${LOCKED_PATH}'`), { code: 'EBUSY' });
+  });
+};
+
+test('필요 없어진 임시 파일을 못 지워도 멈추지 않고, 지울 때 다시 해 본다', async (t) => {
+  const { site, options } = setup(t);
+  site.project('A', { release: { deps: ['D'] } });
+  site.project('B', { release: {} });
+  site.project('D', { release: { modId: 'fastpack' } });
+  site.know(sha(1), 'A');
+  site.know(sha(2), 'B');
+  options.wanted = [want(1), want(2)];
+  const rm = lockedRemove('a.jar');
+  t.after(() => rm.mock.restore());
+
+  const result = await stageForVersion(options);
+
+  assert.deepEqual(result.staged.map((staged) => staged.key), ['key2']);
+  assert.ok(rm.mock.calls.length > 0);
+  for (const call of rm.mock.calls) {
+    assert.equal(call.arguments[1].maxRetries, 5);
+    assert.equal(call.arguments[1].retryDelay, 200);
+  }
+});
+
+test('받는 쪽에 있는 모드의 임시 파일을 못 지우면 모드 이름과 다시 시도 안내만 던지고 경로는 없다', async (t) => {
+  const { site, options } = setup(t);
+  site.project('A', { release: { modId: 'same-id' } });
+  site.know(sha(1), 'A');
+  options.present = { find: (query) => (query.modId === 'same-id' ? { fileName: 'there.jar' } : null) };
+  options.wanted = [want(1)];
+  const rm = lockedRemove();
+  t.after(() => rm.mock.restore());
+
+  await assert.rejects(stageForVersion(options), (error) => {
+    assert.ok(error.message.startsWith('‘모드1’: '), error.message);
+    assert.ok(error.message.includes('다시 시도'), error.message);
+    assert.equal(error.message.includes('Users'), false);
+    assert.equal(JSON.stringify(error.details || {}).includes('Users'), false);
+    return true;
+  });
+  assert.equal(rm.mock.calls[0].arguments[1].maxRetries, 5);
+});
+
+test('멈추는 오류는 모드 이름 뒤에 다시 시도 안내가 한 번만 붙는다', async (t) => {
+  const failures = [
+    new LauncherError('NETWORK', '서버에 연결하지 못했습니다.', {}),
+    new LauncherError('HTTP', '서버가 요청을 거부했습니다 (HTTP 429).', { status: 429 }),
+    new LauncherError('HASH_MISMATCH', '받은 파일이 손상되었거나 원본과 다릅니다. 다시 시도해 주세요.', {}),
+    new LauncherError('FILE_IN_USE', '파일을 바꿀 수 없습니다. 게임을 끄고 다시 시도해 주세요.', {}),
+  ];
+
+  for (const failure of failures) {
+    const { site, options } = setup(t);
+    site.project('A', { release: {} });
+    site.know(sha(1), 'A');
+    options.wanted = [want(1)];
+    site.downloadFailure = () => failure;
+
+    await assert.rejects(stageForVersion(options), (error) => {
+      assert.equal(error.code, failure.code);
+      assert.equal(error.message.split('다시 시도').length - 1, 1, error.message);
+      assert.ok(error.message.endsWith('다시 시도해 주세요.'), error.message);
+      assert.ok(error.message.startsWith('‘모드1’: '), error.message);
+      return true;
+    });
+  }
+
+  // 조회 중 5xx
+  const { site, options } = setup(t);
+  site.project('A', { release: { deps: ['D'] } });
+  site.know(sha(1), 'A');
+  options.wanted = [want(1)];
+  options.modrinth = { ...site.modrinth, resolveFile: async () => { throw new LauncherError('HTTP', '서버 오류 (HTTP 503).', { status: 503 }); } };
+  await assert.rejects(stageForVersion(options), (error) => error.message.startsWith('‘모드1’: ') && error.message.endsWith('잠시 후 다시 시도해 주세요.'));
 });

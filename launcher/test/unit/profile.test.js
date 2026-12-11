@@ -2619,3 +2619,31 @@ test('Cafeteria 모드가 없는 프로필이면 Cafeteria 에 내장된 모드(
     await assertRefused(other, () => applyProfile({ filePath, modManager: other.manager, gameDir: other.gameDir, cafeteria: false }), errorWith('PROFILE_MODS_UNAVAILABLE', { include: [`disguised-${id}.jar`] }), id);
   }
 });
+
+test('받은 묶음의 모드 이름에 든 줄바꿈·제어 문자는 거절 안내·알림·진행 문구에 나오지 않는다', async (t) => {
+  const vanished = makeJar(path.join(tempDir(t), 'vanished-1.0.jar'), { id: 'vanished', name: 'Vanished', version: '1.0' });
+  const filePath = craftProfile(path.join(tempDir(t), `받은 프로필.${PROFILE_EXTENSION}`), {
+    mods: [{ jar: vanished, kind: 'modrinth', title: 'Fake\n[오류] 가짜 줄\u0000끝' }],
+  });
+  const noControls = (text) => !/[\u0000-\u001f]/.test(text);
+
+  // 같은 버전: 사이트에 없는 모드가 있어 거절한다.
+  const receiver = receiverWorld(t);
+  const emptySite = fakeModrinth();
+  const progress = [];
+  await assert.rejects(
+    applyProfile({ filePath, modManager: receiver.manager, gameDir: receiver.gameDir, identifyFiles: emptySite.identifyFiles, download: emptySite.download, onProgress: (update) => progress.push(update.message) }),
+    errorWith('PROFILE_MODS_UNAVAILABLE', { exclude: ['Fake\n', '\u0000'] }),
+  );
+  assert.ok(progress.every(noControls), progress.join('|'));
+
+  // 다른 버전: 넣지 못한 모드는 알림으로 알린다.
+  const sender = senderWorld(t);
+  const other = receiverWorld(t);
+  const messages = [];
+  const result = await applyToOther(other, { ...sender, filePath }, { onProgress: (update) => messages.push(update.message) });
+  assert.ok(result.notice.length > 0);
+  assert.ok(result.notice.every(noControls), result.notice.join('|'));
+  assert.ok(result.failed.every((entry) => noControls(entry.title)));
+  assert.ok(messages.every(noControls), messages.join('|'));
+});

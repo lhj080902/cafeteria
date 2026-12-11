@@ -383,3 +383,41 @@ test('설정 파일을 쓰다 EPERM 이면 모드를 골랐어도 SETTINGS_IMPOR
   assert.deepEqual(modsOf(dst), []);
   assert.deepEqual(tempLeft(dst), []);
 });
+
+test('출처 기록을 쓰지 못해도 모든 것이 적용됐으니 성공으로 알리고 되돌리지 않는다', async (t) => {
+  const { src, dst, source, target, mods, put } = modsSetup(t, '1.20.1', '1.21.4');
+  put('a-old.jar', 'a');
+  const site = fakeSite(t, sha1Of(path.join(src, 'mods', 'a-old.jar')));
+  fs.writeFileSync(path.join(src, 'servers.dat'), 'S');
+  fs.writeFileSync(path.join(dst, 'servers.dat'), 'OLD');
+  mods.targetManager.record = async () => {
+    throw Object.assign(new Error('EPERM: C:\\secret\\cafeteria-mods.json'), { code: 'EPERM' });
+  };
+
+  const result = await importSettings({ source, target, parts: { servers: true, mods: true }, isTargetRunning: never, mods: { ...mods, modrinth: site.modrinth, download: site.download } });
+
+  assert.deepEqual(result.copied, ['servers', 'mods']);
+  assert.deepEqual(result.mods.moved, ['a-new.jar']);
+  assert.deepEqual(modsOf(dst), ['a-new.jar']);
+  assert.equal(read(dst, 'servers.dat').toString(), 'S');
+  assert.equal(read(dst, 'servers.dat.bak').toString(), 'OLD');
+});
+
+test('모드를 놓다 실패했는데 되돌리기도 실패하면 PROFILE_ROLLBACK_FAILED 이고 설정은 되돌린다', async (t) => {
+  const { src, dst, source, target, mods, put } = modsSetup(t);
+  put('a.jar', 'a');
+  put('b.jar', 'b');
+  fs.writeFileSync(path.join(src, 'servers.dat'), 'S');
+  fs.writeFileSync(path.join(dst, 'servers.dat'), 'OLD');
+  let calls = 0;
+  const rename = async (from, to) => {
+    if (++calls === 1) return fsp.rename(from, to);
+    throw Object.assign(new Error('boom C:\\secret\\x.jar'), { code: 'EIO' });
+  };
+
+  await assert.rejects(
+    importSettings({ source, target, parts: { servers: true, mods: true }, isTargetRunning: never, mods: { ...mods, rename } }),
+    (error) => error.code === 'PROFILE_ROLLBACK_FAILED' && !error.message.includes('secret') && error.details.cause === 'EIO' && JSON.stringify(error.details).indexOf('secret') < 0,
+  );
+  assert.equal(read(dst, 'servers.dat').toString(), 'OLD');
+});

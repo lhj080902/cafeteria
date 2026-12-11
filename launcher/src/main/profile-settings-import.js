@@ -14,7 +14,7 @@ const { IN_USE_CODES, createJournal } = require('./profile');
 const PARTS = ['cafeteria', 'keys', 'options', 'servers', 'mods'];
 const DEFAULT_PARTS = { cafeteria: true, keys: true, options: true, servers: false, mods: true };
 
-// 이 네 파일 말고는 읽지도 쓰지도 않는다 (FastPack 기록, 서버 팩 순서, downloads, 모드, 월드 등은 복사 대상이 아니다).
+// 설정은 이 네 파일 말고는 읽지도 쓰지도 않는다 (FastPack 기록, 서버 팩 순서, downloads, 월드 등은 복사 대상이 아니다). 모드는 따로 mods 항목으로만 옮긴다.
 const CAFETERIA_FILE = path.join('config', 'cafeteria.json');
 const OPTIONS_FILE = 'options.txt';
 const SERVERS_FILE = 'servers.dat';
@@ -150,8 +150,8 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
         applied = await applyModsImport(plan, { targetManager: mods.targetManager, journal });
       }
     } catch (error) {
-      // 놓은 모드를 먼저 되돌린다 (임시 폴더로 돌아간다). 되돌리지 못해도 설정은 되돌리고 원래 오류를 알린다.
-      await journal.rollback().catch(() => {});
+      // 놓은 모드를 먼저 되돌린다 (임시 폴더로 돌아간다). 되돌리지 못해도 설정은 되돌린 뒤 그 사실을 알린다.
+      const rolledBack = await journal.rollback().then(() => true, () => false);
       for (const { file, bak } of done.reverse()) {
         try {
           if (bak) await fsp.copyFile(bak, file);
@@ -160,13 +160,22 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
           // 되돌리지 못해도 원래 오류를 알린다. .bak 은 남아 있다.
         }
       }
+      if (!rolledBack) {
+        throw new LauncherError(
+          'PROFILE_ROLLBACK_FAILED',
+          '모드 파일을 바꾸다 멈췄고 되돌리지 못했습니다. 새로 넣던 모드 파일 일부가 mods 폴더에 남아 있을 수 있습니다.',
+          { cause: error.code },
+        );
+      }
+
       throw placing && IN_USE_CODES.includes(error.code) ? new LauncherError('FILE_IN_USE', '모드 파일을 바꿀 수 없습니다. 게임이 켜져 있으면 끄고 다시 시도해 주세요.') : wrap(error);
     }
 
     result = { copied: PARTS.filter((part) => chosen[part]) };
     if (plan) {
-      // 되돌릴 수 있는 구간이 끝난 뒤에야 출처 기록을 쓴다.
-      await recordModsImport(applied.placed, { targetManager: mods.targetManager });
+      // 되돌릴 수 있는 구간이 끝난 뒤에야 출처 기록을 쓴다. 모든 것이 이미 적용됐으므로 기록을 쓰지 못해도 성공으로 알린다
+      // (출처를 잃는 것뿐이고, 모드는 다음에 식별할 때 다시 찾는다).
+      await recordModsImport(applied.placed, { targetManager: mods.targetManager }).catch(() => {});
       const { moved, updated, dependencies } = applied;
       result.mods = {
         moved,

@@ -263,7 +263,7 @@ function readMods(zip, list, limits) {
       throw badProfile(`모드 묶음에 너무 큰 모드가 있습니다: ${raw.fileName}`);
     }
 
-    const mod = { kind: raw.kind, title: text(raw.title), version: text(raw.version), fileName: raw.fileName, sha1: raw.sha1.toLowerCase(), size: raw.size };
+    const mod = { kind: raw.kind, title: shown(raw.title), version: text(raw.version), fileName: raw.fileName, sha1: raw.sha1.toLowerCase(), size: raw.size };
     const twin = hashes.get(mod.sha1) || names.get(mod.fileName.toLowerCase());
 
     if (twin) {

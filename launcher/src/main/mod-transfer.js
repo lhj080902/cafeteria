@@ -22,6 +22,8 @@ const SKIPPED_PROJECTS = new Set([FABRIC_API_PROJECT.modrinthProjectId, 'fabric-
 /** 진행률에서 모드를 찾는 단계가 차지하는 몫. 나머지는 받는 단계다. */
 const LOOKUP_SHARE = 0.2;
 const NOTICE_NAMES = 10;
+/** 가져오기 전체를 멈추는 오류의 끝에 붙는 안내 (다시 하면 될 수 있는 것들이다). */
+const RETRY = '잠시 후 다시 시도해 주세요.';
 const REASONS = { 'not-on-site': '모드 사이트에 없음', 'bad-file': '파일에 문제가 있음' };
 
 /** 받는 버전에 그 모드의 파일이 없거나(NO_COMPATIBLE_FILE) 사이트에서 그 판이 없어진(HTTP 404) 경우. */
@@ -34,11 +36,13 @@ function isMissing(error) {
  * 그 밖의 오류(파일 시스템 등)는 메시지에 PC 의 경로가 들어 있을 수 있으므로 메시지를 옮기지 않는다.
  */
 function withTitle(title, error) {
+  const retry = (message) => (/다시 (시도|해)/.test(message) ? message : `${message} ${RETRY}`);
+
   if (error instanceof LauncherError) {
-    return new LauncherError(error.code || 'TRANSFER_FAILED', `‘${title}’: ${error.message}`, error.details || { cause: error.code });
+    return new LauncherError(error.code || 'TRANSFER_FAILED', `‘${title}’: ${retry(error.message)}`, error.details || { cause: error.code });
   }
 
-  return new LauncherError(error.code || 'TRANSFER_FAILED', `‘${title}’: 모드 파일을 준비하지 못했습니다.`, { cause: error.code });
+  return new LauncherError(error.code || 'TRANSFER_FAILED', `‘${title}’: ${retry('모드 파일을 준비하지 못했습니다.')}`, { cause: error.code });
 }
 
 /**
@@ -320,7 +324,7 @@ async function stageForVersion({ wanted, minecraft, present, temporary, cafeteri
       }
 
       if (item.bad || item.existing) {
-        await fsp.rm(file, { force: true });
+        await fsp.rm(file, { force: true, maxRetries: 5, retryDelay: 200 });
         item.file = null;
       }
     } catch (error) {
@@ -355,7 +359,8 @@ async function stageForVersion({ wanted, minecraft, present, temporary, cafeteri
   const removable = items.filter((item) => item.file && !(item.group ? survivors.includes(item.group) : needsOf(survivors).has(item.projectId)));
 
   for (const item of removable) {
-    await fsp.rm(item.file, { force: true });
+    // 임시 폴더째 부른 쪽이 지우므로 여기서 못 지워도 멈추지 않는다 (백신이 새 jar 를 잡고 있을 수 있다).
+    await fsp.rm(item.file, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   }
 
   // 켜 둔 모드가 필요로 하는 모드는 꺼 두었어도 켠다 (필요로 하는 모드가 꺼져 있으면 게임이 켜지지 않는다). 그 모드의 의존 모드도 같다.
