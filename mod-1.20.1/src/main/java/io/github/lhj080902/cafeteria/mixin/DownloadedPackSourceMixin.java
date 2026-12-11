@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.mixin;
 
+import com.google.common.hash.Hashing;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.fastpack.FastPackServer;
 import io.github.lhj080902.cafeteria.fastpack.FastPackState;
@@ -23,6 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.io.File;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
@@ -40,6 +42,7 @@ import java.util.concurrent.locks.ReentrantLock;
  *   <li>들어와서 이미 올라가 있는 것과 같은 파일을 올리는 일: 건너뛴다.</li>
  *   <li>다른 팩, 다른 서버, 싱글 월드: 바닐라처럼 다시 적용한다 (남겨 둔 팩은 정리).</li>
  *   <li>서버 리소스팩을 받지 않기로 한 서버(서버 목록의 "사용 안 함", 받겠느냐는 물음에 "아니요"): 남겨 둔 팩을 정리한다.</li>
+ *   <li>받는 도중에 서버에서 나가서, 나간 뒤에야(다른 서버나 메뉴에서) 다 받아진 팩: 바닐라처럼 올리기는 하지만 기록하거나 남겨 두지 않는다. 다음에 나갈 때 바닐라대로 내려간다.</li>
  *   <li>게임을 다시 켤 때: 마지막으로 적용했던 서버 팩을 서버 팩 자리에 넣어 두어 처음 리소스 읽기에 같이 들어가게 한다.</li>
  * </ul>
  * 건너뛸 때도 바닐라가 적용을 끝냈을 때처럼 끝난 작업을 돌려주므로, 서버에 보내는 "적용 성공" 응답은 정상으로 처리된다.
@@ -83,6 +86,12 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	/** 지금 접속한 서버 주소. */
 	@Unique
 	private volatile String cafeteria$current;
+	/**
+	 * 지금 접속에서 받기 시작한 서버 팩의 파일 이름 (바닐라처럼 팩 주소의 SHA-1). 접속이 바뀌면(들어가기, 나가기, 싱글 월드) 비운다.
+	 * 다 받아진 팩의 파일 이름이 이것과 다르면 앞 접속에서 받기 시작한 팩이다 (바닐라는 나갈 때 받기를 멈추지 않는다).
+	 */
+	@Unique
+	private volatile String cafeteria$requested;
 	/** 남겨 둔 팩을 뺐는데 그것을 반영할 리소스 다시 읽기는 아직 시작하지 않았다 (틱의 끝에서 시작한다: reloadIfDeferred). */
 	@Unique
 	private volatile boolean cafeteria$reloadDeferred;
@@ -94,6 +103,26 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	@Unique
 	private static String cafeteria$key(File file) {
 		return file.getAbsoluteFile().toPath().normalize() + "|" + file.length() + "|" + file.lastModified();
+	}
+
+	/** 받은 서버 팩을 저장하는 파일의 이름. 바닐라 downloadAndSelectResourcePack 과 같은 식(팩 주소의 SHA-1)이다. */
+	@Unique
+	@SuppressWarnings("deprecation")
+	private static String cafeteria$fileName(URL url) {
+		return Hashing.sha1().hashString(url.toString(), StandardCharsets.UTF_8).toString();
+	}
+
+	/**
+	 * 서버 팩을 받기 시작한다: 서버가 보낸 팩(접속 스레드. 물음에 "예"를 눌렀으면 게임 스레드)이나, 렐름이 접속하기 전에 받게 하는 팩.
+	 * 지금 접속이 받기 시작한 팩으로 적어 둔다 (cafeteria$afterSetServerPack 이 본다).
+	 */
+	@Inject(method = "downloadAndSelectResourcePack", at = @At("HEAD"), require = 0)
+	private void cafeteria$onDownloadStart(URL url, String hash, boolean required, CallbackInfoReturnable<CompletableFuture<?>> cir) {
+		if (FastPack.standalonePresent()) {
+			return;
+		}
+
+		cafeteria$requested = cafeteria$fileName(url);
 	}
 
 	/**
@@ -188,6 +217,16 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 			return;
 		}
 
+		// 지금 접속이 받기 시작한 팩이 아니다: 받는 도중에 서버에서 나가서, 나간 뒤에야(다른 서버나 메뉴에서) 다 받아졌다.
+		// 바닐라처럼 올라가는 것은 그대로 두되, 지금 있는 서버의 팩으로 기록하거나 남겨 두지 않는다. 다음에 나갈 때 바닐라대로 내려간다 (cafeteria$leaveServer).
+		if (!file.getName().equals(cafeteria$requested)) {
+			cafeteria$loaded = null;
+			cafeteria$kept = false;
+			cafeteria$keptFor = null;
+			FastPack.log("서버에서 나간 뒤에 다 받아진 서버 리소스팩이 올라갔습니다. 어느 서버의 것인지 몰라 기록하거나 남겨 두지 않습니다");
+			return;
+		}
+
 		String key = cafeteria$key(file);
 		cafeteria$loaded = key;
 		cafeteria$kept = false;
@@ -247,7 +286,14 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	 */
 	@Override
 	public CompletableFuture<Void> cafeteria$leaveServer() {
-		if (FastPack.standalonePresent() || !FastPack.rejoin() || cafeteria$current == null || cafeteria$loaded == null || this.serverPack == null) {
+		if (FastPack.standalonePresent()) {
+			return null;
+		}
+
+		// 접속이 끝났다. 받고 있던 팩이 이 뒤에 다 받아지면 앞 접속의 것이다.
+		cafeteria$requested = null;
+
+		if (!FastPack.rejoin() || cafeteria$current == null || cafeteria$loaded == null || this.serverPack == null) {
 			return null;
 		}
 
@@ -284,6 +330,8 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 
 		String server = FastPackServer.current(connection);
 		cafeteria$current = server;
+		// 새 접속이다. 앞 접속에서 받기 시작한 팩은 이 접속의 것이 아니다.
+		cafeteria$requested = null;
 
 		if (!cafeteria$kept) {
 			return;
@@ -356,6 +404,7 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		}
 
 		cafeteria$current = null;
+		cafeteria$requested = null;
 
 		if (!cafeteria$kept) {
 			return null;
