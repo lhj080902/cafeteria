@@ -2127,6 +2127,8 @@ async function main() {
     assert.deepEqual(readJson(clientSettingsFile), otherClientSettings, '설정 파일은 그대로여야 한다');
     await shot('settings-share-game-running');
     // 설정 되돌리기도 게임이 켜져 있으면 같은 문구로 거절하고, 파일도 백업도 바꾸지 않는다 (카드는 런처 창에 있고 알림도 그 창에 뜬다)
+    // (이 앞에서 메인에 정해 둔 message 답은 window.confirm 도 먼저 답해 버리므로, 이 물음은 Playwright 가 답하게 되돌린다)
+    await answerDialogs({ message: null });
     const backupsBefore = fs.readdirSync(backupsDir).sort();
     await nav('profiles');
     await cardOf(firstProfile.id).locator('.profile-restore').click();
