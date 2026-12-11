@@ -200,6 +200,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testCombat(context, input);
 			testStatusHuds(context, server);
 			testHudFallback(context);
+			testTabListOverHud(context, server, input);
 			testKeysWorkDespiteConflicts(context, input);
 			testMenuBackground(context, input);
 			testScreens(context, input);
@@ -5143,6 +5144,122 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				int rgb = image.getRGB(x, y);
 
 				if ((rgb >> 8 & 0xFF) > 170 && (rgb >> 16 & 0xFF) < 150 && (rgb & 0xFF) < 150) {
+					count++;
+				}
+			}
+		}
+
+		return count;
+	}
+
+	/**
+	 * Tab 플레이어 목록이 Cafeteria HUD 를 덮는지. 1.21.4 는 HUD 를 채팅 바로 뒤 층에 붙이므로 그 뒤 층인 목록이 HUD 를 덮는다.
+	 * 1.20.1 의 HUD 는 채팅 위로 오도록 깊이를 띄워 그리므로(HudLayers), 목록을 바닐라 깊이에 그리면 HUD 와 그 안의 아이템이 목록 위로 비친다.
+	 * 목록 머리말을 빈 줄로 늘려 글자 없는 반투명 검은 칸(0x80000000)을 만들고, 그 아래에 FPS HUD 와 인벤토리 HUD 의 첫 칸(흰 콘크리트 64개: 블록 모델과
+	 * 개수 글자. 개수 글자가 아이템 안에서 가장 앞에 그려진다)을 둔다. 그 검은 칸 아래로는 어떤 색도 밝기 127 을 넘지 못하므로, 목록이 HUD 를 덮으면
+	 * 두 상자 안에 밝은 픽셀이 하나도 남지 않는다. 흰 콘크리트는 가져도 풀리는 제작법이나 발전 과제가 없어서 화면 구석에 알림이 뜨지 않는다.
+	 */
+	private static void testTabListOverHud(ClientGameTestContext context, TestServerContext server, TestInput input) {
+		List<HudElement> others = context.computeOnClient(minecraft -> Modules.HUD.stream()
+			.filter(element -> element.isEnabled() && element != Modules.FPS && element != Modules.INVENTORY).toList());
+		boolean fpsEnabled = Modules.FPS.isEnabled();
+		boolean inventoryEnabled = Modules.INVENTORY.isEnabled();
+		// 혼자 하는 월드에서는 목록에 띄우는 점수가 없으면 Tab 을 눌러도 목록이 나오지 않는다 (Gui.render).
+		server.runCommand("scoreboard objectives add cafetab dummy");
+		server.runCommand("scoreboard objectives setdisplay list cafetab");
+		server.runCommand("item replace entity @a container.9 with minecraft:white_concrete 64");
+		context.waitFor(minecraft -> minecraft.level.getScoreboard().getDisplayObjective(0) != null
+			&& minecraft.player.getInventory().getItem(9).is(Items.WHITE_CONCRETE));
+		int headerBottom = context.computeOnClient(minecraft -> {
+			others.forEach(element -> element.setEnabled(false));
+			Modules.FPS.setEnabled(true);
+			Modules.INVENTORY.setEnabled(true);
+			int width = minecraft.getWindow().getGuiScaledWidth();
+			int height = minecraft.getWindow().getGuiScaledHeight();
+			// 목록은 화면 가운데 y=9 부터 그려지고, 머리말은 한 줄에 9픽셀이다 (PlayerTabOverlay.render).
+			Component header = Component.literal("\n\n\n\n\n");
+			minecraft.gui.getTabList().setHeader(header);
+			Modules.FPS.setPosition(minecraft, width / 2 - Modules.FPS.width(minecraft) / 2, 12, width, height);
+			Modules.INVENTORY.setPosition(minecraft, width / 2 - 9, 27, width, height);
+			return 10 + minecraft.font.split(header, width - 50).size() * 9;
+		});
+		context.waitTicks(3);
+
+		int[] closed = tabListHudPixels(context, "tab-list-closed");
+		input.holdKey(options -> options.keyPlayerList);
+		context.waitTicks(3);
+		int[] open = tabListHudPixels(context, "tab-list-over-hud");
+		input.releaseKey(options -> options.keyPlayerList);
+
+		context.runOnClient(minecraft -> {
+			minecraft.gui.getTabList().setHeader(null);
+			Modules.FPS.resetPosition();
+			Modules.INVENTORY.resetPosition();
+			Modules.FPS.setEnabled(fpsEnabled);
+			Modules.INVENTORY.setEnabled(inventoryEnabled);
+			others.forEach(element -> element.setEnabled(true));
+		});
+		server.runCommand("scoreboard objectives remove cafetab");
+		server.runCommand("item replace entity @a container.9 with minecraft:air");
+		context.waitFor(minecraft -> minecraft.level.getScoreboard().getDisplayObjective(0) == null && minecraft.player.getInventory().getItem(9).isEmpty());
+		context.waitTicks(2);
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: Tab 목록과 HUD — 목록을 닫았을 때 → 열었을 때 밝은 픽셀: FPS HUD {} → {}, 인벤토리 HUD 첫 칸 {} → {}, 목록 자리의 밝기 {} → {} (HUD 아래 끝 y={}, 머리말 칸 아래 끝 y={})",
+			closed[0], open[0], closed[1], open[1], closed[2], open[2], closed[3], headerBottom);
+		check(open[2] < closed[2] * 3 / 4, "Tab 을 누르고 있어도 플레이어 목록이 나오지 않았습니다: 목록 자리의 밝기 " + closed[2] + " → " + open[2]);
+		check(closed[3] <= headerBottom, "HUD 가 목록 머리말 칸 밖으로 나갔습니다: HUD 아래 끝 y=" + closed[3] + ", 머리말 칸 아래 끝 y=" + headerBottom);
+		check(closed[0] > 20 && closed[1] > 20, "목록 자리에 HUD 가 보이지 않아 비교할 수 없습니다: FPS HUD " + closed[0] + "픽셀, 인벤토리 HUD 첫 칸 " + closed[1] + "픽셀");
+		check(open[0] == 0, "Tab 목록이 FPS HUD 를 덮지 않습니다: 목록 아래로 밝은 픽셀 " + open[0] + "개가 비칩니다 (목록 없이 " + closed[0] + ")");
+		check(open[1] == 0, "Tab 목록이 HUD 안의 아이템(블록 모델, 개수 글자)을 덮지 않습니다: 목록 아래로 밝은 픽셀 " + open[1] + "개가 비칩니다 (목록 없이 " + closed[1] + ")");
+	}
+
+	/**
+	 * testTabListOverHud 가 스크린샷 한 장에서 재는 값: FPS HUD 상자와 인벤토리 HUD 첫 칸 안의 밝은 픽셀 수, FPS HUD 바로 위 두 줄(목록 머리말 칸에만
+	 * 들어가는 자리)의 평균 밝기, 인벤토리 첫 칸의 아래 끝(GUI 좌표). FPS 상자의 폭과 자리는 FPS 를 따라 바뀌므로 스크린샷 바로 앞에서 잰다.
+	 * 두 상자는 HUD 가 반투명 검은 배경을 깔고 그 위에 그리므로 배경 밑의 하늘은 밝은 픽셀로 세이지 않는다.
+	 */
+	private static int[] tabListHudPixels(ClientGameTestContext context, String name) {
+		int[] area = context.computeOnClient(minecraft -> {
+			int width = minecraft.getWindow().getGuiScaledWidth();
+			int height = minecraft.getWindow().getGuiScaledHeight();
+			int fpsY = Modules.FPS.y(minecraft, height);
+			float factor = Modules.INVENTORY.scale.asFloat();
+			int slotSize = Math.round(16 * factor);
+			return new int[] {
+				(int) minecraft.getWindow().getGuiScale(),
+				Modules.FPS.x(minecraft, width), fpsY, Modules.FPS.width(minecraft), Modules.FPS.height(minecraft),
+				Modules.INVENTORY.x(minecraft, width) + Math.round(InventoryHud.slotX(0) * factor),
+				Modules.INVENTORY.y(minecraft, height) + Math.round(InventoryHud.slotY(0) * factor), slotSize, slotSize,
+				width / 2 - 8, fpsY - 2, 16, 2
+			};
+		});
+		BufferedImage image = readImage(context.takeScreenshot(name));
+		int scale = area[0];
+		int fps = pixelsBrighterThan(image, area[1] * scale, area[2] * scale, area[3] * scale, area[4] * scale, 160);
+		int item = pixelsBrighterThan(image, area[5] * scale, area[6] * scale, area[7] * scale, area[8] * scale, 160);
+		long sum = 0;
+		int count = 0;
+
+		for (int y = area[10] * scale; y < (area[10] + area[12]) * scale; y++) {
+			for (int x = area[9] * scale; x < (area[9] + area[11]) * scale; x++) {
+				int rgb = image.getRGB(x, y);
+				sum += ((rgb >> 16 & 0xFF) + (rgb >> 8 & 0xFF) + (rgb & 0xFF)) / 3;
+				count++;
+			}
+		}
+
+		return new int[] {fps, item, (int) (sum / count), area[6] + area[8]};
+	}
+
+	/** 영역 안에서 R·G·B 가운데 하나라도 level 보다 밝은 픽셀 수. */
+	private static int pixelsBrighterThan(BufferedImage image, int left, int top, int width, int height, int level) {
+		int count = 0;
+
+		for (int y = top; y < top + height; y++) {
+			for (int x = left; x < left + width; x++) {
+				int rgb = image.getRGB(x, y);
+
+				if (Math.max(rgb >> 16 & 0xFF, Math.max(rgb >> 8 & 0xFF, rgb & 0xFF)) > level) {
 					count++;
 				}
 			}

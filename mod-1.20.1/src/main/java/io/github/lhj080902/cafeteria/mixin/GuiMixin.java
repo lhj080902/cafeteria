@@ -12,11 +12,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.Scoreboard;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -50,6 +52,18 @@ public abstract class GuiMixin {
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;render(Lnet/minecraft/client/gui/GuiGraphics;III)V", shift = At.Shift.AFTER), require = 0)
 	private void cafeteria$afterChat(GuiGraphics graphics, float partialTick, CallbackInfo ci) {
 		HudLayers.afterChat(graphics, partialTick);
+	}
+
+	/**
+	 * Tab 플레이어 목록이 Cafeteria HUD 를 덮게 목록을 앞으로 당겨 그린다 (1.21.4 와 같은 차례, HudLayers.TAB_LIST_DEPTH).
+	 * 다른 모드와 겹쳐 주입에 실패해도 게임은 켜지고, 목록과 겹친 곳에서 HUD 가 목록 위로 비칠 뿐이다.
+	 */
+	@WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/PlayerTabOverlay;render(Lnet/minecraft/client/gui/GuiGraphics;ILnet/minecraft/world/scores/Scoreboard;Lnet/minecraft/world/scores/Objective;)V"), require = 0)
+	private void cafeteria$tabListAboveHud(PlayerTabOverlay tabList, GuiGraphics graphics, int width, Scoreboard scoreboard, Objective objective, Operation<Void> original) {
+		graphics.pose().pushPose();
+		graphics.pose().translate(0.0F, 0.0F, HudLayers.TAB_LIST_DEPTH);
+		original.call(tabList, graphics, width, scoreboard, objective);
+		graphics.pose().popPose();
 	}
 
 	/**

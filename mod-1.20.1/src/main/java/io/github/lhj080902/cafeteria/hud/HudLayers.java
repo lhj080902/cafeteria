@@ -23,6 +23,13 @@ public final class HudLayers {
 	/** 1.21.4 의 HUD 층 사이 깊이 간격(LayeredDraw 의 200). */
 	private static final float LAYER_DEPTH = 200.0F;
 
+	/**
+	 * Tab 플레이어 목록을 당겨 그리는 깊이 (GuiMixin). 1.21.4 의 목록은 Cafeteria HUD(채팅 바로 뒤 층)보다 뒤 층이라 HUD 를 덮는다.
+	 * 1.20.1 의 HUD 는 LAYER_DEPTH 앞에 그리고(drawHud), HUD 안의 아이템은 그 위로 모델을 150, 개수 글자를 200 더 앞에 그리므로 HUD 는 400 앞까지 쓴다.
+	 * 목록은 제 깊이 0(배경·얼굴·이름)과 100(핑)에 그리므로, 그 모두가 HUD 를 덮도록 층 간격 하나를 더 둔 600 만큼 당긴다.
+	 */
+	public static final float TAB_LIST_DEPTH = LAYER_DEPTH * 3;
+
 	private static boolean healthBarCalled = true;
 	private static boolean hotbarCycleCalled = true;
 	private static boolean hudCalled = true;
