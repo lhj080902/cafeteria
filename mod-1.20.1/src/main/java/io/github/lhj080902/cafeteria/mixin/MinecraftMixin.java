@@ -1,9 +1,13 @@
 package io.github.lhj080902.cafeteria.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.fastpack.PackKeeper;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.DownloadedPackSource;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.WorldStem;
 import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.world.level.storage.LevelStorageSource;
@@ -49,5 +53,31 @@ public abstract class MinecraftMixin {
 		ci.cancel();
 		// 정리가 실패해도 월드에는 들어가야 하므로 결과와 상관없이 이어서 부른다 (두 번째에는 정리할 것이 없어 그대로 진행된다).
 		cleanup.whenComplete((ok, error) -> self.execute(() -> self.doWorldLoad(levelId, access, packs, stem, newWorld)));
+	}
+
+	/**
+	 * FastPack: 월드를 닫을 때(서버에서 나갈 때) 바닐라가 서버 리소스팩을 내리는 자리. 1.20.1 은 여기서 팩을 내린다.
+	 * 남겨 둘 팩이면 내리지 않고(PackKeeper.cafeteria$leaveServer), 아니면 바닐라대로 내린다.
+	 */
+	@WrapOperation(method = "clearLevel(Lnet/minecraft/client/gui/screens/Screen;)V",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/resources/DownloadedPackSource;clearServerPack()Ljava/util/concurrent/CompletableFuture;"), require = 0)
+	private CompletableFuture<Void> cafeteria$keepServerPack(DownloadedPackSource source, Operation<CompletableFuture<Void>> original) {
+		if (!FastPack.standalonePresent() && source instanceof PackKeeper keeper) {
+			CompletableFuture<Void> kept = keeper.cafeteria$leaveServer();
+
+			if (kept != null) {
+				return kept;
+			}
+		}
+
+		return original.call(source);
+	}
+
+	/** FastPack: 리소스 적용이 실패해서 바닐라가 고른 팩을 비우고 다시 읽기 직전. 남겨 둔 서버 팩이 실패의 원인일 수 있으므로 복구에서 뺀다. */
+	@Inject(method = "clearResourcePacksOnError", at = @At("HEAD"), require = 0)
+	private void cafeteria$beforeRecovery(Throwable error, Component message, CallbackInfo ci) {
+		if (!FastPack.standalonePresent() && ((Minecraft) (Object) this).getDownloadedPackSource() instanceof PackKeeper keeper) {
+			keeper.cafeteria$onRecovery();
+		}
 	}
 }

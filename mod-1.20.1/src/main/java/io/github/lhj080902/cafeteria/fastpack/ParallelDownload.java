@@ -1,11 +1,9 @@
 package io.github.lhj080902.cafeteria.fastpack;
 
-import com.google.common.hash.HashCode;
-import com.google.common.hash.HashFunction;
-import com.google.common.hash.Hasher;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import net.minecraft.network.chat.Component;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -38,9 +36,10 @@ import java.util.regex.Pattern;
 /**
  * 서버 리소스팩을 HTTP Range 로 여러 조각 나눠 동시에 받는다.
  *
- * <p>바닐라와 똑같은 결과를 만든다: 같은 폴더(saveDir)에 같은 이름(SHA-1 16진수)으로, 같은 해시 검사, 같은 크기 제한.
+ * <p>바닐라와 똑같은 결과를 만든다: 바닐라가 받을 그 파일(server-resource-packs 의 팩 주소 SHA-1 이름)에, 같은 크기 제한으로.
+ * 해시 검사는 1.20.1 바닐라가 받은 다음에 하므로 여기서는 하지 않는다 (나눠 받은 파일도 같은 검사를 거친다).
  * 팩 내용은 한 바이트도 바꾸지 않는다 (풀거나 다시 압축하지 않으므로 보호된 팩도 그대로다).
- * 조금이라도 이상하면 null 을 돌려주고, 그러면 바닐라가 원래 방식으로 받는다. 예외를 밖으로 던지지 않는다.
+ * 조금이라도 이상하면 false 를 돌려주고, 그러면 바닐라가 원래 방식으로 받는다. 예외를 밖으로 던지지 않는다.
  */
 public final class ParallelDownload {
 	/** 이보다 작은 파일은 나눠 받을 이득이 적어 바닐라에 맡긴다. */
@@ -57,7 +56,7 @@ public final class ParallelDownload {
 	private static final Pattern CONTENT_RANGE = Pattern.compile("bytes\\s+(\\d+)-(\\d+)/(\\d+)", Pattern.CASE_INSENSITIVE);
 	private static final AtomicInteger THREAD_NO = new AtomicInteger();
 
-	/** 바닐라의 진행 표시(HttpUtil.DownloadProgressListener)를 감싼 것. */
+	/** 바닐라의 진행 표시(ProgressListener, 받는 동안 뜨는 화면)를 감싼 것. */
 	public interface Progress {
 		void requestStart();
 
@@ -75,44 +74,45 @@ public final class ParallelDownload {
 	private ParallelDownload() {
 	}
 
-	/** 성공하면 바닐라가 돌려줬을 경로, 아니면 null (바닐라로 넘긴다). */
-	public static Path tryDownload(Path saveDir, URL url, Map<String, String> headers, HashFunction hashFunction, HashCode requestedHash, int maxSize, Proxy proxy, Progress progress) {
+	/** 성공하면 true (file 에 다 받아 두었다), 아니면 false (바닐라로 넘긴다). */
+	public static boolean tryDownload(File file, URL url, Map<String, String> headers, int maxSize, Proxy proxy, Progress progress) {
 		try {
 			String protocol = url.getProtocol().toLowerCase(Locale.ROOT);
 
 			if (!protocol.equals("http") && !protocol.equals("https")) {
 				CafeteriaClient.LOGGER.info("[FastPack] http(s) 주소가 아니라({}) 바닐라로 받습니다", protocol);
-				return null;
+				return false;
 			}
 
-			// 이미 받아 둔 파일이 있으면 바닐라가 해시를 확인하고 그대로 쓴다(캐시). 맡긴다.
-			if (requestedHash != null && Files.exists(saveDir.resolve(requestedHash.toString()))) {
-				CafeteriaClient.LOGGER.info("[FastPack] 이미 받아 둔 팩이라 다운로드하지 않습니다 (걸리는 시간은 팩 적용 단계): {}", requestedHash);
-				return null;
+			// 파일이 이미 있으면 바닐라가 크기를 비교해서 그대로 두거나 다시 받는다. 맡긴다.
+			if (file.exists()) {
+				CafeteriaClient.LOGGER.info("[FastPack] 이미 받아 둔 팩이 있어 바닐라에 맡깁니다: {}", file.getName());
+				return false;
 			}
 
 			Probe probe = probe(url, headers, proxy);
 
 			if (probe == null) {
-				return null;
+				return false;
 			}
 
 			if (probe.total < MIN_SIZE) {
 				CafeteriaClient.LOGGER.info("[FastPack] 팩이 작아서({} KB) 바닐라로 받습니다", probe.total / 1024);
-				return null;
+				return false;
 			}
 
 			if (probe.total > maxSize) {
 				// 바닐라가 똑같은 오류를 내도록 맡긴다.
 				CafeteriaClient.LOGGER.info("[FastPack] 팩이 크기 한도({} MB)보다 커서 바닐라에 맡깁니다", maxSize / (1024 * 1024));
-				return null;
+				return false;
 			}
 
-			return download(saveDir, probe, headers, hashFunction, requestedHash, proxy, progress);
+			download(file.toPath(), probe, headers, proxy, progress);
+			return true;
 		} catch (Throwable t) {
 			// 오류 글에 받으려던 주소가 통째로 들어 있을 수 있어서 호스트만 남긴다.
 			CafeteriaClient.LOGGER.warn("[FastPack] 나눠 받기 실패, 바닐라 방식으로 받습니다: {}", FastPack.safeText(t));
-			return null;
+			return false;
 		}
 	}
 
@@ -146,15 +146,15 @@ public final class ParallelDownload {
 		}
 	}
 
-	private static Path download(Path saveDir, Probe probe, Map<String, String> headers, HashFunction hashFunction, HashCode requestedHash, Proxy proxy, Progress progress) throws Exception {
+	private static void download(Path target, Probe probe, Map<String, String> headers, Proxy proxy, Progress progress) throws Exception {
 		long total = probe.total;
 		int segments = (int) ((total + SEGMENT - 1) / SEGMENT);
 		int threads = Math.min(CONNECTIONS, segments);
 		CafeteriaClient.LOGGER.info("[FastPack] {} 에서 {} 개 연결로 나눠 받습니다 ({} MB)", FastPack.host(probe.url), threads, total / (1024 * 1024));
 		long startedAt = System.nanoTime();
 
-		Files.createDirectories(saveDir);
-		Path temp = Files.createTempFile(saveDir, "fastpack", ".tmp");
+		Files.createDirectories(target.getParent());
+		Path temp = Files.createTempFile(target.getParent(), "fastpack", ".tmp");
 		ExecutorService pool = Executors.newFixedThreadPool(threads, runnable -> {
 			Thread thread = new Thread(runnable, "Cafeteria-FastPack-" + THREAD_NO.incrementAndGet());
 			thread.setDaemon(true);
@@ -205,16 +205,7 @@ public final class ParallelDownload {
 
 			progress.downloadedBytes(total);
 			channel.force(false);
-
-			// 바닐라와 같은 해시 검사.
-			HashCode actual = hash(channel, hashFunction);
 			channel.close();
-
-			if (requestedHash != null && !actual.equals(requestedHash)) {
-				throw new IOException("해시 불일치: 받은 것 " + actual + ", 요청 " + requestedHash);
-			}
-
-			Path target = saveDir.resolve((requestedHash != null ? requestedHash : actual).toString());
 			Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
 
 			try {
@@ -227,7 +218,6 @@ public final class ParallelDownload {
 			String seconds = String.format(Locale.ROOT, "%.1f", (System.nanoTime() - startedAt) / 1e9);
 			FastPack.notice("리소스팩을 " + threads + "개 연결로 나눠 받았습니다 (" + megabytes + " MB, " + seconds + "초)",
 				Component.translatable("cafeteria.fastpack.notice.parallel", threads, megabytes, seconds));
-			return target;
 		} finally {
 			// 실패해도 진행 표시에 실패를 알리지 않는다: 바닐라가 requestStart 부터 다시 시작한다.
 			pool.shutdownNow();
@@ -319,26 +309,5 @@ public final class ParallelDownload {
 			in.readAllBytes();
 		} catch (IOException ignored) {
 		}
-	}
-
-	private static HashCode hash(FileChannel channel, HashFunction hashFunction) throws IOException {
-		Hasher hasher = hashFunction.newHasher();
-		ByteBuffer buffer = ByteBuffer.allocate(1024 * 1024);
-		long position = 0;
-
-		while (true) {
-			buffer.clear();
-			int read = channel.read(buffer, position);
-
-			if (read < 0) {
-				break;
-			}
-
-			position += read;
-			buffer.flip();
-			hasher.putBytes(buffer);
-		}
-
-		return hasher.hash();
 	}
 }

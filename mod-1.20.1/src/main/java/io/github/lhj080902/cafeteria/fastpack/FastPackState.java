@@ -40,9 +40,9 @@ public final class FastPackState {
 		return FabricLoader.getInstance().getConfigDir();
 	}
 
-	/** 게임이 받은 서버 팩을 두는 곳 (게임 폴더의 downloads). 기록에 적힌 경로는 이 아래여야 한다. */
-	private static Path downloadsDir() {
-		return FabricLoader.getInstance().getGameDir().resolve("downloads").toAbsolutePath().normalize();
+	/** 게임이 받은 서버 팩을 두는 곳 (게임 폴더의 server-resource-packs, 1.20.1 의 바닐라 폴더). 기록에 적힌 경로는 이 아래여야 한다. */
+	private static Path serverPacksDir() {
+		return FabricLoader.getInstance().getGameDir().resolve("server-resource-packs").toAbsolutePath().normalize();
 	}
 
 	/** 게임을 켤 때 한 번 부른다: 미리 불러올 마지막 서버 팩. 없거나 "게임을 다시 켜도 유지"가 동작하지 않으면 null. */
@@ -110,7 +110,7 @@ public final class FastPackState {
 		}
 
 		List<Entry> packs = new ArrayList<>();
-		Path downloads = downloadsDir();
+		Path serverPacks = serverPacksDir();
 
 		for (int i = 0; i < count; i++) {
 			String id = properties.getProperty("pack." + i + ".id");
@@ -124,8 +124,8 @@ public final class FastPackState {
 				Path normalized = Path.of(path).toAbsolutePath().normalize();
 
 				// 게임이 받아 둔 팩이 아닌 파일은 팩으로 올리지 않는다 (손으로 고친 기록이 아무 파일이나 가리킬 수 있다).
-				if (!normalized.startsWith(downloads)) {
-					FastPack.log("마지막 서버 팩 기록에 받은 팩 폴더(downloads) 밖의 경로가 있어 그 기록을 쓰지 않습니다");
+				if (!normalized.startsWith(serverPacks)) {
+					FastPack.log("마지막 서버 팩 기록에 받은 팩 폴더(server-resource-packs) 밖의 경로가 있어 그 기록을 쓰지 않습니다");
 					return null;
 				}
 

@@ -38,7 +38,8 @@ def build_pack(path: str, size_mb: int, seed: int, marker: str, broken: bool) ->
 
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as pack:
         if not broken:
-            add(pack, "pack.mcmeta", json.dumps({"pack": {"pack_format": 46, "description": "Cafeteria test pack"}}))
+            # 1.20.1 의 리소스팩 형식 번호 (1.21.4 판은 46).
+            add(pack, "pack.mcmeta", json.dumps({"pack": {"pack_format": 15, "description": "Cafeteria test pack"}}))
 
         add(pack, "assets/minecraft/lang/en_us.json", json.dumps({MARKER_KEY: marker}))
         add(pack, "assets/cafeteria_test/filler.bin", random.Random(seed).randbytes(size_mb * 1024 * 1024))

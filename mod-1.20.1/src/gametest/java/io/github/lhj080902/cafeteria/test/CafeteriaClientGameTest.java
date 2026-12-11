@@ -8519,14 +8519,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		Path marker = dir.resolve("cafeteria-fastpack-loading");
 		Path realRecord = FabricLoader.getInstance().getConfigDir().resolve("fastpack-lastpack.properties");
 		Path realMarker = FabricLoader.getInstance().getConfigDir().resolve("cafeteria-fastpack-loading");
-		// 기록에 적힌 경로는 게임이 받은 서버 팩을 두는 곳(게임 폴더의 downloads) 아래여야 받아들여진다. 경로만 쓰고 파일은 만들지 않는다.
-		Path downloads = context.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("downloads").toAbsolutePath().normalize());
+		// 기록에 적힌 경로는 게임이 받은 서버 팩을 두는 곳(게임 폴더의 server-resource-packs. 1.21.4 판은 downloads) 아래여야 받아들여진다. 경로만 쓰고 파일은 만들지 않는다.
+		Path serverPacks = context.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("server-resource-packs").toAbsolutePath().normalize());
 		UUID firstId = UUID.fromString("0e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b");
 		UUID secondId = UUID.fromString("5b4a3f2e-1d0c-4b9a-8f6e-5d4c3b2a1f0e");
 		// 주소의 ':' 는 기록 파일 형식에서 따로 적어야 하는 글자다. 그런 글자와 빈칸이 든 경로가 그대로 되돌아오는지도 본다.
 		FastPackState.Saved saved = new FastPackState.Saved("pack.example.org:25565", List.of(
-			new FastPackState.Entry(firstId, downloads.resolve("cafeteria-test-fastpack-state").resolve("pack-one")),
-			new FastPackState.Entry(secondId, downloads.resolve("cafeteria-test-fastpack-state").resolve("pack two"))));
+			new FastPackState.Entry(firstId, serverPacks.resolve("cafeteria-test-fastpack-state").resolve("pack-one")),
+			new FastPackState.Entry(secondId, serverPacks.resolve("cafeteria-test-fastpack-state").resolve("pack two"))));
 
 		try {
 			byte[] realRecordBefore = Files.exists(realRecord) ? Files.readAllBytes(realRecord) : null;
@@ -8566,14 +8566,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 			// 받은 팩 폴더 밖을 가리키는 기록은 없는 것으로 본다 (손으로 고친 기록이 아무 파일이나 팩으로 올리지 못하게). 표지도 만들지 않는다.
 			// 팩 하나만 밖을 가리켜도, 폴더 안에서 시작해 ".." 로 빠져나가는 경로여도 마찬가지다.
-			List<Path> outside = List.of(dir.resolve("pack-outside"), downloads.resolve("..").resolve("pack-outside"), downloads.resolveSibling("downloads-other").resolve("pack-outside"));
+			List<Path> outside = List.of(dir.resolve("pack-outside"), serverPacks.resolve("..").resolve("pack-outside"), serverPacks.resolveSibling("server-resource-packs-other").resolve("pack-outside"));
 
 			for (Path path : outside) {
 				Properties escaping = new Properties();
 				escaping.setProperty("server", "pack.example.org:25565");
 				escaping.setProperty("count", "2");
 				escaping.setProperty("pack.0.id", firstId.toString());
-				escaping.setProperty("pack.0.path", downloads.resolve("cafeteria-test-fastpack-state").resolve("pack-one").toString());
+				escaping.setProperty("pack.0.path", serverPacks.resolve("cafeteria-test-fastpack-state").resolve("pack-one").toString());
 				escaping.setProperty("pack.1.id", secondId.toString());
 				escaping.setProperty("pack.1.path", path.toString());
 
@@ -8581,7 +8581,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 					escaping.store(writer, null);
 				}
 
-				check(FastPackState.load(dir) == null, "받은 팩 폴더(downloads) 밖을 가리키는 기록을 돌려줍니다: " + path);
+				check(FastPackState.load(dir) == null, "받은 팩 폴더(server-resource-packs) 밖을 가리키는 기록을 돌려줍니다: " + path);
 				check(!Files.exists(marker), "받아들이지 않은 기록인데 미리 불러오기 표지를 만들었습니다: " + path);
 			}
 

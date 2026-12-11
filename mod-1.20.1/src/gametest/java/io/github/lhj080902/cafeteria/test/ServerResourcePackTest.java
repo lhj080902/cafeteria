@@ -19,6 +19,7 @@ import net.minecraft.client.gui.screens.packs.PackSelectionModel;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.game.ClientboundResourcePackPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.repository.Pack;
@@ -62,6 +63,10 @@ import java.util.zip.ZipOutputStream;
  *   [-Dcafeteria.test.brokenPackUrl=주소 -Dcafeteria.test.brokenPackSha1=해시]     (pack_server.py --broken)
  *   [-Dcafeteria.test.order=true]   ("서버 팩 순서 변경 허용"만 검사하고 끝낸다. 내장 FastPack 이 동작 중이어야 한다)
  * </pre>
+ *
+ * <p>1.20.1 판: 서버 팩 자리가 하나이고(팩 id 는 언제나 "server"), 서버가 보내는 팩은 월드에 들어온 뒤에 오며, 받은 팩은 팩 주소의 SHA-1 이름으로
+ * server-resource-packs 에 저장된다. 1.21.4 판의 단계 가운데 이와 다른 구조(팩 id, 월드에 들어가기 전의 물음, 깨진 팩을 묻지 않고 넘기는 것)를
+ * 전제로 한 것은 같은 결과를 1.20.1 에서 재는 형태로 바꿨고, 까닭은 그 자리에 적었다.
  */
 public class ServerResourcePackTest implements FabricClientGameTest {
 	private static final String URL_PROPERTY = "cafeteria.test.packUrl";
@@ -88,11 +93,8 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static final String CHANGED_MARKER_VALUE = "CAFETERIA PACK TEST 2";
 	/** 싱글 월드의 폴더에 넣는 팩(resources.zip)이 같은 번역을 바꿔 놓는 값. */
 	private static final String WORLD_MARKER_VALUE = "CAFETERIA WORLD PACK TEST";
-	/**
-	 * 테스트 서버가 보내는 팩의 id. 팩이 달라져도 같은 id 를 쓴다 (서버가 주소와 id 는 그대로 두고 팩 내용만 바꾼 상황).
-	 * 정해 주지 않으면 서버가 팩 주소에서 id 를 만들면서 켤 때마다 경고를 남기고, 받은 팩의 저장 경로(downloads/팩 id/해시)가 팩 주소에 묶인다.
-	 */
-	private static final String PACK_ID = "5f1c2a7e-3b4d-4c6e-9a8f-0d1e2f3a4b5c";
+	/** 1.20.1 의 서버 팩 id. 서버 팩 자리가 하나라서 언제나 이 값이다 (1.21.4 는 접속마다 새로 받는 "server/팩 id"). */
+	private static final String SERVER_PACK_ID = "server";
 	/** 설정에 저장해 둔 팩 목록에 끼워 넣을, 실제로는 없는 팩 이름. 바닐라가 완료에서 리소스를 다시 읽을 상황을 만든다. */
 	private static final String MISSING_PACK = "cafeteria-test-missing-pack";
 	/**
@@ -343,7 +345,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			String optionsFile = new String(readFile(context.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("options.txt"))), StandardCharsets.UTF_8);
 			CafeteriaClient.LOGGER.info("PACKTEST 순서 2 설정에 저장하는 팩 목록 | 완료 전={} | 완료 뒤={}", savedBefore, savedAfter);
 
-			if (!savedAfter.equals(savedBefore) || savedAfter.stream().anyMatch(id -> id.startsWith("server/")) || optionsFile.contains("\"server/")) {
+			if (!savedAfter.equals(savedBefore) || savedAfter.contains(SERVER_PACK_ID) || optionsFile.contains("\"" + SERVER_PACK_ID + "\"")) {
 				throw new AssertionError("2: 서버 팩 자리만 바꿨는데 설정에 저장하는 팩 목록이 바뀌었거나 서버 팩이 들어갔습니다: " + savedBefore + " → " + savedAfter);
 			}
 
@@ -353,8 +355,9 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			orderStep(context, "3 나가기 (팩 유지)", reloads, () -> leave(context), 0, false, MINE_WINS);
 			orderStep(context, "3 같은 서버 재접속 (팩 유지)", reloads, () -> join(context, port), 0, false, MINE_WINS);
 
-			// 4) "서버 재접속 때 유지"를 끄고 나갔다가 들어온다. 바닐라가 팩을 내렸다가 새 id 로 다시 올린다. 새로 들어온 서버 팩도 기억해 둔 자리로 간다.
-			String oldServerPack = serverPackId(context);
+			// 4) "서버 재접속 때 유지"를 끄고 나갔다가 들어온다. 바닐라가 팩을 내렸다가 다시 올린다. 새로 들어온 서버 팩도 기억해 둔 자리로 간다.
+			// 1.20.1 의 서버 팩 id 는 언제나 "server" 라서 (1.21.4 는 새 id 로 들어온다) 새로 들어왔는지를 id 대신 팩 객체로 잰다. 바닐라는 서버 팩을 올릴 때마다 새 객체를 만든다.
+			Pack oldServerPack = serverPack(context);
 			context.runOnClient(minecraft -> Modules.FASTPACK.rejoin.set(false));
 			context.waitTicks(5);
 
@@ -366,11 +369,11 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			}
 
 			context.waitTicks(5);
-			String newServerPack = serverPackId(context);
-			CafeteriaClient.LOGGER.info("PACKTEST 순서 4 서버 팩 id | 전={} | 뒤={}", oldServerPack, newServerPack);
+			Pack newServerPack = serverPack(context);
+			CafeteriaClient.LOGGER.info("PACKTEST 순서 4 서버 팩 객체 | 전={} | 뒤={}", describePack(oldServerPack), describePack(newServerPack));
 
-			if (oldServerPack == null || newServerPack == null || oldServerPack.equals(newServerPack)) {
-				throw new AssertionError("4: 서버 팩이 새 id 로 다시 들어오지 않아서 \"새로 들어온 서버 팩\"을 검사하지 못했습니다: " + oldServerPack + " → " + newServerPack);
+			if (oldServerPack == null || newServerPack == null || oldServerPack == newServerPack) {
+				throw new AssertionError("4: 서버 팩이 새로 다시 들어오지 않아서 \"새로 들어온 서버 팩\"을 검사하지 못했습니다: " + describePack(oldServerPack) + " → " + describePack(newServerPack));
 			}
 
 			// 5) 아무것도 바꾸지 않고 완료를 누르면 다시 읽지 않고, 기억 파일도 다시 쓰지 않는다.
@@ -410,11 +413,11 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			List<String> selected = context.computeOnClient(minecraft -> minecraft.getResourcePackRepository().getSelectedPacks().stream().map(Pack::getId).toList());
 			CafeteriaClient.LOGGER.info("PACKTEST 순서 6 스위치 끔: 화면을 열고 그대로 완료 | 화면에 보인 순서(위에서 아래)={} | 저장소의 고른 팩(아래에서 위)={}", shown.get(0), selected);
 
-			if (shown.get(0).indexOf(ORDER_PACK_ID) != 0 || !shown.get(0).get(1).startsWith("server/")) {
+			if (shown.get(0).indexOf(ORDER_PACK_ID) != 0 || !SERVER_PACK_ID.equals(shown.get(0).get(1))) {
 				throw new AssertionError("6: 화면이 저장소를 다시 읽기 전의 순서(내 팩 아래에 서버 팩)를 보여 주는 상황이 아니라서 검사할 수 없습니다: " + shown.get(0));
 			}
 
-			if (!selected.get(selected.size() - 1).startsWith("server/") || !selected.contains(ORDER_PACK_ID)) {
+			if (!SERVER_PACK_ID.equals(selected.get(selected.size() - 1)) || !selected.contains(ORDER_PACK_ID)) {
 				throw new AssertionError("6: 스위치를 끄고 완료를 눌렀는데 저장소의 목록에서 서버 팩이 맨 위로 돌아가지 않았습니다: " + selected);
 			}
 
@@ -451,7 +454,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 
 		CafeteriaClient.LOGGER.info("PACKTEST 순서 7 정리 | 내 팩을 껐음={} | 설정에 저장하는 팩 목록={}", removed, savedAtEnd);
 
-		if (!removed || savedAtEnd.contains(ORDER_PACK_ID) || savedAtEnd.contains(ORDER_OTHER_PACK_ID) || savedAtEnd.stream().anyMatch(id -> id.startsWith("server/"))) {
+		if (!removed || savedAtEnd.contains(ORDER_PACK_ID) || savedAtEnd.contains(ORDER_OTHER_PACK_ID) || savedAtEnd.contains(SERVER_PACK_ID)) {
 			throw new AssertionError("7 정리: 설정에 저장하는 팩 목록이 처음으로 돌아오지 않았습니다: " + savedAtEnd);
 		}
 	}
@@ -529,10 +532,15 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		}
 	}
 
-	/** 지금 고른 팩 가운데 서버 팩의 id. 없으면 null. */
-	private static String serverPackId(ClientGameTestContext context) {
+	/** 지금 고른 팩 가운데 서버 팩. 없으면 null. */
+	private static Pack serverPack(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> minecraft.getResourcePackRepository().getSelectedPacks().stream()
-			.filter(pack -> pack.getPackSource() == PackSource.SERVER).map(Pack::getId).findFirst().orElse(null));
+			.filter(pack -> pack.getPackSource() == PackSource.SERVER).findFirst().orElse(null));
+	}
+
+	/** 로그에 남길 팩: id 와 객체를 가려내는 값. */
+	private static String describePack(Pack pack) {
+		return pack == null ? "없음" : pack.getId() + "@" + Integer.toHexString(System.identityHashCode(pack));
 	}
 
 	/**
@@ -603,10 +611,10 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		context.waitTicks(5);
 	}
 
-	/** 폴더로 된 리소스팩을 만든다. withMarker 면 서버 팩과 같은 번역을 다른 글로 바꿔 놓는다. */
+	/** 폴더로 된 리소스팩을 만든다. withMarker 면 서버 팩과 같은 번역을 다른 글로 바꿔 놓는다. 형식 번호는 1.20.1 의 것(15, 1.21.4 판은 46)이다. */
 	private static void writePack(Path folder, boolean withMarker) throws IOException {
 		Files.createDirectories(folder);
-		Files.writeString(folder.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":46,\"description\":\"Cafeteria order test\"}}", StandardCharsets.UTF_8);
+		Files.writeString(folder.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":15,\"description\":\"Cafeteria order test\"}}", StandardCharsets.UTF_8);
 
 		if (withMarker) {
 			Path lang = folder.resolve("assets").resolve("minecraft").resolve("lang");
@@ -630,6 +638,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	/**
 	 * 테스트 서버의 설정. 포트를 시스템 속성으로 줬으면 거기에 portOffset 을 더한 포트를 쓴다 (0 이면 같은 서버, 1 이면 다른 서버).
 	 * required 가 true 면 팩을 받지 않는 접속을 서버가 끊는다. packUrl 이 null 이면 리소스팩 설정을 넣지 않는다.
+	 * 1.20.1 서버 설정에는 팩 id(resource-pack-id)가 없다. 받은 팩의 저장 경로(server-resource-packs/팩 주소의 SHA-1)는 팩 주소에서만 나온다.
 	 */
 	private static Properties serverProperties(String packUrl, String packSha1, boolean required, int portOffset) {
 		Properties properties = new Properties();
@@ -638,7 +647,6 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		if (packUrl != null) {
 			properties.setProperty("resource-pack", packUrl);
 			properties.setProperty("resource-pack-sha1", packSha1);
-			properties.setProperty("resource-pack-id", PACK_ID);
 			properties.setProperty("require-resource-pack", String.valueOf(required));
 		}
 
@@ -672,7 +680,14 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			visit(context, port, "거절(사용 안 함) 뒤 다시 허용", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
 			requireRecord("거절(사용 안 함) 뒤 다시 허용", true);
 
-			step(context, "거절(물음에 아니요): 접속", reloads, () -> join(context, port, ServerData.ServerPackStatus.PROMPT), Expected.exactly(1, false));
+			// 1.20.1 은 서버 팩이 월드에 들어온 뒤에 와서 받겠느냐는 물음도 월드 안에서 뜬다 (1.21.4 는 월드에 들어가기 전).
+			// 그래서 FastPack 은 "월드에서 아니요"(optionalPackDeclinedInWorld)처럼 남겨 둔 팩을 내리는 다시 읽기를 잠깐(2초) 기다렸다가 한다. 그것이 끝날 때까지 기다린다.
+			step(context, "거절(물음에 아니요): 접속", reloads, () -> {
+				int before = reloads.get();
+				join(context, port, ServerData.ServerPackStatus.PROMPT);
+				waitOrFail(context, "거절(물음에 아니요): 접속", "미뤄 둔 리소스 다시 읽기의 끝", minecraft -> reloads.get() > before && minecraft.getOverlay() == null);
+				context.waitTicks(20);
+			}, Expected.exactly(1, false));
 			requireRecord("거절(물음에 아니요): 접속", false);
 			step(context, "거절(물음에 아니요): 나가기", reloads, () -> leave(context), Expected.exactly(0, false));
 			visit(context, port, "거절(물음에 아니요) 뒤 다시 허용", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
@@ -695,7 +710,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	 * 남겨 둔 팩을 내리는 다시 읽기를 거절한 그 자리에서 시작하면 그 작업들이 같이 버려져서 로딩 화면이 끝나지 않을 수 있다.
 	 * 그래서 그 자리에서는 시작하지 않고(declineRequiredPack 이 단정한다), 접속 끊김 처리가 끝난 틱의 끝에서 한 번 다시 읽어야 한다.
 	 * 리소스팩을 보내지 않는 서버를 같은 주소에 띄워서 남겨 둔 팩이 그대로인 채로 월드에 들어간 다음, 서버 쪽에서 팩을 보낸다
-	 * (서버 설정에 적은 팩은 월드에 들어가기 전에 오는데, 그때의 접속 끊김 처리는 작업을 버리지 않는다).
+	 * (1.21.4 는 서버 설정에 적은 팩이 월드에 들어가기 전에 와서 이렇게 따로 보내야 한다. 1.20.1 은 그 팩도 월드에 들어온 뒤에 오지만 같은 방법으로 본다).
 	 */
 	private static void requiredPackDeclinedInWorld(ClientGameTestContext context, String packUrl, String packSha1, AtomicInteger reloads) {
 		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(null, null, false, 0))) {
@@ -872,7 +887,8 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static void writeWorldPack(Path file) throws IOException {
 		try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(file))) {
 			zip.putNextEntry(new ZipEntry("pack.mcmeta"));
-			zip.write("{\"pack\":{\"pack_format\":46,\"description\":\"Cafeteria world pack test\"}}".getBytes(StandardCharsets.UTF_8));
+			// 형식 번호는 1.20.1 의 것(15, 1.21.4 판은 46)이다.
+			zip.write("{\"pack\":{\"pack_format\":15,\"description\":\"Cafeteria world pack test\"}}".getBytes(StandardCharsets.UTF_8));
 			zip.closeEntry();
 			zip.putNextEntry(new ZipEntry("assets/minecraft/lang/en_us.json"));
 			zip.write(("{\"" + MARKER_KEY + "\":\"" + WORLD_MARKER_VALUE + "\"}").getBytes(StandardCharsets.UTF_8));
@@ -891,10 +907,10 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 같은 서버(같은 주소, 같은 팩 id)가 다른 팩을 보내는 경우. 그 팩의 주소를 시스템 속성으로 준 것만 한다.
+	 * 같은 서버(같은 주소)가 다른 팩을 보내는 경우. 그 팩의 주소를 시스템 속성으로 준 것만 한다.
 	 * <ul>
 	 *   <li>내용이 바뀐 팩: 남겨 둔 예전 팩 대신 새 팩이 올라가야 한다.</li>
-	 *   <li>깨진 팩: 바닐라는 그 요청을 버리고 팩 없이 다시 읽는다. 올라간 적 없는 그 팩을 다음 접속에서 "이미 적용돼 있다"며 건너뛰면 안 되고, 기록에 남겨도 안 된다.</li>
+	 *   <li>깨진 팩: 바닐라는 서버 팩 자리를 비우고(남겨 둔 팩도 내려간다) 실패를 알린다. 올라간 적 없는 그 팩을 다음 접속에서 "이미 적용돼 있다"며 건너뛰면 안 되고, 기록에 남겨도 안 된다.</li>
 	 * </ul>
 	 * 끝나면 처음 팩을 보내는 서버에 한 번 드나들어 처음 팩을 남겨 둔 상태로 돌아온다 (다음 단계와 다음 실행이 그 상태에서 이어진다).
 	 */
@@ -921,13 +937,15 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(brokenUrl, System.getProperty(BROKEN_SHA1_PROPERTY, ""), true, 0))) {
 				int port = server.computeOnServer(MinecraftServer::getPort);
 
-				// 바닐라가 깨진 팩의 요청을 버리고 팩 없이 다시 읽는다. 남겨 둔 팩도 이때 내려간다.
-				step(context, "깨진 팩 1번째: 접속", reloads, () -> join(context, port), Expected.exactly(1, false));
+				// 1.20.1 바닐라는 깨진 팩을 올리지 못하면 서버 팩 자리를 비우고(남겨 둔 팩도 이때 내려간다) 한 번 다시 읽은 다음, 실패를 알리는 물음을 띄운다 (joinFailingPack).
+				step(context, "깨진 팩 1번째: 접속", reloads, () -> joinFailingPack(context, port, "깨진 팩 1번째: 접속"), Expected.exactly(1, false));
 				requireChangedPack(context, "깨진 팩 1번째: 접속", false);
 				requireRecord("깨진 팩 1번째: 접속", false);
 				step(context, "깨진 팩 1번째: 나가기", reloads, () -> leave(context), Expected.exactly(0, false));
-				// 다시 들어가면 바닐라는 또 올려 보려고 한 번 다시 읽는다. 0번이면 올라간 적 없는 팩을 "이미 적용돼 있다"며 건너뛴 것이다.
-				step(context, "깨진 팩 2번째: 접속", reloads, () -> join(context, port), Expected.exactly(1, false));
+				// 다시 들어가면 바닐라는 또 올려 보려다 실패해서 같은 물음을 띄운다. 물음이 뜨지 않으면 올라간 적 없는 팩을 "이미 적용돼 있다"며 건너뛴 것이다.
+				// 1.21.4 는 이때 팩 없이 한 번 다시 읽어서 그 횟수(1번)로 재지만, 1.20.1 은 팩 정보를 먼저 읽어 보고 깨졌으면 아무것도 바꾸지 않는다.
+				// 내릴 팩도 없으므로 다시 읽지 않는다 (0번). 그래서 물음이 다시 뜨는지(joinFailingPack 이 단정한다)로 잰다.
+				step(context, "깨진 팩 2번째: 접속", reloads, () -> joinFailingPack(context, port, "깨진 팩 2번째: 접속"), Expected.exactly(0, false));
 				requireRecord("깨진 팩 2번째: 접속", false);
 				step(context, "깨진 팩 2번째: 나가기", reloads, () -> leave(context), Expected.exactly(0, false));
 			}
@@ -1059,6 +1077,18 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			}
 		}
 
+		waitUntilJoined(context);
+	}
+
+	/**
+	 * 서버가 보내는 팩을 게임이 올리지 못하는 접속. 1.20.1 바닐라는 실패를 알리는 물음(계속/연결 끊기)을 띄운다 (1.21.4 는 묻지 않고 팩 없이 계속한다).
+	 * 물음이 떴다는 것은 바닐라가 그 팩을 올려 보려다 실패했다는 뜻이다. 물음을 기다려 "계속"을 누르고 월드에 들어갈 때까지 기다린다.
+	 */
+	private static void joinFailingPack(ClientGameTestContext context, int port, String name) {
+		startJoining(context, port, ServerData.ServerPackStatus.ENABLED);
+		waitOrFail(context, name, "서버 리소스팩을 올리지 못했다는 물음", minecraft -> minecraft.getOverlay() == null && minecraft.screen instanceof ConfirmScreen
+			&& minecraft.screen.getTitle().getContents() instanceof TranslatableContents title && title.getKey().equals("multiplayer.texturePrompt.failure.line1"));
+		context.clickScreenButton("gui.proceed");
 		waitUntilJoined(context);
 	}
 

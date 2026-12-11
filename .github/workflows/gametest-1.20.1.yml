@@ -1,9 +1,13 @@
 # 1.20.1 모드 게임 테스트: mod-1.20.1 을 실제 1.20.1 게임에 올려 가상 화면(xvfb)에서 검사한다. 1.21.4 의 게임 테스트(gametest.yml)를 바탕으로 한 뼈대다.
 # 1.20.1 용 Fabric API 에는 클라이언트 게임 테스트 API 가 없어서, 4.1.1 을 1.20.1 로 옮겨 테스트 모드(src/gametest)에 넣어 두었다.
-# 지금은 개발 환경과 배포용 jar 의 두 작업만 있다. 다른 작업(다른 모드와 함께, 서버 리소스팩)은 뒤에 더한다.
-# 개발 환경(runClientGameTest)과 배포용 jar(runProductionClientGameTest)를 따로 돌리고, 둘 다 믹스인 엄격 검사(-PstrictMixins)를 켠다.
+# 개발 환경(runClientGameTest)과 배포용 jar(runProductionClientGameTest)를 따로 돌리고,
+# 배포용 jar 를 id 가 fastpack 인 빈 모드와 함께도 한 번 돌려서, 독립 FastPack 모드가 있을 때 내장 FastPack 이 잠기는지 본다.
+# 서버 리소스팩 작업(serverpack)은 리소스팩을 요구하는 서버에 드나들며 내장 FastPack 이 팩을 남겨 두는지, 게임을 다시 켠 뒤에도 남는지, 잠겼을 때는 손대지 않는지,
+# 서버 팩을 내 팩 아래로 옮길 수 있고 그 자리가 기억되는지를 게임을 다섯 번 켜서 본다. 다른 모드와 함께 돌리는 작업(미니맵, Sodium)은 뒤에 더한다.
+# 다른 모드를 함께 올리지 않는 작업(개발 환경, 배포용 jar, 빈 FastPack 모드)은 믹스인 엄격 검사(-PstrictMixins)를 켠다.
+# 엄격 검사는 게임에 올라온 모든 모드의 믹스인에 걸리므로 다른 모드와 함께 도는 작업과 서버 리소스팩 작업은 켜지 않는다.
 # Gradle 캐시 채우기 작업은 배포용 jar 가 1.20.1 · Java 17 용으로 만들어졌는지도 본다 (fabric.mod.json 의 조건과 클래스 파일 버전).
-# 게임이 꺼질 때마다 모드가 실행 표지 파일(config/cafeteria.running)을 지웠는지도 본다.
+# 게임이 꺼질 때마다(모든 작업, 서버 리소스팩 작업은 다섯 번 모두) 모드가 실행 표지 파일(config/cafeteria.running)을 지웠는지도 본다.
 # Linux 에서 소프트웨어 렌더링으로 돌리므로 Windows 전용 동작은 여기서 확인되지 않는다.
 name: 1.20.1 모드 게임 테스트
 
@@ -117,9 +121,18 @@ jobs:
           - name: clientGameTest
             task: runClientGameTest
             run_dir: clientGameTest
+            strict: true
           - name: productionClientGameTest
             task: runProductionClientGameTest
             run_dir: productionClientGameTest
+            strict: true
+          # 독립 FastPack 모드가 있으면 내장 FastPack 은 잠긴다. 그 모드와 id 만 같은 빈 모드를 만들어 함께 올리고 잠금 상태의 검사를 돈다.
+          - name: productionClientGameTest-fastpack-stub
+            task: runProductionClientGameTest
+            run_dir: productionClientGameTest
+            extra_mods: fastpack-stub
+            loaded_mod: "- fastpack 0.0.0"
+            strict: true
     defaults:
       run:
         # bash 를 적어 줘야 pipefail 이 켜진다. 없으면 "gradlew | tee" 에서 gradlew 의 실패가 가려진다.
@@ -147,22 +160,41 @@ jobs:
             xvfb xauth xclip libgl1-mesa-dri libglx-mesa0 \
             libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1
 
+      - name: 함께 돌릴 모드 만들기 (id 가 fastpack 인 빈 모드)
+        if: matrix.extra_mods == 'fastpack-stub'
+        run: |
+          python3 tools/stub_mod.py fastpack "$RUNNER_TEMP/fastpack-stub.jar"
+          echo "EXTRA_MODS=-PextraMods=$RUNNER_TEMP/fastpack-stub.jar" >> "$GITHUB_ENV"
+
       # 게임이 멈추면 작업 전체의 제한(45분)까지 기다리지 않도록 이 단계에 따로 제한을 둔다.
       - name: 게임 테스트
         timeout-minutes: 20
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew ${{ matrix.task }} -PstrictMixins --console=plain 2>&1 | tee gametest-output.log
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew ${{ matrix.task }} ${{ matrix.strict && '-PstrictMixins' || '' }} $EXTRA_MODS --console=plain 2>&1 | tee gametest-output.log
 
       # 테스트가 아예 돌지 않았는데 성공으로 끝나는 일을 막는다.
       - name: 모든 검사가 실제로 돌았는지 확인
         run: |
           grep -q "CAFETERIA GAMETEST: 모든 검사를 통과했습니다" gametest-output.log
 
+      # 모드 파일이 빠진 채로 돌았는데 통과로 끝나는 일을 막는다 (Fabric Loader 가 올린 모드 목록을 본다).
+      - name: 함께 돌린 모드가 실제로 올라갔는지 확인
+        if: matrix.extra_mods
+        run: |
+          grep -qF -- "${{ matrix.loaded_mod }}" gametest-output.log
+
+      # 빈 모드가 올라갔는데도 잠기지 않아서 평소 검사가 돌고 통과로 끝나는 일을 막는다.
+      - name: FastPack 잠금 상태로 검사했는지 확인
+        if: matrix.extra_mods == 'fastpack-stub'
+        run: |
+          grep -q "CAFETERIA GAMETEST: FastPack 잠금 상태로 검사했습니다" gametest-output.log
+
       # -PstrictMixins 가 게임에 전달되지 않은 채로 통과하는 일을 막는다.
       # 대상 클래스가 없는 믹스인은 엄격 검사에 걸리지 않고, 대상을 미리 불러올 때(audit) ERROR 줄 "Could not force-load" 만 남긴 채 게임이 계속된다. 그 줄도 실패로 본다.
       - name: 믹스인 엄격 검사가 켜져 있었는지 확인
+        if: matrix.strict
         run: |
           grep -q "CAFETERIA GAMETEST: 믹스인 엄격 검사 켜짐" gametest-output.log
           if grep -F "Could not force-load" gametest-output.log; then
@@ -188,5 +220,217 @@ jobs:
             mod-1.20.1/build/run/${{ matrix.run_dir }}/screenshots/
             mod-1.20.1/build/run/${{ matrix.run_dir }}/logs/
             mod-1.20.1/build/run/${{ matrix.run_dir }}/crash-reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # 서버 리소스팩 테스트 (ServerResourcePackTest). 리소스팩을 요구하는 전용 서버에 접속 → 나가기 → 재접속을 되풀이하며 리소스를 다시 읽은 횟수를 단정한다.
+  # 게임을 다섯 번 켠다: 처음, "게임을 다시 켜도 유지"를 끈 채로, 다시 켠 상황, 독립 FastPack 모드가 있어 잠긴 상황, 서버 팩 순서 바꾸기.
+  # 실행 폴더(받아 둔 팩, 설정, 마지막 서버 팩 기록)는 실행 사이에 그대로 이어진다.
+  # 단, Gradle 은 이 작업이 처음 돌 때 실행 폴더에 미리 있던 파일을 지운다. 실행 폴더에 넣을 것은 실행 1 이 끝난 다음에 넣는다.
+  # 기록의 서버 이름은 서버 주소에서 나오므로 전용 서버 포트를 실행마다 같게 고정한다 (1.20.1 은 받아 둔 팩을 팩 주소의 SHA-1 이름으로 server-resource-packs 에 두므로, 팩 서버의 포트도 실행마다 같다).
+  # 실행 1 과 3 은 같은 주소의 서버를 다시 띄워 가며 팩을 거절한 경우(월드에 들어와 있다가 팩을 거절하는 경우: 필수 팩이라 접속이 끊기는 경우와, 필수가 아니라 잠깐 기다렸다 다시 읽는 경우 포함),
+  # 서버가 팩을 바꾼 경우, 깨진 팩을 보낸 경우도 본다. 거기에 쓸 팩 둘은 따로 내보낸다.
+  # 이 작업은 믹스인 엄격 검사를 켜지 않는다 (게임 테스트 작업들이 켠다).
+  serverpack:
+    name: productionClientGameTest-serverpack
+    needs: dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: mod-1.20.1
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      RUN_DIR: build/run/productionClientGameTest
+      RECORD: build/run/productionClientGameTest/config/fastpack-lastpack.properties
+      LOADING_MARKER: build/run/productionClientGameTest/config/cafeteria-fastpack-loading
+      # 게임이 켜져 있는 동안 모드가 두는 실행 표지 파일. 게임이 정상으로 꺼지면 모드가 지운다 (남아 있으면 런처가 꺼진 게임을 20초 동안 켜져 있다고 본다).
+      # 실행이 끝날 때마다 없는지 본다. 켤 때마다 다시 쓰는 파일이라, 지난 실행이 남긴 것은 그 실행 바로 뒤에만 가려낼 수 있다.
+      RUNNING_MARKER: build/run/productionClientGameTest/config/cafeteria.running
+      # "서버 팩 순서 변경 허용"이 서버 팩보다 위에 둔 내 팩을 적어 두는 기억 파일.
+      ORDER_MEMORY: build/run/productionClientGameTest/config/cafeteria-server-pack-order.json
+      SERVER_PORT: "25570"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          # 캐시 열쇠는 위 Gradle 캐시 채우기 작업과 같다.
+          cache-dependency-path: |
+            mod-1.20.1/*.gradle*
+            mod-1.20.1/gradle.properties
+            mod-1.20.1/gradle/wrapper/gradle-wrapper.properties
+
+      - name: 가상 화면과 그래픽 라이브러리 설치
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth xclip libgl1-mesa-dri libglx-mesa0 \
+            libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1
+
+      # 작업이 끝날 때까지 켜 둔다. 12MB 라서 나눠 받기 대상이다 (8MB 이상).
+      # 둘째는 내용이 바뀐 팩(바꿔 놓는 글이 다르다), 셋째는 게임이 읽지 못하는 깨진 팩이다. 둘 다 1MB 라서 나눠 받지 않는다.
+      - name: 리소스팩을 내보낼 웹 서버 켜기
+        run: |
+          python3 tools/pack_server.py --size-mb 12 --port 18765 --info "$RUNNER_TEMP/pack-info.txt" > pack-server.log 2>&1 &
+          python3 tools/pack_server.py --size-mb 1 --seed 2 --marker "CAFETERIA PACK TEST 2" --port 18766 --info "$RUNNER_TEMP/pack-changed-info.txt" > pack-server-changed.log 2>&1 &
+          python3 tools/pack_server.py --size-mb 1 --seed 3 --broken --port 18767 --info "$RUNNER_TEMP/pack-broken-info.txt" > pack-server-broken.log 2>&1 &
+
+          for i in $(seq 1 30); do
+            if [ -s "$RUNNER_TEMP/pack-info.txt" ] && [ -s "$RUNNER_TEMP/pack-changed-info.txt" ] && [ -s "$RUNNER_TEMP/pack-broken-info.txt" ]; then
+              break
+            fi
+
+            sleep 1
+          done
+
+          cat pack-server.log pack-server-changed.log pack-server-broken.log
+          test -s "$RUNNER_TEMP/pack-info.txt"
+          test -s "$RUNNER_TEMP/pack-changed-info.txt"
+          test -s "$RUNNER_TEMP/pack-broken-info.txt"
+          value() {
+            grep "^$2=" "$RUNNER_TEMP/$1" | cut -d= -f2-
+          }
+
+          echo "PACK_URL=$(value pack-info.txt URL)" >> "$GITHUB_ENV"
+          echo "PACK_SHA1=$(value pack-info.txt SHA1)" >> "$GITHUB_ENV"
+          # 실행 1 과 3 에 더 넘기는 인수: 같은 서버가 보낼 다른 팩 둘.
+          echo "OTHER_PACKS=-Dcafeteria.test.changedPackUrl=$(value pack-changed-info.txt URL) -Dcafeteria.test.changedPackSha1=$(value pack-changed-info.txt SHA1) -Dcafeteria.test.brokenPackUrl=$(value pack-broken-info.txt URL) -Dcafeteria.test.brokenPackSha1=$(value pack-broken-info.txt SHA1)" >> "$GITHUB_ENV"
+
+      # 실행 1: 기록이 없는 처음 상태. 첫 접속에서만 팩을 올리고, 나가도 남겨 두고, 다시 들어갈 때는 리소스를 다시 읽지 않는다.
+      # 이어서 팩을 거절한 경우, 서버가 팩을 바꾼 경우, 깨진 팩을 보낸 경우를 보고 처음 팩을 남겨 둔 상태로 돌아와 끝난다.
+      # 게임 단계마다 제한 시간을 둔다 (게임이 멈추면 작업 전체의 제한까지 기다리지 않게).
+      - name: 실행 1 (처음) - 같은 서버에 드나들기
+        timeout-minutes: 15
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.sameServerOnly=true $OTHER_PACKS" --console=plain 2>&1 | tee packtest-1.log
+          grep -q "PACKTEST 완료" packtest-1.log
+          # 단정 없이 기록만 남기는 방식으로 돌고 통과로 끝나는 일을 막는다.
+          grep -q "PACKTEST 방식: 내장 FastPack" packtest-1.log
+          # 인수가 빠져서 아래 단계들을 건너뛰고 통과로 끝나는 일을 막는다.
+          grep -qF "PACKTEST 거절(필수 팩 끊기): 끊기" packtest-1.log
+          grep -qF "PACKTEST 거절(월드에서 아니요): 아니요" packtest-1.log
+          grep -qF "PACKTEST 거절(물음에 아니요) 뒤 다시 허용 나가기" packtest-1.log
+          grep -qF "PACKTEST 바뀐 팩: 나가기" packtest-1.log
+          grep -qF "PACKTEST 깨진 팩 2번째: 나가기" packtest-1.log
+          grep -qF "PACKTEST 처음 팩으로 돌아옴 나가기" packtest-1.log
+
+      # 다음에 게임을 켤 때 미리 불러올 기록이 남아 있어야 한다. 사본은 잠금 실행(실행 4)에서 다시 쓴다.
+      - name: 실행 1 뒤 - 마지막 서버 팩 기록이 남았는지 확인
+        run: |
+          test -s "$RECORD"
+          cat "$RECORD"
+          cp "$RECORD" "$RUNNER_TEMP/fastpack-lastpack.properties"
+          test ! -e "$LOADING_MARKER"
+          # 게임이 정상으로 꺼졌으므로 실행 표지 파일은 지워져 있어야 한다.
+          test ! -e "$RUNNING_MARKER"
+
+      # 팩 서버가 받은 요청 가운데 Range 요청(응답 206)을 센다. 나눠 받지 않았으면 전체 요청(응답 200) 하나뿐이다.
+      - name: 리소스팩을 나눠 받았는지 확인
+        run: |
+          cat pack-server.log
+          count=$(grep -c -- "-> 206" pack-server.log || true)
+          echo "Range 요청(응답 206): ${count}개"
+          test "$count" -ge 2
+          grep -q "연결로 나눠 받았습니다" packtest-1.log
+          # FastPack 이 남기는 줄에는 팩 주소의 호스트만 있어야 한다. 경로까지 남으면 플레이어마다 다른 서명이 든 주소가 로그에 그대로 들어간다.
+          grep -qF "[FastPack] 리소스팩 다운로드 가로채기 동작: 127.0.0.1" packtest-1.log
+          grep -qF "[FastPack] 127.0.0.1 에서" packtest-1.log
+          if grep -F "[FastPack]" packtest-1.log | grep -F "pack.zip"; then
+            echo "FastPack 이 남긴 줄에 팩 주소의 경로가 들어 있습니다"
+            exit 1
+          fi
+
+      # 실행 2: 설정 파일에서 "게임을 다시 켜도 유지"만 끄고 켠다. 기록이 있어도 미리 불러오지 않아야 한다.
+      # 미리 불러오기는 모드 진입점보다 먼저 돌기 때문에, 그 시점에 설정을 제대로 읽는지를 여기서 본다.
+      - name: 실행 2 ("게임을 다시 켜도 유지"를 끈 채로 켜기) - 미리 불러오지 않는다
+        timeout-minutes: 15
+        run: |
+          set_restart() {
+            python3 -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p, encoding="utf-8")); d["modules"]["fastpack"]["settings"]["fastpack_restart"] = sys.argv[2] == "true"; json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)' "$RUN_DIR/config/cafeteria.json" "$1"
+          }
+
+          set_restart false
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.startOnly=true" --console=plain 2>&1 | tee packtest-2.log
+          grep -q "PACKTEST 완료" packtest-2.log
+          grep -q "PACKTEST 방식: 내장 FastPack" packtest-2.log
+          set_restart true
+          # 스위치를 끈 채로 켰다고 기록이 지워지면 안 된다.
+          cmp "$RECORD" "$RUNNER_TEMP/fastpack-lastpack.properties"
+          test ! -e "$LOADING_MARKER"
+          # 게임이 정상으로 꺼졌으므로 실행 표지 파일은 지워져 있어야 한다.
+          test ! -e "$RUNNING_MARKER"
+
+      # 실행 3: 게임을 다시 켠 상황. 지난번 서버 팩이 켤 때 이미 불려 있고, 같은 서버의 첫 접속에서도 리소스를 다시 읽지 않는다.
+      # 이어서 다른 서버(포트 +1)와 싱글 월드까지 간다. 싱글 월드에서 남겨 둔 팩을 정리하므로 기록도 지워진다.
+      # 마지막으로 서버 팩을 다시 남겨 둔 채, 리소스팩이 든 싱글 월드(월드 폴더의 resources.zip)를 연다. 리소스를 한 번만 다시 읽고 열려야 한다.
+      - name: 실행 3 (게임을 다시 켠 상황) - 미리 불러온 팩, 다른 서버, 싱글 월드
+        timeout-minutes: 15
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.expectKept=true $OTHER_PACKS" --console=plain 2>&1 | tee packtest-3.log
+          grep -q "PACKTEST 완료" packtest-3.log
+          grep -q "PACKTEST 방식: 내장 FastPack" packtest-3.log
+          grep -qF "PACKTEST 거절(필수 팩 끊기): 끊기" packtest-3.log
+          grep -qF "PACKTEST 거절(월드에서 아니요): 아니요" packtest-3.log
+          grep -qF "PACKTEST 거절(물음에 아니요) 뒤 다시 허용 나가기" packtest-3.log
+          grep -qF "PACKTEST 바뀐 팩: 나가기" packtest-3.log
+          grep -qF "PACKTEST 깨진 팩 2번째: 나가기" packtest-3.log
+          grep -qF "PACKTEST 처음 팩으로 돌아옴 나가기" packtest-3.log
+          grep -qF "PACKTEST 월드 팩: 나가기" packtest-3.log
+          # 미리 불러온 채로 게임이 끝까지 켜졌으므로 미리 불러오기 표지는 지워져 있어야 한다.
+          test ! -e "$LOADING_MARKER"
+          test ! -e "$RECORD"
+          # 게임이 정상으로 꺼졌으므로 실행 표지 파일은 지워져 있어야 한다.
+          test ! -e "$RUNNING_MARKER"
+
+      # 실행 4: 독립 FastPack 모드와 id 만 같은 빈 모드를 함께 올린다. 내장 쪽은 잠겨서 바닐라대로 동작하고, 기록 파일을 읽지도 고치지도 않는다.
+      - name: 실행 4 (잠금) - 바닐라 동작, 기록 파일은 그대로
+        timeout-minutes: 15
+        run: |
+          cp "$RUNNER_TEMP/fastpack-lastpack.properties" "$RECORD"
+          python3 tools/stub_mod.py fastpack "$RUNNER_TEMP/fastpack-stub.jar"
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PextraMods="$RUNNER_TEMP/fastpack-stub.jar" -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.sameServerOnly=true" --console=plain 2>&1 | tee packtest-4.log
+          grep -q "PACKTEST 완료" packtest-4.log
+          # 빈 모드가 빠진 채로 돌았거나 잠기지 않았는데 통과로 끝나는 일을 막는다.
+          grep -qF -- "- fastpack 0.0.0" packtest-4.log
+          grep -q "PACKTEST 방식: 잠김" packtest-4.log
+          cmp "$RECORD" "$RUNNER_TEMP/fastpack-lastpack.properties"
+          test ! -e "$LOADING_MARKER"
+          # 게임이 정상으로 꺼졌으므로 실행 표지 파일은 지워져 있어야 한다.
+          test ! -e "$RUNNING_MARKER"
+
+      # 실행 5: "서버 팩 순서 변경 허용". 서버 팩과 같은 글을 바꾸는 내 팩을 켜 두고, 서버 팩을 그 아래로 옮겨 가며 어느 쪽 글이 보이는지와 리소스를 다시 읽은 횟수를 본다.
+      # 켜기 전에 마지막 서버 팩 기록과 순서 기억 파일을 지운다. 실행 4 가 되돌려 놓은 기록이 남아 있으면 게임을 켤 때 그 팩이 미리 불려 와서
+      # 첫 접속에서 다시 읽는 횟수가 달라지고, 기억 파일이 남아 있으면 서버 팩이 처음부터 내 팩 아래로 간다. 빈 모드 없이 켜므로 내장 FastPack 이 동작한다.
+      - name: 실행 5 (서버 팩 순서) - 서버 팩을 내 팩 아래로 옮기고, 그 자리가 기억된다
+        timeout-minutes: 15
+        run: |
+          rm -f "$RECORD" "$ORDER_MEMORY"
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.sameServerOnly=true -Dcafeteria.test.order=true" --console=plain 2>&1 | tee packtest-order.log
+          grep -q "PACKTEST 완료" packtest-order.log
+          grep -q "PACKTEST 방식: 내장 FastPack" packtest-order.log
+          # 인수가 빠져서 순서 검사를 건너뛰고(게임 시작 직후만 보고) 통과로 끝나는 일을 막는다.
+          grep -qF "PACKTEST 순서 6 스위치 끔: 리소스 다시 읽기" packtest-order.log
+          grep -qF "PACKTEST 순서 7 정리" packtest-order.log
+          # 검사가 끝나면 기억 파일을 지운다.
+          test ! -e "$ORDER_MEMORY"
+          test ! -e "$LOADING_MARKER"
+          # 게임이 정상으로 꺼졌으므로 실행 표지 파일은 지워져 있어야 한다.
+          test ! -e "$RUNNING_MARKER"
+
+      - name: 로그 올리기
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: 1.20.1-productionClientGameTest-serverpack
+          path: |
+            mod-1.20.1/packtest-*.log
+            mod-1.20.1/pack-server*.log
+            mod-1.20.1/build/run/productionClientGameTest/logs/
+            mod-1.20.1/build/run/productionClientGameTest/crash-reports/
           if-no-files-found: warn
           retention-days: 14
