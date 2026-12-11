@@ -627,7 +627,7 @@ function handle(channel, handler) {
  * 옵티파인 프로필은 Cafeteria 모드 대신 받아 둔 옵티파인 파일을 본다.
  */
 async function installStatus(minecraftDir, profile, mode) {
-  // 옵티파인 정식판이 없는 버전의 옵티파인 프로필(손으로 고친 파일 등)은 버전 id 가 없어서 설치할 수 없다.
+  // 옵티파인 정식판이 없는 버전(26.3, 26.4)의 옵티파인 프로필은 만들어 둘 수 있지만, 정식판이 들어오기 전에는 버전 id 가 없어서 설치할 수 없다.
   if (!profile || profile.unavailable || (profile.loader === 'optifine' && !hasOptiFine(profile.minecraft))) {
     return { officialLauncherFound: (await installer.findProfileFiles(minecraftDir)).length > 0, installed: false, modInstalled: false };
   }

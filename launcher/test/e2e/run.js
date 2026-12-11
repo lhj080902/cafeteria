@@ -439,8 +439,8 @@ async function main() {
     assert.equal(await page.locator('#profile-java-field').isHidden(), true, 'Java 경로는 편집 창에서만 고른다');
     assert.equal(await text('#profile-new-note'), '다른 프로필의 설정은 만든 뒤 [클라이언트 설정 가져오기] 로 가져올 수 있습니다');
     await page.locator('#profile-version').selectOption('26.3');
-    assert.equal(await page.locator('#profile-loader [data-loader="optifine"]').isDisabled(), true, '26.3 은 옵티파인 정식판이 없다');
-    assert.match(await text('#profile-loader-note'), /정식판이 나오면/);
+    assert.equal(await page.locator('#profile-loader [data-loader="optifine"]').isDisabled(), false, '26.3 은 옵티파인 정식판이 없어도 프로필을 만들어 둘 수 있다');
+    assert.equal(await page.locator('#profile-loader-note').isHidden(), true, '옵티파인을 고르기 전에는 안내가 없다');
     await page.locator('#profile-loader [data-loader="vanilla"]').click();
     assert.equal(await page.locator('#profile-name').inputValue(), '26.3 바닐라');
     await page.locator('#profile-vanilla-warning').waitFor();
@@ -861,6 +861,48 @@ async function main() {
     assert.equal(await text('#hero-subtitle'), 'Minecraft 1.21.4 · Fabric Loader 0.20.1');
     assert.equal(await page.locator('#home-notice').isHidden(), true, '다른 프로필을 고르면 앞 프로필의 플레이 안내는 지운다');
     assert.equal(await page.locator('#home-fresh-profile').isHidden(), true);
+    await toastGone();
+
+    // ── 옵티파인 정식판이 없는 26.3: 프로필을 미리 만들어 둘 수 있고, 카드에 정식판 대기 중이 보이며, 플레이는 안내 문구로 거절된다 ──
+    const waitingText = '26.3 용 옵티파인 정식판이 아직 없습니다. 정식판이 나오면 런처 업데이트 뒤에 이 프로필로 플레이할 수 있습니다.';
+    await nav('profiles');
+    await page.locator('#profile-new').click();
+    await profileDialog.waitFor();
+    await page.locator('#profile-version').selectOption('26.3');
+    await page.locator('#profile-loader [data-loader="optifine"]').click();
+    assert.equal(await page.locator('#profile-name').inputValue(), '26.3 옵티파인');
+    assert.equal(await text('#profile-loader-note'), waitingText);
+    assert.equal(await page.locator('#profile-optifine').isHidden(), true, '정식판이 없으면 옵티파인 파일 칸은 숨긴다');
+    await page.locator('#profile-version').selectOption('1.21.4');
+    assert.equal(await page.locator('#profile-loader [data-loader="optifine"]').getAttribute('class'), 'segment active', '버전을 바꿔도 로더를 되돌리지 않는다');
+    assert.equal(await page.locator('#profile-optifine').isVisible(), true, '정식판이 있는 버전으로 바꾸면 파일 칸이 보인다');
+    await page.locator('#profile-version').selectOption('26.3');
+    await shot('profile-new-optifine-waiting');
+    await page.locator('#profile-save').click();
+    await profileDialog.waitFor({ state: 'hidden' });
+    await cardCount(2);
+    const waitingDir = path.join(gameDir, 'profiles', '26.3-optifine');
+    const waitingProfile = readJson(path.join(waitingDir, 'cafeteria-profile.json'));
+    assert.deepEqual([waitingProfile.minecraft, waitingProfile.loader], ['26.3', 'optifine']);
+    const waitingCard = cardOf(waitingProfile.id);
+    assert.equal(await waitingCard.locator('.chip', { hasText: '정식판 대기 중' }).count(), 1);
+    assert.equal(await cardOf(readJson(profilesIndex).selected).locator('.chip', { hasText: '정식판 대기 중' }).count(), 0);
+    await waitingCard.locator('.profile-select').click();
+    await versionLabel('26.3 · 옵티파인');
+    await toastGone();
+    await nav('home');
+    await page.locator('#play-button').click();
+    await waitForText('#home-notice', '정식판이 아직 없습니다');
+    assert.equal(await text('#home-notice'), waitingText);
+    assert.equal(cafeteriaProfile(), undefined, '받기 전에 막혀서 공식 런처 항목도 만들지 않는다');
+    await shot('home-optifine-waiting');
+    await nav('profiles');
+    await waitingCard.locator('.profile-remove').click();
+    await cardCount(1);
+    assert.deepEqual(await takeTrashed(), [waitingDir]);
+    fs.rmSync(waitingDir, { recursive: true });
+    await versionLabel('1.21.4 · Fabric');
+    await nav('home');
     await toastGone();
 
     // 홈: 포함된 기능 목록 대신 가장 최근 패치노트 하나를 다 보여 준다. 중요한 줄은 굵게.

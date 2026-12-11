@@ -620,6 +620,17 @@ function objectParticle(word) {
   return code >= 0 && code < 11172 && code % 28 !== 0 ? '을' : '를';
 }
 
+/** 옵티파인 정식판이 없는 버전의 옵티파인 프로필 안내 (메인의 OPTIFINE_UNSUPPORTED 문구와 같다). */
+function optiFineWaitingText(minecraft) {
+  return `${minecraft} 용 옵티파인 정식판이 아직 없습니다. 정식판이 나오면 런처 업데이트 뒤에 이 프로필로 플레이할 수 있습니다.`;
+}
+
+/** 그 프로필이 정식판을 기다리는 옵티파인 프로필인가 (버전 표에 그 버전의 옵티파인이 없다). */
+function waitingForOptiFine(profile) {
+  const version = state.info.versions.find((item) => item.minecraft === profile.minecraft);
+  return profile.loader === 'optifine' && !profile.unavailable && Boolean(version) && !version.optifine;
+}
+
 /** 홈 머리글 아래의 안내: Cafeteria 기능이 없는 프로필(바닐라, 옵티파인, 준비 중인 버전)과 폴더를 찾을 수 없는 프로필. 없으면 ''. */
 function profileNote(profile) {
   if (!profile) {
@@ -817,6 +828,7 @@ function profileCard(profile, selected, several) {
         el('div', { className: 'profile-card-kind', text: profileKind(profile) }),
       ]),
       profile.running ? el('span', { className: 'chip warn', text: '실행 중' }) : null,
+      waitingForOptiFine(profile) ? el('span', { className: 'chip warn', text: '정식판 대기 중' }) : null,
       selected ? el('span', { className: 'chip ok', text: '사용 중' }) : null,
     ]),
     el('div', { className: 'profile-card-meta', text: meta }),
@@ -910,12 +922,13 @@ function renderProfileDialog() {
   for (const button of document.querySelectorAll('#profile-loader [data-loader]')) {
     const value = button.dataset.loader;
     button.classList.toggle('active', value === loader);
-    // 포지는 준비 중이다. 옵티파인은 그 버전의 정식판이 있을 때만 고를 수 있다.
-    button.disabled = value === 'forge' || (value === 'optifine' && !version.optifine);
+    // 포지는 준비 중이다. 옵티파인은 정식판이 없는 버전에서도 골라 프로필을 만들어 둘 수 있다.
+    button.disabled = value === 'forge';
   }
 
-  $('#profile-loader-note').hidden = Boolean(version.optifine);
-  $('#profile-loader-note').textContent = `옵티파인: ${version.minecraft} 은 정식판이 나오면 고를 수 있습니다.`;
+  const waiting = loader === 'optifine' && !version.optifine;
+  $('#profile-loader-note').hidden = !waiting;
+  $('#profile-loader-note').textContent = waiting ? optiFineWaitingText(version.minecraft) : '';
   $('#profile-vanilla-warning').hidden = !MODLESS_LOADERS[loader];
   $('#profile-vanilla-warning').textContent = MODLESS_LOADERS[loader] ? MODLESS_LOADERS[loader].warning : '';
   $('#profile-optifine').hidden = loader !== 'optifine' || !version.optifine;
@@ -1223,11 +1236,6 @@ function bindProfileScreens() {
     state.profileDialog.autoName = false;
   });
   $('#profile-version').addEventListener('change', () => {
-    // 옵티파인 정식판이 없는 버전으로 바꾸면 로더는 Fabric 으로 돌아간다.
-    if (state.profileDialog.loader === 'optifine' && !dialogVersion().optifine) {
-      state.profileDialog.loader = 'fabric';
-    }
-
     profileDialogChanged();
   });
 
