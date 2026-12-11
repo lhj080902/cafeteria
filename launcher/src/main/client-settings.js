@@ -149,7 +149,7 @@ async function applyClientSettings({ gameDir, settings, kind }) {
     throw new LauncherError('SETTINGS_WRITE_FAILED', '설정 파일을 쓰지 못했습니다. 게임을 끈 뒤 다시 시도해 주세요.', { cause: error.code });
   }
 
-  await pruneBackups(gameDir); // 성공한 뒤에야 오래된 백업을 지운다
+  await pruneBackups(gameDir, { keep: backupId }); // 성공한 뒤에야 오래된 백업을 지운다
   return { backedUp };
 }
 

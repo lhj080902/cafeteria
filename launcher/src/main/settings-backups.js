@@ -68,6 +68,9 @@ const byNewest = (a, b) => {
   return right.time.localeCompare(left.time) || right.n - left.n;
 };
 
+/** listBackups 와 같은 순서: 만든 시각(UTC), 같으면 id. */
+const byCreatedNewest = (a, b) => b.createdAt.localeCompare(a.createdAt) || byNewest(a, b);
+
 async function readManifest(root, id) {
   try {
     const data = JSON.parse(await fsp.readFile(path.join(root, id, 'backup.json'), 'utf8'));
@@ -160,18 +163,21 @@ async function createBackup(profileDir, relPaths, { kind, from = null, prune = t
     throw error;
   }
 
-  if (prune) await pruneBackups(profileDir);
+  if (prune) await pruneBackups(profileDir, { keep: id });
   return id;
 }
 
 /**
- * 가장 새 5개만 남기고 오래된 백업을 지운다. 지우지 못해도 알리지 않는다.
+ * 가장 새 5개만 남기고 오래된 백업을 지운다. keep 으로 준 id 는 항상 남긴다. 지우지 못해도 알리지 않는다.
  * 설정을 바꾸는 일은 백업을 { prune: false } 로 만들고 일이 성공한 뒤에 부른다 (실패한 일 때문에 쓸 수 있는 백업이 사라지지 않게).
  */
-async function pruneBackups(profileDir) {
+async function pruneBackups(profileDir, { keep = null } = {}) {
   const root = path.join(profileDir, BACKUP_DIR);
-  const all = await listNormal(profileDir);
-  for (const old of all.slice(KEEP)) {
+  const all = (await listNormal(profileDir)).sort(byCreatedNewest);
+  // 방금 만든 백업(keep)은 id(지역 시각)가 시계 때문에 오래돼 보여도 지우지 않는다. 목록(listBackups)과 같은 순서로 센다.
+  const others = all.filter((item) => item.id !== keep);
+  const room = all.length === others.length ? KEEP : KEEP - 1;
+  for (const old of others.slice(room)) {
     await fsp.rm(path.join(root, old.id), { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -247,7 +253,7 @@ async function restoreBackup(profileDir, id, { writeFile = writeFileAtomic } = {
     throw new LauncherError('BACKUP_RESTORE_FAILED', '설정을 되돌리지 못했습니다. 게임을 끈 뒤 다시 시도해 주세요.', { cause: error.code });
   }
 
-  await pruneBackups(profileDir);
+  await pruneBackups(profileDir, { keep: restoreId });
   return { files: touched };
 }
 

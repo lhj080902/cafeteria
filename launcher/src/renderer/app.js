@@ -997,7 +997,7 @@ async function refreshOptiFineState() {
 
 /**
  * 창 안의 버튼이 메인에 일을 시키는 동안 창을 막는다. 알림은 창 뒤에 깔리므로 오류는 창 안에 적는다.
- * 끝나면 막아 둔 버튼(포지, 정식판이 없는 옵티파인, 비울 것이 없는 Java)을 다시 그린다.
+ * 끝나면 막아 둔 버튼(포지, 비울 것이 없는 Java)을 다시 그린다.
  */
 async function profileDialogTask(task) {
   const dialog = $('#profile-dialog');
@@ -1158,6 +1158,10 @@ async function swapSettingsImport() {
 
 /** 막힌 항목에 적는 까닭. */
 function importPartReason(partId, source) {
+  if (partId !== 'cafeteria' && waitingForOptiFine(source)) {
+    return '옵티파인 정식판이 나온 뒤 그 프로필로 게임을 한 번 켜야 생깁니다';
+  }
+
   if (partId === 'cafeteria') {
     return source.cafeteria ? '그 프로필로 게임을 한 번 켜야 생깁니다' : '이 프로필에는 Cafeteria 가 없습니다';
   }

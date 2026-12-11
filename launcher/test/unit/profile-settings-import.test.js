@@ -482,3 +482,19 @@ test('모드를 놓다 실패했는데 되돌리기도 실패하면 PROFILE_ROLL
   );
   assert.equal(read(dst, 'servers.dat').toString(), 'OLD');
 });
+
+test('id 가 시계보다 나중인 백업이 다섯 개여도 가져오기가 만든 백업(바꾸기 전 options.txt)은 남는다', async (t) => {
+  const { src, dst, source, target } = setup(t);
+  put(src, 'options.txt', 'version:4300\nfov:0.1\n');
+  put(dst, 'options.txt', 'version:4300\nfov:0.9\n');
+  for (let i = 1; i <= 5; i += 1) {
+    const id = `2099010${i}-120000`;
+    put(dst, `.cafeteria-backups/${id}/files/options.txt`, `version:4300\nfov:0.${i}\n`);
+    put(dst, `.cafeteria-backups/${id}/backup.json`, JSON.stringify({ version: 1, createdAt: `2001-01-0${i}T03:00:00.000Z`, kind: 'profile-import', from: 'x', saved: ['options.txt'], absent: [] }));
+  }
+
+  await importSettings({ source, target, parts: { options: true }, isTargetRunning: never });
+  const list = await listBackups(dst);
+  assert.equal(list.length, 5);
+  assert.ok(list.some((item) => read(dst, `.cafeteria-backups/${item.id}/files/options.txt`).toString().includes('fov:0.9')), '가져오기 전 설정이 백업에 남아 있다');
+});

@@ -184,7 +184,7 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
       throw placing && IN_USE_CODES.includes(error.code) ? new LauncherError('FILE_IN_USE', '모드 파일을 바꿀 수 없습니다. 게임이 켜져 있으면 끄고 다시 시도해 주세요.') : wrap(error);
     }
 
-    if (backupId) await pruneBackups(target.dir); // 성공한 뒤에야 오래된 백업을 지운다
+    if (backupId) await pruneBackups(target.dir, { keep: backupId }); // 성공한 뒤에야 오래된 백업을 지운다
     result = { copied: PARTS.filter((part) => chosen[part]) };
     if (skippedKeys.length > 0) result.skippedKeys = skippedKeys;
     if (plan) {

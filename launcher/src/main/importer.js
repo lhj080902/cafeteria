@@ -382,7 +382,7 @@ async function importItems({ sourceDirectory, itemIds, gameDir, targetMinecraft,
     throw wrap(error);
   }
 
-  if (backupId) await pruneBackups(gameDir); // 성공한 뒤에야 오래된 백업을 지운다
+  if (backupId) await pruneBackups(gameDir, { keep: backupId }); // 성공한 뒤에야 오래된 백업을 지운다
 
   for (const summary of summaries) {
     result.copied += summary.copied;

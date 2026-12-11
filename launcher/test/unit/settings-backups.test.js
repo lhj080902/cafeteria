@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { writeFileAtomic } = require('../../src/main/fs-util');
 const { tempDir } = require('./helpers');
-const { BACKUP_DIR, createBackup, listBackups, restoreBackup } = require('../../src/main/settings-backups');
+const { BACKUP_DIR, createBackup, listBackups, pruneBackups, restoreBackup } = require('../../src/main/settings-backups');
 
 const put = (dir, rel, content) => {
   const file = path.join(dir, rel);
@@ -268,4 +268,51 @@ test('createBackup 은 prune: false 면 오래된 백업을 지우지 않고, pr
   assert.equal((await listBackups(dir)).length, 6);
   await pruneBackups(dir);
   assert.equal((await listBackups(dir)).length, 5);
+});
+
+/** 시계가 뒤로 간 것처럼, id 는 지금보다 나중이지만 createdAt 은 옛날인 백업 다섯 개를 만든다 (made-up 값). */
+function futureBackups(dir) {
+  const ids = [];
+  for (let i = 1; i <= 5; i += 1) {
+    const id = `2099010${i}-120000`;
+    put(dir, `${BACKUP_DIR}/${id}/files/options.txt`, `old${i}`);
+    put(dir, `${BACKUP_DIR}/${id}/backup.json`, JSON.stringify({ version: 1, createdAt: `2001-01-0${i}T03:00:00.000Z`, kind: 'profile-import', from: 'x', saved: ['options.txt'], absent: [] }));
+    ids.push(id);
+  }
+  return ids;
+}
+
+test('id 가 시계보다 나중인 백업이 다섯 개여도 새 백업은 지워지지 않고 createdAt 이 가장 옛것이 밀려난다', async (t) => {
+  const dir = tempDir(t);
+  const ids = futureBackups(dir);
+  put(dir, 'options.txt', 'NOW');
+  const id = await createBackup(dir, ['options.txt'], { kind: 'profile-import', from: 'x' });
+  const list = (await listBackups(dir)).map((entry) => entry.id);
+  assert.ok(list.includes(id), '방금 만든 백업은 남는다');
+  assert.equal(list.length, 5);
+  assert.equal(list.includes(ids[0]), false, 'createdAt 이 가장 옛것이 지워진다');
+});
+
+test('pruneBackups 의 keep 은 순서와 상관없이 그 백업을 남긴다', async (t) => {
+  const dir = tempDir(t);
+  const ids = futureBackups(dir);
+  put(dir, 'options.txt', 'NOW');
+  const id = await createBackup(dir, ['options.txt'], { kind: 'profile-import', prune: false });
+  await pruneBackups(dir, { keep: id });
+  const list = (await listBackups(dir)).map((entry) => entry.id);
+  assert.ok(list.includes(id));
+  assert.equal(list.length, 5);
+  assert.equal(list.includes(ids[0]), false);
+});
+
+test('id 가 시계보다 나중인 백업이 다섯 개여도 되돌리기의 restore 백업은 남아 되돌리기를 취소할 수 있다', async (t) => {
+  const dir = tempDir(t);
+  const ids = futureBackups(dir);
+  put(dir, 'options.txt', 'NOW');
+  await restoreBackup(dir, ids[4]);
+  assert.equal(read(dir, 'options.txt'), 'old5');
+  const restore = (await listBackups(dir)).find((entry) => entry.kind === 'restore');
+  assert.ok(restore, 'restore 백업이 남아 있다');
+  await restoreBackup(dir, restore.id);
+  assert.equal(read(dir, 'options.txt'), 'NOW');
 });

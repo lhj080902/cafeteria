@@ -1001,6 +1001,17 @@ async function main() {
     assert.equal(cafeteriaProfile(), undefined, '받기 전에 막혀서 공식 런처 항목도 만들지 않는다');
     await shot('home-optifine-waiting');
     await nav('profiles');
+    // 정식판을 기다리는 옵티파인 프로필이 보내는 쪽이면, 없는 항목은 정식판 뒤에 켜야 생긴다고 안내한다 (cafeteria 는 그대로)
+    await cardOf(firstProfile.id).locator('.profile-import').click();
+    await settingsImportDialog.waitFor();
+    await page.locator('#settings-import-source').selectOption(waitingProfile.id);
+    const waitingReason = '옵티파인 정식판이 나온 뒤 그 프로필로 게임을 한 번 켜야 생깁니다';
+    assert.equal(await text('#import-part-keys-note'), waitingReason);
+    assert.equal(await text('#import-part-options-note'), waitingReason);
+    assert.equal(await text('#import-part-servers-note'), waitingReason);
+    assert.doesNotMatch(await text('#import-part-cafeteria-note'), /정식판/, 'Cafeteria 설정의 안내는 그대로다');
+    await page.locator('#settings-import-cancel').click();
+    await settingsImportDialog.waitFor({ state: 'hidden' });
     await waitingCard.locator('.profile-remove').click();
     await cardCount(1);
     assert.deepEqual(await takeTrashed(), [waitingDir]);
