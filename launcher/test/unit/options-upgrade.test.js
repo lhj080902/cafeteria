@@ -63,9 +63,33 @@ test('받는 게임마다의 고침 목록은 그 게임의 DataFixers 에 OPTIO
 test('모든 고침이 읽는 줄이 있는 옛 파일을 고친 값은 실제 게임의 DataFixers 와 같다', () => {
   // old.<버전>.txt 는 old.txt 를 그 게임의 DataFixers 로 0 에서 그 게임의 데이터 버전까지 고친 결과다 (게임이 문자열로 읽는 값, 키 순서).
   for (const version of SUPPORTED_MINECRAFT) {
-    const { lines, skipped } = applyFixes(toMap(fixture('old.txt')), version, 0, GAMES[version].dataVersion);
-    assert.deepEqual(skipped, [], version);
-    assert.deepEqual(sorted(lines), fixture(`old.${version}.txt`), version);
+    for (const wholeFile of [false, true]) {
+      const { lines, skipped } = applyFixes(toMap(fixture('old.txt')), version, 0, GAMES[version].dataVersion, { wholeFile });
+      assert.deepEqual(skipped, [], `${version} ${wholeFile}`);
+      assert.deepEqual(sorted(lines), fixture(`old.${version}.txt`), `${version} ${wholeFile}`);
+    }
+  }
+});
+
+test('받는 쪽 파일 전체를 올릴 때(wholeFile)는 게임이 늘 쓰는 줄을 그 줄이 없어도 실제 게임처럼 쓴다', () => {
+  // 실제 게임의 DataFixers 로 from 부터 그 게임의 데이터 버전까지 고친 결과. graphicsMode 가 없으면 그래픽 분리 넷은 '멋짐' 값이다.
+  const fancy = ['cutoutLeaves:true', 'graphicsPreset:custom', 'improvedTransparency:false', 'vignette:true', 'weatherRadius:10'];
+  const keyed = () => new Map([['renderDistance', '8'], ['key_key.socialInteractions', 'key.keyboard.p']]);
+  const plain = () => new Map([['renderDistance', '8']]);
+  const cases = [
+    ['26.4', 4189, keyed(), [...fancy, 'key_key.otherPlayers:key.keyboard.p', 'preferredGraphicsBackend:default', 'renderDistance:8']],
+    ['26.3', 4189, keyed(), [...fancy, 'key_key.socialInteractions:key.keyboard.p', 'preferredGraphicsBackend:default', 'renderDistance:8']],
+    ['26.4', 5023, keyed(), ['key_key.otherPlayers:key.keyboard.p', 'preferredGraphicsBackend:default', 'renderDistance:8']],
+    ['1.21.4', 3300, keyed(), ['key_key.socialInteractions:key.keyboard.p', 'onboardAccessibility:false', 'renderDistance:8']],
+    ['1.20.1', 3105, keyed(), ['key_key.socialInteractions:key.keyboard.p', 'onboardAccessibility:false', 'renderDistance:8']],
+    ['1.20.1', 0, plain(), ['onboardAccessibility:false', 'renderDistance:8', 'useVbo:true']],
+    ['1.21.4', 0, plain(), ['onboardAccessibility:false', 'renderDistance:8', 'useVbo:true']],
+    ['26.3', 0, plain(), [...fancy, 'onboardAccessibility:false', 'preferredGraphicsBackend:default', 'renderDistance:8', 'useVbo:true']],
+    ['26.4', 0, plain(), [...fancy, 'onboardAccessibility:false', 'preferredGraphicsBackend:default', 'renderDistance:8', 'useVbo:true']],
+  ];
+  for (const [version, from, input, expected] of cases) {
+    const { lines } = applyFixes(input, version, from, GAMES[version].dataVersion, { wholeFile: true });
+    assert.deepEqual(sorted(lines), [...expected].sort((a, b) => (a.split(':')[0] < b.split(':')[0] ? -1 : 1)), `${version} ${from}`);
   }
 });
 
@@ -103,7 +127,7 @@ test('보내는 쪽 데이터 버전보다 크고 받는 쪽 데이터 버전 �
   }
 });
 
-test('게임이 파일마다 늘 쓰는 값은 가져오는 줄에 그 줄이 있을 때만 쓴다 (다른 줄을 만들지 않는다)', () => {
+test('가져오는 줄에만 쓸 때(기본)는 게임이 파일마다 늘 쓰는 값을 그 줄이 있을 때만 쓴다 (다른 줄을 만들지 않는다)', () => {
   // 게임은 useVbo, onboardAccessibility, preferredGraphicsBackend, 그래픽 분리 넷과 graphicsPreset 을 늘 쓰지만, 가져오지 않은 줄은 받는 쪽 값이어야 한다
   const keys = applyFixes(new Map([['key_key.socialInteractions', 'key.keyboard.p']]), '26.4', 4189, 5136);
   assert.deepEqual([...keys.lines], [['key_key.otherPlayers', 'key.keyboard.p']]);

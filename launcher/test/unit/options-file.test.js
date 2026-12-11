@@ -79,15 +79,15 @@ test('원본에만 있는 고른 줄은 끝에 더해진다', () => {
   assert.equal(merge(target(), source(), isKeyLine).merged.lines.at(-1).key, 'key_key.new');
 });
 
-test('받는 쪽 파일이 있으면 받는 쪽 version 을 그대로 둔다 (보내는 쪽이 옛 버전이든 새 버전이든)', () => {
+test('받는 쪽 version 이 받는 게임의 데이터 버전이면 그대로 둔다 (보내는 쪽이 옛 버전이든 새 버전이든)', () => {
   assert.deepEqual(keyOf(merge(target(), source(), isKeyLine).merged, 'version'), ['4189']);
   const newer = lines('version:5023', 'key_key.attack:key.mouse.left');
   assert.deepEqual(keyOf(merge(source(), newer, isKeyLine, { sourceMinecraft: '26.3', targetMinecraft: '1.20.1' }).merged, 'version'), ['3465']);
 });
 
-test('받는 쪽 파일이 없으면 고른 줄과 원본 version 만으로 만든다', () => {
+test('받는 쪽 파일이 없으면 고른 줄과 받는 게임의 version 으로 만든다', () => {
   const { text, skippedKeys } = merge(null, source(), isKeyLine);
-  assert.equal(text, lines('version:3465', 'key_key.attack:key.mouse.left', 'key_key.new:key.keyboard.k'));
+  assert.equal(text, lines('version:4189', 'key_key.attack:key.mouse.left', 'key_key.new:key.keyboard.k'));
   assert.deepEqual(skippedKeys, []);
 });
 
@@ -230,12 +230,12 @@ test('26.4 → 26.3 조작키만: otherPlayers 는 26.3 이름 socialInteraction
   assert.deepEqual(skippedKeys, []);
 });
 
-test('받는 쪽 파일이 없으면 보내는 쪽 version 을 적고, 새 → 옛은 키 이름만 받는 버전으로 (옛 → 새의 고침은 게임이 처음 읽을 때 한다)', () => {
+test('받는 쪽 파일이 없으면 받는 게임의 version 을 적고 가져오는 줄을 그 형식으로 (옛 → 새는 받는 게임의 고침까지, 새 → 옛은 키 이름만)', () => {
   const newToOld = across('26.4', '1.21.4', isKeyLine, { targetText: null });
   assert.equal(
     newToOld.text,
     lines(
-      'version:5136',
+      'version:4189',
       'key_key.attack:key.mouse.left',
       'key_key.use:key.mouse.5',
       'key_key.pickItem:key.keyboard.keypad.decimal',
@@ -249,11 +249,12 @@ test('받는 쪽 파일이 없으면 보내는 쪽 version 을 적고, 새 → �
   );
   assert.deepEqual(newToOld.skippedKeys, ['key.drop']);
 
+  // 조작키만 가져오면 그래픽 줄을 만들지 않는다 (예전처럼 4189 를 적으면 26.4 가 처음 읽을 때 그래픽 프리셋을 custom 으로 바꿨다)
   const oldToNew = across('1.21.4', '26.4', isKeyLine, { targetText: null });
   assert.equal(
     oldToNew.text,
     lines(
-      'version:4189',
+      'version:5136',
       'key_key.attack:key.mouse.right',
       'key_key.use:key.mouse.left',
       'key_key.pickItem:key.mouse.5',
@@ -262,10 +263,93 @@ test('받는 쪽 파일이 없으면 보내는 쪽 version 을 적고, 새 → �
       'key_key.chat:key.keyboard.world.1',
       'key_key.swapOffhand:key.keyboard.g',
       'key_key.togglePerspective:key.keyboard.f6',
-      'key_key.socialInteractions:key.keyboard.o', // 26.4 가 이 파일(4189)을 처음 읽을 때 otherPlayers 로 바꾼다
+      'key_key.otherPlayers:key.keyboard.o', // 26.4 의 5121 고침
     ),
   );
   assert.deepEqual(oldToNew.skippedKeys, ['key.drop']);
+});
+
+test('새 26.4 프로필에 옛 버전의 조작키를 가져온 뒤 26.3 의 게임 설정을 가져와도 26.4 의 version 이라 고른 값을 게임이 다시 고치지 않는다', () => {
+  // 예전에는 첫 가져오기가 1.21.4(4189)나 1.20.1(3465)의 version 을 남겨서, 두 번째에 가져온 그래픽 분리 값을 26.4 가 처음 읽을 때
+  // '멋짐' 값으로 바꾸고 그래픽 API 를 default 로 되돌렸다 (3465 면 메뉴 흐림 3 도 3943 고침으로 30 이 됐다).
+  // 그래픽 API 줄은 26.3 → 26.4 를 바로 가져올 때와 같게 26.4 의 고침(5117)대로 default 다.
+  const settings = lines(
+    'graphicsPreset:"custom"',
+    'preferredGraphicsBackend:default',
+    'cutoutLeaves:false',
+    'weatherRadius:5',
+    'vignette:true',
+    'improvedTransparency:true',
+    'menuBackgroundBlurriness:3',
+    'renderDistance:10',
+    'soundCategory_master:0.3',
+  );
+  for (const first of ['1.21.4', '1.20.1']) {
+    const keysOnly = across(first, '26.4', isKeyLine, { targetText: null });
+    assert.equal(keysOnly.text.split('\n')[0], 'version:5136', first);
+    assert.equal(across('26.3', '26.4', isOptionLine, { targetText: keysOnly.text }).text, keysOnly.text + settings, first);
+  }
+});
+
+test('받는 쪽 version 이 받는 게임보다 옛 값이면 받는 쪽 줄을 그 게임이 읽을 때처럼 먼저 올리고 받는 게임의 version 을 적는다', () => {
+  // 예전 런처가 새 26.4 프로필에 1.21.4 의 조작키를 가져와 남긴 것 같은 파일 (version 4189, graphicsMode 줄 없음)
+  const stale = lines('version:4189', 'renderDistance:7', 'key_key.attack:key.mouse.right', 'key_key.socialInteractions:key.keyboard.o');
+  const sourceText = lines('version:5023', 'key_key.attack:key.keyboard.lang2');
+  const { text, skippedKeys } = across('26.3', '26.4', isKeyLine, { sourceText, targetText: stale });
+  // 26.4 가 받는 쪽 파일만 읽을 때와 같다 (실제 게임으로 확인): graphicsMode 가 없어 그래픽 분리 넷은 '멋짐' 값, 프리셋은 custom,
+  // 그래픽 API 는 default, socialInteractions 는 otherPlayers. 이름이 바뀐 줄과 새로 생긴 줄은 끝에 더한다.
+  assert.equal(
+    text,
+    lines(
+      'version:5136',
+      'renderDistance:7',
+      'key_key.attack:key.keyboard.lang2',
+      'key_key.otherPlayers:key.keyboard.o',
+      'cutoutLeaves:true',
+      'weatherRadius:10',
+      'vignette:true',
+      'improvedTransparency:false',
+      'graphicsPreset:custom',
+      'preferredGraphicsBackend:default',
+    ),
+  );
+  assert.deepEqual(skippedKeys, []);
+});
+
+test('받는 쪽 파일에 version 줄이 없으면 받는 게임의 형식으로 보고 받는 게임의 version 을 맨 위에 더한다', () => {
+  // 게임은 version 줄이 없는 파일을 0 부터 모두 다시 고친다 (이름으로 적은 키 값에서 파일 전체를 읽지 못한다)
+  const sourceText = lines('version:4189', 'key_key.attack:key.keyboard.keypad.decimal');
+  const noVersion = lines('renderDistance:7', 'key_key.attack:key.mouse.right', 'key_key.otherPlayers:key.keyboard.o');
+  assert.equal(
+    across('1.21.4', '26.4', isKeyLine, { sourceText, targetText: noVersion }).text,
+    lines('version:5136', 'renderDistance:7', 'key_key.attack:key.keyboard.keypad.period', 'key_key.otherPlayers:key.keyboard.o'),
+  );
+  // 읽지 못하는 version 줄(게임은 0 으로 읽는다)도 없는 것처럼 보고, 그 줄을 받는 게임의 version 으로 바꾼다
+  const unreadable = lines('renderDistance:7', 'version:4189.0', 'key_key.attack:key.mouse.right');
+  assert.equal(
+    across('1.21.4', '26.4', isKeyLine, { sourceText, targetText: unreadable }).text,
+    lines('renderDistance:7', 'version:5136', 'key_key.attack:key.keyboard.keypad.period'),
+  );
+});
+
+test('받는 쪽 version 이 받는 게임보다 새 값이면 지금까지처럼 그 version 을 두고 가져오는 줄만 받는 게임의 형식으로 바꾼다', () => {
+  const newer = withLines(fixture('1.21.4'), { version: '4300' });
+  const { text, skippedKeys } = across('26.4', '1.21.4', isKeyLine, { targetText: newer });
+  assert.equal(
+    text,
+    withLines(newer, keys({
+      attack: 'mouse.left',
+      use: 'mouse.5',
+      pickItem: 'keypad.decimal',
+      inventory: 'e',
+      playerlist: 'tab',
+      chat: 'y',
+      swapOffhand: 'menu',
+      togglePerspective: 'world.2',
+      socialInteractions: 'i',
+    })),
+  );
+  assert.deepEqual(skippedKeys, ['key.drop']);
 });
 
 test('보내는 쪽에 version 줄이 없으면 그 프로필의 게임이 쓴 형식으로 본다', () => {
@@ -330,12 +414,39 @@ test('보내는 쪽 버전을 모르고 version 줄이 없는 옛 파일(LWJGL 2
   );
 });
 
-test('받는 쪽 파일이 없고 보내는 쪽이 키 값을 이름으로 쓰기 전(1446 전)의 파일이면 키 값도 그대로 옮긴다 (받는 게임이 처음 읽을 때 고친다)', () => {
-  // 26.4 와 1.21.4 가 이 파일을 읽으면 version 이 없어 0 부터 모두 고치고, 키 값은 key.mouse.left, key.keyboard.w 등이 된다
+test('받는 쪽 파일이 없고 보내는 쪽이 키 값을 이름으로 쓰기 전(1446 전)의 파일이어도 받는 게임의 형식으로 바꿔 만든다', () => {
   const sourceText = lines('fancyGraphics:false', 'lang:en_US', 'chatOpacity:1.0', 'key_key.attack:-100', 'key_key.forward:17', 'key_key.inventory:83');
-  for (const targetVersion of ['26.4', '1.21.4']) {
-    assert.deepEqual(across(null, targetVersion, both, { sourceText, targetText: null, sourceMinecraft: null }), { text: sourceText, skippedKeys: [] }, targetVersion);
-  }
+  assert.deepEqual(across(null, '26.4', both, { sourceText, targetText: null, sourceMinecraft: null }), {
+    text: lines(
+      'version:5136',
+      'graphicsMode:0',
+      'lang:en_us',
+      'chatOpacity:1.0',
+      'key_key.attack:key.mouse.left',
+      'key_key.forward:key.keyboard.w',
+      'key_key.inventory:key.keyboard.keypad.period',
+      'textBackgroundOpacity:0.5',
+      'cutoutLeaves:false',
+      'weatherRadius:5',
+      'vignette:false',
+      'improvedTransparency:false',
+      'graphicsPreset:custom',
+    ),
+    skippedKeys: [],
+  });
+  assert.deepEqual(across(null, '1.21.4', both, { sourceText, targetText: null, sourceMinecraft: null }), {
+    text: lines(
+      'version:4189',
+      'graphicsMode:0',
+      'lang:en_us',
+      'chatOpacity:1.0',
+      'key_key.attack:key.mouse.left',
+      'key_key.forward:key.keyboard.w',
+      'key_key.inventory:key.keyboard.keypad.decimal',
+      'textBackgroundOpacity:0.5',
+    ),
+    skippedKeys: [],
+  });
 });
 
 test('옛 → 새 메뉴 흐림: 가져오는 메뉴 흐림 줄만 받는 버전 형식으로 고친다', () => {

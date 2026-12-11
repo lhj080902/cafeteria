@@ -3,7 +3,7 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { exists, writeFileAtomic } = require('./fs-util');
-const { toTargetFormat } = require('./options-upgrade');
+const { toTargetFormat, upgradeTarget } = require('./options-upgrade');
 
 /** 바닐라는 모르는 키(모드 조작키)를 options.txt 에서 지우므로, 바닐라로 실행하기 전에 key_ 줄을 따로 보관한다. */
 const KEEP_FILE = 'cafeteria-options-keep.txt';
@@ -60,9 +60,12 @@ function lastValues(parsed) {
 
 /**
  * sourceText 에서 pick 이 true 인 키를 targetText 로 합친다 (두 프로필의 Minecraft 버전이 달라도 된다).
- * 받는 쪽 줄 순서와 version 을 지키고, 받는 쪽에만 있는 줄은 남기며, 받는 쪽에 없는 고른 키는 끝에 더한다.
- * 가져오는 줄은 받는 쪽 형식으로 바꾼다 (options-upgrade.js). 받는 버전에 없는 키의 줄은 가져오지 않고 받는 쪽 줄을 둔다.
- * @param {string | null} targetText 받는 쪽 options.txt (없으면 null: 고른 줄과 보내는 쪽 version 으로 만든다)
+ * 받는 쪽 줄 순서를 지키고, 받는 쪽에만 있는 줄은 남기며, 받는 쪽에 없는 고른 키는 끝에 더한다.
+ * 합친 파일은 받는 게임의 형식이다 (options-upgrade.js): 가져오는 줄을 그 형식으로 바꾸고, 받는 쪽 파일이 옛 버전이면 받는 쪽 줄도
+ * 그 게임이 읽을 때처럼 먼저 올린다 (이름이 바뀐 줄과 새로 생긴 줄은 끝에 더한다). version 은 받는 게임의 데이터 버전으로 적는다
+ * (받는 쪽 version 줄이 없으면 맨 위에 더한다. 받는 쪽 파일이 받는 게임보다 새 버전이면 그 version 을 둔다).
+ * 받는 버전에 없는 키의 줄은 가져오지 않고 받는 쪽 줄을 둔다.
+ * @param {string | null} targetText 받는 쪽 options.txt (없으면 null: 받는 게임의 version 과 고른 줄로 만든다)
  * @param {string} sourceText 보내는 쪽 options.txt
  * @param {(key: string) => boolean} pick
  * @param {{ sourceMinecraft: string | null, targetMinecraft: string }} versions sourceMinecraft 는 모르면 null
@@ -73,26 +76,31 @@ function mergeOptionsAcross(targetText, sourceText, pick, { sourceMinecraft, tar
   const target = targetText === null ? null : parseOptions(targetText);
   const sourceValues = lastValues(source);
   const chosen = new Map([...sourceValues].filter(([key]) => key !== 'version' && pick(key)));
-  const { lines: imported, skipped } = toTargetFormat(chosen, {
-    sourceVersion: sourceValues.get('version'),
-    sourceMinecraft,
-    targetVersion: target && lastValues(target).get('version'),
-    targetMinecraft,
-    targetHasFile: target !== null,
-  });
+  const { lines: imported, skipped } = toTargetFormat(chosen, { sourceVersion: sourceValues.get('version'), sourceMinecraft, targetMinecraft });
+  const targetValues = target ? lastValues(target) : new Map();
+  const own = upgradeTarget(targetValues, targetMinecraft);
 
   const result = [];
   const seen = new Set();
-  if (target) {
-    for (const line of target.lines) {
-      result.push(line.key !== null && imported.has(line.key) ? makeLine(`${line.key}:${imported.get(line.key)}`) : line);
-      if (line.key !== null) seen.add(line.key);
+  if (!targetValues.has('version')) result.push(makeLine(`version:${own.version}`));
+  for (const line of target ? target.lines : []) {
+    if (line.key === 'version') {
+      result.push(line.value === own.version ? line : makeLine(`version:${own.version}`));
+    } else if (line.key === null) {
+      result.push(line);
+    } else if (own.lines.has(line.key)) {
+      if (imported.has(line.key)) result.push(makeLine(`${line.key}:${imported.get(line.key)}`));
+      else if (own.lines.get(line.key) !== targetValues.get(line.key)) result.push(makeLine(`${line.key}:${own.lines.get(line.key)}`));
+      else result.push(line);
+      seen.add(line.key);
     }
-  } else if (sourceValues.has('version')) {
-    result.push(makeLine(`version:${sourceValues.get('version')}`));
+    // 그 밖의 줄은 받는 쪽 줄을 올릴 때 이름이 바뀌거나 빠진 줄이다 (새 이름의 줄은 아래에서 끝에 더한다)
   }
-  for (const [key, value] of imported) {
-    if (!seen.has(key)) result.push(makeLine(`${key}:${value}`));
+  for (const [key, value] of [...own.lines, ...imported]) {
+    if (!seen.has(key)) {
+      result.push(makeLine(`${key}:${imported.has(key) ? imported.get(key) : value}`));
+      seen.add(key);
+    }
   }
 
   const merged = target

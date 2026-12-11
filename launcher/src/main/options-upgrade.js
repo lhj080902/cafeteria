@@ -2,7 +2,8 @@
 
 // 다른 Minecraft 버전의 options.txt 에서 가져오는 줄을 받는 버전의 형식으로 바꾼다.
 // 게임은 options.txt 를 읽을 때 파일의 version(데이터 버전)부터 자기 데이터 버전까지 DataFixers 의 OPTIONS 고침을
-// 파일 전체에 쓴다. 런처는 받는 쪽 version 을 그대로 두므로, 그 고침을 가져오는 줄에만 직접 쓴다.
+// 파일 전체에 쓴다. 런처는 합친 파일에 받는 게임의 데이터 버전을 적으므로 (받는 쪽 파일이 그보다 새 버전이면 그 version 을 둔다)
+// 그 고침을 가져오는 줄에 직접 쓰고, 받는 쪽 파일이 옛 버전이면 받는 쪽 줄에도 그 게임이 읽을 때처럼 먼저 쓴다.
 // 고침 목록은 받는 게임마다 그 게임 jar 의 DataFixers 에 OPTIONS 로 등록된 것을 그대로 옮겼다 (차례, 데이터 버전, 하는 일).
 // 새 Minecraft 버전을 더할 때는 GAMES 에 그 버전을 넣고 그 게임 jar 에서 목록을 다시 뽑는다.
 
@@ -54,14 +55,18 @@ function renamed(lines, from, to, fix = (value) => value) {
 }
 
 // 게임은 아래 고침의 몇몇(useVbo, onboardAccessibility, preferredGraphicsBackend, 그래픽 분리 넷과 graphicsPreset)을
-// 파일에 그 줄이 없어도 늘 쓴다. 가져오는 줄에만 쓰는 런처는 그 줄(그래픽 분리는 graphicsMode 줄)을 가져올 때만 쓴다.
-// 그래야 가져오지 않은 받는 쪽 줄이 바뀌지 않는다.
+// 파일에 그 줄이 없어도 늘 쓴다. 받는 쪽 파일 전체를 올릴 때(wholeFile)는 게임처럼 늘 쓰고, 가져오는 줄에만 쓸 때는
+// 그 줄(그래픽 분리와 프리셋은 graphicsMode 줄)을 가져올 때만 쓴다. 그래야 가져오지 않은 받는 쪽 줄이 바뀌지 않는다.
 const update = (key, change) => (lines) => {
   if (lines.has(key)) lines.set(key, change(lines.get(key)));
   return lines;
 };
+const force = (key, value) => (lines, skipped, wholeFile) => {
+  if (wholeFile || lines.has(key)) lines.set(key, value);
+  return lines;
+};
 
-const forceVbo = { version: 505, name: 'OptionsForceVBOFix', apply: update('useVbo', () => 'true') };
+const forceVbo = { version: 505, name: 'OptionsForceVBOFix', apply: force('useVbo', 'true') };
 const lowerCaseLanguage = { version: 816, name: 'OptionsLowerCaseLanguageFix', apply: update('lang', (value) => value.toLowerCase()) };
 const keyLwjgl3 = {
   version: 1344,
@@ -131,7 +136,7 @@ const ambientOcclusion = {
   name: 'OptionsAmbientOcclusionFix',
   apply: update('ao', (value) => (value === '0' ? 'false' : value === '1' || value === '2' ? 'true' : value)),
 };
-const accessibilityOnboard = { version: 3319, name: 'OptionsAccessibilityOnboardFix', apply: update('onboardAccessibility', () => 'false') };
+const accessibilityOnboard = { version: 3319, name: 'OptionsAccessibilityOnboardFix', apply: force('onboardAccessibility', 'false') };
 const menuBlurriness = { version: 3943, name: 'OptionsMenuBlurrinessFix', apply: update('menuBackgroundBlurriness', blurriness) };
 /** 0~1 의 실수를 0~10 의 정수로: 자바의 Math.round(Float.parseFloat(v) * 10F), 읽지 못하면 5. */
 function blurriness(value) {
@@ -143,10 +148,12 @@ function blurriness(value) {
 const graphicsSplit = (key, fast, fancy, fabulous) => ({
   version: 4651,
   name: `OptionsGraphicsModeSplitFix ${key}`,
-  apply(lines) {
+  apply(lines, skipped, wholeFile) {
     if (lines.has('graphicsMode')) {
       const mode = lines.get('graphicsMode');
       lines.set(key, mode === '0' ? fast : mode === '2' ? fabulous : fancy);
+    } else if (wholeFile) {
+      lines.set(key, fancy); // graphicsMode 줄이 없는 파일에서 게임은 '멋짐' 값을 쓴다
     }
     return lines;
   },
@@ -154,8 +161,8 @@ const graphicsSplit = (key, fast, fancy, fabulous) => ({
 const graphicsPresetToCustom = {
   version: 4651,
   name: 'OptionsSetGraphicsPresetToCustomFix',
-  apply(lines) {
-    if (lines.has('graphicsMode')) lines.set('graphicsPreset', 'custom');
+  apply(lines, skipped, wholeFile) {
+    if (wholeFile || lines.has('graphicsMode')) lines.set('graphicsPreset', 'custom');
     return lines;
   },
 };
@@ -164,7 +171,7 @@ const musicToast = {
   name: 'OptionsMusicToastFix',
   apply: (lines) => renamed(lines, 'showNowPlayingToast', 'musicToast', (value) => (value === 'false' ? 'never' : 'pause_and_toast')),
 };
-const forceDefaultGraphicsApi = (version) => ({ version, name: 'OptionsForceDefaultGraphicsApiFix', apply: update('preferredGraphicsBackend', () => 'default') });
+const forceDefaultGraphicsApi = (version) => ({ version, name: 'OptionsForceDefaultGraphicsApiFix', apply: force('preferredGraphicsBackend', 'default') });
 
 const upTo3319 = (fancy) => [
   forceVbo,
@@ -213,13 +220,14 @@ function gameOf(minecraft) {
 
 /**
  * minecraft 게임의 고침 가운데 데이터 버전이 from 보다 크고 to 이하인 것을 lines 에 쓴다.
+ * wholeFile 이면 게임이 파일을 읽을 때처럼 늘 쓰는 줄까지 쓰고 (받는 쪽 파일 전체), 아니면 lines 에 있는 줄만 고친다 (가져오는 줄).
  * @returns {{ lines: Map<string, string>, skipped: string[] }} skipped 는 게임이 읽지 못해 뺀 키 줄
  */
-function applyFixes(lines, minecraft, from, to) {
+function applyFixes(lines, minecraft, from, to, { wholeFile = false } = {}) {
   let out = new Map(lines);
   const skipped = [];
   for (const fix of gameOf(minecraft).fixes) {
-    if (fix.version > from && fix.version <= to) out = fix.apply(out, skipped);
+    if (fix.version > from && fix.version <= to) out = fix.apply(out, skipped, wholeFile);
   }
   return { lines: out, skipped };
 }
@@ -234,45 +242,58 @@ function revertRenames(lines, from, to) {
 }
 
 /**
- * 보내는 쪽 options.txt 에서 고른 줄을 받는 쪽 파일의 형식으로 바꾼다.
- * 받는 쪽 파일이 있으면 그 파일의 version(받는 게임보다 새 값이면 받는 게임의 데이터 버전) 형식으로, 없으면 보내는 쪽 형식으로 두고
- * (보내는 쪽 version 을 적으므로 받는 게임이 처음 읽을 때 고친다) 새 → 옛이면 이름만 바뀐 키를 되돌린다.
+ * 받는 쪽 options.txt 의 줄을 받는 게임의 형식으로 올리고, 합친 파일에 적을 version 을 정한다.
+ * version 이 받는 게임보다 옛 값이면 받는 게임이 그 파일을 처음 읽을 때와 같게 그 사이의 고침을 파일 전체에 쓴다 (게임이 늘 쓰는 줄까지.
+ * 1344 보다 옛 파일의 숫자가 아닌 키 값에서 게임은 파일 전체를 읽지 못하는데, 런처는 그 줄만 뺀다).
+ * version 줄이 없거나 읽지 못하면 이미 받는 게임의 형식으로 본다 (게임은 0 으로 읽어 모든 고침을 다시 쓰고, 이름으로 적은 키 값에서
+ * 파일 전체를 읽지 못한다). 이 둘과 받는 쪽 파일이 없을 때는 받는 게임의 데이터 버전을 적는다.
+ * 받는 게임보다 새 version 이면 줄도 version 도 그대로 둔다.
+ * @param {Map<string, string>} values 받는 쪽 줄 (같은 키는 마지막 값. 파일이 없으면 빈 Map)
+ * @param {string} targetMinecraft
+ * @returns {{ lines: Map<string, string>, version: string }} lines 는 version 줄을 뺀 받는 쪽 줄
+ */
+function upgradeTarget(values, targetMinecraft) {
+  const game = gameOf(targetMinecraft);
+  const lines = new Map([...values].filter(([key]) => key !== 'version'));
+  const version = javaInt(values.get('version'));
+  if (version !== null && version > game.dataVersion) return { lines, version: values.get('version') };
+  const upgraded = version !== null && version < game.dataVersion ? applyFixes(lines, targetMinecraft, version, game.dataVersion, { wholeFile: true }).lines : lines;
+  return { lines: upgraded, version: String(game.dataVersion) };
+}
+
+/**
+ * 보내는 쪽 options.txt 에서 고른 줄을 받는 게임의 형식(그 게임의 데이터 버전)으로 바꾼다.
+ * 보내는 쪽이 옛 형식이면 받는 게임의 고침을 이 줄들에만 쓰고, 새 → 옛이면 이름만 바뀐 키를 되돌린다.
  * 키 값은 받는 게임의 이름표로 같은 실제 키의 이름으로 바꾸고, 받는 게임에 없는 키 줄은 빼서 skipped 로 알린다.
  * @param {Map<string, string>} lines 고른 줄 (version 줄은 빼고)
  * @param {object} options
  * @param {string | undefined} options.sourceVersion 보내는 쪽 version 줄의 값
  * @param {string | null} options.sourceMinecraft 보내는 쪽 Minecraft 버전 (모르면 null)
- * @param {string | undefined} options.targetVersion 받는 쪽 version 줄의 값
  * @param {string} options.targetMinecraft
- * @param {boolean} options.targetHasFile 받는 쪽에 options.txt 가 있는지
  * @returns {{ lines: Map<string, string>, skipped: string[] }} skipped 는 옮기지 않은 key_ 줄의 키
  */
-function toTargetFormat(lines, { sourceVersion, sourceMinecraft, targetVersion, targetMinecraft, targetHasFile }) {
+function toTargetFormat(lines, { sourceVersion, sourceMinecraft, targetMinecraft }) {
   const target = gameOf(targetMinecraft);
   // 보내는 쪽 version 줄이 없으면(게임은 늘 적는다) 그 프로필의 게임이 쓴 형식으로 본다. 그것도 모르면 가장 옛 형식(0)이다.
   const sourceData = javaInt(sourceVersion) ?? (sourceMinecraft === null ? 0 : gameOf(sourceMinecraft).dataVersion);
-  const format = targetHasFile ? Math.min(javaInt(targetVersion) ?? target.dataVersion, target.dataVersion) : Math.min(sourceData, target.dataVersion);
 
   let out = new Map(lines);
   let skipped = [];
-  if (sourceData < format) ({ lines: out, skipped } = applyFixes(lines, targetMinecraft, sourceData, format));
-  else if (sourceData > format) out = revertRenames(lines, sourceData, format);
+  if (sourceData < target.dataVersion) ({ lines: out, skipped } = applyFixes(lines, targetMinecraft, sourceData, target.dataVersion));
+  else if (sourceData > target.dataVersion) out = revertRenames(lines, sourceData, target.dataVersion);
 
-  // 그보다 옛 형식의 키 값은 이름이 아니라 번호 등이라 잇지 않는다 (받는 쪽 파일이 없을 때 생긴다. 받는 게임이 처음 읽을 때 고친다).
-  if (format >= KEY_NAMES_FROM) {
-    const from = sourceMinecraft !== null ? gameOf(sourceMinecraft).keys : sourceData >= SDL_FROM ? 'sdl' : sourceData <= GLFW_UNTIL ? 'glfw' : null;
-    for (const [key, value] of out) {
-      if (!isKey(key)) continue;
-      const name = translateKey(value, from, target.keys);
-      if (name === null) {
-        out.delete(key);
-        skipped.push(key);
-      } else {
-        out.set(key, name);
-      }
+  const from = sourceMinecraft !== null ? gameOf(sourceMinecraft).keys : sourceData >= SDL_FROM ? 'sdl' : sourceData <= GLFW_UNTIL ? 'glfw' : null;
+  for (const [key, value] of out) {
+    if (!isKey(key)) continue;
+    const name = translateKey(value, from, target.keys);
+    if (name === null) {
+      out.delete(key);
+      skipped.push(key);
+    } else {
+      out.set(key, name);
     }
   }
   return { lines: out, skipped };
 }
 
-module.exports = { GAMES, applyFixes, revertRenames, toTargetFormat };
+module.exports = { GAMES, applyFixes, revertRenames, upgradeTarget, toTargetFormat };

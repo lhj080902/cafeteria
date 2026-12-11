@@ -580,7 +580,11 @@ async function main() {
     await settingsImportDialog.waitFor({ state: 'hidden' });
     await waitForText('.toast.success', '26.3 바닐라 에 설정을 가져왔습니다: 조작키');
     assert.equal(await text('.toast.success'), '26.3 바닐라 에 설정을 가져왔습니다: 조작키\n되돌리려면 프로필 카드의 [설정 되돌리기]를 누르세요.');
-    assert.equal(fs.readFileSync(path.join(vanillaDir, 'options.txt'), 'utf8'), 'key_key.attack:key.mouse.left\nkey_key.use:key.mouse.right\n', 'options.txt 에 조작키 줄만 들어간다');
+    assert.equal(
+      fs.readFileSync(path.join(vanillaDir, 'options.txt'), 'utf8'),
+      'version:5023\nkey_key.attack:key.mouse.left\nkey_key.use:key.mouse.right\n',
+      'options.txt 에 받는 게임(26.3)의 version 과 조작키 줄만 들어간다',
+    );
     assert.deepEqual(fs.readdirSync(vanillaDir).sort(), ['.cafeteria-backups', 'cafeteria-profile.json', 'options.txt'], '.bak 은 없고 백업 폴더만 생긴다');
     await page.locator('#home-fresh-profile').waitFor({ state: 'hidden' });
     await shot('settings-import-done');
