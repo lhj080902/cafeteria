@@ -1929,6 +1929,8 @@ async function main() {
     await waitForText('.toast.success', '파일 5개를 가져왔습니다.');
     assert.match(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8'), /^mouseSensitivity:0\.31$/m);
     await toastGone();
+    // 다른 클라이언트 가져오기가 남긴 백업은 뒤의 설정 공유 검사(백업이 없는 상태에서 시작)와 섞이지 않게 치운다.
+    fs.rmSync(backupsDir, { recursive: true });
     // 가져오기는 누르는 즉시 끝난다. 바꾼 설정이 없으므로 닫아도 settings.json 은 그대로다.
     const settingsBeforeClose = fs.readFileSync(settingsFile, 'utf8');
     await closePageWindow(settingsWindow, () => settingsWindow.locator('.page:not([hidden]) .page-close').click());
