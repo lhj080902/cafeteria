@@ -1906,7 +1906,7 @@ async function main() {
     await source.locator('input[data-item="servers"]').uncheck();
     await source.locator('.button.primary').click();
     await waitForText('.toast.success', '파일 5개를 가져왔습니다.');
-    assert.equal(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8').startsWith('mouseSensitivity:0.31'), true);
+    assert.match(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8'), /^mouseSensitivity:0\.31$/m);
     assert.ok(fs.existsSync(path.join(profileDir, 'config', 'xaero', 'minimap', 'client.cfg')));
     assert.ok(fs.existsSync(path.join(profileDir, 'config', 'xaerohud.txt')));
     assert.ok(fs.existsSync(path.join(profileDir, 'xaero', 'minimap', 'Multiplayer_example', 'waypoints.txt')));
@@ -1914,16 +1914,20 @@ async function main() {
     assert.equal(fs.existsSync(path.join(profileDir, 'servers.dat')), false, '고르지 않은 항목은 가져오지 않는다');
     await toastGone();
 
-    // 다시 가져오면 이미 있는 파일은 건너뛰고, 덮어쓰기를 켜면 바꾼다
-    fs.writeFileSync(path.join(profileDir, 'options.txt'), 'Cafeteria 에서 바꾼 설정');
+    // 다시 가져오면 이미 있는 파일은 건너뛰고(options.txt 는 건너뛰지 않고 지금 설정에 합친다), 덮어쓰기를 켜면 바꾼다
+    fs.writeFileSync(path.join(profileDir, 'options.txt'), 'version:4189\nmouseSensitivity:0.9\nonlyHere:1\n');
     await source.locator('.button.primary').click();
-    await waitForText('.toast.success', '건너뛴 파일 5개');
-    assert.equal(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8'), 'Cafeteria 에서 바꾼 설정');
+    await waitForText('.toast.success', '건너뛴 파일 4개');
+    await waitForText('.toast.success', 'options.txt: 조작키와 게임 설정을 지금 설정에 합쳤습니다.');
+    await waitForText('.toast.success', '되돌리려면 프로필 카드의 [설정 되돌리기]를 누르세요.');
+    const mergedOptions = fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8');
+    assert.match(mergedOptions, /^mouseSensitivity:0\.31$/m);
+    assert.match(mergedOptions, /^onlyHere:1$/m);
     await toastGone();
     await source.locator('.source-footer input[type="checkbox"]').check();
     await source.locator('.button.primary').click();
     await waitForText('.toast.success', '파일 5개를 가져왔습니다.');
-    assert.equal(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8').startsWith('mouseSensitivity:0.31'), true);
+    assert.match(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8'), /^mouseSensitivity:0\.31$/m);
     await toastGone();
     // 가져오기는 누르는 즉시 끝난다. 바꾼 설정이 없으므로 닫아도 settings.json 은 그대로다.
     const settingsBeforeClose = fs.readFileSync(settingsFile, 'utf8');
