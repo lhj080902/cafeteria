@@ -1668,7 +1668,7 @@ function setDialogBusy(dialog, busy) {
 }
 
 /** 가져오기 창의 모드 한 줄. 프로필에 적힌 이름·버전·파일 이름은 남이 쓴 글자라서 textContent 로만 넣는다 (el). */
-function profileModRow(mod) {
+function profileModRow(mod, crossVersion) {
   const title = el('div', { className: 'row-title', text: mod.title || mod.fileName });
 
   if (mod.version) {
@@ -1677,7 +1677,10 @@ function profileModRow(mod) {
 
   let tag = el('span', { className: 'chip warn', text: '파일째 들어 있음' });
 
-  if (mod.present) {
+  if (crossVersion) {
+    // 다른 버전의 파일끼리 해시를 견준 present 는 뜻이 없다. 사이트 모드는 받는 버전의 파일로 바꿔 받고, 파일째 든 모드는 넣지 않는다.
+    tag = mod.kind === 'modrinth' ? el('span', { className: 'chip', text: '이 버전에 맞게 받음' }) : el('span', { className: 'chip warn', text: '다른 버전용 파일 — 넣지 않음' });
+  } else if (mod.present) {
     tag = el('span', { className: 'chip ok', text: '이미 있음' });
   } else if (mod.kind === 'modrinth') {
     tag = el('span', { className: 'chip', text: '사이트에서 받음' });
@@ -1692,15 +1695,20 @@ function profileModRow(mod) {
 /** 고른 프로필의 요약을 가져오기 창에 채운다. 체크는 열 때마다 기본값(켬)으로 되돌린다. */
 function renderProfileSummary(profile) {
   $('#profile-import-name').textContent = profile.name;
+  $('#profile-import-version').hidden = !profile.crossVersion;
+  $('#profile-import-version').textContent = profile.crossVersion
+    ? `Minecraft ${profile.minecraft}용 모드 묶음입니다. 이 프로필(${state.info.profile.minecraft})에 맞는 파일로 바꿔서 넣고, 맞는 파일이 없는 모드는 넣지 않습니다.`
+    : '';
   $('#profile-import-mods').replaceChildren(
-    ...(profile.mods.length > 0 ? profile.mods.map(profileModRow) : [el('div', { className: 'empty', text: '이 모드 묶음에는 모드가 없습니다.' })]),
+    ...(profile.mods.length > 0 ? profile.mods.map((mod) => profileModRow(mod, profile.crossVersion)) : [el('div', { className: 'empty', text: '이 모드 묶음에는 모드가 없습니다.' })]),
   );
   $('#profile-import-disable-others').checked = true;
   $('#profile-import-settings').checked = true;
   $('#profile-import-settings-row').hidden = !profile.hasSettings;
 
   // 파일째 들어 있고 아직 없는 모드: 적용하면 모드 사이트를 거치지 않은 파일이 새로 들어온다.
-  const embedded = profile.mods.filter((mod) => mod.kind === 'file' && !mod.present);
+  // 버전이 다르면 파일째 든 모드는 넣지 않으므로 경고하지 않는다.
+  const embedded = profile.crossVersion ? [] : profile.mods.filter((mod) => mod.kind === 'file' && !mod.present);
   $('#profile-import-warning').hidden = embedded.length === 0;
   $('#profile-import-warning-files').textContent = embedded.map((mod) => mod.fileName).join('\n');
 
@@ -1833,6 +1841,11 @@ function bindProfileEvents() {
       const disabled = result.disabled.length > 0 ? `, 끈 모드 ${result.disabled.length}개` : '';
       const settings = result.settingsApplied ? ', Cafeteria 설정 적용' : '';
       toast(`모드 묶음을 적용했습니다. 새로 넣은 모드 ${result.installed.length}개, 이미 있던 모드 ${result.present}개${replaced}${disabled}${settings}`, 'success');
+
+      // 버전이 다른 묶음에서 옮기지 못한 모드. 사용자가 누를 때까지 남는다.
+      if (result.notice && result.notice.length > 0) {
+        notice(result.notice);
+      }
     } catch (error) {
       importDialog.close();
       showError(error);

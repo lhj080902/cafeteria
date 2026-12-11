@@ -674,6 +674,49 @@ async function main() {
     await shot('settings-import-mods-real');
     await toastGone();
 
+    // ⑤ 1.21.4 로 내보낸 모드 묶음(직접 만든 jar 하나가 파일째 들어 있다)을 26.4 프로필에서 가져온다:
+    // 다른 버전용 파일은 넣지 않고, 못 넣은 모드는 남는 알림으로 알린다.
+    const { packProfile: packBundle } = require(path.join(launcherDir, 'src', 'main', 'profile-file'));
+    const bundleModName = 'e2e-bundle-own.jar';
+    const bundleModJar = new ModZip();
+    bundleModJar.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ schemaVersion: 1, id: 'e2e-bundle-own-mod', name: '묶음의 직접 만든 모드', version: '1.0' })));
+    bundleModJar.addFile('dummy.txt', Buffer.from('cafeteria e2e bundle other version'));
+    const bundleModData = bundleModJar.toBuffer();
+    const crossBundle = path.join(shareDir, 'cross-version.cafeteria-profile');
+    fs.writeFileSync(
+      crossBundle,
+      packBundle({
+        name: '다른 버전 묶음',
+        createdWith: 'e2e',
+        mods: [{ kind: 'file', title: '묶음의 직접 만든 모드', version: '1.0', fileName: bundleModName, sha1: sha1(bundleModData), size: bundleModData.length, data: bundleModData }],
+        settings: null,
+        minecraft: '1.21.4',
+      }),
+    );
+    await page.evaluate((id) => window.cafeteria.selectProfile(id), newerTarget.id);
+    await nav('mods');
+    await answerDialogs({ open: crossBundle });
+    await page.locator('#profile-import').click();
+    const crossDialog = page.locator('#profile-import-dialog');
+    await crossDialog.waitFor();
+    await takeDialogCalls();
+    assert.equal(
+      await text('#profile-import-version'),
+      'Minecraft 1.21.4용 모드 묶음입니다. 이 프로필(26.4)에 맞는 파일로 바꿔서 넣고, 맞는 파일이 없는 모드는 넣지 않습니다.',
+    );
+    assert.equal(await crossDialog.locator('#profile-import-mods .row').count(), 1);
+    assert.equal(await crossDialog.locator('#profile-import-mods .row .chip').innerText(), '다른 버전용 파일 — 넣지 않음');
+    assert.equal(await page.locator('#profile-import-warning').isHidden(), true, '넣지 않는 파일이라 파일째 든 모드 경고는 없다');
+    await shot('profile-import-other-version');
+    await page.locator('#profile-import-apply').click();
+    await crossDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.warn', '옮기지 못한 모드: 묶음의 직접 만든 모드 (모드 사이트에 없음)');
+    assert.equal(modFiles(newerTarget.id).includes(bundleModName), false, '다른 버전용 파일은 받는 쪽에 놓이지 않는다');
+    await shot('profile-import-other-version-notice');
+    await page.locator('.toast.warn').click();
+    await page.locator('.toast.warn').waitFor({ state: 'detached' });
+    await toastGone();
+
     // 이 구간의 프로필을 지우고 고른 프로필을 되돌린다.
     await page.evaluate((id) => window.cafeteria.selectProfile(id), vanillaProfile.id);
 
