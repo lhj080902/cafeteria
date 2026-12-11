@@ -6116,7 +6116,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 5-0) 접근성 설정의 "글자 배경"을 "모든 곳"으로 두면 바닐라가 타이틀 뒤에 어두운 배경을 깐다. 요소 상자는 그 배경까지 감싼다.
 		//      배경은 글자(4배) 둘레로 2씩, 화면에서는 8픽셀씩 넓다.
 		//      밝기를 재야 하므로 낮으로 맞춘다 (밤이면 배경이 어두워서 차이가 보이지 않는다).
+		//      1.20.1 에서는 서버의 시간이 20틱마다 하는 시간 동기화로만 클라이언트에 닿는다. 몇 틱만 기다리면 동기화가 두 스크린샷 사이에 들어와
+		//      낮이 바뀌므로, 클라이언트의 시간이 낮(6000 이상, 하루 주기가 흘러도 7200 미만)이 될 때까지 기다린다.
 		server.runCommand("time set noon");
+		context.waitFor(minecraft -> {
+			long dayTime = minecraft.level.getDayTime() % 24000;
+			return dayTime >= 6000 && dayTime < 7200;
+		}, 100);
 		context.waitTicks(5);
 		BufferedImage plainTitle = readImage(context.takeScreenshot("title-no-backdrop"));
 		int[] plainBox = elementBox(context, Modules.TITLE);
