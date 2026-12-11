@@ -271,9 +271,14 @@ test('findBundledMod 는 그 버전 jar 만 고른다', async (t) => {
   assert.equal(path.basename(await installer.findBundledMod(resourcesDir, '26.3')), 'cafeteria-client-2.0.0+26.3.jar');
   assert.equal(path.basename(await installer.findBundledMod(resourcesDir, '1.21.4')), 'cafeteria-client-2.0.0+1.21.4.jar');
   await assert.rejects(installer.findBundledMod(resourcesDir, '1.20.1'), { code: 'NO_BUNDLED_MOD' });
+  withJar(resourcesDir, 'cafeteria-client-2.0.0+1.20.1.jar');
+  assert.equal(path.basename(await installer.findBundledMod(resourcesDir, '1.20.1')), 'cafeteria-client-2.0.0+1.20.1.jar');
 });
 
 test('Cafeteria 가 없는 버전이면 mods 의 cafeteria-client 파일을 지우고 Fabric API 만 넣는다', live, async (t) => {
+  // 지금은 Cafeteria 가 없는 버전이 없어서, 1.20.1 의 표를 잠시 false 로 바꿔 그 갈래를 확인한다.
+  VERSIONS['1.20.1'].cafeteria = false;
+  t.after(() => { VERSIONS['1.20.1'].cafeteria = true; });
   const root = tempDir(t);
   const gameDir = path.join(root, '한글 폴더', '.cafeteria');
   const resourcesDir = path.join(root, 'resources');
@@ -286,14 +291,15 @@ test('Cafeteria 가 없는 버전이면 mods 의 cafeteria-client 파일을 지�
   assert.deepEqual(fs.readdirSync(path.join(gameDir, 'mods')).sort(), ['sodium.jar', api.fileName].sort());
 });
 
-test('resources 에 세 jar 가 있으면 프로필에는 그 버전 jar 만 남는다', live, async (t) => {
-  for (const [minecraft, other] of [['1.21.4', '26.3'], ['26.3', '1.21.4'], ['26.4', '26.3']]) {
+test('resources 에 네 jar 가 있으면 프로필에는 그 버전 jar 만 남는다', live, async (t) => {
+  for (const [minecraft, other] of [['1.21.4', '26.3'], ['26.3', '1.21.4'], ['26.4', '26.3'], ['1.20.1', '1.21.4']]) {
     const root = tempDir(t);
     const gameDir = path.join(root, '한글 폴더', '.cafeteria');
     const resourcesDir = path.join(root, 'resources');
     withJar(resourcesDir, 'cafeteria-client-2.0.0+1.21.4.jar');
     withJar(resourcesDir, 'cafeteria-client-2.0.0+26.3.jar');
     withJar(resourcesDir, 'cafeteria-client-2.0.0+26.4.jar');
+    withJar(resourcesDir, 'cafeteria-client-2.0.0+1.20.1.jar');
     makeJar(path.join(gameDir, 'mods', `cafeteria-client-2.0.0+${other}.jar`), { id: 'cafeteria' });
     makeJar(path.join(gameDir, 'mods', 'sodium.jar'), { id: 'sodium' });
     await installer.ensureMods({ gameDir, resourcesDir, modManager: new ModManager(gameDir), minecraft });
@@ -517,9 +523,14 @@ test('공식 런처에 옵티파인 버전 정보를 쓰지 못하면 OPTIFINE_P
 });
 
 test('Cafeteria 가 없는 버전의 Fabric 프로필은 모드를 준비할 때 "Cafeteria 모드를 설치하는 중..." 이라고 하지 않는다', async (t) => {
+  // 지금은 Cafeteria 가 없는 버전이 없어서, 1.20.1 의 표를 잠시 false 로 바꿔 그 갈래를 확인한다.
+  VERSIONS['1.20.1'].cafeteria = false;
+  t.after(() => { VERSIONS['1.20.1'].cafeteria = true; });
+
   for (const [minecraft, expected] of [['1.21.4', 'Cafeteria 모드를 설치하는 중...'], ['26.3', 'Cafeteria 모드를 설치하는 중...'], ['1.20.1', '모드를 준비하는 중...']]) {
     const { resourcesDir } = setup(t);
     withJar(resourcesDir, 'cafeteria-client-2.0.0+26.3.jar');
+    withJar(resourcesDir, 'cafeteria-client-2.0.0+1.21.4.jar');
     const dir = path.join(tempDir(t), 'p');
     makeJar(path.join(dir, 'mods', 'fabric-api-x.jar'), { id: 'fabric-api' });
     const messages = [];

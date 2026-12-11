@@ -18,6 +18,7 @@ test('pickJar 는 그 버전의 가장 새 jar 를 고른다', () => {
   assert.equal(pickJar(entries, '26.3'), 'cafeteria-client-2.1.0+26.3.jar');
   assert.equal(pickJar(entries, '1.21.4'), 'cafeteria-client-2.1.0+1.21.4.jar');
   assert.equal(pickJar(entries, '26.4'), 'cafeteria-client-2.1.0+26.4.jar');
+  assert.equal(pickJar([...entries, { name: 'cafeteria-client-2.1.0+1.20.1.jar', mtimeMs: 700 }], '1.20.1'), 'cafeteria-client-2.1.0+1.20.1.jar');
 });
 
 test('pickJar 는 없으면 null', () => {
@@ -34,17 +35,18 @@ function writeLibs(root, folder, names) {
   }
 }
 
-test('copyMods 는 세 버전 jar 를 하나씩 넣고 예전 jar 를 지운다', (t) => {
+test('copyMods 는 네 버전 jar 를 하나씩 넣고 예전 jar 를 지운다', (t) => {
   const root = path.join(tempDir(t), '한글 폴더');
   const resourcesDir = path.join(root, 'resources');
   writeLibs(root, 'mod', ['cafeteria-client-2.1.0+1.21.4.jar', 'cafeteria-client-2.1.0+1.21.4-sources.jar']);
   writeLibs(root, 'mod-26.3', ['cafeteria-client-2.1.0+26.3.jar']);
   writeLibs(root, 'mod-26.4', ['cafeteria-client-2.1.0+26.4.jar']);
+  writeLibs(root, 'mod-1.20.1', ['cafeteria-client-2.1.0+1.20.1.jar', 'cafeteria-client-2.1.0+1.20.1-sources.jar']);
   fs.mkdirSync(path.join(resourcesDir, 'mods'), { recursive: true });
   fs.writeFileSync(path.join(resourcesDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar'), 'old');
 
   const copied = copyMods({ root, resourcesDir, version: '2.1.0' });
-  assert.deepEqual(copied.sort(), ['cafeteria-client-2.1.0+1.21.4.jar', 'cafeteria-client-2.1.0+26.3.jar', 'cafeteria-client-2.1.0+26.4.jar']);
+  assert.deepEqual(copied.sort(), ['cafeteria-client-2.1.0+1.20.1.jar', 'cafeteria-client-2.1.0+1.21.4.jar', 'cafeteria-client-2.1.0+26.3.jar', 'cafeteria-client-2.1.0+26.4.jar']);
   assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')).sort(), copied.sort());
 });
 
@@ -53,6 +55,7 @@ test('한 버전 jar 가 없으면 실패하고 resources/mods 를 그대로 둔
   const resourcesDir = path.join(root, 'resources');
   writeLibs(root, 'mod', ['cafeteria-client-2.1.0+1.21.4.jar']);
   writeLibs(root, 'mod-26.3', ['cafeteria-client-2.1.0+26.3.jar']);
+  writeLibs(root, 'mod-1.20.1', ['cafeteria-client-2.1.0+1.20.1.jar']);
   fs.mkdirSync(path.join(resourcesDir, 'mods'), { recursive: true });
   fs.writeFileSync(path.join(resourcesDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar'), 'old');
 
@@ -63,12 +66,29 @@ test('한 버전 jar 가 없으면 실패하고 resources/mods 를 그대로 둔
   assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')), ['cafeteria-client-1.0.0+1.21.4.jar']);
 });
 
+test('1.20.1 jar 가 없으면 실패하고 resources/mods 를 그대로 둔다', (t) => {
+  const root = tempDir(t);
+  const resourcesDir = path.join(root, 'resources');
+  writeLibs(root, 'mod', ['cafeteria-client-2.1.0+1.21.4.jar']);
+  writeLibs(root, 'mod-26.3', ['cafeteria-client-2.1.0+26.3.jar']);
+  writeLibs(root, 'mod-26.4', ['cafeteria-client-2.1.0+26.4.jar']);
+  fs.mkdirSync(path.join(resourcesDir, 'mods'), { recursive: true });
+  fs.writeFileSync(path.join(resourcesDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar'), 'old');
+
+  assert.throws(
+    () => copyMods({ root, resourcesDir, version: '2.1.0' }),
+    { message: '모드 jar 를 찾을 수 없습니다: mod-1.20.1/build/libs — 먼저 mod-1.20.1 에서 "./gradlew build" 를 실행해 주세요.' },
+  );
+  assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')), ['cafeteria-client-1.0.0+1.21.4.jar']);
+});
+
 test('jar 의 버전이 런처 버전과 다르면 실패하고 resources/mods 를 그대로 둔다', (t) => {
   const root = tempDir(t);
   const resourcesDir = path.join(root, 'resources');
   writeLibs(root, 'mod', ['cafeteria-client-2.1.0+1.21.4.jar']);
   writeLibs(root, 'mod-26.3', ['cafeteria-client-2.1.0+26.3.jar']);
   writeLibs(root, 'mod-26.4', ['cafeteria-client-2.0.0+26.4.jar']);
+  writeLibs(root, 'mod-1.20.1', ['cafeteria-client-2.1.0+1.20.1.jar']);
   fs.mkdirSync(path.join(resourcesDir, 'mods'), { recursive: true });
   fs.writeFileSync(path.join(resourcesDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar'), 'old');
 
@@ -86,5 +106,6 @@ test('version 을 주지 않으면 launcher/package.json 의 버전을 쓴다', 
   writeLibs(root, 'mod', [`cafeteria-client-${version}+1.21.4.jar`]);
   writeLibs(root, 'mod-26.3', [`cafeteria-client-${version}+26.3.jar`]);
   writeLibs(root, 'mod-26.4', [`cafeteria-client-${version}+26.4.jar`]);
-  assert.equal(copyMods({ root, resourcesDir }).length, 3);
+  writeLibs(root, 'mod-1.20.1', [`cafeteria-client-${version}+1.20.1.jar`]);
+  assert.equal(copyMods({ root, resourcesDir }).length, 4);
 });

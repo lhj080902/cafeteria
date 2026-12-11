@@ -6,7 +6,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { SUPPORTED_MINECRAFT } = require('../../src/main/constants');
 const { ProfileStore } = require('../../src/main/profiles');
-const { assertAvailable, profileOrThrow, profileView } = require('../../src/main/profile-view');
+const { assertAvailable, profileHasCafeteria, profileOrThrow, profileView } = require('../../src/main/profile-view');
 const { hasCafeteria } = require('../../src/main/versions');
 const { tempDir } = require('./helpers');
 
@@ -156,4 +156,18 @@ test('고른 프로필의 폴더(profiles 밖)를 읽을 수 없으면 다시 �
   // 플레이·설치 복구·로그 폴더는 고른 프로필을 assertAvailable 로 거른다.
   assert.throws(() => assertAvailable(selected), { code: 'PROFILE_UNAVAILABLE' });
   assert.equal(fs.existsSync(outside), false, '읽을 수 없는 폴더를 만들지 않는다');
+});
+
+test('1.20.1 Fabric 프로필에도 Cafeteria 가 있다: 독립 FastPack 은 대신하는 모드로 보이고, 바닐라·옵티파인에는 Cafeteria 가 없다', async (t) => {
+  const { ModManager } = require('../../src/main/mods');
+  const { makeJar } = require('./helpers');
+  const dir = path.join(tempDir(t), 'p');
+  const profile = record(dir, { minecraft: '1.20.1', loader: 'fabric' });
+  assert.equal(profileHasCafeteria(profile), true);
+  assert.equal(profileHasCafeteria({ ...profile, loader: 'vanilla' }), false);
+  assert.equal(profileHasCafeteria({ ...profile, loader: 'optifine' }), false);
+
+  makeJar(path.join(dir, 'mods', 'fastpack-1.0.0.jar'), { id: 'fastpack', name: 'FastPack' });
+  const mods = await new ModManager(dir, { cafeteria: profileHasCafeteria(profile) }).list();
+  assert.equal(mods.find((mod) => mod.modId === 'fastpack').superseded, true);
 });

@@ -106,9 +106,9 @@ for (const minecraft of SUPPORTED_MINECRAFT) {
   });
 }
 
-test('Cafeteria 모드가 있는 버전은 1.21.4, 26.3, 26.4 이다', () => {
+test('Cafeteria 모드가 있는 버전은 1.20.1, 1.21.4, 26.3, 26.4 모두다', () => {
   assert.equal(VERSIONS['1.21.4'].cafeteria, true);
   assert.equal(VERSIONS['26.3'].cafeteria, true);
   assert.equal(VERSIONS['26.4'].cafeteria, true);
-  assert.equal(VERSIONS['1.20.1'].cafeteria, false);
+  assert.equal(VERSIONS['1.20.1'].cafeteria, true);
 });

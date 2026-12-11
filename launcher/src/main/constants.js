@@ -37,7 +37,7 @@ const mavenFabricApi = (version, sha1, sha512) => ({
 const VERSIONS = {
   '1.20.1': {
     minecraft: '1.20.1',
-    cafeteria: false,
+    cafeteria: true,
     versionJson: {
       url: 'https://piston-meta.mojang.com/v1/packages/1da946f192ba586dbbd2b60f1283493caa532a42/1.20.1.json',
       sha1: '1da946f192ba586dbbd2b60f1283493caa532a42',
