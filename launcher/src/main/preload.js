@@ -95,10 +95,14 @@ contextBridge.exposeInMainWorld('cafeteria', {
   /** 프로필을 지운다 (폴더는 휴지통으로, profiles 밖의 폴더는 목록에서만 뺀다). 확인을 받은 뒤 부른다. { profiles, selected } 를 돌려준다. */
   removeProfile: (id) => invoke('profiles:remove', id),
   openProfileFolder: (id) => invoke('profiles:openFolder', id),
-  /** 그 프로필로 설정을 가져올 수 있는 다른 프로필: { sources: [{ id, name, minecraft, loader, lastPlayedAt, parts }] } (parts: 각자 가진 설정). */
+  /** 그 프로필로 설정을 가져올 수 있는 다른 프로필: { sources: [{ id, name, minecraft, loader, lastPlayedAt, parts, cafeteria }], targetFresh } (parts: 각자 가진 설정, cafeteria: 그 프로필에 Cafeteria 모드가 있는 버전·로더인지, targetFresh: 받는 쪽이 한 번도 켜지 않은 새 프로필인지). */
   settingsSources: (targetId) => invoke('profiles:settingsSources', targetId),
   /** sourceId 프로필의 고른 설정(parts: { cafeteria, keys, options, servers } 의 참/거짓)을 targetId 프로필로 복사한다. { copied } 를 돌려준다. */
   importProfileSettings: (request) => invoke('profiles:importSettings', request),
+  /** 그 프로필의 설정 백업 목록 (새 것부터). [{ id, createdAt, kind, from, files }] */
+  listSettingsBackups: (profileId) => invoke('profiles:listBackups', profileId),
+  /** 고른 백업의 상태로 설정을 되돌린다. 둘 다 id 로만 가리킨다. { files } */
+  restoreSettingsBackup: (profileId, backupId) => invoke('profiles:restoreBackup', profileId, backupId),
 
   checkForUpdates: () => invoke('update:check'),
   installUpdate: () => invoke('update:install'),

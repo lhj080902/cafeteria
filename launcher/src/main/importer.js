@@ -5,9 +5,15 @@ const os = require('node:os');
 const path = require('node:path');
 const { LauncherError } = require('./errors');
 const paths = require('./paths');
+const { writeFileAtomic } = require('./fs-util');
+const { assertGameNotRunning } = require('./game-running');
+const { BACKUP_DIR, createBackup, discardBackup, pruneBackups } = require('./settings-backups');
+const { mergeOptionsAcross, isKeyLine, isOptionLine } = require('./options-file');
+
+const OPTIONS_FILE = 'options.txt';
 
 /*
- * 다른 클라이언트(루나 등)나 기본 마인크래프트 폴더에서 쓰던 설정을 Cafeteria 게임 폴더로 복사한다.
+ * 다른 클라이언트(루나 등)나 기본 마인크래프트 폴더에서 쓰던 설정을 Cafeteria 게임 폴더로 가져온다 (options.txt 는 합친다).
  * 원본은 건드리지 않는다.
  */
 
@@ -265,16 +271,22 @@ async function findSources({ gameDir, home = os.homedir(), platform = process.pl
 }
 
 /**
- * 고른 항목을 게임 폴더로 복사한다.
+ * 고른 항목을 게임 폴더로 복사한다. options.txt 는 받는 쪽에 있든 없든 받는 게임의 형식으로 합쳐 쓴다 (조작키와 게임 설정만.
+ * 받는 쪽에 없으면 받는 쪽 줄이 없는 합치기다). 읽고 계산하는 것을 끝내고 게임이 꺼져 있는 것을 확인한 뒤에야 쓰기 시작하고,
+ * 바꾸는 파일(options.txt 와 덮어쓰는 파일)은 가져오기 한 번에 백업 하나로 남긴다. 쓰다 실패하면 바꾼 것을 되돌리고 그 백업은 지운다.
  *
  * @param {object} options
  * @param {string} options.sourceDirectory 가져올 폴더
  * @param {string[]} options.itemIds 가져올 항목 ID 목록
  * @param {string} options.gameDir Cafeteria 게임 폴더 (고른 프로필의 폴더)
- * @param {boolean} [options.overwrite] 이미 있는 파일을 덮어쓸지 (기본: 건너뜀)
- * @returns {Promise<{copied: number, skipped: number, items: {id: string, label: string, copied: number, skipped: number}[]}>}
+ * @param {string} options.targetMinecraft 받는 프로필의 Minecraft 버전
+ * @param {() => boolean | Promise<boolean>} options.isGameRunning 받는 프로필의 게임이 켜져 있는지
+ * @param {boolean} [options.overwrite] 이미 있는 파일을 덮어쓸지 (기본: 건너뜀. options.txt 는 상관없이 합친다)
+ * @param {Function} [options.copyFile] 테스트에서 실패를 끼워 넣는 자리
+ * @returns {Promise<{copied: number, skipped: number, optionsMerged: boolean, backedUp: boolean, skippedKeys?: string[], items: {id: string, label: string, copied: number, skipped: number}[]}>}
+ *   optionsMerged 는 받는 쪽에 있던 options.txt 에 합쳤는지, skippedKeys 는 받는 버전에 없는 키라서 옮기지 않은 조작키 (key_ 를 뗀 이름)
  */
-async function importItems({ sourceDirectory, itemIds, gameDir, overwrite = false }) {
+async function importItems({ sourceDirectory, itemIds, gameDir, targetMinecraft, isGameRunning, overwrite = false, copyFile = fsp.copyFile }) {
   const sourceInfo = typeof sourceDirectory === 'string' ? await stat(sourceDirectory) : null;
 
   if (!sourceInfo || !sourceInfo.isDirectory()) {
@@ -291,32 +303,100 @@ async function importItems({ sourceDirectory, itemIds, gameDir, overwrite = fals
     throw new LauncherError('BAD_REQUEST', '가져올 항목을 하나 이상 골라 주세요.');
   }
 
-  const result = { copied: 0, skipped: 0, items: [] };
+  const result = { copied: 0, skipped: 0, optionsMerged: false, backedUp: false, items: [] };
+  const writes = []; // { rel, overwrites, from | content } rel 은 게임 폴더 기준 상대 경로 ('/')
+  const summaries = [];
 
-  for (const item of selected) {
-    const summary = { id: item.id, label: item.label, copied: 0, skipped: 0 };
+  try {
+    for (const item of selected) {
+      const summary = { id: item.id, label: item.label, copied: 0, skipped: 0 };
+      summaries.push(summary);
 
-    for (const relative of await resolveItemPaths(sourceDirectory, item)) {
-      for await (const file of walkFiles(sourceDirectory, relative)) {
-        const destination = path.join(gameDir, file.relative);
+      for (const relative of await resolveItemPaths(sourceDirectory, item)) {
+        for await (const file of walkFiles(sourceDirectory, relative)) {
+          const rel = file.relative.split(path.sep).join('/');
+          const destination = path.join(gameDir, file.relative);
+          const exists = Boolean(await stat(destination));
 
-        if (!overwrite && (await stat(destination))) {
-          summary.skipped += 1;
-          continue;
+          if (rel === OPTIONS_FILE) {
+            // 받는 쪽에 없으면 원본 전체를 받는 게임의 형식으로 바꿔 쓴다 (리소스팩 줄도 함께). 있으면 조작키와 게임 설정만 합친다.
+            const sourceText = await fsp.readFile(path.join(sourceDirectory, file.relative), 'utf8');
+            const targetBuffer = exists ? await fsp.readFile(destination) : null;
+            const merged = mergeOptionsAcross(targetBuffer && targetBuffer.toString('utf8'), sourceText, (key) => !exists || isKeyLine(key) || isOptionLine(key), {
+              sourceMinecraft: null,
+              targetMinecraft,
+            });
+            writes.push({ rel, overwrites: exists, content: merged.text, summary });
+            result.optionsMerged = exists;
+            if (merged.skippedKeys.length > 0) result.skippedKeys = merged.skippedKeys;
+          } else if (!overwrite && exists) {
+            summary.skipped += 1;
+          } else {
+            writes.push({ rel, overwrites: exists, from: path.join(sourceDirectory, file.relative), summary });
+          }
         }
+      }
+    }
+  } catch (error) {
+    throw wrap(error);
+  }
 
-        await fsp.mkdir(path.dirname(destination), { recursive: true });
-        await fsp.copyFile(path.join(sourceDirectory, file.relative), destination);
-        summary.copied += 1;
+  await assertGameNotRunning(isGameRunning);
+
+  const done = []; // 이번 호출에서 쓴 파일 { rel, overwrites }
+  let backupId = null;
+
+  try {
+    if (writes.length > 0) {
+      // 새로 만드는 파일은 되돌릴 것이 없어서 백업에 넣지 않는다 (options.txt 는 없던 파일도 없었다고 남긴다).
+      const backedUp = writes.filter((write) => write.overwrites || write.rel === OPTIONS_FILE).map((write) => write.rel);
+
+      if (backedUp.length > 0) {
+        backupId = await createBackup(gameDir, backedUp, { kind: 'other-client', prune: false });
+        result.backedUp = true;
       }
     }
 
+    for (const write of writes) {
+      const destination = path.join(gameDir, ...write.rel.split('/'));
+      await fsp.mkdir(path.dirname(destination), { recursive: true });
+      if (write.content !== undefined) await writeFileAtomic(destination, write.content);
+      else await copyFile(write.from, destination);
+      done.push(write);
+      write.summary.copied += 1;
+    }
+  } catch (error) {
+    let restored = true;
+
+    for (const write of done.reverse()) {
+      const destination = path.join(gameDir, ...write.rel.split('/'));
+      try {
+        if (write.overwrites) await fsp.copyFile(path.join(gameDir, BACKUP_DIR, backupId, 'files', ...write.rel.split('/')), destination);
+        else await fsp.rm(destination, { force: true });
+      } catch {
+        restored = false; // 되돌리지 못해도 원래 오류를 알린다. 이때는 백업을 남겨 설정 되돌리기로 되돌릴 수 있게 한다.
+      }
+    }
+
+    if (backupId && restored) await discardBackup(gameDir, backupId);
+    throw wrap(error);
+  }
+
+  if (backupId) await pruneBackups(gameDir, { keep: backupId }); // 성공한 뒤에야 오래된 백업을 지운다
+
+  for (const summary of summaries) {
     result.copied += summary.copied;
     result.skipped += summary.skipped;
     result.items.push(summary);
   }
 
   return result;
+}
+
+/** 파일 시스템 오류는 경로가 들어 있으므로 코드만 남기고 한국어 메시지로 바꾼다. */
+function wrap(error) {
+  if (error instanceof LauncherError) return error;
+  return new LauncherError('SETTINGS_IMPORT_FAILED', '설정을 가져오지 못했습니다. 게임을 끈 뒤 다시 시도해 주세요.', { cause: error.code });
 }
 
 module.exports = { findSources, describeSource, importItems, ITEMS };

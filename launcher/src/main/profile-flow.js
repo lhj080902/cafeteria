@@ -70,13 +70,30 @@ async function exportFlow({ name, includeSettings, chooseFile, exclusive, modMan
  * @param {() => string} options.minecraft 지금 고른 프로필의 Minecraft 버전 (고른 프로필은 바뀔 수 있다)
  * @param {() => boolean} [options.cafeteria] 지금 고른 프로필에 Cafeteria 모드가 있는지 (기본 true)
  * @param {(hashes: string[]) => Promise<Record<string, object>>} options.identifyFiles sources/modrinth.js 의 identifyFiles
+ * @param {Function} [options.latestVersionsForFiles] sources/modrinth.js 의 latestVersionsForFiles (다른 버전용 묶음을 적용할 때)
+ * @param {Function} [options.resolveFile] sources/modrinth.js 의 resolveFile (다른 버전용 묶음을 적용할 때)
+ * @param {Function} [options.describeVersion] sources/modrinth.js 의 describeVersion (다른 버전용 묶음을 적용할 때)
  * @param {() => boolean | Promise<boolean>} options.isGameRunning 지금 게임이 켜져 있는지
  * @param {(task: () => Promise<any>) => Promise<any>} options.exclusive 다른 설치·모드 작업과 겹치지 않게 돌린다
  * @param {(progress: {message: string, fraction: number}) => void} [options.onProgress]
  * @param {string} [options.temporaryRoot] 끌어다 놓은 프로필을 써 둘 임시 폴더를 만들 곳
  * @param {typeof LIMITS} [options.limits]
  */
-function createProfileImport({ modManager, gameDir, minecraft, cafeteria = () => true, identifyFiles, isGameRunning, exclusive, onProgress, temporaryRoot = os.tmpdir(), limits = LIMITS }) {
+function createProfileImport({
+  modManager,
+  gameDir,
+  minecraft,
+  cafeteria = () => true,
+  identifyFiles,
+  latestVersionsForFiles,
+  resolveFile,
+  describeVersion,
+  isGameRunning,
+  exclusive,
+  onProgress,
+  temporaryRoot = os.tmpdir(),
+  limits = LIMITS,
+}) {
   /**
    * 사용자가 요약을 보고 있는 프로필. 없으면 null. temporary 는 끌어다 놓은 것을 써 둔 임시 폴더 (대화상자로 고른 것이면 null).
    * @type {{filePath: string, fingerprint: string, temporary: string | null} | null}
@@ -187,6 +204,9 @@ function createProfileImport({ modManager, gameDir, minecraft, cafeteria = () =>
             minecraft: minecraft(),
             cafeteria: cafeteria(),
             identifyFiles,
+            latestVersionsForFiles,
+            resolveFile,
+            describeVersion,
             onProgress,
             // 모드를 내려받는 데 몇 분이 걸릴 수도 있다. 그 사이에 런처가 막을 수 없는 길(공식 런처)로 게임이 켜졌으면 모드 파일과 설정을 바꾸지 않는다.
             beforeSwap: () => assertGameNotRunning(isGameRunning),

@@ -901,6 +901,38 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		String next = context.computeOnClient(minecraft -> focusedEditBox(minecraft).getValue());
 		check(next.startsWith(full), "꽉 찬 표지판 줄에서 다음 키가 마지막 글자를 지웠습니다: " + full + " → " + next);
 
+		// 꽉 찬 줄에서 같은 길이로 바꾸는 키(가 → 각)가 거절될 때. 26.4 의 표지판 줄은 줄 폭을 넘으면서 지금 글자보다 넓어지는 바꾸기를 거절한다.
+		// 바닐라 글꼴은 한글 폭이 모두 같아서 생기지 않지만, 한글 폭이 서로 다른 리소스팩 글꼴에서는 생긴다. 받침이 있는 글자를 두 배 폭으로 재는 글꼴을 줄에 넣어 흉내 낸다:
+		// "rk" 를 되풀이하면 줄이 찬 뒤의 'r'(가 → 각, 한 글자를 한 글자로)이 거절된다. 글자 수만 보면 받아들인 것처럼 보여서, 선택이 남은 채 다음 'k' 가 마지막 글자를 덮어썼다.
+		Object signFont = context.computeOnClient(minecraft -> fieldOfType(focusedEditBox(minecraft), net.minecraft.client.gui.Font.class));
+		context.runOnClient(minecraft -> {
+			var box = focusedEditBox(minecraft);
+			setFieldOfType(box, net.minecraft.client.gui.Font.class, new BatchimWideFont((net.minecraft.client.gui.Font.Provider) fieldOfType(minecraft.font, net.minecraft.client.gui.Font.Provider.class)));
+			box.setValue("");
+		});
+		String wideFull = null;
+		char wideRejected = 0;
+
+		for (int key = 0; wideFull == null && key < 60; key++) {
+			String before = context.computeOnClient(minecraft -> focusedEditBox(minecraft).getValue());
+			char c = key % 2 == 0 ? 'r' : 'k';
+			input.typeChar(c);
+
+			if (context.computeOnClient(minecraft -> focusedEditBox(minecraft).getValue()).equals(before)) {
+				wideFull = before;
+				wideRejected = c;
+			}
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 받침을 넓게 재는 글꼴의 꽉 찬 표지판 줄 \"{}\" (넣지 못한 키 {})", wideFull, wideRejected);
+		check(wideFull != null && wideRejected == 'r', "받침을 넓게 재는 글꼴로 표지판 줄을 채웠는데 같은 길이로 바꾸는 키(r: 가 → 각)가 거절되지 않았습니다: \"" + wideFull + "\", 넣지 못한 키 " + wideRejected);
+		check(context.computeOnClient(minecraft -> focusedEditBox(minecraft).getHighlighted().isEmpty()),
+			"꽉 찬 표지판 줄에서 거절된 같은 길이 바꾸기(가 → 각) 뒤에 마지막 글자가 선택된 채로 남았습니다 (다음 글자가 그 글자를 덮어씁니다): " + wideFull);
+		input.typeChar('k');
+		String wideNext = context.computeOnClient(minecraft -> focusedEditBox(minecraft).getValue());
+		check(wideNext.equals(wideFull), "꽉 찬 표지판 줄에서 거절된 같은 길이 바꾸기 뒤의 다음 키가 마지막 글자를 바꿨습니다: " + wideFull + " → " + wideNext);
+		context.runOnClient(minecraft -> setFieldOfType(focusedEditBox(minecraft), net.minecraft.client.gui.Font.class, signFont));
+
 		// 책 본문: 바닐라가 글자를 charTyped 없이 바로 넣는 곳. 쪽 글자는 화면의 List 칸에 있다.
 		context.setScreen(() -> new net.minecraft.client.gui.screens.inventory.BookEditScreen(Minecraft.getInstance().player, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WRITABLE_BOOK), net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.component.WritableBookContent.EMPTY));
 		input.typeChars("gksrmf 1");
@@ -1231,6 +1263,45 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		throw new AssertionError(type.getSimpleName() + " 필드를 찾지 못했습니다: " + target.getClass().getName());
+	}
+
+	/** 형식으로 찾은 인스턴스 필드에 값을 넣는다 (fieldOfType 과 같은 규칙으로 찾는다. final 필드에도 넣는다). */
+	private static void setFieldOfType(Object target, Class<?> type, Object value) {
+		for (Class<?> c = target.getClass(); c != null; c = c.getSuperclass()) {
+			for (java.lang.reflect.Field field : c.getDeclaredFields()) {
+				if (field.getType() == type && !java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+					try {
+						field.setAccessible(true);
+						field.set(target, value);
+						return;
+					} catch (IllegalAccessException e) {
+						throw new RuntimeException(e);
+					}
+				}
+			}
+		}
+
+		throw new AssertionError(type.getSimpleName() + " 필드를 찾지 못했습니다: " + target.getClass().getName());
+	}
+
+	/** 받침이 있는 한글 글자를 두 배 폭으로 재는 글꼴 (한글 폭이 서로 다른 리소스팩 글꼴 흉내). 글자는 게임 글꼴 그대로 그린다. */
+	private static final class BatchimWideFont extends net.minecraft.client.gui.Font {
+		BatchimWideFont(net.minecraft.client.gui.Font.Provider provider) {
+			super(provider);
+		}
+
+		@Override
+		public int width(String text) {
+			int width = super.width(text);
+
+			for (char c : text.toCharArray()) {
+				if (c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 != 0) {
+					width += super.width(String.valueOf(c));
+				}
+			}
+
+			return width;
+		}
 	}
 
 	/** 채팅 입력줄의 글자. */

@@ -85,7 +85,7 @@ test('옵티파인의 pins: 바닐라 위에 옵티파인 라이브러리 둘과
 });
 
 test('옵티파인 정식판이 없는 26.3 은 OPTIFINE_UNSUPPORTED', () => {
-  assert.throws(() => pinsFor('26.3', 'optifine'), { code: 'OPTIFINE_UNSUPPORTED', message: '26.3 용 옵티파인 정식판이 아직 없습니다.' });
+  assert.throws(() => pinsFor('26.3', 'optifine'), { code: 'OPTIFINE_UNSUPPORTED', message: '26.3 용 옵티파인 정식판이 아직 없습니다. 정식판이 나오면 런처 업데이트 뒤에 이 프로필로 플레이할 수 있습니다.' });
   assert.throws(() => versionId('26.3', 'optifine'), { code: 'OPTIFINE_UNSUPPORTED' });
   assert.deepEqual(SUPPORTED_MINECRAFT.filter(hasOptiFine), ['1.20.1', '1.21.4']);
   assert.throws(() => hasOptiFine('1.19.2'), { code: 'BAD_VERSION' });
