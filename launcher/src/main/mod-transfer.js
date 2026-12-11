@@ -5,6 +5,7 @@ const path = require('node:path');
 const { DOWNLOAD_HOSTS, FABRIC_API_PROJECT } = require('./constants');
 const { LauncherError } = require('./errors');
 const { exists } = require('./fs-util');
+const { baseName, sha1OfFile } = require('./mods');
 const { LIMITS, forbiddenModIds, readJarModId } = require('./profile-file');
 
 /*
@@ -38,6 +39,52 @@ function withTitle(title, error) {
   }
 
   return new LauncherError(error.code || 'TRANSFER_FAILED', `‘${title}’: 모드 파일을 준비하지 못했습니다.`, { cause: error.code });
+}
+
+/**
+ * 받는 쪽 파일들을 sha1·모드 id·Modrinth 프로젝트로 찾을 수 있게 한다 (stageForVersion 의 present). 꺼진 파일도 센다.
+ * 찾는 것에 맞는 파일이 여럿이면 켜진 것을 고른다: 꺼진 것을 골라 켜면, 켜져 있던 같은 모드는 겹친다고 꺼진다.
+ */
+async function describeTarget(targetManager, minecraftDiffers, modrinth) {
+  const files = [];
+
+  for (const mod of await targetManager.list()) {
+    files.push({ ...mod, sha1: await sha1OfFile(path.join(targetManager.modsDir, mod.fileName)), projects: new Set() });
+  }
+
+  if (minecraftDiffers) {
+    const identified = files.length > 0 ? await modrinth.identifyFiles(files.map((file) => file.sha1)) : {};
+
+    for (const file of files) {
+      const version = identified[file.sha1];
+
+      if (version && version.project_id) {
+        file.projects.add(String(version.project_id));
+      }
+    }
+
+    const index = await targetManager.readIndex();
+
+    for (const [name, info] of Object.entries(index.files)) {
+      const file = files.find((candidate) => baseName(candidate.fileName) === name);
+
+      if (file && info && (info.source === 'modrinth' || info.origin === 'modrinth') && info.projectId) {
+        file.projects.add(String(info.projectId));
+      }
+    }
+  }
+
+  return {
+    find: ({ sha1, projectId, modId }) => {
+      const matches = [
+        ...files.filter((file) => sha1 && file.sha1 === sha1),
+        ...files.filter((file) => modId && file.modId === modId),
+        ...files.filter((file) => projectId && file.projects.has(String(projectId))),
+      ];
+
+      return matches.find((file) => file.enabled) || matches[0] || null;
+    },
+  };
 }
 
 /** 파일 이름이 안전하지 않거나 알려 준 크기가 한 파일의 한도를 넘으면 받지 않는다. */
@@ -391,4 +438,4 @@ function transferNotice({ noVersion, failed }) {
   return lines;
 }
 
-module.exports = { stageForVersion, transferNotice };
+module.exports = { describeTarget, stageForVersion, transferNotice };

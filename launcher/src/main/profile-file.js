@@ -53,6 +53,8 @@ const DEFAULT_NAME = 'Cafeteria 모드 묶음';
 const MAX_NAME_LENGTH = 60;
 const MAX_TEXT_LENGTH = 200;
 const SHA1_PATTERN = /^[0-9a-f]{40}$/i;
+/** 묶음에 적힌 Minecraft 버전의 모양. 런처가 지원하는 버전인지는 보지 않는다 (다른 버전용 묶음도 읽는다). */
+const MINECRAFT_PATTERN = /^[0-9A-Za-z._-]{1,32}$/;
 const JAR_NAME_PATTERN = /^[^\\/:*?"<>|\u0000-\u001f]+\.jar$/i;
 /** 파일 이름의 최대 길이. 이보다 긴 이름은 파일로 만들 수 없고, 안내문에 그대로 들어가므로 한없이 길게 두지 않는다. */
 const MAX_FILE_NAME_LENGTH = 255;
@@ -302,9 +304,9 @@ function readMods(zip, list, limits) {
  * @param {Buffer} buffer 프로필 파일의 내용
  * @param {typeof LIMITS} limits
  * @param {object} options
- * @param {string} options.minecraft 고른 프로필의 Minecraft 버전. 파일의 버전이 다르면 거절한다
- * @returns {{fingerprint: string, name: string, createdWith: string, settings: object | null, mods: object[], extractJar: (mod: object) => Buffer}}
- *   fingerprint: 파일 내용의 sha256, settings: 프로필에 든 Cafeteria 설정 (없으면 null),
+ * @param {string} options.minecraft 고른 프로필의 Minecraft 버전. 런처가 지원하는 버전이어야 한다 (파일의 버전과는 달라도 된다)
+ * @returns {{fingerprint: string, name: string, createdWith: string, minecraft: string, settings: object | null, mods: object[], extractJar: (mod: object) => Buffer}}
+ *   fingerprint: 파일 내용의 sha256, minecraft: 묶음을 만든 프로필의 Minecraft 버전, settings: 프로필에 든 Cafeteria 설정 (없으면 null),
  *   extractJar: 파일째 든 모드(kind 가 file)의 내용을 꺼낸다. 목록에 적힌 크기보다 크게 풀리는 항목이면 던진다.
  *   내용이 목록의 해시와 같은지는 부르는 쪽이 확인한다
  */
@@ -329,8 +331,9 @@ function parseProfile(buffer, limits, { minecraft } = {}) {
     throw badProfile('이 런처로는 읽을 수 없는 형식의 모드 묶음입니다. 런처를 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.');
   }
 
-  if (manifest.minecraft !== minecraft) {
-    throw badProfile(`Minecraft ${shown(manifest.minecraft, 20) || '다른 버전'} 용 모드 묶음입니다. 그 버전의 프로필을 만들어 고른 뒤 가져오세요.`);
+  // 고른 프로필과 다른 버전용 묶음도 읽는다 (적용할 때 받는 버전의 파일로 바꿔 넣는다). 적힌 값은 화면에 나가므로 모양만 본다.
+  if (typeof manifest.minecraft !== 'string' || !MINECRAFT_PATTERN.test(manifest.minecraft)) {
+    throw badProfile('모드 묶음의 Minecraft 버전이 올바르지 않습니다.');
   }
 
   if (!Array.isArray(manifest.mods)) {
@@ -356,6 +359,7 @@ function parseProfile(buffer, limits, { minecraft } = {}) {
     fingerprint: crypto.createHash('sha256').update(buffer).digest('hex'),
     name: profileName(manifest.name),
     createdWith: text(manifest.createdWith),
+    minecraft: manifest.minecraft,
     settings,
     mods,
     extractJar: (mod) => extractEntry(findEntry(zip, MODS_ENTRY_PREFIX + mod.fileName)),

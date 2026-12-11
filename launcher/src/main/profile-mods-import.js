@@ -5,7 +5,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { BUILTIN_MOD_IDS, SUPERSEDED_MOD_IDS } = require('./constants');
 const { exists } = require('./fs-util');
-const { stageForVersion } = require('./mod-transfer');
+const { describeTarget, stageForVersion } = require('./mod-transfer');
 const { baseName, sha1OfFile } = require('./mods');
 const { RESERVED_MOD_IDS } = require('./profile-file');
 const { TEMPORARY_PREFIX } = require('./profile');
@@ -33,44 +33,6 @@ async function listMovableMods(modManager, { targetHasCafeteria }) {
   }
 
   return mods;
-}
-
-/** 받는 쪽 파일들을 sha1·모드 id·Modrinth 프로젝트로 찾을 수 있게 한다. 꺼진 파일도 센다. */
-async function describeTarget(targetManager, minecraftDiffers, modrinth) {
-  const files = [];
-
-  for (const mod of await targetManager.list()) {
-    files.push({ ...mod, sha1: await sha1OfFile(path.join(targetManager.modsDir, mod.fileName)) });
-  }
-
-  const byProject = new Map();
-
-  if (minecraftDiffers) {
-    const identified = files.length > 0 ? await modrinth.identifyFiles(files.map((file) => file.sha1)) : {};
-
-    for (const file of files) {
-      const version = identified[file.sha1];
-
-      if (version && version.project_id) {
-        byProject.set(String(version.project_id), file);
-      }
-    }
-
-    const index = await targetManager.readIndex();
-
-    for (const [name, info] of Object.entries(index.files)) {
-      const file = files.find((candidate) => baseName(candidate.fileName) === name);
-
-      if (file && info && (info.source === 'modrinth' || info.origin === 'modrinth') && info.projectId && !byProject.has(String(info.projectId))) {
-        byProject.set(String(info.projectId), file);
-      }
-    }
-  }
-
-  return {
-    find: ({ sha1, projectId, modId }) =>
-      files.find((file) => sha1 && file.sha1 === sha1) || (modId && files.find((file) => file.modId === modId)) || (projectId && byProject.get(String(projectId))) || null,
-  };
 }
 
 /**
