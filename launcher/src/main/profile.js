@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { applyClientSettings, validateClientSettings } = require('./client-settings');
-const { BUILTIN_MOD_IDS, DOWNLOAD_HOSTS, SUPERSEDED_MOD_IDS } = require('./constants');
+const { BUILTIN_MOD_IDS, DOWNLOAD_HOSTS } = require('./constants');
 const { LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
@@ -686,4 +686,4 @@ async function applyProfile({
   }
 }
 
-module.exports = { PROFILE_EXTENSION, LIMITS, RESERVED_MOD_IDS, forbiddenModIds, exportProfile, inspectProfile, applyProfile };
+module.exports = { PROFILE_EXTENSION, LIMITS, RESERVED_MOD_IDS, TEMPORARY_PREFIX, createJournal, forbiddenModIds, exportProfile, inspectProfile, applyProfile };
