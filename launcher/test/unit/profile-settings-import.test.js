@@ -9,6 +9,7 @@ const path = require('node:path');
 const { makeJar, tempDir } = require('./helpers');
 const { ModManager } = require('../../src/main/mods');
 const { TEMPORARY_PREFIX } = require('../../src/main/profile');
+const { listBackups } = require('../../src/main/settings-backups');
 const { PARTS, DEFAULT_PARTS, availableParts, isFresh, importSettings } = require('../../src/main/profile-settings-import');
 
 const profile = (id, dir, extra = {}) => ({ id, name: id, minecraft: '1.21.4', loader: 'fabric', dir, javaPath: '', createdAt: 0, lastPlayed: 0, ...extra });
@@ -84,16 +85,32 @@ test('FastPack 기록과 서버 팩 순서 파일은 복사되지 않는다', as
   assert.equal(has(dst, 'downloads'), false);
 });
 
-test('바꾸기 전 받는 쪽 파일이 .bak 으로 남는다 (없던 파일은 .bak 이 없다)', async (t) => {
+test('바꾸기 전 받는 쪽 파일이 백업 하나로 남는다 (.bak 은 생기지 않고, 없던 파일은 absent)', async (t) => {
   const { src, dst, source, target } = setup(t);
   put(src, 'config/cafeteria.json', 'new');
   put(src, 'options.txt', SRC_OPTIONS);
   put(dst, 'config/cafeteria.json', 'old');
   put(dst, 'options.txt', DST_OPTIONS);
-  await importSettings({ source, target, parts: { cafeteria: true, keys: true }, isTargetRunning: never });
-  assert.equal(read(dst, 'config/cafeteria.json.bak').toString(), 'old');
-  assert.equal(read(dst, 'options.txt.bak').toString(), DST_OPTIONS);
-  assert.equal(has(dst, 'servers.dat.bak'), false);
+  await importSettings({ source, target, parts: { cafeteria: true, keys: true, servers: false }, isTargetRunning: never });
+  assert.equal(has(dst, 'config/cafeteria.json.bak'), false);
+  assert.equal(has(dst, 'options.txt.bak'), false);
+  const list = await listBackups(dst);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].kind, 'profile-import');
+  assert.equal(list[0].from, source.name);
+  assert.deepEqual(list[0].files.sort(), ['config/cafeteria.json', 'options.txt']);
+  assert.equal(read(dst, `.cafeteria-backups/${list[0].id}/files/config/cafeteria.json`).toString(), 'old');
+  assert.equal(read(dst, `.cafeteria-backups/${list[0].id}/files/options.txt`).toString(), DST_OPTIONS);
+});
+
+test('없던 파일을 만든 가져오기는 되돌리면 그 파일이 다시 없어진다', async (t) => {
+  const { src, dst, source, target } = setup(t);
+  put(src, 'servers.dat', 'srv');
+  await importSettings({ source, target, parts: { servers: true }, isTargetRunning: never });
+  assert.equal(has(dst, 'servers.dat'), true);
+  const [entry] = await listBackups(dst);
+  await require('../../src/main/settings-backups').restoreBackup(dst, entry.id);
+  assert.equal(has(dst, 'servers.dat'), false);
 });
 
 test('받는 쪽 게임이 켜져 있으면 GAME_RUNNING 이고 아무 파일도 바뀌지 않는다', async (t) => {
@@ -106,6 +123,7 @@ test('받는 쪽 게임이 켜져 있으면 GAME_RUNNING 이고 아무 파일도
   );
   assert.equal(read(dst, 'config/cafeteria.json').toString(), 'old');
   assert.equal(has(dst, 'config/cafeteria.json.bak'), false);
+  assert.deepEqual(await listBackups(dst), [], '거절됐으면 백업도 만들지 않는다');
 });
 
 test('원본에 cafeteria.json 이 없는데 고르면 NO_SOURCE_PART, availableParts 는 false', async (t) => {
@@ -145,7 +163,7 @@ test('unavailable 프로필은 PROFILE_UNAVAILABLE', async (t) => {
   await assert.rejects(importSettings({ source, target: { ...target, unavailable: true }, parts, isTargetRunning: never }), { code: 'PROFILE_UNAVAILABLE' });
 });
 
-test('쓰다 실패하면 이미 바꾼 파일을 .bak 으로 되돌리고, 새로 만든 파일은 지운다', async (t) => {
+test('쓰다 실패하면 이미 바꾼 파일을 원래대로 되돌리고, 새로 만든 파일은 지운다', async (t) => {
   const { src, dst, source, target } = setup(t);
   put(src, 'config/cafeteria.json', 'new');
   put(src, 'options.txt', SRC_OPTIONS);
@@ -166,6 +184,8 @@ test('쓰다 실패하면 이미 바꾼 파일을 .bak 으로 되돌리고, 새�
   assert.equal(read(dst, 'config/cafeteria.json').toString(), 'old');
   assert.equal(read(dst, 'options.txt').toString(), DST_OPTIONS);
   assert.equal(has(dst, 'servers.dat'), false);
+  assert.equal(has(dst, 'config/cafeteria.json.bak'), false);
+  assert.deepEqual(await listBackups(dst), [], '아무것도 바뀌지 않았으므로 이번 백업은 남기지 않는다');
 });
 
 test('파일 시스템 오류는 경로 없이 한국어로 알린다', async (t) => {
@@ -400,7 +420,8 @@ test('출처 기록을 쓰지 못해도 모든 것이 적용됐으니 성공으�
   assert.deepEqual(result.mods.moved, ['a-new.jar']);
   assert.deepEqual(modsOf(dst), ['a-new.jar']);
   assert.equal(read(dst, 'servers.dat').toString(), 'S');
-  assert.equal(read(dst, 'servers.dat.bak').toString(), 'OLD');
+  const [entry] = await listBackups(dst);
+  assert.equal(read(dst, `.cafeteria-backups/${entry.id}/files/servers.dat`).toString(), 'OLD');
 });
 
 test('모드를 놓다 실패했는데 되돌리기도 실패하면 PROFILE_ROLLBACK_FAILED 이고 설정은 되돌린다', async (t) => {

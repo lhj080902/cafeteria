@@ -14,6 +14,7 @@ const {
   readClientSettingsFile,
   validateClientSettings,
 } = require('../../src/main/client-settings');
+const { listBackups } = require('../../src/main/settings-backups');
 const { tempDir } = require('./helpers');
 
 const SAMPLE = { modules: { zoom: { enabled: true, settings: { zoom_factor: 6 } } } };
@@ -91,21 +92,26 @@ test('내보낸 파일을 다른 게임 폴더에 가져오면 같은 설정이 
   assert.equal(file.createdWith, '1.5.0');
 
   const settings = await readClientSettingsFile(filePath);
-  await applyClientSettings({ gameDir: gameB, settings });
+  await applyClientSettings({ gameDir: gameB, settings, kind: 'settings-file' });
   assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile(gameB), 'utf8')), SAMPLE);
 });
 
-test('가져올 때 기존 설정을 bak 으로 남긴다', async (t) => {
+test('가져올 때 기존 설정을 .bak 이 아니라 백업 하나로 남긴다', async (t) => {
   const withOld = tempDir(t);
   const old = '{"modules":{"fullbright":{"enabled":false}}}';
   writeGameSettings(withOld, old);
 
-  assert.deepEqual(await applyClientSettings({ gameDir: withOld, settings: SAMPLE }), { backedUp: true });
-  assert.equal(fs.readFileSync(`${settingsFile(withOld)}.bak`, 'utf8'), old);
+  assert.deepEqual(await applyClientSettings({ gameDir: withOld, settings: SAMPLE, kind: 'bundle' }), { backedUp: true });
+  assert.equal(fs.existsSync(`${settingsFile(withOld)}.bak`), false);
+  const list = await listBackups(withOld);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].kind, 'bundle');
+  assert.deepEqual(list[0].files, ['config/cafeteria.json']);
+  assert.equal(fs.readFileSync(path.join(withOld, '.cafeteria-backups', list[0].id, 'files', 'config', 'cafeteria.json'), 'utf8'), old);
   assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile(withOld), 'utf8')), SAMPLE);
 
   const empty = tempDir(t);
-  assert.deepEqual(await applyClientSettings({ gameDir: empty, settings: SAMPLE }), { backedUp: false });
+  assert.deepEqual(await applyClientSettings({ gameDir: empty, settings: SAMPLE, kind: 'settings-file' }), { backedUp: false });
   assert.equal(fs.existsSync(`${settingsFile(empty)}.bak`), false);
   assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile(empty), 'utf8')), SAMPLE);
 });
@@ -199,17 +205,17 @@ test('내보낼 곳에 쓰지 못하면 SETTINGS_EXPORT_FAILED 로 알린다', a
 test('설정 파일을 쓰지 못하면 SETTINGS_WRITE_FAILED 로 알린다', async (t) => {
   const expected = fileFailure('SETTINGS_WRITE_FAILED', '설정 파일을 쓰지 못했습니다. 게임을 끈 뒤 다시 시도해 주세요.');
 
-  // bak 을 만들 자리에 폴더가 있어서 예전 설정을 남기지 못한다. 그러면 설정도 바꾸지 않는다.
+  // 백업 폴더 자리에 파일이 있어서 예전 설정을 남기지 못한다. 그러면 설정도 바꾸지 않는다.
   const blockedBackup = tempDir(t);
   writeGameSettings(blockedBackup, OLD);
-  fs.mkdirSync(`${settingsFile(blockedBackup)}.bak`);
-  await assert.rejects(applyClientSettings({ gameDir: blockedBackup, settings: SAMPLE }), expected);
+  fs.writeFileSync(path.join(blockedBackup, '.cafeteria-backups'), '');
+  await assert.rejects(applyClientSettings({ gameDir: blockedBackup, settings: SAMPLE, kind: 'settings-file' }), expected);
   assert.equal(fs.readFileSync(settingsFile(blockedBackup), 'utf8'), OLD);
 
   // config 자리에 파일이 있어서 설정 파일을 만들지 못한다.
   const blockedWrite = tempDir(t);
   fs.writeFileSync(path.join(blockedWrite, 'config'), '');
-  await assert.rejects(applyClientSettings({ gameDir: blockedWrite, settings: SAMPLE }), expected);
+  await assert.rejects(applyClientSettings({ gameDir: blockedWrite, settings: SAMPLE, kind: 'settings-file' }), expected);
 });
 
 test('내보내기 흐름: 저장된 설정이 없으면 저장할 곳을 묻지 않는다', async (t) => {
@@ -268,7 +274,7 @@ test('가져오기 흐름: 취소하면 아무것도 바꾸지 않는다', async
   assertUntouched(gameDir);
 });
 
-test('가져오기 흐름: 확인하면 설정을 바꾸고 예전 설정을 bak 으로 남긴다', async (t) => {
+test('가져오기 흐름: 확인하면 설정을 바꾸고 예전 설정을 백업으로 남긴다', async (t) => {
   const { gameDir, filePath } = importWorld(t);
   const confirm = recorder(true);
 
@@ -276,7 +282,10 @@ test('가져오기 흐름: 확인하면 설정을 바꾸고 예전 설정을 bak
   assert.deepEqual(result, { modules: 2, backedUp: true });
   assert.deepEqual(confirm.calls, [[{ modules: 2 }]], '확인 창은 가져올 모듈 수를 받는다');
   assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile(gameDir), 'utf8')), INCOMING);
-  assert.equal(fs.readFileSync(`${settingsFile(gameDir)}.bak`, 'utf8'), OLD);
+  assert.equal(fs.existsSync(`${settingsFile(gameDir)}.bak`), false);
+  const [entry] = await listBackups(gameDir);
+  assert.equal(entry.kind, 'settings-file');
+  assert.equal(fs.readFileSync(path.join(gameDir, '.cafeteria-backups', entry.id, 'files', 'config', 'cafeteria.json'), 'utf8'), OLD);
 });
 
 test('validateClientSettings 는 객체가 아닌 값을 거절한다', () => {
