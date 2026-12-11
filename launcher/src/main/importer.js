@@ -319,9 +319,10 @@ async function importItems({ sourceDirectory, itemIds, gameDir, targetMinecraft,
           const exists = Boolean(await stat(destination));
 
           if (rel === OPTIONS_FILE) {
+            // 받는 쪽에 없으면 원본 전체를 받는 게임의 형식으로 바꿔 쓴다 (리소스팩 줄도 함께). 있으면 조작키와 게임 설정만 합친다.
             const sourceText = await fsp.readFile(path.join(sourceDirectory, file.relative), 'utf8');
             const targetBuffer = exists ? await fsp.readFile(destination) : null;
-            const merged = mergeOptionsAcross(targetBuffer && targetBuffer.toString('utf8'), sourceText, (key) => isKeyLine(key) || isOptionLine(key), {
+            const merged = mergeOptionsAcross(targetBuffer && targetBuffer.toString('utf8'), sourceText, (key) => !exists || isKeyLine(key) || isOptionLine(key), {
               sourceMinecraft: null,
               targetMinecraft,
             });

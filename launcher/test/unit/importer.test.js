@@ -173,6 +173,19 @@ test('받는 쪽 options.txt 가 없으면 받는 게임의 형식으로 바꿔 
   assert.equal(result.optionsMerged, false);
 });
 
+test('받는 쪽 options.txt 가 없으면 리소스팩 줄도 함께 옮기고 원본의 version 은 옮기지 않는다', async (t) => {
+  const { minecraft, gameDir } = setup(t);
+  write(minecraft, 'options.txt', 'version:3465\nresourcePacks:["vanilla","file/pvp-pack.zip"]\nincompatibleResourcePacks:[]\nfov:0.5\n');
+
+  await run({ sourceDirectory: minecraft, itemIds: ['options'], gameDir });
+  const text = fs.readFileSync(path.join(gameDir, 'options.txt'), 'utf8');
+  assert.match(text, /^resourcePacks:\["vanilla","file\/pvp-pack\.zip"\]$/m);
+  assert.match(text, /^incompatibleResourcePacks:\[\]$/m);
+  assert.match(text, /^fov:0\.5$/m);
+  assert.equal(text.match(/^version:/gm).length, 1);
+  assert.match(text, /^version:4189$/m);
+});
+
 test('받는 쪽 options.txt 가 있으면 받는 쪽 version 과 받는 쪽에만 있는 줄을 지킨다', async (t) => {
   const { minecraft, gameDir } = setup(t);
   write(minecraft, 'options.txt', 'version:3465\nfov:0.5\nkey_key.jump:key.keyboard.k\nresourcePacks:["a"]\n');
