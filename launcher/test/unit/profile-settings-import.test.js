@@ -207,7 +207,7 @@ function modsSetup(t, sourceVersion = '1.21.4', targetVersion = '1.21.4') {
 }
 
 /** 가짜 Modrinth: 프로젝트 A 하나. 받는 버전에 a-new.jar 가 있다. */
-function fakeSite(t, knownSha1) {
+function fakeSite(t, knownSha1, { noLatest = [] } = {}) {
   const scratch = tempDir(t);
   const jar = fs.readFileSync(makeJar(path.join(scratch, 'a.jar'), { schemaVersion: 1, id: 'a', version: 'new' }));
   const hash = crypto.createHash('sha1').update(jar).digest('hex');
@@ -216,7 +216,7 @@ function fakeSite(t, knownSha1) {
   return {
     calls,
     modrinth: {
-      identifyFiles: async (hashes) => Object.fromEntries(hashes.filter((h) => h === knownSha1).map((h) => [h, { project_id: 'A' }])),
+      identifyFiles: async (hashes) => Object.fromEntries(hashes.filter((h) => h === knownSha1 || noLatest.includes(h)).map((h) => [h, { project_id: h === knownSha1 ? 'A' : 'N' }])),
       latestVersionsForFiles: async (hashes) => Object.fromEntries(hashes.filter((h) => h === knownSha1).map((h) => [h, { id: 'ver-A', project_id: 'A' }])),
       resolveFile: async () => info('A'),
       describeVersion: async (version, title) => info(title),
@@ -246,14 +246,16 @@ test('설정과 모드를 함께: 다른 버전 모드를 받고 notice 에 사�
   put('y.jar', 'y');
   put('z.jar', 'z');
   put('w.jar', 'w');
-  const site = fakeSite(t, sha1Of(path.join(src, 'mods', 'a-old.jar')));
+  put('n.jar', 'n');
+  const site = fakeSite(t, sha1Of(path.join(src, 'mods', 'a-old.jar')), { noLatest: [sha1Of(path.join(src, 'mods', 'n.jar'))] });
   fs.writeFileSync(path.join(src, 'servers.dat'), 'S');
   const result = await importSettings({ source, target, parts: { servers: true, mods: true }, isTargetRunning: never, mods: { ...mods, modrinth: site.modrinth, download: site.download } });
   assert.deepEqual(result.copied, ['servers', 'mods']);
   assert.deepEqual(result.mods.moved, ['a-new.jar']);
   assert.equal(result.mods.updated, 1);
   assert.equal(result.mods.failed.length, 4);
-  assert.ok(result.mods.notice.length > 0);
+  assert.deepEqual(result.mods.noVersion, ['n.jar']);
+  assert.equal(result.mods.notice[0], '해당 버전에 맞는 모드가 없습니다. 나중에 다시 시도해주세요: n.jar');
   assert.equal(read(dst, 'servers.dat').toString(), 'S');
   assert.deepEqual(modsOf(dst), ['a-new.jar']);
   assert.equal((await mods.targetManager.readIndex()).files['a-new.jar'].projectId, 'A');
@@ -275,9 +277,9 @@ test('옮길 모드가 없으면 NO_SOURCE_PART', async (t) => {
 });
 
 test('준비 전 게임이 켜져 있으면 거절하고 아무것도 받지 않는다', async (t) => {
-  const { dst, source, target, mods, put } = modsSetup(t, '1.20.1', '1.21.4');
+  const { src, dst, source, target, mods, put } = modsSetup(t, '1.20.1', '1.21.4');
   put('a-old.jar', 'a');
-  const site = fakeSite(t, 'x');
+  const site = fakeSite(t, sha1Of(path.join(src, 'mods', 'a-old.jar')));
   await assert.rejects(
     importSettings({ source, target, parts: { mods: true }, isTargetRunning: async () => true, mods: { ...mods, modrinth: site.modrinth, download: site.download } }),
     { code: 'GAME_RUNNING' },
@@ -366,4 +368,18 @@ test('기록은 모드를 다 놓은 뒤에 쓴다', async (t) => {
   assert.equal(fs.existsSync(mods.targetManager.indexFile), false);
   await importSettings({ source, target, parts: { mods: true }, isTargetRunning: never, mods: withSite });
   assert.equal((await mods.targetManager.readIndex()).files['a-new.jar'].source, 'modrinth');
+});
+
+test('설정 파일을 쓰다 EPERM 이면 모드를 골랐어도 SETTINGS_IMPORT_FAILED 이고 되돌린다', async (t) => {
+  const { src, dst, source, target, mods, put } = modsSetup(t);
+  put('a.jar', 'a');
+  fs.writeFileSync(path.join(src, 'servers.dat'), 'S');
+  fs.writeFileSync(path.join(dst, 'servers.dat'), 'OLD');
+  const writeFile = async () => {
+    throw Object.assign(new Error('denied'), { code: 'EPERM' });
+  };
+  await assert.rejects(importSettings({ source, target, parts: { servers: true, mods: true }, isTargetRunning: never, writeFile, mods }), { code: 'SETTINGS_IMPORT_FAILED' });
+  assert.equal(read(dst, 'servers.dat').toString(), 'OLD');
+  assert.deepEqual(modsOf(dst), []);
+  assert.deepEqual(tempLeft(dst), []);
 });

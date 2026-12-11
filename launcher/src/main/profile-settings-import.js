@@ -137,6 +137,7 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
     const done = []; // { file, bak: string | null } 이번 호출에서 이미 바꾼 파일
     const journal = createJournal(mods?.rename || fsp.rename);
     let applied = null;
+    let placing = false;
     try {
       for (const { file, content } of writes) {
         const bak = (await exists(file)) ? `${file}.bak` : null;
@@ -144,7 +145,10 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
         await writeFile(file, content);
         done.push({ file, bak });
       }
-      if (plan) applied = await applyModsImport(plan, { targetManager: mods.targetManager, journal });
+      if (plan) {
+        placing = true;
+        applied = await applyModsImport(plan, { targetManager: mods.targetManager, journal });
+      }
     } catch (error) {
       // 놓은 모드를 먼저 되돌린다 (임시 폴더로 돌아간다). 되돌리지 못해도 설정은 되돌리고 원래 오류를 알린다.
       await journal.rollback().catch(() => {});
@@ -156,7 +160,7 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
           // 되돌리지 못해도 원래 오류를 알린다. .bak 은 남아 있다.
         }
       }
-      throw plan && IN_USE_CODES.includes(error.code) ? new LauncherError('FILE_IN_USE', '모드 파일을 바꿀 수 없습니다. 게임이 켜져 있으면 끄고 다시 시도해 주세요.') : wrap(error);
+      throw placing && IN_USE_CODES.includes(error.code) ? new LauncherError('FILE_IN_USE', '모드 파일을 바꿀 수 없습니다. 게임이 켜져 있으면 끄고 다시 시도해 주세요.') : wrap(error);
     }
 
     result = { copied: PARTS.filter((part) => chosen[part]) };
