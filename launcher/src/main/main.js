@@ -1134,9 +1134,19 @@ function registerHandlers() {
     return result.canceled ? null : importer.describeSource(result.filePaths[0], '직접 고른 폴더');
   });
 
-  handle('import:run', (sourceDirectory, itemIds, overwrite) =>
-    importer.importItems({ sourceDirectory, itemIds, gameDir: assertAvailable(selectedProfile()).dir, overwrite: Boolean(overwrite) }),
-  );
+  handle('import:run', (sourceDirectory, itemIds, overwrite) => {
+    const profile = assertAvailable(selectedProfile());
+
+    // 그 프로필의 게임이 켜져 있으면 거절한다 (게임을 끌 때 options.txt 를 다시 써서 가져온 것이 사라진다).
+    return importer.importItems({
+      sourceDirectory,
+      itemIds,
+      gameDir: profile.dir,
+      targetMinecraft: profile.minecraft,
+      isGameRunning: () => isProfileRunning(profile),
+      overwrite: Boolean(overwrite),
+    });
+  });
 
   // 순서와 검사는 client-settings.js 의 exportFlow, importFlow 에 있다. 여기서는 대화상자만 댄다.
   // 고른 프로필의 Cafeteria 설정을 쓴다. Cafeteria 모드가 없는 프로필이면 거절한다 (cafeteriaProfile).

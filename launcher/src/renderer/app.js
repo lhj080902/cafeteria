@@ -406,7 +406,21 @@ function sourceCard(source) {
     try {
       const result = await unwrap(api.runImport(source.directory, itemIds, overwrite.checked));
       const skipped = result.skipped > 0 ? `\n이미 있어서 건너뛴 파일 ${result.skipped}개 (덮어쓰려면 "이미 있는 파일 덮어쓰기"를 켜세요)` : '';
-      toast(`파일 ${result.copied}개를 가져왔습니다.${skipped}`, 'success');
+      const lines = [`파일 ${result.copied}개를 가져왔습니다.${skipped}`];
+
+      if (result.optionsMerged) {
+        lines.push('options.txt: 조작키와 게임 설정을 지금 설정에 합쳤습니다.');
+      }
+
+      if (result.skippedKeys?.length > 0) {
+        lines.push(`이 버전에 없는 키라서 옮기지 않은 조작키: ${result.skippedKeys.join(', ')}`);
+      }
+
+      if (result.backedUp) {
+        lines.push(UNDO_HINT);
+      }
+
+      toast(lines.join('\n'), 'success');
     } catch (error) {
       showError(error);
     } finally {

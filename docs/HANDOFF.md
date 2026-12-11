@@ -461,6 +461,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 - 설정 공유를 게임 안이 아니라 런처에 둔 이유: 게임이 꺼질 때 설정을 다시 저장하므로 게임이 꺼져 있을 때 바꿔야 하고, 파일을 고르는 화면이 런처에 이미 있다. HUD 위치는 비율로 저장돼 있어 화면 크기가 달라도 옮겨진다. 기기마다 다른 값(FastPack 의 마지막 서버 팩, 서버 팩 순서 기억)은 `cafeteria.json` 에 없어서 따라가지 않는다.
 - 하지 않은 것: 런처 안에 여러 프로필을 만들어 두고 바꿔 쓰기(게임 폴더는 하나다), 링크·코드로 공유(서버가 필요하다), 게임 안에서 설정 주고받기.
 - 다른 클라이언트에서 가져오는 "설정 가져오기"의 "다른 모드 설정"은 Cafeteria 모드가 게임 폴더마다 따로 두는 파일을 빼고 가져온다: 이름이 `cafeteria` 로 시작하는 것(`cafeteria.json`, `cafeteria.running`, `cafeteria-fastpack-loading`, `cafeteria-server-pack-order.json`)과 `fastpack-lastpack.properties` (대소문자 무시, `importer.js`). 다른 곳의 표지·기록 파일을 가져오면 게임이 켜져 있다고 잘못 보거나 없는 팩을 찾는다. 이름이 `cafeteria` 로 시작하는 다른 모드의 설정 파일도 함께 빠진다.
+- 2.2.1: 다른 클라이언트 가져오기(`importer.js` `importItems`)의 `options.txt` 는 받는 쪽에 있든 없든 `mergeOptionsAcross`(`sourceMinecraft: null`: 원본의 형식은 그 파일의 `version` 줄에서 읽는다)로 조작키+게임 설정만 합쳐 쓴다. 받는 쪽에 없으면 원본을 그대로 복사하지 않고 받는 게임의 `version`·키 이름으로 바꿔 쓴다 (새 클라이언트의 파일을 그대로 복사하면 옛 게임이 읽지 못하는 키 이름 하나에 파일 나머지를 버린다). 바꾸는 파일(`options.txt` 와 덮어쓴 파일)은 가져오기 한 번에 백업 하나(kind `other-client`)이고, 쓰다 실패하면 되돌리고 그 백업은 지운다. `import:run` 은 받는 프로필의 게임이 켜져 있으면 `GAME_RUNNING` 으로 거절한다.
 
 ### 1.5.0 의 런처: 내장 기능과 겹치는 모드
 
