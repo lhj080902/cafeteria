@@ -1,0 +1,15 @@
+version:4189
+graphicsMode:2
+menuBackgroundBlurriness:2
+renderDistance:8
+soundCategory_master:0.2
+key_key.attack:key.mouse.right
+key_key.use:key.mouse.left
+key_key.pickItem:key.mouse.5
+key_key.inventory:key.keyboard.keypad.decimal
+key_key.playerlist:key.keyboard.menu
+key_key.chat:key.keyboard.world.2
+key_key.swapOffhand:key.keyboard.g
+key_key.togglePerspective:key.keyboard.f6
+key_key.drop:key.keyboard.f25
+key_key.socialInteractions:key.keyboard.o

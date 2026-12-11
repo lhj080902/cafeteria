@@ -386,13 +386,13 @@
             </div>
           </section>
 
-          <!-- 설정 가져오기: 누르는 즉시 복사한다 (초안·되돌리기와 상관없음). -->
+          <!-- 설정 가져오기: 누르는 즉시 가져온다 (초안·이 창의 되돌리기와 상관없음. 바꾸기 전 설정은 프로필 카드의 [설정 되돌리기]). -->
           <section id="settings-import" class="settings-section">
             <h2>설정 가져오기</h2>
             <!-- 고른 프로필에 일하는 항목에는 대상 프로필을 적는다 (app.js 의 renderSettingsTargets) -->
             <p class="setting-profile"></p>
             <div class="settings-import-head">
-              <p class="muted">루나 클라이언트나 기본 마인크래프트에서 쓰던 설정을 지금 고른 프로필의 폴더로 복사합니다. 원본은 그대로 남습니다. 가져오기는 누르는 즉시 적용되며 되돌리기와 상관없습니다.</p>
+              <p class="muted">루나 클라이언트나 기본 마인크래프트에서 쓰던 설정을 지금 고른 프로필의 폴더로 가져옵니다 (options.txt 는 지금 설정에 합칩니다). 원본은 그대로 남습니다. 가져오기는 누르는 즉시 적용되며 이 창의 [되돌리기]와는 상관없습니다. 바꾸기 전 설정은 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다.</p>
               <div class="actions">
                 <button id="import-rescan" type="button" class="button">다시 찾기</button>
                 <button id="import-choose" type="button" class="button">폴더 직접 선택</button>
@@ -534,9 +534,10 @@
         <div class="muted">모드 묶음 가져오기</div>
         <div id="profile-import-name" class="dialog-title"></div>
       </div>
+      <div id="profile-import-version" class="muted" hidden></div>
       <div id="profile-import-mods" class="list dialog-list"></div>
       <label class="dialog-check"><input id="profile-import-disable-others" type="checkbox" checked><span>모드 묶음에 없는 내 모드는 끄기 (삭제하지 않습니다)</span></label>
-      <label id="profile-import-settings-row" class="dialog-check" hidden><input id="profile-import-settings" type="checkbox" checked><span>Cafeteria 설정도 적용 (기존 설정은 cafeteria.json.bak 으로 남깁니다)</span></label>
+      <label id="profile-import-settings-row" class="dialog-check" hidden><input id="profile-import-settings" type="checkbox" checked><span>Cafeteria 설정도 적용 (바꾸기 전 설정은 남겨 두며, 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다)</span></label>
       <div id="profile-import-warning" class="notice error" hidden><div>모드는 내 PC 에서 실행되는 프로그램입니다. 믿을 수 있는 사람이 준 모드 묶음만 적용하세요.</div><div id="profile-import-warning-files" class="dialog-files"></div></div>
       <div id="profile-import-progress" hidden>
         <div id="profile-import-progress-text" class="muted"></div>
@@ -595,7 +596,7 @@
         </div>
         <span class="muted dialog-hint">비우면 자동입니다. 고르거나 비우면 바로 저장됩니다.</span>
       </div>
-      <p id="profile-new-note" class="muted">다른 프로필의 설정은 만든 뒤 [클라이언트 설정 가져오기] 로 가져올 수 있습니다</p>
+      <p id="profile-new-note" class="muted">다른 프로필의 설정은 만든 뒤 [다른 프로필에서 설정 가져오기] 로 가져올 수 있습니다</p>
       <div id="profile-dialog-error" class="notice error" hidden></div>
       <div class="dialog-actions">
         <button id="profile-cancel" type="button" class="button">취소</button>
@@ -607,11 +608,13 @@
   <!-- 클라이언트 설정 가져오기 (프로필 → 프로필): 받는 쪽은 카드의 프로필이나 홈에서 고른 프로필. 원본의 고른 설정을 복사한다. -->
   <dialog id="settings-import-dialog" class="dialog" aria-labelledby="settings-import-title">
     <form id="settings-import-form" class="dialog-body">
-      <div>
-        <div id="settings-import-target" class="muted"></div>
-        <div id="settings-import-title" class="dialog-title">어느 프로필에서 가져올까요?</div>
+      <div id="settings-import-title" class="dialog-title">설정 가져오기</div>
+      <div class="import-direction">
+        <select id="settings-import-source" class="select" aria-label="보내는 프로필"></select>
+        <span class="import-arrow" aria-hidden="true">→</span>
+        <span id="settings-import-target" class="import-target" title="받는 프로필"></span>
+        <button id="settings-import-swap" type="button" class="button">방향 바꾸기</button>
       </div>
-      <select id="settings-import-source" class="select" aria-label="가져올 프로필"></select>
       <label class="dialog-check">
         <input id="import-part-cafeteria" type="checkbox">
         <span class="dialog-check-text"><strong>Cafeteria 설정</strong><span class="muted">HUD 위치·크기, 채팅 크기, 모듈 켜짐과 세부 설정, 매크로</span><span id="import-part-cafeteria-note" class="import-part-note" hidden></span></span>
@@ -628,10 +631,29 @@
         <input id="import-part-servers" type="checkbox">
         <span class="dialog-check-text"><strong>서버 목록</strong><span class="muted">버전마다 들어가는 서버가 달라서 기본으로 꺼 둡니다</span><span id="import-part-servers-note" class="import-part-note" hidden></span></span>
       </label>
-      <p class="muted">바꾸기 전의 파일은 .bak 으로 하나 남깁니다. 받는 프로필의 게임이 켜져 있으면 가져오지 않습니다.</p>
+      <label class="dialog-check">
+        <input id="import-part-mods" type="checkbox">
+        <span class="dialog-check-text"><strong>모드</strong><span class="muted">Fabric 모드 (Cafeteria·Fabric API 는 런처가 넣습니다)</span><span id="import-part-mods-note" class="import-part-note" hidden></span></span>
+      </label>
+      <p class="muted">바꾸기 전 설정은 남겨 두며, 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다. 받는 프로필의 게임이 켜져 있으면 가져오지 않습니다.</p>
+      <div id="settings-import-progress" class="muted" hidden></div>
       <div class="dialog-actions">
         <button id="settings-import-cancel" type="button" class="button">취소</button>
         <button id="settings-import-run" type="submit" class="button primary">가져오기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 설정 되돌리기: 그 프로필의 백업(가져오기 전 설정)을 하나 골라 그 상태로 되돌린다. 백업은 id 로만 가리킨다. -->
+  <dialog id="settings-restore-dialog" class="dialog" aria-labelledby="settings-restore-title">
+    <form id="settings-restore-form" class="dialog-body">
+      <div id="settings-restore-title" class="dialog-title">설정 되돌리기</div>
+      <div id="settings-restore-profile" class="muted"></div>
+      <div id="settings-restore-list" class="list dialog-list"></div>
+      <div id="settings-restore-empty" class="muted" hidden>되돌릴 설정이 없습니다</div>
+      <div class="dialog-actions">
+        <button id="settings-restore-cancel" type="button" class="button">취소</button>
+        <button id="settings-restore-run" type="submit" class="button primary">되돌리기</button>
       </div>
     </form>
   </dialog>

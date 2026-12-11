@@ -37,6 +37,13 @@ const settingsFile = path.join(userDataDir, 'settings.json');
 const modsDir = path.join(profileDir, 'mods');
 /** 게임 안 Cafeteria 설정 파일 (게임이 저장하는 것). 설정 공유와 프로필이 읽고 쓴다. */
 const clientSettingsFile = path.join(profileDir, 'config', 'cafeteria.json');
+/** 설정을 바꾸기 전의 상태를 남기는 곳 (설정 되돌리기). 백업마다 폴더 하나, 파일은 그 안의 files/ 에 있다. */
+const backupsDir = path.join(profileDir, '.cafeteria-backups');
+/** 가장 새 백업에 남은 그 설정 파일의 내용 (JSON). */
+const latestBackedUpSettings = () => {
+  const latest = fs.readdirSync(backupsDir).sort().pop();
+  return JSON.parse(fs.readFileSync(path.join(backupsDir, latest, 'files', 'config', 'cafeteria.json'), 'utf8'));
+};
 /** 내보낸 설정 파일과 프로필 파일을 두는 곳 */
 const shareDir = path.join(root, 'shared');
 /**
@@ -116,13 +123,14 @@ function encodePng(width, height, pixel) {
 }
 
 /**
- * 게임 폴더에서 프로필과 설정 공유가 바꿀 수 있는 것들의 지금 모습: mods 폴더의 파일 이름 → 내용의 sha1, Cafeteria 설정과 그 bak 의 내용.
+ * 게임 폴더에서 프로필과 설정 공유가 바꿀 수 있는 것들의 지금 모습: mods 폴더의 파일 이름 → 내용의 sha1, Cafeteria 설정과 남아 있는 설정 백업의 이름.
  * 바뀐 것이 없는지 비교할 때 쓴다. (모드 출처 기록 cafeteria-mods.json 은 런처가 뒤에서 채우기도 해서 넣지 않는다.)
  */
 function gameFilesNow() {
   return {
     mods: Object.fromEntries(fs.readdirSync(modsDir).sort().map((name) => [name, sha1(fs.readFileSync(path.join(modsDir, name)))])),
-    settings: [clientSettingsFile, `${clientSettingsFile}.bak`].map((file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)),
+    settings: fs.existsSync(clientSettingsFile) ? fs.readFileSync(clientSettingsFile, 'utf8') : null,
+    backups: fs.existsSync(backupsDir) ? fs.readdirSync(backupsDir).sort() : [],
   };
 }
 
@@ -424,7 +432,7 @@ async function main() {
     assert.equal(await firstCard.locator('.chip', { hasText: '사용 중' }).count(), 1);
     assert.equal(await firstCard.locator('.profile-select').isDisabled(), true, '이미 고른 프로필이다');
     assert.equal(await firstCard.locator('.profile-remove').count(), 0, '마지막 프로필에는 지우기 버튼이 없다');
-    assert.equal(await firstCard.locator('.profile-import').count(), 0, '프로필이 하나면 클라이언트 설정 가져오기 버튼이 없다');
+    assert.equal(await firstCard.locator('.profile-import').count(), 0, '프로필이 하나면 설정 가져오기 버튼이 없다');
     await shot('profiles-one');
 
     // ── 새 프로필: 26.3 바닐라. 폴더는 비어 있는 채로 시작하고, 만들기만 하고 고르지는 않는다 ──
@@ -437,10 +445,10 @@ async function main() {
     assert.equal(await page.locator('#profile-loader [data-loader="forge"]').isDisabled(), true, '포지는 준비 중');
     assert.equal(await text('#profile-loader [data-loader="forge"]'), '포지 (준비 중)');
     assert.equal(await page.locator('#profile-java-field').isHidden(), true, 'Java 경로는 편집 창에서만 고른다');
-    assert.equal(await text('#profile-new-note'), '다른 프로필의 설정은 만든 뒤 [클라이언트 설정 가져오기] 로 가져올 수 있습니다');
+    assert.equal(await text('#profile-new-note'), '다른 프로필의 설정은 만든 뒤 [다른 프로필에서 설정 가져오기] 로 가져올 수 있습니다');
     await page.locator('#profile-version').selectOption('26.3');
-    assert.equal(await page.locator('#profile-loader [data-loader="optifine"]').isDisabled(), true, '26.3 은 옵티파인 정식판이 없다');
-    assert.match(await text('#profile-loader-note'), /정식판이 나오면/);
+    assert.equal(await page.locator('#profile-loader [data-loader="optifine"]').isDisabled(), false, '26.3 은 옵티파인 정식판이 없어도 프로필을 만들어 둘 수 있다');
+    assert.equal(await page.locator('#profile-loader-note').isHidden(), true, '옵티파인을 고르기 전에는 안내가 없다');
     await page.locator('#profile-loader [data-loader="vanilla"]').click();
     assert.equal(await page.locator('#profile-name').inputValue(), '26.3 바닐라');
     await page.locator('#profile-vanilla-warning').waitFor();
@@ -457,7 +465,7 @@ async function main() {
     const vanillaCard = cardOf(vanillaProfile.id);
     assert.equal(await vanillaCard.locator('.profile-card-kind').innerText(), '26.3 · 바닐라');
     assert.equal(await profileCards.locator('.profile-remove').count(), 2, '프로필이 둘이면 둘 다 지울 수 있다');
-    assert.equal(await profileCards.locator('.profile-import').count(), 2, '프로필이 둘 이상이면 클라이언트 설정 가져오기 버튼이 있다');
+    assert.equal(await profileCards.locator('.profile-import').count(), 2, '프로필이 둘 이상이면 설정 가져오기 버튼이 있다');
     await toastGone();
     await shot('profiles-two');
 
@@ -543,7 +551,9 @@ async function main() {
     await page.locator('#home-import-settings').click();
     const settingsImportDialog = page.locator('#settings-import-dialog');
     await settingsImportDialog.waitFor();
-    assert.equal(await page.locator('#settings-import-source').inputValue(), firstProfile.id, '받는 쪽을 뺀 프로필 가운데 하나');
+    assert.equal(await text('#settings-import-title'), '설정 가져오기');
+    assert.match(await text('#settings-import-target'), /^26\.3 바닐라/, '받는 쪽은 홈에서 고른 프로필');
+    assert.equal(await page.locator('#settings-import-source').inputValue(), firstProfile.id, '받는 쪽이 새 프로필이면 최근에 플레이한 다른 프로필을 미리 고른다');
     // 원본에 Cafeteria 설정과 서버 목록이 아직 없어서 그 둘은 막혀 있다. 서버 목록은 있어도 기본으로 꺼져 있다.
     assert.deepEqual(
       await settingsImportDialog.locator('input[type="checkbox"]').evaluateAll((boxes) => boxes.map((box) => [box.id, box.checked, box.disabled])),
@@ -552,22 +562,277 @@ async function main() {
         ['import-part-keys', true, false],
         ['import-part-options', true, false],
         ['import-part-servers', false, true],
+        ['import-part-mods', false, true],
       ],
     );
-    assert.match(await text('#import-part-cafeteria-note'), /그 프로필로 게임을 한 번 켜야 생깁니다/);
+    assert.equal(await text('#import-part-mods-note'), 'Fabric 프로필끼리만 옮길 수 있습니다', '받는 쪽이 바닐라라서 모드는 막혀 있다');
+    assert.match(await text('#import-part-cafeteria-note'), /그 프로필로 게임을 한 번 켜야 생깁니다/, '1.21.4 에는 Cafeteria 가 있으니 켜서 만들라고 안내한다');
+    assert.equal(await text('#import-part-servers-note'), '그 프로필에 서버를 추가하면 생깁니다');
     assert.match(await text('#import-part-cafeteria-note'), /이 프로필에서는 지금 쓰이지 않습니다/, '받는 쪽(바닐라)에는 Cafeteria 가 없다');
     await shot('settings-import-dialog');
     await page.locator('#import-part-options').uncheck();
     const importAsked = page.waitForEvent('dialog');
     await page.locator('#settings-import-run').click();
-    assert.equal((await importAsked).message(), '‘26.3 바닐라’ 의 조작키를 ‘1.21.4 Fabric’ 의 것으로 바꿉니다');
+    assert.equal(
+      (await importAsked).message(),
+      '설정을 가져올까요?\n1.21.4 Fabric → 26.3 바닐라\n받는 프로필(26.3 바닐라)의 설정이 바뀝니다: 조작키\n보내는 프로필(1.21.4 Fabric)은 바뀌지 않습니다.\n바꾸기 전 설정은 남겨 두며, 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다.',
+    );
     await settingsImportDialog.waitFor({ state: 'hidden' });
-    await waitForText('.toast.success', '설정을 가져왔습니다: 조작키');
-    assert.equal(fs.readFileSync(path.join(vanillaDir, 'options.txt'), 'utf8'), 'key_key.attack:key.mouse.left\nkey_key.use:key.mouse.right\n', 'options.txt 에 조작키 줄만 들어간다');
-    assert.deepEqual(fs.readdirSync(vanillaDir).sort(), ['cafeteria-profile.json', 'options.txt'], '받는 쪽에 없던 파일이라 .bak 은 없다');
+    await waitForText('.toast.success', '26.3 바닐라 에 설정을 가져왔습니다: 조작키');
+    assert.equal(await text('.toast.success'), '26.3 바닐라 에 설정을 가져왔습니다: 조작키\n되돌리려면 프로필 카드의 [설정 되돌리기]를 누르세요.');
+    assert.equal(
+      fs.readFileSync(path.join(vanillaDir, 'options.txt'), 'utf8'),
+      'version:5023\nkey_key.attack:key.mouse.left\nkey_key.use:key.mouse.right\n',
+      'options.txt 에 받는 게임(26.3)의 version 과 조작키 줄만 들어간다',
+    );
+    assert.deepEqual(fs.readdirSync(vanillaDir).sort(), ['.cafeteria-backups', 'cafeteria-profile.json', 'options.txt'], '.bak 은 없고 백업 폴더만 생긴다');
     await page.locator('#home-fresh-profile').waitFor({ state: 'hidden' });
     await shot('settings-import-done');
     await toastGone();
+
+    // ── 이미 쓰던 프로필로 가져오기: 보내는 프로필을 미리 고르지 않고, 방향이 화살표로 보이며, [방향 바꾸기] 로 뒤집고, 되돌릴 수 있다 ──
+    // (사용자가 실제로 겪은 일: 설정이 든 프로필 카드에서 버튼을 눌렀더니 그 프로필이 받는 쪽이 되어 덮어써졌다.)
+    const firstOptions = path.join(profileDir, 'options.txt');
+    const firstOptionsBefore = fs.readFileSync(firstOptions, 'utf8');
+    // lang1 은 26.3 에만 있는 키라서 1.21.4 로 옮기지 않고 알린다
+    fs.writeFileSync(path.join(vanillaDir, 'options.txt'), 'key_key.attack:key.keyboard.f\nkey_key.use:key.mouse.right\nkey_key.drop:key.keyboard.lang1\n');
+    await nav('profiles');
+    await cardOf(firstProfile.id).locator('.profile-import').click();
+    await settingsImportDialog.waitFor();
+    assert.match(await text('#settings-import-target'), /^1\.21\.4 Fabric/, '받는 쪽은 버튼을 누른 카드의 프로필');
+    assert.equal(await page.locator('#settings-import-source').inputValue(), '', '이미 쓰던 프로필이면 보내는 프로필을 미리 고르지 않는다');
+    assert.equal(await page.locator('#settings-import-source').evaluate((select) => select.selectedOptions[0].textContent), '보낼 프로필을 고르세요');
+    assert.equal(await page.locator('#settings-import-run').isDisabled(), true, '보내는 프로필을 고를 때까지 가져올 수 없다');
+    assert.equal(await page.locator('#settings-import-swap').isDisabled(), true, '고르기 전에는 방향을 바꿀 수 없다');
+    assert.equal(await page.locator('#import-part-keys').isDisabled(), true);
+    await shot('settings-import-direction-unpicked');
+    await page.locator('#settings-import-source').selectOption(vanillaProfile.id);
+    assert.equal(await page.locator('#settings-import-swap').isDisabled(), false);
+    assert.equal(await page.locator('#import-part-keys').isChecked(), true);
+    await shot('settings-import-direction-picked');
+    // 뒤집으면 지금 보내는 프로필이 받는 쪽이 되고, 항목은 새 보내는 프로필로 다시 묻는다
+    await page.locator('#settings-import-swap').click();
+    await page.waitForFunction(() => document.querySelector('#settings-import-target').textContent.startsWith('26.3 바닐라'));
+    assert.equal(await page.locator('#settings-import-source').inputValue(), firstProfile.id);
+    await page.locator('#settings-import-swap').click();
+    await page.waitForFunction(() => document.querySelector('#settings-import-target').textContent.startsWith('1.21.4 Fabric'));
+    assert.equal(await page.locator('#settings-import-source').inputValue(), vanillaProfile.id);
+    await page.locator('#import-part-options').uncheck();
+    const usedAsked = page.waitForEvent('dialog');
+    await page.locator('#settings-import-run').click();
+    assert.equal(
+      (await usedAsked).message(),
+      '설정을 가져올까요?\n26.3 바닐라 → 1.21.4 Fabric\n받는 프로필(1.21.4 Fabric)의 설정이 바뀝니다: 조작키\n보내는 프로필(26.3 바닐라)은 바뀌지 않습니다.\n바꾸기 전 설정은 남겨 두며, 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다.',
+    );
+    await settingsImportDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', '1.21.4 Fabric 에 설정을 가져왔습니다: 조작키');
+    assert.equal(
+      await text('.toast.success'),
+      '1.21.4 Fabric 에 설정을 가져왔습니다: 조작키\n이 버전에 없는 키라서 옮기지 않은 조작키: key.drop\n되돌리려면 프로필 카드의 [설정 되돌리기]를 누르세요.',
+    );
+    assert.notEqual(fs.readFileSync(firstOptions, 'utf8'), firstOptionsBefore, '받는 프로필의 조작키가 바뀌었다');
+    assert.equal(fs.existsSync(`${firstOptions}.bak`), false);
+    await shot('settings-import-used-done');
+    await toastGone();
+
+    // 설정 되돌리기: 그 프로필의 백업 목록에서 골라 되돌린다
+    await cardOf(firstProfile.id).locator('.profile-restore').click();
+    const restoreDialog = page.locator('#settings-restore-dialog');
+    await restoreDialog.waitFor();
+    assert.equal(await text('#settings-restore-title'), '설정 되돌리기');
+    const restoreRows = restoreDialog.locator('#settings-restore-list label');
+    assert.equal(await restoreRows.count(), 1);
+    assert.match(await restoreRows.first().innerText(), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} · 다른 프로필\(26\.3 바닐라\)에서 가져오기 전 · 조작키·게임 설정$/);
+    assert.equal(await restoreDialog.locator('input[type="radio"]:checked').count(), 1);
+    await shot('settings-restore-dialog');
+    const restoreAsked = page.waitForEvent('dialog');
+    await page.locator('#settings-restore-run').click();
+    assert.match(
+      (await restoreAsked).message(),
+      /^설정을 되돌릴까요\?\n1\.21\.4 Fabric 의 설정을 \d{4}-\d{2}-\d{2} \d{2}:\d{2} 의 상태로 되돌립니다: 조작키·게임 설정\n지금 설정도 남겨 두므로 다시 되돌릴 수 있습니다\.$/,
+    );
+    await restoreDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', '1.21.4 Fabric 의 설정을 되돌렸습니다: 조작키·게임 설정');
+    assert.equal(fs.readFileSync(firstOptions, 'utf8'), firstOptionsBefore, '가져오기 전 파일과 같다');
+    await shot('settings-restore-done');
+    await toastGone();
+    // 되돌린 뒤에는 "되돌리기 전" 백업이 하나 생겨서 다시 되돌릴 수 있다
+    await cardOf(firstProfile.id).locator('.profile-restore').click();
+    await restoreDialog.waitFor();
+    assert.equal(await restoreRows.count(), 2);
+    assert.match(await restoreRows.first().innerText(), / · 되돌리기 전 · 조작키·게임 설정$/);
+    await page.locator('#settings-restore-cancel').click();
+    await restoreDialog.waitFor({ state: 'hidden' });
+
+    // ── 설정 가져오기의 "모드": 같은 버전은 복사, 다른 버전은 받는 버전의 Modrinth 파일로, 못 옮긴 것은 남는 알림으로 ──
+    // 이 구간에서만 쓰는 프로필 넷을 API 로 만들고, 끝에서 고른 프로필을 되돌리고 모두 지운다.
+    const makeProfile = async (name, minecraft, loader) => {
+      const made = await page.evaluate((fields) => window.cafeteria.createProfile(fields), { name, minecraft, loader });
+      assert.equal(made.ok, true, JSON.stringify(made));
+      return made.data;
+    };
+    const profileFolder = (id) =>
+      fs
+        .readdirSync(path.join(gameDir, 'profiles'))
+        .map((folder) => path.join(gameDir, 'profiles', folder))
+        .find((dir) => fs.existsSync(path.join(dir, 'cafeteria-profile.json')) && readJson(path.join(dir, 'cafeteria-profile.json')).id === id);
+    const ModZip = require(path.join(launcherDir, 'node_modules', 'adm-zip'));
+    const sameVersionSource = await makeProfile('모드 원본', '1.21.4', 'fabric');
+    const sameVersionTarget = await makeProfile('모드 받는 쪽', '1.21.4', 'fabric');
+    const newerTarget = await makeProfile('모드 받는 쪽 26.4', '26.4', 'fabric');
+    const realSource = await makeProfile('모드 원본 실제', '1.21.4', 'fabric');
+    // Modrinth 에 없는 직접 만든 모드 하나를 원본에 둔다.
+    const ownModDir = path.join(profileFolder(sameVersionSource.id), 'mods');
+    fs.mkdirSync(ownModDir, { recursive: true });
+    const ownMod = new ModZip();
+    ownMod.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ schemaVersion: 1, id: 'e2e-own-mod', name: '직접 만든 모드', version: '1.0' })));
+    ownMod.addFile('dummy.txt', Buffer.from('cafeteria e2e'));
+    ownMod.writeZip(path.join(ownModDir, 'e2e-own-mod.jar'));
+    // 백업이 없는 프로필에서는 되돌릴 것이 없다고 알린다
+    await nav('profiles');
+    await cardOf(sameVersionSource.id).locator('.profile-restore').click();
+    await page.locator('#settings-restore-dialog').waitFor();
+    assert.equal(await text('#settings-restore-empty'), '되돌릴 설정이 없습니다');
+    assert.equal(await page.locator('#settings-restore-run').isDisabled(), true);
+    await page.locator('#settings-restore-cancel').click();
+    await page.locator('#settings-restore-dialog').waitFor({ state: 'hidden' });
+    const openImportOf = async (target, source) => {
+      await nav('profiles');
+      await cardOf(target.id).locator('.profile-import').click();
+      await settingsImportDialog.waitFor();
+      await page.locator('#settings-import-source').selectOption(source.id);
+    };
+    const modsBox = page.locator('#import-part-mods');
+    const modFiles = (id) => (fs.existsSync(path.join(profileFolder(id), 'mods')) ? fs.readdirSync(path.join(profileFolder(id), 'mods')).sort() : []);
+
+    // ① 같은 버전 두 Fabric 프로필: 모드만 골라 가져오면 그 jar 가 받는 쪽 mods 에 생긴다
+    await openImportOf(sameVersionTarget, sameVersionSource);
+    assert.equal(await modsBox.isChecked(), true, '옮길 모드가 있으면 기본으로 켜져 있다');
+    assert.equal(await modsBox.isDisabled(), false);
+    assert.equal(await text('#import-part-mods-note'), '', '같은 버전이면 덧붙이는 설명이 없다');
+    const sameAsked = page.waitForEvent('dialog');
+    await page.locator('#settings-import-run').click();
+    assert.equal(
+      (await sameAsked).message(),
+      '설정을 가져올까요?\n모드 원본 → 모드 받는 쪽\n받는 프로필(모드 받는 쪽)의 설정이 바뀝니다: 모드\n보내는 프로필(모드 원본)은 바뀌지 않습니다.\n모드는 받는 프로필에 더하며, 이미 있는 모드는 그대로 둡니다.',
+    );
+    await settingsImportDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', '모드 1개');
+    assert.deepEqual(modFiles(sameVersionTarget.id), ['e2e-own-mod.jar']);
+    assert.equal(await page.locator('.toast.warn').count(), 0, '다 옮겼으면 남는 알림은 없다');
+    await toastGone();
+
+    // ③ 체크 상자 상태: 바닐라 원본이면 모드가 꺼지고 까닭을 적는다. 옮길 모드가 없는 Fabric 원본도 같다.
+    await openImportOf(sameVersionTarget, vanillaProfile);
+    assert.deepEqual([await modsBox.isChecked(), await modsBox.isDisabled()], [false, true]);
+    assert.equal(await text('#import-part-mods-note'), 'Fabric 프로필끼리만 옮길 수 있습니다');
+    await shot('settings-import-mods-vanilla-source');
+    await page.locator('#settings-import-source').selectOption(newerTarget.id);
+    assert.deepEqual([await modsBox.isChecked(), await modsBox.isDisabled()], [false, true]);
+    assert.equal(await text('#import-part-mods-note'), '옮길 모드가 없습니다');
+    // 버전이 다른 Fabric 원본은 받는 버전의 파일로 바꿔서 옮긴다고 알린다.
+    await page.locator('#settings-import-cancel').click();
+    await openImportOf(newerTarget, sameVersionSource);
+    assert.deepEqual([await modsBox.isChecked(), await modsBox.isDisabled()], [true, false]);
+    assert.equal(await text('#import-part-mods-note'), 'Minecraft 26.4에 맞는 파일로 바꿔서 옮깁니다');
+    await shot('settings-import-mods-other-version');
+
+    // ② 1.21.4 → 26.4: Modrinth 에 없는 모드는 옮기지 못하고, 남는 알림이 사용자가 누를 때까지 떠 있는다
+    await page.locator('#settings-import-run').click();
+    await settingsImportDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', '모드 0개');
+    await waitForText('.toast.warn', '옮기지 못한 모드: 직접 만든 모드 (모드 사이트에 없음)');
+    assert.deepEqual(modFiles(newerTarget.id), [], '옮기지 못한 모드는 받는 쪽에 놓이지 않는다');
+    await page.waitForTimeout(6000);
+    assert.equal(await page.locator('.toast.warn').count(), 1, '남는 알림은 저절로 사라지지 않는다');
+    await shot('settings-import-mods-notice');
+    await page.locator('.toast.warn').click();
+    await page.locator('.toast.warn').waitFor({ state: 'detached' });
+    await toastGone();
+
+    // ④ 실제 Modrinth: Krypton (1.21.4 와 26.4 에 정식판이 하나씩 있고 Fabric API 말고는 필요한 모드가 없다)을 모드 찾기로 1.21.4 프로필에 설치하고 26.4 프로필로 옮긴다
+    await page.evaluate((id) => window.cafeteria.selectProfile(id), realSource.id);
+    await nav('browse');
+    await page.locator('#browse-query').fill('krypton');
+    await page.locator('#browse-form button[type="submit"]').click();
+    const kryptonRow = page.locator('#browse-results .row').filter({ has: page.locator('.row-title', { hasText: /^Krypton\s/ }) }).first();
+    await kryptonRow.locator('.button.primary', { hasText: '설치' }).waitFor({ timeout: 60_000 });
+    await kryptonRow.locator('.button.primary').click();
+    await kryptonRow.locator('.button.primary', { hasText: '설치됨' }).waitFor({ timeout: 120_000 });
+    const kryptonFiles = modFiles(realSource.id).filter((name) => name.endsWith('.jar'));
+    assert.equal(kryptonFiles.length, 1, '1.21.4 프로필에 Krypton jar 가 설치된다');
+    await toastGone();
+    // 뒤의 모드 찾기 검사가 처음 상태(인기순)에서 시작하도록 검색어를 비운다.
+    await page.locator('#browse-query').fill('');
+    await page.locator('#browse-form button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#browse-results .row').length === 20, null, { timeout: 60_000 });
+    await openImportOf(newerTarget, realSource);
+    assert.equal(await modsBox.isChecked(), true);
+    await page.locator('#settings-import-run').click();
+    await settingsImportDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', 'Minecraft 26.4에 맞는 파일로 바꿈');
+    const movedFiles = modFiles(newerTarget.id).filter((name) => name.endsWith('.jar'));
+    assert.equal(movedFiles.length, 1, '26.4 프로필 mods 에 Krypton 이 들어온다');
+    assert.notEqual(sha1(fs.readFileSync(path.join(profileFolder(newerTarget.id), 'mods', movedFiles[0]))), sha1(fs.readFileSync(path.join(profileFolder(realSource.id), 'mods', kryptonFiles[0]))), '받는 쪽에는 26.4 판 파일이 들어간다');
+    assert.equal(await page.locator('.toast.warn').count(), 0, '다 옮겼으면 남는 알림은 없다');
+    await shot('settings-import-mods-real');
+    await toastGone();
+
+    // ⑤ 1.21.4 로 내보낸 모드 묶음(직접 만든 jar 하나가 파일째 들어 있다)을 26.4 프로필에서 가져온다:
+    // 다른 버전용 파일은 넣지 않고, 못 넣은 모드는 남는 알림으로 알린다.
+    const { packProfile: packBundle } = require(path.join(launcherDir, 'src', 'main', 'profile-file'));
+    const bundleModName = 'e2e-bundle-own.jar';
+    const bundleModJar = new ModZip();
+    bundleModJar.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ schemaVersion: 1, id: 'e2e-bundle-own-mod', name: '묶음의 직접 만든 모드', version: '1.0' })));
+    bundleModJar.addFile('dummy.txt', Buffer.from('cafeteria e2e bundle other version'));
+    const bundleModData = bundleModJar.toBuffer();
+    const crossBundle = path.join(shareDir, 'cross-version.cafeteria-profile');
+    fs.writeFileSync(
+      crossBundle,
+      packBundle({
+        name: '다른 버전 묶음',
+        createdWith: 'e2e',
+        mods: [{ kind: 'file', title: '묶음의 직접 만든 모드', version: '1.0', fileName: bundleModName, sha1: sha1(bundleModData), size: bundleModData.length, data: bundleModData }],
+        settings: null,
+        minecraft: '1.21.4',
+      }),
+    );
+    await page.evaluate((id) => window.cafeteria.selectProfile(id), newerTarget.id);
+    await nav('mods');
+    await answerDialogs({ open: crossBundle });
+    await page.locator('#profile-import').click();
+    const crossDialog = page.locator('#profile-import-dialog');
+    await crossDialog.waitFor();
+    await takeDialogCalls();
+    assert.equal(
+      await text('#profile-import-version'),
+      'Minecraft 1.21.4용 모드 묶음입니다. 이 프로필(26.4)에 맞는 파일로 바꿔서 넣고, 맞는 파일이 없는 모드는 넣지 않습니다.',
+    );
+    assert.equal(await crossDialog.locator('#profile-import-mods .row').count(), 1);
+    assert.equal(await crossDialog.locator('#profile-import-mods .row .chip').innerText(), '다른 버전용 파일 — 넣지 않음');
+    assert.equal(await page.locator('#profile-import-warning').isHidden(), true, '넣지 않는 파일이라 파일째 든 모드 경고는 없다');
+    await shot('profile-import-other-version');
+    await page.locator('#profile-import-apply').click();
+    await crossDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.warn', '옮기지 못한 모드: 묶음의 직접 만든 모드 (모드 사이트에 없음)');
+    assert.equal(modFiles(newerTarget.id).includes(bundleModName), false, '다른 버전용 파일은 받는 쪽에 놓이지 않는다');
+    await shot('profile-import-other-version-notice');
+    await page.locator('.toast.warn').click();
+    await page.locator('.toast.warn').waitFor({ state: 'detached' });
+    await toastGone();
+
+    // 이 구간의 프로필을 지우고 고른 프로필을 되돌린다.
+    await page.evaluate((id) => window.cafeteria.selectProfile(id), vanillaProfile.id);
+
+    for (const created of [sameVersionSource, sameVersionTarget, newerTarget, realSource]) {
+      const folder = profileFolder(created.id);
+      const removed = await page.evaluate((id) => window.cafeteria.removeProfile(id), created.id);
+      assert.equal(removed.ok, true, JSON.stringify(removed));
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+
+    await takeTrashed();
+    assert.equal(readJson(profilesIndex).selected, vanillaProfile.id);
 
     // ── 프로필 편집: Java 경로를 고르고 비운 뒤, 이름과 로더를 바꿔 저장한다 (26.3 바닐라 → 26.3 테스트, Fabric) ──
     await nav('profiles');
@@ -700,6 +965,59 @@ async function main() {
     assert.equal(await text('#hero-subtitle'), 'Minecraft 1.21.4 · Fabric Loader 0.20.1');
     assert.equal(await page.locator('#home-notice').isHidden(), true, '다른 프로필을 고르면 앞 프로필의 플레이 안내는 지운다');
     assert.equal(await page.locator('#home-fresh-profile').isHidden(), true);
+    await toastGone();
+
+    // ── 옵티파인 정식판이 없는 26.3: 프로필을 미리 만들어 둘 수 있고, 카드에 정식판 대기 중이 보이며, 플레이는 안내 문구로 거절된다 ──
+    const waitingText = '26.3 용 옵티파인 정식판이 아직 없습니다. 정식판이 나오면 런처 업데이트 뒤에 이 프로필로 플레이할 수 있습니다.';
+    await nav('profiles');
+    await page.locator('#profile-new').click();
+    await profileDialog.waitFor();
+    await page.locator('#profile-version').selectOption('26.3');
+    await page.locator('#profile-loader [data-loader="optifine"]').click();
+    assert.equal(await page.locator('#profile-name').inputValue(), '26.3 옵티파인');
+    assert.equal(await text('#profile-loader-note'), waitingText);
+    assert.equal(await page.locator('#profile-optifine').isHidden(), true, '정식판이 없으면 옵티파인 파일 칸은 숨긴다');
+    await page.locator('#profile-version').selectOption('1.21.4');
+    assert.equal(await page.locator('#profile-loader [data-loader="optifine"]').getAttribute('class'), 'segment active', '버전을 바꿔도 로더를 되돌리지 않는다');
+    assert.equal(await page.locator('#profile-optifine').isVisible(), true, '정식판이 있는 버전으로 바꾸면 파일 칸이 보인다');
+    await page.locator('#profile-version').selectOption('26.3');
+    await shot('profile-new-optifine-waiting');
+    await page.locator('#profile-save').click();
+    await profileDialog.waitFor({ state: 'hidden' });
+    await cardCount(2);
+    const waitingDir = path.join(gameDir, 'profiles', '26.3-optifine');
+    const waitingProfile = readJson(path.join(waitingDir, 'cafeteria-profile.json'));
+    assert.deepEqual([waitingProfile.minecraft, waitingProfile.loader], ['26.3', 'optifine']);
+    const waitingCard = cardOf(waitingProfile.id);
+    assert.equal(await waitingCard.locator('.chip', { hasText: '정식판 대기 중' }).count(), 1);
+    assert.equal(await cardOf(readJson(profilesIndex).selected).locator('.chip', { hasText: '정식판 대기 중' }).count(), 0);
+    await waitingCard.locator('.profile-select').click();
+    await versionLabel('26.3 · 옵티파인');
+    await toastGone();
+    await nav('home');
+    await page.locator('#play-button').click();
+    await waitForText('#home-notice', '정식판이 아직 없습니다');
+    assert.equal(await text('#home-notice'), waitingText);
+    assert.equal(cafeteriaProfile(), undefined, '받기 전에 막혀서 공식 런처 항목도 만들지 않는다');
+    await shot('home-optifine-waiting');
+    await nav('profiles');
+    // 정식판을 기다리는 옵티파인 프로필이 보내는 쪽이면, 없는 항목은 정식판 뒤에 켜야 생긴다고 안내한다 (cafeteria 는 그대로)
+    await cardOf(firstProfile.id).locator('.profile-import').click();
+    await settingsImportDialog.waitFor();
+    await page.locator('#settings-import-source').selectOption(waitingProfile.id);
+    const waitingReason = '옵티파인 정식판이 나온 뒤 그 프로필로 게임을 한 번 켜야 생깁니다';
+    assert.equal(await text('#import-part-keys-note'), waitingReason);
+    assert.equal(await text('#import-part-options-note'), waitingReason);
+    assert.equal(await text('#import-part-servers-note'), waitingReason);
+    assert.doesNotMatch(await text('#import-part-cafeteria-note'), /정식판/, 'Cafeteria 설정의 안내는 그대로다');
+    await page.locator('#settings-import-cancel').click();
+    await settingsImportDialog.waitFor({ state: 'hidden' });
+    await waitingCard.locator('.profile-remove').click();
+    await cardCount(1);
+    assert.deepEqual(await takeTrashed(), [waitingDir]);
+    fs.rmSync(waitingDir, { recursive: true });
+    await versionLabel('1.21.4 · Fabric');
+    await nav('home');
     await toastGone();
 
     // 홈: 포함된 기능 목록 대신 가장 최근 패치노트 하나를 다 보여 준다. 중요한 줄은 굵게.
@@ -1476,7 +1794,8 @@ async function main() {
     // 내용이 내보낼 때와 같은 파일들이 같은 이름으로 있고(예전 버전은 남지 않는다), 적용하면서 쓴 임시 폴더는 남지 않는다.
     assert.deepEqual(gameFilesNow().mods, { ...wantedMods, 'extra-mod.jar.disabled': beforeImport.mods['extra-mod.jar'] });
     assert.deepEqual(readJson(clientSettingsFile), clientSettings);
-    assert.deepEqual(readJson(`${clientSettingsFile}.bak`), otherClientSettings, '바꾸기 전의 설정은 bak 으로 남는다');
+    assert.deepEqual(latestBackedUpSettings(), otherClientSettings, '바꾸기 전의 설정은 백업으로 남는다');
+    assert.equal(fs.existsSync(`${clientSettingsFile}.bak`), false);
     await modRow(sodiumOld.newestFile).waitFor();
     await modRow('my-local-mod-0.2.jar').waitFor();
     await page.locator('#mods-list .row.disabled').filter({ hasText: 'extra-mod.jar.disabled' }).waitFor();
@@ -1521,9 +1840,10 @@ async function main() {
     assert.deepEqual(gameFilesNow(), beforeBroken, '준비하지 못한 모드가 있으면 아무것도 바꾸지 않는다');
 
     // 프로필 검사에 쓴 것을 치운다 (Cafeteria 설정이 없는 상태는 아래 설정 공유 검사가 쓴다)
-    for (const file of [path.join(modsDir, 'extra-mod.jar.disabled'), clientSettingsFile, `${clientSettingsFile}.bak`]) {
+    for (const file of [path.join(modsDir, 'extra-mod.jar.disabled'), clientSettingsFile]) {
       fs.rmSync(file);
     }
+    fs.rmSync(backupsDir, { recursive: true });
 
     for (const name of [sodiumOld.newestFile, lithiumOld.newestFile, 'my-local-mod-0.2.jar']) {
       fs.rmSync(path.join(modsDir, name));
@@ -1597,7 +1917,7 @@ async function main() {
     await source.locator('input[data-item="servers"]').uncheck();
     await source.locator('.button.primary').click();
     await waitForText('.toast.success', '파일 5개를 가져왔습니다.');
-    assert.equal(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8').startsWith('mouseSensitivity:0.31'), true);
+    assert.match(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8'), /^mouseSensitivity:0\.31$/m);
     assert.ok(fs.existsSync(path.join(profileDir, 'config', 'xaero', 'minimap', 'client.cfg')));
     assert.ok(fs.existsSync(path.join(profileDir, 'config', 'xaerohud.txt')));
     assert.ok(fs.existsSync(path.join(profileDir, 'xaero', 'minimap', 'Multiplayer_example', 'waypoints.txt')));
@@ -1605,17 +1925,23 @@ async function main() {
     assert.equal(fs.existsSync(path.join(profileDir, 'servers.dat')), false, '고르지 않은 항목은 가져오지 않는다');
     await toastGone();
 
-    // 다시 가져오면 이미 있는 파일은 건너뛰고, 덮어쓰기를 켜면 바꾼다
-    fs.writeFileSync(path.join(profileDir, 'options.txt'), 'Cafeteria 에서 바꾼 설정');
+    // 다시 가져오면 이미 있는 파일은 건너뛰고(options.txt 는 건너뛰지 않고 지금 설정에 합친다), 덮어쓰기를 켜면 바꾼다
+    fs.writeFileSync(path.join(profileDir, 'options.txt'), 'version:4189\nmouseSensitivity:0.9\nonlyHere:1\n');
     await source.locator('.button.primary').click();
-    await waitForText('.toast.success', '건너뛴 파일 5개');
-    assert.equal(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8'), 'Cafeteria 에서 바꾼 설정');
+    await waitForText('.toast.success', '건너뛴 파일 4개');
+    await waitForText('.toast.success', 'options.txt: 조작키와 게임 설정을 지금 설정에 합쳤습니다.');
+    await waitForText('.toast.success', '되돌리려면 프로필 카드의 [설정 되돌리기]를 누르세요.');
+    const mergedOptions = fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8');
+    assert.match(mergedOptions, /^mouseSensitivity:0\.31$/m);
+    assert.match(mergedOptions, /^onlyHere:1$/m);
     await toastGone();
     await source.locator('.source-footer input[type="checkbox"]').check();
     await source.locator('.button.primary').click();
     await waitForText('.toast.success', '파일 5개를 가져왔습니다.');
-    assert.equal(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8').startsWith('mouseSensitivity:0.31'), true);
+    assert.match(fs.readFileSync(path.join(profileDir, 'options.txt'), 'utf8'), /^mouseSensitivity:0\.31$/m);
     await toastGone();
+    // 다른 클라이언트 가져오기가 남긴 백업은 뒤의 설정 공유 검사(백업이 없는 상태에서 시작)와 섞이지 않게 치운다.
+    fs.rmSync(backupsDir, { recursive: true });
     // 가져오기는 누르는 즉시 끝난다. 바꾼 설정이 없으므로 닫아도 settings.json 은 그대로다.
     const settingsBeforeClose = fs.readFileSync(settingsFile, 'utf8');
     await closePageWindow(settingsWindow, () => settingsWindow.locator('.page:not([hidden]) .page-close').click());
@@ -1785,7 +2111,7 @@ async function main() {
     // 게임을 한 번도 켜지 않아 내보낼 설정이 없으면, 저장할 곳을 묻기 전에 알려 준다
     const sharedSettingsFile = path.join(shareDir, 'e2e.cafeteria-settings');
     assert.equal(fs.existsSync(clientSettingsFile), false);
-    assert.equal(fs.existsSync(`${clientSettingsFile}.bak`), false);
+    assert.equal(fs.existsSync(backupsDir), false);
     await answerDialogs({ save: sharedSettingsFile, open: sharedSettingsFile, message: 0 });
     await settingsWindow.locator('#client-settings-export').click();
     await waitForText('.toast.error', '저장된 Cafeteria 설정이 없습니다. 게임을 한 번 실행한 뒤 다시 시도해 주세요.');
@@ -1803,7 +2129,7 @@ async function main() {
     await shot('settings-share');
     await toastGone();
 
-    // 가져오기: 그 사이에 바뀐 설정이 내보냈던 내용으로 돌아오고, 바뀌어 있던 내용은 bak 으로 남는다
+    // 가져오기: 그 사이에 바뀐 설정이 내보냈던 내용으로 돌아오고, 바뀌어 있던 내용은 백업으로 남는다
     fs.writeFileSync(clientSettingsFile, JSON.stringify(otherClientSettings));
     await settingsWindow.locator('#client-settings-import').click();
     await waitForText('.toast.success', 'Cafeteria 설정을 가져왔습니다. 다음에 게임을 켜면 적용됩니다.');
@@ -1812,7 +2138,7 @@ async function main() {
       { kind: 'message', message: 'Cafeteria 설정을 가져올까요?' },
     ]);
     assert.deepEqual(readJson(clientSettingsFile), clientSettings);
-    assert.deepEqual(readJson(`${clientSettingsFile}.bak`), otherClientSettings);
+    assert.deepEqual(latestBackedUpSettings(), otherClientSettings, '바뀌어 있던 설정은 백업으로 남는다');
     await toastGone();
 
     // ── 설정: 게임이 켜져 있을 때는 설정을 가져오지 않는다 ──
@@ -1825,6 +2151,19 @@ async function main() {
     assert.deepEqual(await takeDialogCalls(), [], '게임이 켜져 있으면 파일을 고르게 하기 전에 거절한다');
     assert.deepEqual(readJson(clientSettingsFile), otherClientSettings, '설정 파일은 그대로여야 한다');
     await shot('settings-share-game-running');
+    // 설정 되돌리기도 게임이 켜져 있으면 같은 문구로 거절하고, 파일도 백업도 바꾸지 않는다 (카드는 런처 창에 있고 알림도 그 창에 뜬다)
+    // (이 앞에서 메인에 정해 둔 message 답은 window.confirm 도 먼저 답해 버리므로, 이 물음은 Playwright 가 답하게 되돌린다)
+    await answerDialogs({ message: null });
+    const backupsBefore = fs.readdirSync(backupsDir).sort();
+    await nav('profiles');
+    await cardOf(firstProfile.id).locator('.profile-restore').click();
+    await page.locator('#settings-restore-dialog').waitFor();
+    await page.locator('#settings-restore-run').click();
+    await page.locator('.toast.error', { hasText: '게임이 실행 중입니다. 게임을 끈 뒤 다시 시도해 주세요.' }).first().waitFor({ timeout: 60_000 });
+    await page.locator('#settings-restore-dialog').waitFor({ state: 'hidden' });
+    assert.deepEqual(readJson(clientSettingsFile), otherClientSettings, '되돌리기를 거절했으니 설정 파일은 그대로여야 한다');
+    assert.deepEqual(fs.readdirSync(backupsDir).sort(), backupsBefore, '거절했으면 백업도 늘지 않는다');
+    await page.locator('.toast.error').first().waitFor({ state: 'detached', timeout: 15_000 });
     fs.rmSync(runningMarker);
     // 뒤의 검사가 누르는 window.confirm 은 다시 Playwright 가 답하게 한다.
     await answerDialogs({ message: null });
@@ -2180,7 +2519,7 @@ async function main() {
       assert.equal(await goneCard.locator('.chip', { hasText: '사용 중' }).count(), 1);
       assert.deepEqual(
         await goneCard.locator('.profile-card-actions button').evaluateAll((buttons) => buttons.map((button) => [button.textContent, button.disabled])),
-        [['고르기', true], ['편집', true], ['폴더 열기', true], ['클라이언트 설정 가져오기', true], ['지우기', false]],
+        [['고르기', true], ['편집', true], ['폴더 열기', true], ['다른 프로필에서 설정 가져오기', true], ['설정 되돌리기', true], ['지우기', false]],
       );
       await shot('profiles-folder-missing');
       const goneAsked = home.waitForEvent('dialog');

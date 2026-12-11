@@ -71,6 +71,7 @@ const state = {
   profileDialog: { editing: null, loader: 'fabric', javaPath: '', autoName: true, optiFineRequestId: 0 },
   /** 클라이언트 설정 가져오기 창: 받는 프로필과 원본 후보 (메인의 profiles:settingsSources) */
   settingsImport: { target: null, sources: [] },
+  settingsRestore: { profile: null, backups: [] },
 };
 
 /** 끌어다 놓은 프로필을 읽기 전에 보는 최대 크기. 메인 프로세스의 한도(profile-file.js 의 LIMITS.fileBytes)와 같게 둔다. */
@@ -126,6 +127,15 @@ function toast(message, kind = 'info') {
   const node = el('div', { className: `toast ${kind}`, text: message });
   $('#toasts').append(node);
   setTimeout(() => node.remove(), kind === 'error' ? 9000 : 5000);
+}
+
+/**
+ * 사용자가 눌러서 닫을 때까지 남는 알림 (경고 색). 줄마다 요소 하나, 글자는 textContent 로만 넣는다 (모드 이름은 남이 쓴 글자다).
+ */
+function notice(lines) {
+  const node = el('div', { className: 'toast warn', attrs: { title: '눌러서 닫기' } }, lines.map((line) => el('div', { text: line })));
+  node.addEventListener('click', () => node.remove());
+  $('#toasts').append(node);
 }
 
 /** 오류 알림 하나에 보여 줄 목록의 최대 길이 (줄 수, 한 줄 안에서는 쉼표로 이은 항목 수). */
@@ -396,7 +406,21 @@ function sourceCard(source) {
     try {
       const result = await unwrap(api.runImport(source.directory, itemIds, overwrite.checked));
       const skipped = result.skipped > 0 ? `\n이미 있어서 건너뛴 파일 ${result.skipped}개 (덮어쓰려면 "이미 있는 파일 덮어쓰기"를 켜세요)` : '';
-      toast(`파일 ${result.copied}개를 가져왔습니다.${skipped}`, 'success');
+      const lines = [`파일 ${result.copied}개를 가져왔습니다.${skipped}`];
+
+      if (result.optionsMerged) {
+        lines.push('options.txt: 조작키와 게임 설정을 지금 설정에 합쳤습니다.');
+      }
+
+      if (result.skippedKeys?.length > 0) {
+        lines.push(`이 버전에 없는 키라서 옮기지 않은 조작키: ${result.skippedKeys.join(', ')}`);
+      }
+
+      if (result.backedUp) {
+        lines.push(UNDO_HINT);
+      }
+
+      toast(lines.join('\n'), 'success');
     } catch (error) {
       showError(error);
     } finally {
@@ -590,12 +614,13 @@ const MODLESS_LOADERS = {
   },
 };
 const OPTIFINE_HINT = '런처는 옵티파인을 대신 받지 않습니다. optifine.net 에서 받은 파일을 골라 주세요.';
-/** 클라이언트 설정 가져오기의 네 가지와 기본값 (메인의 profile-settings-import.js 의 PARTS, DEFAULT_PARTS 와 같다). */
+/** 클라이언트 설정 가져오기의 다섯 가지와 기본값 (메인의 profile-settings-import.js 의 PARTS, DEFAULT_PARTS 와 같다). */
 const IMPORT_PARTS = [
   { id: 'cafeteria', label: 'Cafeteria 설정', checked: true },
   { id: 'keys', label: '조작키', checked: true },
   { id: 'options', label: '게임 설정', checked: true },
   { id: 'servers', label: '서버 목록', checked: false },
+  { id: 'mods', label: '모드', checked: true },
 ];
 const lastPlayedDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -608,6 +633,17 @@ function profileKind(profile) {
 function objectParticle(word) {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
   return code >= 0 && code < 11172 && code % 28 !== 0 ? '을' : '를';
+}
+
+/** 옵티파인 정식판이 없는 버전의 옵티파인 프로필 안내 (메인의 OPTIFINE_UNSUPPORTED 문구와 같다). */
+function optiFineWaitingText(minecraft) {
+  return `${minecraft} 용 옵티파인 정식판이 아직 없습니다. 정식판이 나오면 런처 업데이트 뒤에 이 프로필로 플레이할 수 있습니다.`;
+}
+
+/** 그 프로필이 정식판을 기다리는 옵티파인 프로필인가 (버전 표에 그 버전의 옵티파인이 없다). */
+function waitingForOptiFine(profile) {
+  const version = state.info.versions.find((item) => item.minecraft === profile.minecraft);
+  return profile.loader === 'optifine' && !profile.unavailable && Boolean(version) && !version.optifine;
 }
 
 /** 홈 머리글 아래의 안내: Cafeteria 기능이 없는 프로필(바닐라, 옵티파인, 준비 중인 버전)과 폴더를 찾을 수 없는 프로필. 없으면 ''. */
@@ -807,6 +843,7 @@ function profileCard(profile, selected, several) {
         el('div', { className: 'profile-card-kind', text: profileKind(profile) }),
       ]),
       profile.running ? el('span', { className: 'chip warn', text: '실행 중' }) : null,
+      waitingForOptiFine(profile) ? el('span', { className: 'chip warn', text: '정식판 대기 중' }) : null,
       selected ? el('span', { className: 'chip ok', text: '사용 중' }) : null,
     ]),
     el('div', { className: 'profile-card-meta', text: meta }),
@@ -814,7 +851,8 @@ function profileCard(profile, selected, several) {
       button('profile-select', '고르기', () => chooseProfile(profile.id), selected || unavailable),
       button('profile-edit', '편집', () => openProfileDialog(profile), unavailable),
       button('profile-folder', '폴더 열기', () => unwrap(api.openProfileFolder(profile.id)).catch(showError), unavailable),
-      several ? button('profile-import', '클라이언트 설정 가져오기', () => openSettingsImport(profile), unavailable) : null,
+      several ? button('profile-import', '다른 프로필에서 설정 가져오기', () => openSettingsImport(profile), unavailable) : null,
+      button('profile-restore', '설정 되돌리기', () => openSettingsRestore(profile), unavailable),
       several ? button('profile-remove danger', '지우기', (event) => removeProfile(profile, event.currentTarget)) : null,
     ]),
   ]);
@@ -900,12 +938,13 @@ function renderProfileDialog() {
   for (const button of document.querySelectorAll('#profile-loader [data-loader]')) {
     const value = button.dataset.loader;
     button.classList.toggle('active', value === loader);
-    // 포지는 준비 중이다. 옵티파인은 그 버전의 정식판이 있을 때만 고를 수 있다.
-    button.disabled = value === 'forge' || (value === 'optifine' && !version.optifine);
+    // 포지는 준비 중이다. 옵티파인은 정식판이 없는 버전에서도 골라 프로필을 만들어 둘 수 있다.
+    button.disabled = value === 'forge';
   }
 
-  $('#profile-loader-note').hidden = Boolean(version.optifine);
-  $('#profile-loader-note').textContent = `옵티파인: ${version.minecraft} 은 정식판이 나오면 고를 수 있습니다.`;
+  const waiting = loader === 'optifine' && !version.optifine;
+  $('#profile-loader-note').hidden = !waiting;
+  $('#profile-loader-note').textContent = waiting ? optiFineWaitingText(version.minecraft) : '';
   $('#profile-vanilla-warning').hidden = !MODLESS_LOADERS[loader];
   $('#profile-vanilla-warning').textContent = MODLESS_LOADERS[loader] ? MODLESS_LOADERS[loader].warning : '';
   $('#profile-optifine').hidden = loader !== 'optifine' || !version.optifine;
@@ -958,7 +997,7 @@ async function refreshOptiFineState() {
 
 /**
  * 창 안의 버튼이 메인에 일을 시키는 동안 창을 막는다. 알림은 창 뒤에 깔리므로 오류는 창 안에 적는다.
- * 끝나면 막아 둔 버튼(포지, 정식판이 없는 옵티파인, 비울 것이 없는 Java)을 다시 그린다.
+ * 끝나면 막아 둔 버튼(포지, 비울 것이 없는 Java)을 다시 그린다.
  */
 async function profileDialogTask(task) {
   const dialog = $('#profile-dialog');
@@ -1047,19 +1086,26 @@ async function saveProfileDialog(event) {
   }
 }
 
-/** 클라이언트 설정 가져오기 창을 연다 (받는 쪽 = target). 원본은 가장 최근에 플레이한 다른 프로필에서 시작한다. */
+/** 설정 가져오기의 되돌리기 안내 (확인의 셋째 줄과 같은 문장). */
+const BACKUP_NOTE = '바꾸기 전 설정은 남겨 두며, 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다.';
+const UNDO_HINT = '되돌리려면 프로필 카드의 [설정 되돌리기]를 누르세요.';
+
+/**
+ * 설정 가져오기 창을 연다. 받는 쪽(target)은 버튼을 누른 카드(또는 홈에서 고른) 프로필이다.
+ * 받는 쪽이 새 프로필일 때만 보내는 쪽을 가장 최근에 플레이한 다른 프로필로 미리 고른다. 이미 쓰던 프로필이면 직접 고르게 한다.
+ */
 async function openSettingsImport(target) {
   const dialog = $('#settings-import-dialog');
-  let sources;
+  let loaded;
 
   try {
-    ({ sources } = await unwrap(api.settingsSources(target.id)));
+    loaded = await unwrap(api.settingsSources(target.id));
   } catch (error) {
     showError(error);
     return;
   }
 
-  if (sources.length === 0) {
+  if (loaded.sources.length === 0) {
     toast('설정을 가져올 수 있는 다른 프로필이 없습니다. 폴더를 찾을 수 없는 프로필에서는 가져올 수 없습니다.', 'error');
     return;
   }
@@ -1069,17 +1115,63 @@ async function openSettingsImport(target) {
     return;
   }
 
-  const recent = sources.reduce((best, source) => ((source.lastPlayedAt || 0) > (best.lastPlayedAt || 0) ? source : best));
-  state.settingsImport = { target, sources };
-  $('#settings-import-target').textContent = `받는 프로필: ${target.name} (${profileKind(target)})`;
-  $('#settings-import-source').replaceChildren(...sources.map((source) => el('option', { text: `${source.name} (${profileKind(source)})`, attrs: { value: source.id } })));
-  $('#settings-import-source').value = recent.id;
-  renderSettingsImportParts();
+  const recent = loaded.sources.reduce((best, source) => ((source.lastPlayedAt || 0) > (best.lastPlayedAt || 0) ? source : best));
+  fillSettingsImport(target, loaded.sources, loaded.targetFresh ? recent.id : '');
   dialog.showModal();
 }
 
+/** 방향 줄(보내는 프로필 → 받는 프로필)과 가져올 항목을 그린다. selectedId 가 빈 값이면 보내는 프로필을 고르지 않은 채로 둔다. */
+function fillSettingsImport(target, sources, selectedId) {
+  state.settingsImport = { target, sources };
+  $('#settings-import-target').textContent = `${target.name} (${profileKind(target)})`;
+  $('#settings-import-source').replaceChildren(
+    el('option', { text: '보낼 프로필을 고르세요', attrs: { value: '' } }),
+    ...sources.map((source) => el('option', { text: `${source.name} (${profileKind(source)})`, attrs: { value: source.id } })),
+  );
+  $('#settings-import-source').value = selectedId;
+  renderSettingsImportParts();
+}
+
+/** [방향 바꾸기]: 고른 보내는 프로필이 받는 쪽이 되고, 지금 받는 프로필이 보내는 쪽이 된다. 항목은 새 보내는 프로필로 다시 묻는다. */
+async function swapSettingsImport() {
+  const { target, sources } = state.settingsImport;
+  const chosen = sources.find((item) => item.id === $('#settings-import-source').value);
+  const swap = $('#settings-import-swap');
+  const newTarget = chosen && state.info.profiles.find((profile) => profile.id === chosen.id);
+
+  if (!newTarget) {
+    return;
+  }
+
+  swap.disabled = true;
+
+  try {
+    const loaded = await unwrap(api.settingsSources(newTarget.id));
+    fillSettingsImport(newTarget, loaded.sources, loaded.sources.some((item) => item.id === target.id) ? target.id : '');
+  } catch (error) {
+    $('#settings-import-dialog').close();
+    showError(error);
+  } finally {
+    renderSettingsImportRun();
+  }
+}
+
+/** 막힌 항목에 적는 까닭. */
+function importPartReason(partId, source) {
+  if (partId !== 'cafeteria' && waitingForOptiFine(source)) {
+    return '옵티파인 정식판이 나온 뒤 그 프로필로 게임을 한 번 켜야 생깁니다';
+  }
+
+  if (partId === 'cafeteria') {
+    return source.cafeteria ? '그 프로필로 게임을 한 번 켜야 생깁니다' : '이 프로필에는 Cafeteria 가 없습니다';
+  }
+
+  return partId === 'servers' ? '그 프로필에 서버를 추가하면 생깁니다' : '그 프로필로 게임을 한 번 켜야 생깁니다';
+}
+
 /**
- * 고른 원본에 맞춰 네 가지 확인란을 기본값으로 되돌린다. 원본에 없는 것은 막고 까닭을 적는다.
+ * 고른 보내는 프로필에 맞춰 다섯 가지 확인란을 기본값으로 되돌린다. 없는 것은 막고 까닭을 적는다.
+ * 보내는 프로필을 아직 고르지 않았으면 모두 막는다.
  * Cafeteria 설정은 받는 쪽에 Cafeteria 가 없어도(바닐라, 준비 중인 버전) 가져올 수 있다 (나중에 Cafeteria 가 생기면 그대로 쓰인다).
  */
 function renderSettingsImportParts() {
@@ -1089,8 +1181,15 @@ function renderSettingsImportParts() {
   for (const part of IMPORT_PARTS) {
     const box = $(`#import-part-${part.id}`);
     const note = $(`#import-part-${part.id}-note`);
-    const have = source.parts[part.id] === true;
-    const notes = [!have && '그 프로필로 게임을 한 번 켜야 생깁니다', part.id === 'cafeteria' && !target.cafeteria && '이 프로필에서는 지금 쓰이지 않습니다'].filter(Boolean);
+    const have = Boolean(source) && source.parts[part.id] === true;
+    const notes = !source
+      ? []
+      : part.id === 'mods'
+        ? [
+            !have && (source.loader !== 'fabric' || target.loader !== 'fabric' ? 'Fabric 프로필끼리만 옮길 수 있습니다' : '옮길 모드가 없습니다'),
+            have && source.minecraft !== target.minecraft && `Minecraft ${target.minecraft}에 맞는 파일로 바꿔서 옮깁니다`,
+          ].filter(Boolean)
+        : [!have && importPartReason(part.id, source), part.id === 'cafeteria' && !target.cafeteria && '이 프로필에서는 지금 쓰이지 않습니다'].filter(Boolean);
     box.disabled = !have;
     box.checked = have && part.checked;
     note.hidden = notes.length === 0;
@@ -1103,10 +1202,12 @@ function renderSettingsImportParts() {
 const chosenImportParts = () => IMPORT_PARTS.filter((part) => $(`#import-part-${part.id}`).checked);
 
 function renderSettingsImportRun() {
-  $('#settings-import-run').disabled = chosenImportParts().length === 0;
+  const picked = $('#settings-import-source').value !== '';
+  $('#settings-import-run').disabled = !picked || chosenImportParts().length === 0;
+  $('#settings-import-swap').disabled = !picked;
 }
 
-/** 확인을 받고 고른 설정을 가져온다. 바꾸기 전의 파일은 메인이 .bak 으로 남긴다. */
+/** 확인을 받고 고른 설정을 가져온다. 바꾸기 전의 파일은 메인이 백업으로 남긴다 (프로필 카드의 [설정 되돌리기]). */
 async function runSettingsImport(event) {
   event.preventDefault();
   const dialog = $('#settings-import-dialog');
@@ -1114,25 +1215,176 @@ async function runSettingsImport(event) {
   const source = sources.find((item) => item.id === $('#settings-import-source').value);
   const chosen = chosenImportParts();
 
-  if (chosen.length === 0) {
+  if (!source || chosen.length === 0) {
     return;
   }
 
-  const labels = chosen.map((part) => part.label).join(', ');
+  const withMods = chosen.some((part) => part.id === 'mods');
+  const asked = [
+    '설정을 가져올까요?',
+    `${source.name} → ${target.name}`,
+    `받는 프로필(${target.name})의 설정이 바뀝니다: ${chosen.map((part) => part.label).join(', ')}`,
+    `보내는 프로필(${source.name})은 바뀌지 않습니다.`,
+    chosen.some((part) => part.id !== 'mods') && BACKUP_NOTE, // 모드만 옮기면 설정 파일을 바꾸지 않아 백업도 없다
+    withMods && '모드는 받는 프로필에 더하며, 이미 있는 모드는 그대로 둡니다.',
+  ].filter(Boolean);
 
-  if (!window.confirm(`‘${target.name}’ 의 ${labels}${objectParticle(labels)} ‘${source.name}’ 의 것으로 바꿉니다`)) {
+  if (!window.confirm(asked.join('\n'))) {
     return;
   }
 
+  const progress = $('#settings-import-progress');
+  progress.textContent = '';
+  progress.hidden = !withMods;
   setDialogBusy(dialog, true);
 
   try {
     const parts = Object.fromEntries(IMPORT_PARTS.map((part) => [part.id, chosen.includes(part)]));
     const result = await unwrap(api.importProfileSettings({ targetId: target.id, sourceId: source.id, parts }));
     dialog.close();
-    toast(`설정을 가져왔습니다: ${IMPORT_PARTS.filter((part) => result.copied.includes(part.id)).map((part) => part.label).join(', ')}`, 'success');
+    toast(settingsImportMessage(result, target), 'success');
+
+    if (result.mods && result.mods.notice.length > 0) {
+      notice(result.mods.notice);
+    }
   } catch (error) {
     // 알림은 창 뒤에 깔리므로 창을 닫고 보여 준다.
+    dialog.close();
+    showError(error);
+  } finally {
+    progress.hidden = true;
+    setDialogBusy(dialog, false);
+  }
+}
+
+/**
+ * 가져오기를 마친 알림. 어느 프로필이 바뀌었는지 먼저 말하고, 맨 끝에 되돌리는 법을 적는다 (설정 파일을 바꾸지 않았으면 되돌릴 것이 없으므로 안내도 없다).
+ * 줄 사이에 다른 안내 줄을 넣을 수 있게 줄의 배열로 만든다.
+ */
+function settingsImportMessage(result, target) {
+  const labels = IMPORT_PARTS.filter((part) => result.copied.includes(part.id))
+    .map((part) => (part.id === 'mods' && result.mods ? movedModsLabel(result.mods, target) : part.label))
+    .join(', ');
+  const lines = [`${target.name} 에 설정을 가져왔습니다: ${labels}`];
+
+  if (result.skippedKeys?.length > 0) {
+    lines.push(`이 버전에 없는 키라서 옮기지 않은 조작키: ${result.skippedKeys.join(', ')}`);
+  }
+
+  if (result.copied.some((id) => id !== 'mods')) {
+    lines.push(UNDO_HINT);
+  }
+
+  return lines.join('\n');
+}
+
+/** 성공 알림의 `모드 N개 (...)`. N 은 사용자의 모드만 센다 (놓은 파일에서 자동으로 받은 필요한 모드를 뺀다). */
+function movedModsLabel(mods, target) {
+  const details = [
+    mods.updated > 0 && `${mods.updated}개는 Minecraft ${target.minecraft}에 맞는 파일로 바꿈`,
+    mods.dependencies > 0 && `필요한 모드 ${mods.dependencies}개 더 받음`,
+    mods.present > 0 && `이미 있는 모드 ${mods.present}개는 그대로 둠`,
+  ].filter(Boolean);
+  return `모드 ${mods.moved.length - mods.dependencies}개${details.length > 0 ? ` (${details.join(', ')})` : ''}`;
+}
+
+const BACKUP_FILE_NAMES = { 'options.txt': '조작키·게임 설정', 'config/cafeteria.json': 'Cafeteria 설정', 'servers.dat': '서버 목록' };
+
+/** 백업이 담은 파일들의 이름: 아는 파일은 이름으로, 그 밖은 `파일 N개` 로 묶는다. */
+function backupFileNames(files) {
+  const known = files.filter((file) => BACKUP_FILE_NAMES[file]).map((file) => BACKUP_FILE_NAMES[file]);
+  const others = files.length - known.length;
+  return [...known, others > 0 && `파일 ${others}개`].filter(Boolean).join(', ');
+}
+
+/** 백업 목록에 적는 종류 이름. */
+function backupKindName(entry) {
+  switch (entry.kind) {
+    case 'profile-import':
+      return `다른 프로필(${entry.from || '알 수 없음'})에서 가져오기 전`;
+    case 'settings-file':
+      return '설정 파일을 가져오기 전';
+    case 'bundle':
+      return '모드 묶음을 적용하기 전';
+    case 'other-client':
+      return '다른 클라이언트에서 가져오기 전';
+    case 'restore':
+      return '되돌리기 전';
+    default:
+      return '이전 런처가 남긴 백업';
+  }
+}
+
+/** `YYYY-MM-DD HH:mm` (이 PC 의 시각). */
+function backupTime(createdAt) {
+  const date = new Date(createdAt);
+  const two = (number) => String(number).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+/** 설정 되돌리기 창을 연다: 그 프로필의 백업 목록에서 하나를 고른다. 화면은 백업을 id 로만 가리킨다. */
+async function openSettingsRestore(profile) {
+  const dialog = $('#settings-restore-dialog');
+  let backups;
+
+  try {
+    backups = await unwrap(api.listSettingsBackups(profile.id));
+  } catch (error) {
+    showError(error);
+    return;
+  }
+
+  if (dialog.open) {
+    return;
+  }
+
+  state.settingsRestore = { profile, backups };
+  $('#settings-restore-profile').textContent = `${profile.name} (${profileKind(profile)})`;
+  $('#settings-restore-list').replaceChildren(
+    ...backups.map((entry, index) => {
+      const radio = el('input', { attrs: { type: 'radio', name: 'settings-restore', value: entry.id } });
+      radio.checked = index === 0;
+      return el('label', { className: 'dialog-check', attrs: { 'data-backup-id': entry.id } }, [
+        radio,
+        el('span', { className: 'dialog-check-text', text: `${backupTime(entry.createdAt)} · ${backupKindName(entry)} · ${backupFileNames(entry.files)}` }),
+      ]);
+    }),
+  );
+  $('#settings-restore-list').hidden = backups.length === 0;
+  $('#settings-restore-empty').hidden = backups.length > 0;
+  $('#settings-restore-run').disabled = backups.length === 0;
+  dialog.showModal();
+}
+
+/** 고른 백업의 상태로 되돌린다. 메인이 지금 설정도 백업으로 남기므로 다시 되돌릴 수 있다. */
+async function runSettingsRestore(event) {
+  event.preventDefault();
+  const dialog = $('#settings-restore-dialog');
+  const { profile, backups } = state.settingsRestore;
+  const picked = dialog.querySelector('input[name="settings-restore"]:checked');
+  const entry = picked && backups.find((item) => item.id === picked.value);
+
+  if (!entry) {
+    return;
+  }
+
+  const question = [
+    '설정을 되돌릴까요?',
+    `${profile.name} 의 설정을 ${backupTime(entry.createdAt)} 의 상태로 되돌립니다: ${backupFileNames(entry.files)}`,
+    '지금 설정도 남겨 두므로 다시 되돌릴 수 있습니다.',
+  ].join('\n');
+
+  if (!window.confirm(question)) {
+    return;
+  }
+
+  setDialogBusy(dialog, true);
+
+  try {
+    const result = await unwrap(api.restoreSettingsBackup(profile.id, entry.id));
+    dialog.close();
+    toast(`${profile.name} 의 설정을 되돌렸습니다: ${backupFileNames(result.files)}`, 'success');
+  } catch (error) {
     dialog.close();
     showError(error);
   } finally {
@@ -1179,11 +1431,6 @@ function bindProfileScreens() {
     state.profileDialog.autoName = false;
   });
   $('#profile-version').addEventListener('change', () => {
-    // 옵티파인 정식판이 없는 버전으로 바꾸면 로더는 Fabric 으로 돌아간다.
-    if (state.profileDialog.loader === 'optifine' && !dialogVersion().optifine) {
-      state.profileDialog.loader = 'fabric';
-    }
-
     profileDialogChanged();
   });
 
@@ -1203,12 +1450,23 @@ function bindProfileScreens() {
   // 클라이언트 설정 가져오기 창
   $('#settings-import-cancel').addEventListener('click', () => importDialog.close());
   $('#settings-import-source').addEventListener('change', renderSettingsImportParts);
+  $('#settings-import-swap').addEventListener('click', swapSettingsImport);
 
   for (const part of IMPORT_PARTS) {
     $(`#import-part-${part.id}`).addEventListener('change', renderSettingsImportRun);
   }
 
   $('#settings-import-form').addEventListener('submit', runSettingsImport);
+
+  // 설정 되돌리기 창
+  const restoreDialog = $('#settings-restore-dialog');
+  restoreDialog.addEventListener('cancel', (event) => {
+    if (restoreDialog.classList.contains('busy')) {
+      event.preventDefault();
+    }
+  });
+  $('#settings-restore-cancel').addEventListener('click', () => restoreDialog.close());
+  $('#settings-restore-form').addEventListener('submit', runSettingsRestore);
 }
 
 /* ── 내 모드 ───────────────────────────────────── */
@@ -1624,7 +1882,7 @@ function setDialogBusy(dialog, busy) {
 }
 
 /** 가져오기 창의 모드 한 줄. 프로필에 적힌 이름·버전·파일 이름은 남이 쓴 글자라서 textContent 로만 넣는다 (el). */
-function profileModRow(mod) {
+function profileModRow(mod, crossVersion) {
   const title = el('div', { className: 'row-title', text: mod.title || mod.fileName });
 
   if (mod.version) {
@@ -1633,7 +1891,10 @@ function profileModRow(mod) {
 
   let tag = el('span', { className: 'chip warn', text: '파일째 들어 있음' });
 
-  if (mod.present) {
+  if (crossVersion) {
+    // 다른 버전의 파일끼리 해시를 견준 present 는 뜻이 없다. 사이트 모드는 받는 버전의 파일로 바꿔 받고, 파일째 든 모드는 넣지 않는다.
+    tag = mod.kind === 'modrinth' ? el('span', { className: 'chip', text: '이 버전에 맞게 받음' }) : el('span', { className: 'chip warn', text: '다른 버전용 파일 — 넣지 않음' });
+  } else if (mod.present) {
     tag = el('span', { className: 'chip ok', text: '이미 있음' });
   } else if (mod.kind === 'modrinth') {
     tag = el('span', { className: 'chip', text: '사이트에서 받음' });
@@ -1648,15 +1909,20 @@ function profileModRow(mod) {
 /** 고른 프로필의 요약을 가져오기 창에 채운다. 체크는 열 때마다 기본값(켬)으로 되돌린다. */
 function renderProfileSummary(profile) {
   $('#profile-import-name').textContent = profile.name;
+  $('#profile-import-version').hidden = !profile.crossVersion;
+  $('#profile-import-version').textContent = profile.crossVersion
+    ? `Minecraft ${profile.minecraft}용 모드 묶음입니다. 이 프로필(${state.info.profile.minecraft})에 맞는 파일로 바꿔서 넣고, 맞는 파일이 없는 모드는 넣지 않습니다.`
+    : '';
   $('#profile-import-mods').replaceChildren(
-    ...(profile.mods.length > 0 ? profile.mods.map(profileModRow) : [el('div', { className: 'empty', text: '이 모드 묶음에는 모드가 없습니다.' })]),
+    ...(profile.mods.length > 0 ? profile.mods.map((mod) => profileModRow(mod, profile.crossVersion)) : [el('div', { className: 'empty', text: '이 모드 묶음에는 모드가 없습니다.' })]),
   );
   $('#profile-import-disable-others').checked = true;
   $('#profile-import-settings').checked = true;
   $('#profile-import-settings-row').hidden = !profile.hasSettings;
 
   // 파일째 들어 있고 아직 없는 모드: 적용하면 모드 사이트를 거치지 않은 파일이 새로 들어온다.
-  const embedded = profile.mods.filter((mod) => mod.kind === 'file' && !mod.present);
+  // 버전이 다르면 파일째 든 모드는 넣지 않으므로 경고하지 않는다.
+  const embedded = profile.crossVersion ? [] : profile.mods.filter((mod) => mod.kind === 'file' && !mod.present);
   $('#profile-import-warning').hidden = embedded.length === 0;
   $('#profile-import-warning-files').textContent = embedded.map((mod) => mod.fileName).join('\n');
 
@@ -1789,6 +2055,11 @@ function bindProfileEvents() {
       const disabled = result.disabled.length > 0 ? `, 끈 모드 ${result.disabled.length}개` : '';
       const settings = result.settingsApplied ? ', Cafeteria 설정 적용' : '';
       toast(`모드 묶음을 적용했습니다. 새로 넣은 모드 ${result.installed.length}개, 이미 있던 모드 ${result.present}개${replaced}${disabled}${settings}`, 'success');
+
+      // 버전이 다른 묶음에서 옮기지 못한 모드. 사용자가 누를 때까지 남는다.
+      if (result.notice && result.notice.length > 0) {
+        notice(result.notice);
+      }
     } catch (error) {
       importDialog.close();
       showError(error);
@@ -3369,6 +3640,9 @@ function showProgress(progress) {
     if (state.repairing) {
       $('#setting-repair').textContent = `복구 중... ${Math.round(progress.fraction * 100)}%`;
     }
+  } else if (progress.scope === 'settings-import') {
+    // 안내 문구에는 모드 이름이 들어 있을 수 있다. textContent 로만 넣는다.
+    $('#settings-import-progress').textContent = progress.message;
   } else if (progress.scope === 'profile') {
     // 안내 문구에는 프로필에 적힌 모드 이름이 들어 있다. textContent 로만 넣는다.
     $('#profile-import-progress-text').textContent = progress.message;

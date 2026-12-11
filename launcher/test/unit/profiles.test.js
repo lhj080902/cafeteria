@@ -330,33 +330,30 @@ test('ENOENT·JSON 오류가 아닌 읽기 오류는 깨진 것으로 보지 않
   assert.ok(!fs.existsSync(`${file}.broken`));
 });
 
-test('옵티파인 정식판이 없는 26.3 으로는 옵티파인 프로필을 만들거나 바꿀 수 없다', async (t) => {
+test('옵티파인 정식판이 없는 26.3 으로도 옵티파인 프로필을 만들고 바꿀 수 있다', async (t) => {
   const { store, root } = await loaded(t);
-  assert.equal(await code(store.create({ name: 'a', minecraft: '26.3', loader: 'optifine' })), 'OPTIFINE_UNSUPPORTED');
-  assert.equal(store.list().length, 0);
-  assert.equal(fs.existsSync(path.join(root, '26.3-optifine')), false);
+  const made = await store.create({ name: 'a', minecraft: '26.3', loader: 'optifine' });
+  assert.equal(made.folder, '26.3-optifine');
+  assert.equal(fs.existsSync(path.join(root, '26.3-optifine')), true);
 
   const fabric = await store.create({ name: 'b', minecraft: '26.3', loader: 'fabric' });
-  assert.equal(await code(store.update(fabric.id, { loader: 'optifine' })), 'OPTIFINE_UNSUPPORTED');
-  assert.equal(store.get(fabric.id).loader, 'fabric');
+  assert.equal((await store.update(fabric.id, { loader: 'optifine' })).loader, 'optifine');
 
-  // 정식판이 있는 1.20.1·1.21.4 는 된다.
   const optifine = await store.create({ name: 'c', minecraft: '1.21.4', loader: 'optifine' });
   assert.equal(optifine.folder, '1.21.4-optifine');
   const vanilla = await store.create({ name: 'd', minecraft: '1.20.1', loader: 'vanilla' });
   assert.equal((await store.update(vanilla.id, { loader: 'optifine' })).loader, 'optifine');
+  assert.equal(await code(store.create({ name: 'e', minecraft: '1.19.2', loader: 'optifine' })), 'BAD_VERSION');
 });
 
-test('cafeteria-profile.json 이 깨진 26.3-optifine 폴더는 (26.3 에는 옵티파인이 없어) 되살리지 않고 그대로 둔다', async (t) => {
+test('cafeteria-profile.json 이 깨진 26.3-optifine 폴더도 옵티파인 프로필로 되살린다', async (t) => {
   const { root, make } = setup(t);
   const dir = path.join(root, '26.3-optifine');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'cafeteria-profile.json'), 'not json');
 
   const store = await make().load();
-  assert.deepEqual(store.list(), []);
-  assert.deepEqual(fs.readdirSync(dir), ['cafeteria-profile.json']);
-  assert.equal(fs.readFileSync(path.join(dir, 'cafeteria-profile.json'), 'utf8'), 'not json');
+  assert.deepEqual(store.list().map((profile) => [profile.minecraft, profile.loader]), [['26.3', 'optifine']]);
 });
 
 test('cafeteria-profile.json 이 깨진 1.21.4-optifine 폴더는 옵티파인 프로필로 되살린다', async (t) => {

@@ -8,6 +8,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const AdmZip = require('adm-zip');
 const { DOWNLOAD_HOSTS } = require('../../src/main/constants');
+const { LauncherError } = require('../../src/main/errors');
 const { assertGameNotRunning } = require('../../src/main/game-running');
 const http = require('../../src/main/http');
 const { ModManager } = require('../../src/main/mods');
@@ -52,14 +53,20 @@ function tree(root, relative = '') {
   return result;
 }
 
-/** 가짜 Modrinth. add 로 알려 준 파일만 알고, 그 파일만 내려 준다. 묻고 받은 기록을 lookups, downloads 에 남긴다. */
+/**
+ * 가짜 Modrinth. add 로 알려 준 파일만 알고, 그 파일만 내려 준다. 묻고 받은 기록을 lookups, downloads 에 남긴다.
+ * 다른 버전 묶음을 위해 addLatest 로 받는 프로필의 버전에 맞는 판도 올린다 (물은 기록은 latestLookups, resolved).
+ */
 function fakeModrinth() {
   const versions = new Map();
   const contents = new Map();
+  const latest = new Map();
 
   const site = {
     lookups: [],
     downloads: [],
+    latestLookups: [],
+    resolved: [],
 
     /**
      * 파일을 Modrinth 에 올라와 있는 것으로 만든다. otherFiles 는 같은 버전에 든 다른 파일들(이 파일보다 앞에 놓인다).
@@ -79,10 +86,48 @@ function fakeModrinth() {
       return url;
     },
 
+    /**
+     * 받는 프로필의 버전에 맞는 그 프로젝트의 판을 올린다. 그 프로젝트의 파일을 받는 버전으로 물으면(latestVersionsForFiles)
+     * 이 판이 나오고, 필요한 모드로 물어도(resolveFile) 이 판이 나온다. dependencies 는 필수 의존 모드의 프로젝트 id.
+     * 실제 Modrinth 처럼 이 판의 파일도 identifyFiles 로 알아본다.
+     */
+    addLatest(projectId, file, { versionId = `${projectId}-new`, title = projectId, dependencies = [] } = {}) {
+      const data = fs.readFileSync(file);
+      const url = `https://cdn.modrinth.com/data/${projectId}/versions/${versionId}/${path.basename(file)}`;
+      const listed = { filename: path.basename(file), url, primary: true, hashes: { sha1: sha1(data), sha512: sha512(data) }, size: data.length };
+      const required = dependencies.map((id) => ({ project_id: id, dependency_type: 'required' }));
+      const version = { id: versionId, project_id: projectId, version_number: '2.0', files: [listed], dependencies: required };
+
+      contents.set(url, data);
+      versions.set(sha1(data), version);
+      latest.set(projectId, { title, version });
+      return url;
+    },
+
     identifyFiles: async (hashes) => {
       site.lookups.push(hashes);
       return Object.fromEntries(hashes.filter((hash) => versions.has(hash)).map((hash) => [hash, versions.get(hash)]));
     },
+
+    latestVersionsForFiles: async (hashes, options) => {
+      site.latestLookups.push({ hashes, ...options });
+      const found = hashes.filter((hash) => versions.has(hash) && latest.has(versions.get(hash).project_id));
+      return Object.fromEntries(found.map((hash) => [hash, latest.get(versions.get(hash).project_id).version]));
+    },
+
+    resolveFile: async (projectId, options) => {
+      site.resolved.push({ projectId, ...options });
+
+      if (!latest.has(projectId)) {
+        throw new LauncherError('NO_COMPATIBLE_FILE', '받는 버전에 맞는 파일이 없다');
+      }
+
+      const { title, version } = latest.get(projectId);
+      return modrinth.describeVersion(version, title);
+    },
+
+    // 실제 것을 쓴다. 의존 모드가 프로젝트 id 로 적힌 판이면 서버에 묻지 않는다.
+    describeVersion: modrinth.describeVersion,
 
     download: async (url, destination, options) => {
       site.downloads.push({ url, destination, options });
@@ -724,7 +769,13 @@ test('악성 프로필을 거절한다', async (t) => {
     'sha1 이 39자': { mods: [{ jar: good, sha1: sha1OfFile(good).slice(1) }] },
     "fileName: 'cafeteria-client-9.jar'": { mods: [{ jar: good, fileName: 'cafeteria-client-9.jar' }] },
     '모드 301개': { mods: many(301) },
-    "minecraft: '1.20.1'": { mods: [{ jar: good }], manifest: { minecraft: '1.20.1' } },
+    // 다른 버전용 묶음은 읽지만(다른 버전 묶음 테스트들), 적힌 버전의 모양이 틀리면 거절한다.
+    'minecraft 가 없음': { mods: [{ jar: good }], manifest: { minecraft: undefined } },
+    'minecraft 가 글자가 아님': { mods: [{ jar: good }], manifest: { minecraft: 1.21 } },
+    'minecraft 가 빈 글자': { mods: [{ jar: good }], manifest: { minecraft: '' } },
+    'minecraft 가 32자보다 김': { mods: [{ jar: good }], manifest: { minecraft: `1.${'2'.repeat(31)}` } },
+    'minecraft 에 경로 글자': { mods: [{ jar: good }], manifest: { minecraft: '../1.21.4' } },
+    'minecraft 에 제어 문자': { mods: [{ jar: good }], manifest: { minecraft: '1.20\n.1' } },
     'type 다름': { mods: [{ jar: good }], manifest: { type: 'cafeteria-settings' } },
     'format: 2': { mods: [{ jar: good }], manifest: { format: 2 } },
     'profile.json 없음': { mods: [{ jar: good }], manifest: null },
@@ -768,12 +819,12 @@ test('악성 프로필을 거절한다', async (t) => {
     await assertRefused(receiver, attempt, { code: 'BAD_PROFILE' });
   }
 
-  // 다른 Minecraft 버전용이면 그 버전을 알려 준다.
-  craftProfile(filePath, { manifest: { minecraft: '1.20.1' } });
-  await assert.rejects(inspectProfile({ filePath, modManager: receiver.manager }), errorWith('BAD_PROFILE', { include: ['1.20.1'] }));
-  // 적힌 버전을 안내문에 넣을 때도 제어 문자는 뺀다.
+  // 모양이 틀린 Minecraft 버전은 안내문에 옮기지 않는다.
   craftProfile(filePath, { manifest: { minecraft: '1.20\n\u0000.1' } });
-  await assert.rejects(inspectProfile({ filePath, modManager: receiver.manager }), errorWith('BAD_PROFILE', { include: ['Minecraft 1.20.1 용'], exclude: ['\n', '\u0000'] }));
+  await assert.rejects(
+    inspectProfile({ filePath, modManager: receiver.manager }),
+    errorWith('BAD_PROFILE', { include: ['모드 묶음의 Minecraft 버전이 올바르지 않습니다.'], exclude: ['\n', '\u0000', '1.20'] }),
+  );
 
   // 쓸 수 없는 파일 이름은 어느 것인지 알려 주되, 줄바꿈 같은 제어 문자는 빼고 255자에서 자른다.
   craftProfile(filePath, { mods: [listed({ fileName: 'evil\n\u0000name.jar' })] });
@@ -1932,6 +1983,8 @@ test('inspectProfile 은 있는 것과 없는 것을 구분한다', async (t) =>
     createdWith: '1.5.0',
     hasSettings: true,
     fingerprint: crypto.createHash('sha256').update(fs.readFileSync(sender.filePath)).digest('hex'),
+    minecraft: '1.21.4',
+    crossVersion: false,
     mods: [
       { title: 'Alpha', version: '1.0', fileName: 'alpha-1.0.jar', kind: 'modrinth', size: sizeOf(sender.files.a), present: true },
       { title: 'Beta', version: '2.0', fileName: 'beta-2.0.jar', kind: 'file', size: sizeOf(sender.files.b), present: false },
@@ -2096,18 +2149,439 @@ test('Modrinth 실제 서버로 왕복', live, async (t) => {
   assert.deepEqual([record.source, record.projectId, record.versionId], ['modrinth', 'PtjYWJkn', file.versionId]);
 });
 
-test('모드 묶음의 Minecraft 버전: 만들 때 적고, 다른 버전의 프로필에는 가져오지 못한다', async (t) => {
-  const sender = senderWorld(t);
-  await exportFrom(sender, { minecraft: '26.3' });
-  assert.equal(manifestOf(sender.filePath).minecraft, '26.3');
-  assert.equal((await inspectProfile({ filePath: sender.filePath, modManager: sender.manager, minecraft: '26.3' })).mods.length, 2);
+/** 다른 버전 묶음 테스트에서 받는 프로필의 버전. 묶음은 따로 말하지 않으면 1.21.4 프로필에서 만든다. */
+const OTHER_MINECRAFT = '26.3';
 
+/** 받는 버전(26.3)의 판으로 올릴 jar. 보내는 쪽 mods 폴더 밖에 만든다. */
+function otherVersionJar(t, fileName, metadata) {
+  return makeJar(path.join(tempDir(t), fileName), metadata);
+}
+
+/** 1.21.4 묶음을 26.3 프로필에 적용한다. 받는 버전의 판은 profile.site 에 addLatest 로 올려 둔다. */
+function applyToOther(receiver, profile, options = {}) {
+  return applyTo(receiver, profile, {
+    minecraft: OTHER_MINECRAFT,
+    latestVersionsForFiles: profile.site.latestVersionsForFiles,
+    resolveFile: profile.site.resolveFile,
+    describeVersion: profile.site.describeVersion,
+    ...options,
+  });
+}
+
+/** 사이트 모드 A 만 든 1.21.4 묶음을 내보내 두고, A 의 26.3 판(newAlpha)을 올린다. dependencies 는 그 판이 필요로 하는 프로젝트. */
+async function alphaOnlyProfile(t, { dependencies = [] } = {}) {
+  const sender = senderWorld(t);
+  fs.rmSync(sender.files.b);
+  await exportFrom(sender);
+  sender.newAlpha = otherVersionJar(t, 'alpha-2.0+26.3.jar', { id: 'alpha', name: 'Alpha', version: '2.0' });
+  sender.newAlphaUrl = sender.site.addLatest('PA', sender.newAlpha, { title: 'Alpha', dependencies });
+  return sender;
+}
+
+test('다른 버전 묶음: 미리 보기가 거절하지 않고 minecraft·crossVersion 을 알려 준다', async (t) => {
+  // 묶음에는 만든 프로필의 버전이 적힌다.
+  const sender = senderWorld(t);
+  await exportFrom(sender, { minecraft: OTHER_MINECRAFT });
+  assert.equal(manifestOf(sender.filePath).minecraft, OTHER_MINECRAFT);
   const receiver = receiverWorld(t);
-  const refused = errorWith('BAD_PROFILE', { include: ['Minecraft 26.3 용 모드 묶음입니다. 그 버전의 프로필을 만들어 고른 뒤 가져오세요.'] });
-  await assert.rejects(inspectProfile({ filePath: sender.filePath, modManager: receiver.manager }), refused);
-  await assertRefused(receiver, () => applyProfile({ filePath: sender.filePath, modManager: receiver.manager, gameDir: receiver.gameDir }), refused);
+  const before = tree(receiver.gameDir);
+  const lookups = sender.site.lookups.length;
+
+  // 1.21.4 프로필에서 고르면 묶음의 버전과 다르다고 알려 준다.
+  const info = await inspectProfile({ filePath: sender.filePath, modManager: receiver.manager });
+  assert.equal(info.minecraft, OTHER_MINECRAFT);
+  assert.equal(info.crossVersion, true);
+  assert.deepEqual(info.mods.map((mod) => [mod.fileName, mod.kind, mod.present]), [['alpha-1.0.jar', 'modrinth', false], ['beta-2.0.jar', 'file', false]]);
+
+  // 같은 버전의 프로필에서 고르면 다르지 않다.
+  const same = await inspectProfile({ filePath: sender.filePath, modManager: receiver.manager, minecraft: OTHER_MINECRAFT });
+  assert.equal(same.minecraft, OTHER_MINECRAFT);
+  assert.equal(same.crossVersion, false);
+
+  // 미리 보기는 Modrinth 에 묻지 않고 아무것도 바꾸지 않는다.
+  assert.equal(sender.site.lookups.length, lookups);
+  assert.deepEqual(sender.site.latestLookups, []);
+  assert.deepEqual(tree(receiver.gameDir), before);
 });
 
+test('다른 버전 묶음: 사이트 모드를 받는 버전 파일로 넣고 Modrinth 기록을 남긴다', async (t) => {
+  // A 의 26.3 판은 Library 가 있어야 한다. 받는 쪽에 Library 가 없으니 함께 받는다.
+  const profile = await alphaOnlyProfile(t, { dependencies: ['PL'] });
+  const library = otherVersionJar(t, 'library-1.0+26.3.jar', { id: 'library', name: 'Library', version: '1.0' });
+  const libraryUrl = profile.site.addLatest('PL', library, { title: 'Library' });
+  const receiver = receiverWorld(t);
+  const builtins = tree(receiver.modsDir);
+  const progress = [];
+
+  const result = await applyToOther(receiver, profile, { onProgress: (update) => progress.push(update.fraction) });
+
+  // 받는 단계도 준비하는 몫 안에서 알리므로, 진행률은 0 에서 1 까지 줄어들지 않는다.
+  assert.deepEqual([progress[0], progress.at(-1)], [0, 1]);
+  assert.deepEqual(progress, [...progress].sort((a, b) => a - b));
+  assert.deepEqual(result, {
+    installed: ['alpha-2.0+26.3.jar', 'library-1.0+26.3.jar'],
+    present: 0,
+    replaced: [],
+    disabled: [],
+    settingsApplied: false,
+    noVersion: [],
+    failed: [],
+    notice: [],
+  });
+  assert.deepEqual(tree(receiver.modsDir), { ...builtins, 'alpha-2.0+26.3.jar': sha1OfFile(profile.newAlpha), 'library-1.0+26.3.jar': sha1OfFile(library) });
+  // 묶음에 적힌 1.21.4 파일이 아니라, 받는 버전으로 물어 Modrinth 가 알려 준 파일을 허용된 호스트에서 해시를 확인하며 받았다.
+  assert.deepEqual(profile.site.latestLookups, [{ hashes: [sha1OfFile(profile.files.a)], minecraft: OTHER_MINECRAFT, releaseOnly: true }]);
+  assert.deepEqual(
+    profile.site.downloads.map(({ url, options }) => [url, options.allowedHosts, options.hashes.sha1]),
+    [
+      [profile.newAlphaUrl, DOWNLOAD_HOSTS, sha1OfFile(profile.newAlpha)],
+      [libraryUrl, DOWNLOAD_HOSTS, sha1OfFile(library)],
+    ],
+  );
+  // 런처로 설치한 모드와 같은 모양의 기록이라 업데이트 확인이 그대로 읽는다.
+  const index = readIndex(receiver.manager);
+  assert.deepEqual(index['alpha-2.0+26.3.jar'], { source: 'modrinth', projectId: 'PA', versionId: 'PA-new', title: 'Alpha' });
+  assert.deepEqual(index['library-1.0+26.3.jar'], { source: 'modrinth', projectId: 'PL', versionId: 'PL-new', title: 'Library' });
+});
+
+test('다른 버전 묶음: 파일째 든 모드는 넣지 않고 failed(not-on-site)', async (t) => {
+  const profile = await exportedProfile(t);
+  const newAlpha = otherVersionJar(t, 'alpha-2.0+26.3.jar', { id: 'alpha', name: 'Alpha', version: '2.0' });
+  profile.site.addLatest('PA', newAlpha, { title: 'Alpha' });
+  const receiver = receiverWorld(t);
+  const builtins = tree(receiver.modsDir);
+
+  const result = await applyToOther(receiver, profile);
+
+  assert.deepEqual(result, {
+    installed: ['alpha-2.0+26.3.jar'],
+    present: 0,
+    replaced: [],
+    disabled: [],
+    settingsApplied: false,
+    noVersion: [],
+    failed: [{ title: 'Beta', reason: 'not-on-site' }],
+    notice: ['옮기지 못한 모드: Beta (모드 사이트에 없음)'],
+  });
+  // B 는 다른 버전에서도 쓸 수 있는지 알 수 없으니, 묶음에 든 jar 를 꺼내 놓지 않는다.
+  assert.deepEqual(tree(receiver.modsDir), { ...builtins, 'alpha-2.0+26.3.jar': sha1OfFile(newAlpha) });
+
+  // 사이트 모드라고 적혀 있어도 Modrinth 가 더는 모르는 파일이면 사이트에 없는 것이다. 이름이 적혀 있지 않으면 파일 이름으로 알린다.
+  const vanished = makeJar(path.join(tempDir(t), 'vanished-1.0.jar'), { id: 'vanished', name: 'Vanished', version: '1.0' });
+  const filePath = craftProfile(path.join(tempDir(t), `받은 프로필.${PROFILE_EXTENSION}`), { mods: [{ jar: vanished, kind: 'modrinth' }] });
+  const other = receiverWorld(t);
+  const before = tree(other.modsDir);
+  const downloads = profile.site.downloads.length;
+
+  const gone = await applyToOther(other, { ...profile, filePath });
+
+  assert.deepEqual([gone.installed, gone.noVersion, gone.failed], [[], [], [{ title: 'vanished-1.0.jar', reason: 'not-on-site' }]]);
+  assert.deepEqual(tree(other.modsDir), before);
+  assert.equal(profile.site.downloads.length, downloads);
+});
+
+test('다른 버전 묶음: 맞는 파일이 없는 모드는 noVersion 이고 나머지는 적용된다', async (t) => {
+  // Epsilon 은 Modrinth 에 있지만 26.3 판이 없다.
+  const sender = senderWorld(t);
+  fs.rmSync(sender.files.b);
+  const epsilon = sender.jar('epsilon-1.0.jar', { id: 'epsilon', name: 'Epsilon', version: '1.0' });
+  sender.site.add(epsilon, { projectId: 'PE', versionId: 'VE' });
+  writeGameSettings(sender.gameDir, SETTINGS);
+  await exportFrom(sender, { includeSettings: true });
+  const newAlpha = otherVersionJar(t, 'alpha-2.0+26.3.jar', { id: 'alpha', name: 'Alpha', version: '2.0' });
+  sender.site.addLatest('PA', newAlpha, { title: 'Alpha' });
+  const receiver = receiverWorld(t);
+  const settingsFile = writeGameSettings(receiver.gameDir, { modules: { fullbright: { enabled: false } } });
+  const builtins = tree(receiver.modsDir);
+
+  const result = await applyToOther(receiver, sender, { applySettings: true });
+
+  assert.deepEqual(result, {
+    installed: ['alpha-2.0+26.3.jar'],
+    present: 0,
+    replaced: [],
+    disabled: [],
+    settingsApplied: true,
+    noVersion: ['Epsilon'],
+    failed: [],
+    notice: ['해당 버전에 맞는 모드가 없습니다. 나중에 다시 시도해주세요: Epsilon'],
+  });
+  assert.deepEqual(tree(receiver.modsDir), { ...builtins, 'alpha-2.0+26.3.jar': sha1OfFile(newAlpha) });
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, 'utf8')), SETTINGS);
+});
+
+test('다른 버전 묶음: 이미 있는 꺼진 같은 모드를 켠다', async (t) => {
+  const profile = await alphaOnlyProfile(t);
+
+  // 받는 쪽에 같은 모드(같은 Modrinth 프로젝트)의 26.3 파일이 꺼져 있으면, 받지 않고 그 파일을 켠다.
+  const receiver = receiverWorld(t);
+  const builtins = tree(receiver.modsDir);
+  fs.copyFileSync(profile.newAlpha, path.join(receiver.modsDir, 'my-alpha.jar.disabled'));
+
+  const result = await applyToOther(receiver, profile, { disableOthers: true });
+
+  assert.deepEqual(result, { installed: [], present: 1, replaced: [], disabled: [], settingsApplied: false, noVersion: [], failed: [], notice: [] });
+  assert.deepEqual(tree(receiver.modsDir), { ...builtins, 'my-alpha.jar': sha1OfFile(profile.newAlpha) });
+  assert.deepEqual(profile.site.downloads, []);
+
+  // 같은 모드의 파일이 켜진 것(모드 기록으로 아는 예전 판)과 꺼진 것 둘이면, 모드 목록에서 꺼진 것이 앞에 와도 켜진 것을 쓴다.
+  // 꺼진 것을 켜고 켜져 있던 것을 끄지 않으며, 묶음에 없는 모드를 꺼도 쓰는 파일은 끄지 않는다.
+  const both = receiverWorld(t);
+  both.jar('alpha-1.9+26.3.jar', { id: 'alpha', name: 'Alpha Legacy', version: '1.9' });
+  await both.manager.record('alpha-1.9+26.3.jar', { source: 'modrinth', projectId: 'PA', versionId: 'PA-old', title: 'Alpha' });
+  fs.copyFileSync(profile.newAlpha, path.join(both.modsDir, 'alpha-2.0+26.3.jar.disabled'));
+  const before = tree(both.gameDir);
+
+  const kept = await applyToOther(both, profile, { disableOthers: true });
+
+  assert.deepEqual(kept, { installed: [], present: 1, replaced: [], disabled: [], settingsApplied: false, noVersion: [], failed: [], notice: [] });
+  assert.deepEqual(tree(both.gameDir), before);
+  assert.deepEqual(profile.site.downloads, []);
+});
+
+test('다른 버전 묶음: 같은 프로젝트의 모드 둘은 받는 버전의 파일 하나로 센다', async (t) => {
+  // 묶음: A 와, A 와 같은 Modrinth 프로젝트의 다른 jar (부가 모듈 같은 것).
+  const sender = senderWorld(t);
+  fs.rmSync(sender.files.b);
+  const addon = sender.jar('alpha-addon-1.0.jar', { id: 'alpha-addon', name: 'Alpha Addon', version: '1.0' });
+  sender.site.add(addon, { projectId: 'PA', versionId: 'VA' });
+  await exportFrom(sender);
+  const newAlpha = otherVersionJar(t, 'alpha-2.0+26.3.jar', { id: 'alpha', name: 'Alpha', version: '2.0' });
+  sender.site.addLatest('PA', newAlpha, { title: 'Alpha' });
+  const nothingSkipped = { noVersion: [], failed: [], notice: [] };
+
+  // 받는 쪽에 없으면 그 프로젝트의 26.3 파일을 한 번 받는다.
+  const receiver = receiverWorld(t);
+  const result = await applyToOther(receiver, sender);
+  assert.deepEqual(result, { installed: ['alpha-2.0+26.3.jar'], present: 0, replaced: [], disabled: [], settingsApplied: false, ...nothingSkipped });
+  assert.equal(sender.site.downloads.length, 1);
+
+  // 받는 쪽에 꺼져 있으면 받지 않고 그 파일을 한 번 켠다.
+  const disabled = receiverWorld(t);
+  const builtins = tree(disabled.modsDir);
+  fs.copyFileSync(newAlpha, path.join(disabled.modsDir, 'alpha-2.0+26.3.jar.disabled'));
+  const kept = await applyToOther(disabled, sender);
+  assert.deepEqual(kept, { installed: [], present: 1, replaced: [], disabled: [], settingsApplied: false, ...nothingSkipped });
+  assert.deepEqual(tree(disabled.modsDir), { ...builtins, 'alpha-2.0+26.3.jar': sha1OfFile(newAlpha) });
+  assert.equal(sender.site.downloads.length, 1);
+});
+
+test('다른 버전 묶음: mods 폴더를 읽은 뒤에 생긴 파일은 같은 모드여도 쓰지 않고 아무것도 바꾸지 않는다', async (t) => {
+  const profile = await alphaOnlyProfile(t);
+  const receiver = receiverWorld(t);
+  receiver.jar('delta-1.0.jar', { id: 'delta', name: 'Delta', version: '1.0' });
+  const appeared = path.join(receiver.modsDir, 'alpha-2.0+26.3.jar.disabled');
+  const { list } = Object.getPrototypeOf(receiver.manager);
+  // 적용하는 도중에(mods 폴더의 파일을 다 읽은 뒤, 같은 모드를 찾기 전에) 같은 모드의 26.3 파일이 들어왔다.
+  t.mock.method(receiver.manager, 'list', async function listAfterCopy() {
+    if (!fs.existsSync(appeared)) {
+      fs.copyFileSync(profile.newAlpha, appeared);
+    }
+
+    return list.call(this);
+  });
+  const before = { ...tree(receiver.gameDir), 'mods/alpha-2.0+26.3.jar.disabled': sha1OfFile(profile.newAlpha) };
+
+  await assert.rejects(
+    applyToOther(receiver, profile, { disableOthers: true }),
+    errorWith('PROFILE_MODS_UNAVAILABLE', { include: ['alpha-1.0.jar'] }),
+  );
+  assert.deepEqual(tree(receiver.gameDir), before);
+});
+
+test('다른 버전 묶음: 묶음에 없는 모드 끄기가 넣지 못한 모드와 같은 프로젝트 파일을 끄지 않는다', async (t) => {
+  // 묶음: A(26.3 판이 Library 를 필요로 한다), B(파일째, 모드 id beta), Epsilon(26.3 판이 없다).
+  const sender = senderWorld(t);
+  const epsilon = sender.jar('epsilon-1.0.jar', { id: 'epsilon', name: 'Epsilon', version: '1.0' });
+  sender.site.add(epsilon, { projectId: 'PE', versionId: 'VE' });
+  await exportFrom(sender);
+  const newAlpha = otherVersionJar(t, 'alpha-2.0+26.3.jar', { id: 'alpha', name: 'Alpha', version: '2.0' });
+  const newAlphaUrl = sender.site.addLatest('PA', newAlpha, { title: 'Alpha', dependencies: ['PL'] });
+  const library = otherVersionJar(t, 'library-1.0+26.3.jar', { id: 'library', name: 'Library', version: '1.0' });
+  sender.site.addLatest('PL', library, { title: 'Library' });
+
+  // 받는 쪽은 모두 켜져 있다: Epsilon 과 같은 프로젝트의 예전 판(모드 기록으로 안다), B 와 모드 id 가 같은 파일(이미 있음), A 가 필요로 하는 Library,
+  // 묶음과 상관없는 Delta.
+  const receiver = receiverWorld(t);
+  receiver.jar('epsilon-0.9+26.3.jar', { id: 'epsilon', name: 'Epsilon', version: '0.9' });
+  await receiver.manager.record('epsilon-0.9+26.3.jar', { source: 'modrinth', projectId: 'PE', versionId: 'VE-old', title: 'Epsilon' });
+  receiver.jar('beta-1.0.jar', { id: 'beta', name: 'Beta', version: '1.0' });
+  fs.copyFileSync(library, path.join(receiver.modsDir, 'library-1.0+26.3.jar'));
+  receiver.jar('delta-1.0.jar', { id: 'delta', name: 'Delta', version: '1.0' });
+
+  const result = await applyToOther(receiver, sender, { disableOthers: true });
+
+  assert.deepEqual(result, {
+    installed: ['alpha-2.0+26.3.jar'],
+    present: 1,
+    replaced: [],
+    disabled: ['delta-1.0.jar'],
+    settingsApplied: false,
+    noVersion: ['Epsilon'],
+    failed: [],
+    notice: ['해당 버전에 맞는 모드가 없습니다. 나중에 다시 시도해주세요: Epsilon'],
+  });
+  assert.deepEqual(
+    fs.readdirSync(receiver.modsDir).sort(),
+    ['alpha-2.0+26.3.jar', 'beta-1.0.jar', CAFETERIA_JAR, 'delta-1.0.jar.disabled', 'epsilon-0.9+26.3.jar', FABRIC_API_JAR, 'library-1.0+26.3.jar'].sort(),
+  );
+  // Library 는 이미 있어서 받지 않았다.
+  assert.deepEqual(sender.site.downloads.map(({ url }) => url), [newAlphaUrl]);
+});
+
+/** 파일째 든 B(모드 id beta)만 든 1.21.4 묶음을 내보내 둔다. */
+async function betaOnlyProfile(t) {
+  const sender = senderWorld(t);
+  fs.rmSync(sender.files.a);
+  await exportFrom(sender);
+  return sender;
+}
+
+test('다른 버전 묶음: 파일째 든 모드와 같은 모드가 받는 쪽에 꺼져 있으면 켜고 이미 있음으로 센다', async (t) => {
+  const profile = await betaOnlyProfile(t);
+  const nothingSkipped = { noVersion: [], failed: [], notice: [] };
+
+  // 받는 쪽에 B 와 모드 id 가 같은 다른 파일(예전 판)이 꺼져 있다.
+  const receiver = receiverWorld(t);
+  const builtins = tree(receiver.modsDir);
+  const oldBeta = makeJar(path.join(tempDir(t), 'beta-1.0.jar'), { id: 'beta', name: 'Beta', version: '1.0' });
+  fs.copyFileSync(oldBeta, path.join(receiver.modsDir, 'beta-1.0.jar.disabled'));
+
+  const result = await applyToOther(receiver, profile, { disableOthers: true });
+
+  assert.deepEqual(result, { installed: [], present: 1, replaced: [], disabled: [], settingsApplied: false, ...nothingSkipped });
+  assert.deepEqual(tree(receiver.modsDir), { ...builtins, 'beta-1.0.jar': sha1OfFile(oldBeta) });
+
+  // 같은 파일(sha1)이면 모드 id 를 읽지 못해도(B 의 jar 는 항목이 둘이라 이 한도로는 열 수 없다) 같은 모드다.
+  const same = receiverWorld(t);
+  const sameBuiltins = tree(same.modsDir);
+  fs.copyFileSync(profile.files.b, path.join(same.modsDir, 'my-beta.jar.disabled'));
+
+  const sameResult = await applyToOther(same, profile, { disableOthers: true, limits: { ...LIMITS, jarEntries: 1 } });
+
+  assert.deepEqual(sameResult, { installed: [], present: 1, replaced: [], disabled: [], settingsApplied: false, ...nothingSkipped });
+  assert.deepEqual(tree(same.modsDir), { ...sameBuiltins, 'my-beta.jar': sha1OfFile(profile.files.b) });
+  assert.deepEqual(profile.site.downloads, []);
+});
+
+test('다른 버전 묶음: 파일째 든 모드와 같은 모드가 받는 쪽에 켜져 있으면 그대로 두고 이미 있음으로 센다', async (t) => {
+  const profile = await betaOnlyProfile(t);
+  // 받는 쪽에 B 와 모드 id 가 같은 다른 파일이 켜져 있고, 묶음과 상관없는 Delta 도 켜져 있다.
+  const receiver = receiverWorld(t);
+  receiver.jar('beta-1.0.jar', { id: 'beta', name: 'Beta', version: '1.0' });
+  receiver.jar('delta-1.0.jar', { id: 'delta', name: 'Delta', version: '1.0' });
+
+  const result = await applyToOther(receiver, profile, { disableOthers: true });
+
+  assert.deepEqual(result, { installed: [], present: 1, replaced: [], disabled: ['delta-1.0.jar'], settingsApplied: false, noVersion: [], failed: [], notice: [] });
+  assert.deepEqual(fs.readdirSync(receiver.modsDir).sort(), ['beta-1.0.jar', CAFETERIA_JAR, 'delta-1.0.jar.disabled', FABRIC_API_JAR].sort());
+});
+
+test('다른 버전 묶음: 파일째 든 모드를 열 수 없어도 적용하고, 그 모드는 모드 id 로 찾지 않는다', async (t) => {
+  // 묶음에는 파일째 든 B 만 있다. B 의 jar 는 항목이 둘이라 아래 한도(하나)로는 열 수 없다.
+  const sender = senderWorld(t);
+  fs.rmSync(sender.files.a);
+  await exportFrom(sender);
+  const receiver = receiverWorld(t);
+  receiver.jar('beta-1.0.jar', { id: 'beta', name: 'Beta', version: '1.0' });
+
+  const result = await applyToOther(receiver, sender, { disableOthers: true, limits: { ...LIMITS, jarEntries: 1 } });
+
+  // 모드 id 를 모르니 받는 쪽의 beta 는 묶음에 없는 모드다.
+  assert.deepEqual([result.installed, result.disabled, result.failed], [[], ['beta-1.0.jar'], [{ title: 'Beta', reason: 'not-on-site' }]]);
+});
+
+test('다른 버전 묶음: 받다가 실패하면 아무것도 바꾸지 않는다', async (t) => {
+  // A 의 26.3 판은 받았지만, 함께 받을 Library 를 받다가 끊겼다.
+  const profile = await alphaOnlyProfile(t, { dependencies: ['PL'] });
+  const library = otherVersionJar(t, 'library-1.0+26.3.jar', { id: 'library', name: 'Library', version: '1.0' });
+  profile.site.failingUrls.push(profile.site.addLatest('PL', library, { title: 'Library' }));
+  const receiver = receiverWorld(t);
+  receiver.jar('delta-1.0.jar', { id: 'delta', name: 'Delta', version: '1.0' });
+
+  await assertRefused(receiver, () => applyToOther(receiver, profile, { disableOthers: true }), errorWith('TRANSFER_FAILED', { include: ['Library'] }));
+  assert.equal(profile.site.downloads.length, 2);
+});
+
+test('다른 버전 묶음: 받을 크기 합이 한도를 넘으면 아무것도 바꾸지 않는다', async (t) => {
+  // 받을 양은 묶음에 적힌 크기가 아니라 받는 버전의 판으로 센다: A 의 26.3 판과 그 판이 필요로 하는 Library.
+  const profile = await alphaOnlyProfile(t, { dependencies: ['PL'] });
+  const library = otherVersionJar(t, 'library-1.0+26.3.jar', { id: 'library', name: 'Library', version: '1.0' });
+  profile.site.addLatest('PL', library, { title: 'Library' });
+  const total = sizeOf(profile.newAlpha) + sizeOf(library);
+  const receiver = receiverWorld(t);
+  receiver.jar('delta-1.0.jar', { id: 'delta', name: 'Delta', version: '1.0' });
+
+  await assertRefused(
+    receiver,
+    () => applyToOther(receiver, profile, { disableOthers: true, limits: { ...LIMITS, downloadBytes: total - 1 } }),
+    errorWith('PROFILE_TOO_LARGE'),
+  );
+  assert.deepEqual(profile.site.downloads, [], '하나도 받지 않았다');
+
+  // 한도와 같으면 받는다.
+  const result = await applyToOther(receiver, profile, { disableOthers: true, limits: { ...LIMITS, downloadBytes: total } });
+  assert.deepEqual([result.installed, result.disabled], [['alpha-2.0+26.3.jar', 'library-1.0+26.3.jar'], ['delta-1.0.jar']]);
+});
+
+test('다른 버전 묶음: 바꾸기 직전 게임이 켜졌으면 아무것도 바꾸지 않는다', async (t) => {
+  const profile = await alphaOnlyProfile(t);
+  const receiver = receiverWorld(t);
+  receiver.jar('delta-1.0.jar', { id: 'delta', name: 'Delta', version: '1.0' });
+  let gameRunning = false;
+  const checks = [];
+
+  const attempt = () => applyToOther(receiver, profile, {
+    disableOthers: true,
+    download: async (...args) => {
+      // 받는 데 시간이 걸리는 사이에 게임이 켜졌다.
+      gameRunning = true;
+      return profile.site.download(...args);
+    },
+    beforeSwap: () => {
+      const [temporary] = fs.readdirSync(receiver.modsDir).filter((name) => name.startsWith(TEMP_PREFIX));
+      checks.push(fs.readdirSync(path.join(receiver.modsDir, temporary)).sort());
+      return assertGameNotRunning(async () => gameRunning);
+    },
+  });
+
+  await assertRefused(receiver, attempt, { code: 'GAME_RUNNING', message: '게임이 실행 중입니다. 게임을 끈 뒤 다시 시도해 주세요.' });
+  // 받는 버전의 파일을 다 준비한 뒤, mods 폴더를 바꾸기 직전에 확인했다.
+  assert.deepEqual(checks, [['alpha-2.0+26.3.jar', 'replaced']]);
+});
+
+test('다른 버전 묶음: 받은 jar 가 받지 않는 모드 id 이거나 열 수 없으면 아무것도 바꾸지 않는다 (PROFILE_MODS_UNAVAILABLE)', async (t) => {
+  const sender = senderWorld(t);
+  fs.rmSync(sender.files.b);
+  writeGameSettings(sender.gameDir, SETTINGS);
+  await exportFrom(sender, { includeSettings: true });
+
+  // 적용하면 바뀌었을 것들: 설정, 모드 기록, 묶음에 없는 모드(Delta).
+  const receiver = receiverWorld(t);
+  writeGameSettings(receiver.gameDir, { modules: { fullbright: { enabled: false } } });
+  receiver.jar('delta-1.0.jar', { id: 'delta', name: 'Delta', version: '1.0' });
+  await receiver.manager.record('delta-1.0.jar', { source: 'modrinth', projectId: 'PD', versionId: 'VD', title: 'Delta' });
+
+  const cases = {
+    // Cafeteria 에 내장된 기능과 겹치는 모드
+    '받지 않는 모드 id': { jar: otherVersionJar(t, 'alpha-2.0+26.3.jar', { id: 'fastpack', name: 'Alpha', version: '2.0' }), limits: LIMITS },
+    // 열기에 안전한 한도를 넘는 jar (항목이 둘인데 한도는 하나)
+    '열 수 없는 jar': { jar: otherVersionJar(t, 'alpha-2.1+26.3.jar', { id: 'alpha', name: 'Alpha', version: '2.1' }), limits: { ...LIMITS, jarEntries: 1 } },
+  };
+
+  for (const [name, { jar, limits }] of Object.entries(cases)) {
+    sender.site.addLatest('PA', jar, { title: 'Alpha' });
+
+    await assertRefused(
+      receiver,
+      () => applyToOther(receiver, sender, { disableOthers: true, applySettings: true, limits }),
+      errorWith('PROFILE_MODS_UNAVAILABLE', { include: ['모드 묶음의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다', 'Alpha'] }),
+      name,
+    );
+  }
+
+  assert.equal(sender.site.downloads.length, 2, '받아서 열어 본 뒤에 거절했다');
+});
 test('Minecraft 버전이 없거나 지원하지 않는 버전이면 BAD_VERSION', async (t) => {
   const sender = senderWorld(t);
   const receiver = receiverWorld(t);
@@ -2144,4 +2618,32 @@ test('Cafeteria 모드가 없는 프로필이면 Cafeteria 에 내장된 모드(
     const other = receiverWorld(t);
     await assertRefused(other, () => applyProfile({ filePath, modManager: other.manager, gameDir: other.gameDir, cafeteria: false }), errorWith('PROFILE_MODS_UNAVAILABLE', { include: [`disguised-${id}.jar`] }), id);
   }
+});
+
+test('받은 묶음의 모드 이름에 든 줄바꿈·제어 문자는 거절 안내·알림·진행 문구에 나오지 않는다', async (t) => {
+  const vanished = makeJar(path.join(tempDir(t), 'vanished-1.0.jar'), { id: 'vanished', name: 'Vanished', version: '1.0' });
+  const filePath = craftProfile(path.join(tempDir(t), `받은 프로필.${PROFILE_EXTENSION}`), {
+    mods: [{ jar: vanished, kind: 'modrinth', title: 'Fake\n[오류] 가짜 줄\u0000끝' }],
+  });
+  const noControls = (text) => !/[\u0000-\u001f]/.test(text);
+
+  // 같은 버전: 사이트에 없는 모드가 있어 거절한다.
+  const receiver = receiverWorld(t);
+  const emptySite = fakeModrinth();
+  const progress = [];
+  await assert.rejects(
+    applyProfile({ filePath, modManager: receiver.manager, gameDir: receiver.gameDir, identifyFiles: emptySite.identifyFiles, download: emptySite.download, onProgress: (update) => progress.push(update.message) }),
+    errorWith('PROFILE_MODS_UNAVAILABLE', { exclude: ['Fake\n', '\u0000'] }),
+  );
+  assert.ok(progress.every(noControls), progress.join('|'));
+
+  // 다른 버전: 넣지 못한 모드는 알림으로 알린다.
+  const sender = senderWorld(t);
+  const other = receiverWorld(t);
+  const messages = [];
+  const result = await applyToOther(other, { ...sender, filePath }, { onProgress: (update) => messages.push(update.message) });
+  assert.ok(result.notice.length > 0);
+  assert.ok(result.notice.every(noControls), result.notice.join('|'));
+  assert.ok(result.failed.every((entry) => noControls(entry.title)));
+  assert.ok(messages.every(noControls), messages.join('|'));
 });

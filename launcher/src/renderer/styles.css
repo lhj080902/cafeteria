@@ -721,6 +721,29 @@ input:focus-visible {
   opacity: 0.55;
 }
 
+.import-direction {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.import-direction .select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.import-arrow {
+  flex: none;
+  font-weight: 700;
+}
+
+.import-target {
+  flex: 1 1 0;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .import-part-note {
   color: var(--accent);
   font-size: 12px;
@@ -1270,6 +1293,13 @@ input[type="range"] {
 
 .toast.success {
   border-left-color: var(--success);
+}
+
+/* 사용자가 눌러서 닫을 때까지 남는 알림 (notice) */
+.toast.warn {
+  border-color: rgba(242, 166, 90, 0.5);
+  border-left-color: var(--accent);
+  cursor: pointer;
 }
 
 ::-webkit-scrollbar {
