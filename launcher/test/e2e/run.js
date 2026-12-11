@@ -658,6 +658,10 @@ async function main() {
     const kryptonFiles = modFiles(realSource.id).filter((name) => name.endsWith('.jar'));
     assert.equal(kryptonFiles.length, 1, '1.21.4 프로필에 Krypton jar 가 설치된다');
     await toastGone();
+    // 뒤의 모드 찾기 검사가 처음 상태(인기순)에서 시작하도록 검색어를 비운다.
+    await page.locator('#browse-query').fill('');
+    await page.locator('#browse-form button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#browse-results .row').length === 20, null, { timeout: 60_000 });
     await openImportOf(newerTarget, realSource);
     assert.equal(await modsBox.isChecked(), true);
     await page.locator('#settings-import-run').click();
