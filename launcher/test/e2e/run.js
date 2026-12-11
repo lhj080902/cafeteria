@@ -552,8 +552,10 @@ async function main() {
         ['import-part-keys', true, false],
         ['import-part-options', true, false],
         ['import-part-servers', false, true],
+        ['import-part-mods', false, true],
       ],
     );
+    assert.equal(await text('#import-part-mods-note'), 'Fabric 프로필끼리만 옮길 수 있습니다', '받는 쪽이 바닐라라서 모드는 막혀 있다');
     assert.match(await text('#import-part-cafeteria-note'), /그 프로필로 게임을 한 번 켜야 생깁니다/);
     assert.match(await text('#import-part-cafeteria-note'), /이 프로필에서는 지금 쓰이지 않습니다/, '받는 쪽(바닐라)에는 Cafeteria 가 없다');
     await shot('settings-import-dialog');
@@ -568,6 +570,118 @@ async function main() {
     await page.locator('#home-fresh-profile').waitFor({ state: 'hidden' });
     await shot('settings-import-done');
     await toastGone();
+
+    // ── 설정 가져오기의 "모드": 같은 버전은 복사, 다른 버전은 받는 버전의 Modrinth 파일로, 못 옮긴 것은 남는 알림으로 ──
+    // 이 구간에서만 쓰는 프로필 넷을 API 로 만들고, 끝에서 고른 프로필을 되돌리고 모두 지운다.
+    const makeProfile = async (name, minecraft, loader) => {
+      const made = await page.evaluate((fields) => window.cafeteria.createProfile(fields), { name, minecraft, loader });
+      assert.equal(made.ok, true, JSON.stringify(made));
+      return made.data;
+    };
+    const profileFolder = (id) =>
+      fs
+        .readdirSync(path.join(gameDir, 'profiles'))
+        .map((folder) => path.join(gameDir, 'profiles', folder))
+        .find((dir) => fs.existsSync(path.join(dir, 'cafeteria-profile.json')) && readJson(path.join(dir, 'cafeteria-profile.json')).id === id);
+    const ModZip = require(path.join(launcherDir, 'node_modules', 'adm-zip'));
+    const sameVersionSource = await makeProfile('모드 원본', '1.21.4', 'fabric');
+    const sameVersionTarget = await makeProfile('모드 받는 쪽', '1.21.4', 'fabric');
+    const newerTarget = await makeProfile('모드 받는 쪽 26.4', '26.4', 'fabric');
+    const realSource = await makeProfile('모드 원본 실제', '1.21.4', 'fabric');
+    // Modrinth 에 없는 직접 만든 모드 하나를 원본에 둔다.
+    const ownModDir = path.join(profileFolder(sameVersionSource.id), 'mods');
+    fs.mkdirSync(ownModDir, { recursive: true });
+    const ownMod = new ModZip();
+    ownMod.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ schemaVersion: 1, id: 'e2e-own-mod', name: '직접 만든 모드', version: '1.0' })));
+    ownMod.addFile('dummy.txt', Buffer.from('cafeteria e2e'));
+    ownMod.writeZip(path.join(ownModDir, 'e2e-own-mod.jar'));
+    const openImportOf = async (target, source) => {
+      await nav('profiles');
+      await cardOf(target.id).locator('.profile-import').click();
+      await settingsImportDialog.waitFor();
+      await page.locator('#settings-import-source').selectOption(source.id);
+    };
+    const modsBox = page.locator('#import-part-mods');
+    const modFiles = (id) => (fs.existsSync(path.join(profileFolder(id), 'mods')) ? fs.readdirSync(path.join(profileFolder(id), 'mods')).sort() : []);
+
+    // ① 같은 버전 두 Fabric 프로필: 모드만 골라 가져오면 그 jar 가 받는 쪽 mods 에 생긴다
+    await openImportOf(sameVersionTarget, sameVersionSource);
+    assert.equal(await modsBox.isChecked(), true, '옮길 모드가 있으면 기본으로 켜져 있다');
+    assert.equal(await modsBox.isDisabled(), false);
+    assert.equal(await text('#import-part-mods-note'), '', '같은 버전이면 덧붙이는 설명이 없다');
+    const sameAsked = page.waitForEvent('dialog');
+    await page.locator('#settings-import-run').click();
+    assert.equal((await sameAsked).message(), '‘모드 원본’ 의 모드를 옮깁니다. 이미 있는 모드는 그대로 둡니다.');
+    await settingsImportDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', '모드 1개');
+    assert.deepEqual(modFiles(sameVersionTarget.id), ['e2e-own-mod.jar']);
+    assert.equal(await page.locator('.toast.warn').count(), 0, '다 옮겼으면 남는 알림은 없다');
+    await toastGone();
+
+    // ③ 체크 상자 상태: 바닐라 원본이면 모드가 꺼지고 까닭을 적는다. 옮길 모드가 없는 Fabric 원본도 같다.
+    await openImportOf(sameVersionTarget, vanillaProfile);
+    assert.deepEqual([await modsBox.isChecked(), await modsBox.isDisabled()], [false, true]);
+    assert.equal(await text('#import-part-mods-note'), 'Fabric 프로필끼리만 옮길 수 있습니다');
+    await shot('settings-import-mods-vanilla-source');
+    await page.locator('#settings-import-source').selectOption(newerTarget.id);
+    assert.deepEqual([await modsBox.isChecked(), await modsBox.isDisabled()], [false, true]);
+    assert.equal(await text('#import-part-mods-note'), '옮길 모드가 없습니다');
+    // 버전이 다른 Fabric 원본은 받는 버전의 파일로 바꿔서 옮긴다고 알린다.
+    await page.locator('#settings-import-cancel').click();
+    await openImportOf(newerTarget, sameVersionSource);
+    assert.deepEqual([await modsBox.isChecked(), await modsBox.isDisabled()], [true, false]);
+    assert.equal(await text('#import-part-mods-note'), 'Minecraft 26.4에 맞는 파일로 바꿔서 옮깁니다');
+    await shot('settings-import-mods-other-version');
+
+    // ② 1.21.4 → 26.4: Modrinth 에 없는 모드는 옮기지 못하고, 남는 알림이 사용자가 누를 때까지 떠 있는다
+    await page.locator('#settings-import-run').click();
+    await settingsImportDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', '모드 0개');
+    await waitForText('.toast.warn', '옮기지 못한 모드: 직접 만든 모드 (모드 사이트에 없음)');
+    assert.deepEqual(modFiles(newerTarget.id), [], '옮기지 못한 모드는 받는 쪽에 놓이지 않는다');
+    await page.waitForTimeout(6000);
+    assert.equal(await page.locator('.toast.warn').count(), 1, '남는 알림은 저절로 사라지지 않는다');
+    await shot('settings-import-mods-notice');
+    await page.locator('.toast.warn').click();
+    await page.locator('.toast.warn').waitFor({ state: 'detached' });
+    await toastGone();
+
+    // ④ 실제 Modrinth: Krypton (1.21.4 와 26.4 에 정식판이 하나씩 있고 Fabric API 말고는 필요한 모드가 없다)을 모드 찾기로 1.21.4 프로필에 설치하고 26.4 프로필로 옮긴다
+    await page.evaluate((id) => window.cafeteria.selectProfile(id), realSource.id);
+    await nav('browse');
+    await page.locator('#browse-query').fill('krypton');
+    await page.locator('#browse-form button[type="submit"]').click();
+    const kryptonRow = page.locator('#browse-results .row').filter({ has: page.locator('.row-title', { hasText: /^Krypton\s/ }) }).first();
+    await kryptonRow.locator('.button.primary', { hasText: '설치' }).waitFor({ timeout: 60_000 });
+    await kryptonRow.locator('.button.primary').click();
+    await kryptonRow.locator('.button.primary', { hasText: '설치됨' }).waitFor({ timeout: 120_000 });
+    const kryptonFiles = modFiles(realSource.id).filter((name) => name.endsWith('.jar'));
+    assert.equal(kryptonFiles.length, 1, '1.21.4 프로필에 Krypton jar 가 설치된다');
+    await toastGone();
+    await openImportOf(newerTarget, realSource);
+    assert.equal(await modsBox.isChecked(), true);
+    await page.locator('#settings-import-run').click();
+    await settingsImportDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', 'Minecraft 26.4에 맞는 파일로 바꿈');
+    const movedFiles = modFiles(newerTarget.id).filter((name) => name.endsWith('.jar'));
+    assert.equal(movedFiles.length, 1, '26.4 프로필 mods 에 Krypton 이 들어온다');
+    assert.notEqual(sha1(fs.readFileSync(path.join(profileFolder(newerTarget.id), 'mods', movedFiles[0]))), sha1(fs.readFileSync(path.join(profileFolder(realSource.id), 'mods', kryptonFiles[0]))), '받는 쪽에는 26.4 판 파일이 들어간다');
+    assert.equal(await page.locator('.toast.warn').count(), 0, '다 옮겼으면 남는 알림은 없다');
+    await shot('settings-import-mods-real');
+    await toastGone();
+
+    // 이 구간의 프로필을 지우고 고른 프로필을 되돌린다.
+    await page.evaluate((id) => window.cafeteria.selectProfile(id), vanillaProfile.id);
+
+    for (const created of [sameVersionSource, sameVersionTarget, newerTarget, realSource]) {
+      const folder = profileFolder(created.id);
+      const removed = await page.evaluate((id) => window.cafeteria.removeProfile(id), created.id);
+      assert.equal(removed.ok, true, JSON.stringify(removed));
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+
+    await takeTrashed();
+    assert.equal(readJson(profilesIndex).selected, vanillaProfile.id);
 
     // ── 프로필 편집: Java 경로를 고르고 비운 뒤, 이름과 로더를 바꿔 저장한다 (26.3 바닐라 → 26.3 테스트, Fabric) ──
     await nav('profiles');
