@@ -7921,9 +7921,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int pigId = context.computeOnClient(minecraft -> nearestEntity(minecraft, Pig.class).getId());
 		boolean before = healthBar(context, pigId) != null;
 
-		// 탄 채로 tp 하면 내려지므로 고개는 rotate 로 돌린다.
+		// 1.20.1 에는 rotate 명령이 없고, 탄 채로 tp 하면 내려진다. 그래서 먼저 고개를 아래로 돌려 두고 탄다 (타도 고개는 그대로다).
+		server.runCommand("execute as @a at @s run tp @s ~ ~ ~ 0 90");
+		context.waitTicks(5);
 		server.runCommand("execute as @a run ride @s mount " + pig);
-		server.runCommand("execute as @a run rotate @s 0 90");
 		context.waitTicks(10);
 		boolean riding = context.computeOnClient(minecraft -> minecraft.player.getVehicle() != null && minecraft.player.getVehicle().getId() == pigId);
 		double depth = expectedHealthBarPoint(context, pigId, 1.0, 0.0)[2];

@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.render;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
@@ -304,8 +305,12 @@ public final class HealthBarRenderer {
 		}
 
 		pose.translate(rowLeft, ROW_Y, 0.0F);
+		// 1.20.1 의 blit 은 섞기를 켜지 않는다 (1.21.4 의 guiTextured 는 늘 섞는다). 바닐라 1.20.1 이 하트를 그릴 때처럼 켜고 그려서,
+		// 리소스팩 아이콘의 반투명한 가장자리가 불투명하게 나오지 않게 한다.
+		RenderSystem.enableBlend();
 		graphics.blit(GUI_ICONS, 0, 0, HEART_CONTAINER_U, HEART_V, ICON, ICON);
 		graphics.blit(GUI_ICONS, 0, 0, HEART_FULL_U, HEART_V, ICON, ICON);
+		RenderSystem.disableBlend();
 
 		if (number != null) {
 			graphics.drawString(font, number, ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
@@ -319,7 +324,9 @@ public final class HealthBarRenderer {
 		}
 
 		if (armor != null) {
+			RenderSystem.enableBlend();
 			graphics.blit(GUI_ICONS, armorX, 0, ARMOR_FULL_U, ARMOR_V, ICON, ICON);
+			RenderSystem.disableBlend();
 			graphics.drawString(font, armor, armorX + ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
 		}
 
