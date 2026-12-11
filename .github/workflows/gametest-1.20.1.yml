@@ -1,0 +1,192 @@
+# 1.20.1 모드 게임 테스트: mod-1.20.1 을 실제 1.20.1 게임에 올려 가상 화면(xvfb)에서 검사한다. 1.21.4 의 게임 테스트(gametest.yml)를 바탕으로 한 뼈대다.
+# 1.20.1 용 Fabric API 에는 클라이언트 게임 테스트 API 가 없어서, 4.1.1 을 1.20.1 로 옮겨 테스트 모드(src/gametest)에 넣어 두었다.
+# 지금은 옮긴 도구가 1.20.1 에서 동작하는지만 임시 검사(HarnessProofTest)로 본다. 실제 테스트와 다른 작업(다른 모드와 함께, 서버 리소스팩)은 뒤에 더한다.
+# 개발 환경(runClientGameTest)과 배포용 jar(runProductionClientGameTest)를 따로 돌리고, 둘 다 믹스인 엄격 검사(-PstrictMixins)를 켠다.
+# Gradle 캐시 채우기 작업은 배포용 jar 가 1.20.1 · Java 17 용으로 만들어졌는지도 본다 (fabric.mod.json 의 조건과 클래스 파일 버전).
+# 게임이 꺼질 때마다 모드가 실행 표지 파일(config/cafeteria.running)을 지웠는지도 본다.
+# Linux 에서 소프트웨어 렌더링으로 돌리므로 Windows 전용 동작은 여기서 확인되지 않는다.
+name: 1.20.1 모드 게임 테스트
+
+on:
+  push:
+    paths:
+      - "mod-1.20.1/**"
+      - ".github/workflows/gametest-1.20.1.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gametest-1.20.1-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Gradle 캐시 채우기. 게임 테스트 작업들이 빈 캐시로 한꺼번에 시작하면 Maven Central 이 요청을 막아서(429 Too Many Requests) 의존성을 받지 못하는 작업이 생긴다.
+  # 그래서 이 작업 하나가 먼저 의존성을 받아 컴파일까지 하고 캐시를 저장하며, 게임 테스트 작업들은 그 캐시로 시작한다.
+  # setup-java 는 작업이 성공했을 때만 캐시를 저장하므로, 게임 테스트가 실패하더라도 캐시가 남게 하려면 게임을 띄우지 않는 이 작업에서 저장해야 한다.
+  # 캐시 열쇠가 이미 있으면 받을 것이 없어서 컴파일은 건너뛴다. 그래서 이 작업이 받는 것을 바꿔도 이미 저장된 캐시에는 들어가지 않는다:
+  # 그때는 그 캐시를 지운다 (gh cache delete <열쇠>, 열쇠는 이 작업 로그의 "Cache saved with the key").
+  dependencies:
+    name: Gradle 캐시 채우기
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: mod-1.20.1
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          # 캐시 열쇠를 mod-1.20.1 의 Gradle 파일로만 만든다. 적지 않으면 저장소 전체의 Gradle 파일로 만들어서 다른 워크플로와 같은 열쇠가 되고,
+          # 다른 모드 폴더가 바뀔 때마다 열쇠가 달라진다. 아래 작업들도 같은 열쇠를 쓴다.
+          cache-dependency-path: |
+            mod-1.20.1/*.gradle*
+            mod-1.20.1/gradle.properties
+            mod-1.20.1/gradle/wrapper/gradle-wrapper.properties
+
+      - name: 의존성 받기와 컴파일
+        if: steps.java.outputs.cache-hit != 'true'
+        run: |
+          ./gradlew compileJava compileGametestJava --console=plain
+
+      # 빌드는 Java 21 로 하지만 1.20.1 은 Java 17 로도 돈다. 배포용 jar 가 1.20.1 에만 올라가고(Fabric Loader 가 보는 조건),
+      # Java 17 에서도 클래스를 읽을 수 있는지(클래스 파일 주 버전 61 이하) 본다.
+      - name: 배포용 jar 확인 (minecraft 1.20.1, java >=17, 클래스 파일 Java 17 이하)
+        run: |
+          ./gradlew remapJar --console=plain
+          python3 - build/libs/cafeteria-client-*+1.20.1.jar <<'EOF'
+          import json
+          import sys
+          import zipfile
+
+          if len(sys.argv) != 2:
+              sys.exit("배포용 jar 가 하나가 아닙니다: %s" % sys.argv[1:])
+
+          with zipfile.ZipFile(sys.argv[1]) as jar:
+              depends = json.loads(jar.read("fabric.mod.json").decode("utf-8")).get("depends", {})
+              print("jar:", sys.argv[1])
+              print("depends.minecraft:", depends.get("minecraft"))
+              print("depends.java:", depends.get("java"))
+              majors = {}
+              newer = []
+
+              for name in jar.namelist():
+                  if name.endswith(".class"):
+                      head = jar.read(name)[:8]
+
+                      if head[:4] != b"\xca\xfe\xba\xbe":
+                          sys.exit("클래스 파일이 아닙니다: " + name)
+
+                      major = int.from_bytes(head[6:8], "big")
+                      majors[major] = majors.get(major, 0) + 1
+
+                      if major > 61:
+                          newer.append("%s (%d)" % (name, major))
+
+              print("클래스 파일 주 버전별 개수:", dict(sorted(majors.items())))
+
+          if depends.get("minecraft") != "1.20.1":
+              sys.exit("fabric.mod.json 의 depends.minecraft 가 1.20.1 이 아닙니다")
+
+          if depends.get("java") != ">=17":
+              sys.exit("fabric.mod.json 의 depends.java 가 >=17 이 아닙니다")
+
+          if not majors:
+              sys.exit("jar 에 클래스 파일이 없습니다")
+
+          if newer:
+              sys.exit("Java 17(주 버전 61)보다 새 클래스 파일이 있습니다: " + ", ".join(newer))
+          EOF
+
+  gametest:
+    name: ${{ matrix.name }}
+    needs: dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: clientGameTest
+            task: runClientGameTest
+            run_dir: clientGameTest
+          - name: productionClientGameTest
+            task: runProductionClientGameTest
+            run_dir: productionClientGameTest
+    defaults:
+      run:
+        # bash 를 적어 줘야 pipefail 이 켜진다. 없으면 "gradlew | tee" 에서 gradlew 의 실패가 가려진다.
+        shell: bash
+        working-directory: mod-1.20.1
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          # 캐시 열쇠는 위 Gradle 캐시 채우기 작업과 같다.
+          cache-dependency-path: |
+            mod-1.20.1/*.gradle*
+            mod-1.20.1/gradle.properties
+            mod-1.20.1/gradle/wrapper/gradle-wrapper.properties
+
+      # xclip 은 스크린샷 복사 검사가 게임 밖에서 클립보드를 읽어 볼 때 쓴다 (실제 테스트를 옮기면 쓴다).
+      - name: 가상 화면과 그래픽 라이브러리 설치
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth xclip libgl1-mesa-dri libglx-mesa0 \
+            libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1
+
+      # 게임이 멈추면 작업 전체의 제한(45분)까지 기다리지 않도록 이 단계에 따로 제한을 둔다.
+      - name: 게임 테스트
+        timeout-minutes: 20
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew ${{ matrix.task }} -PstrictMixins --console=plain 2>&1 | tee gametest-output.log
+
+      # 테스트가 아예 돌지 않았는데 성공으로 끝나는 일을 막는다. 임시 검사(HarnessProofTest)는 다섯 가지를 모두 통과하면 이 줄을 남긴다.
+      - name: 게임 테스트 도구 검사가 실제로 돌았는지 확인
+        run: |
+          grep -q "CAFETERIA HARNESS: OK" gametest-output.log
+
+      # -PstrictMixins 가 게임에 전달되지 않은 채로 통과하는 일을 막는다.
+      # 대상 클래스가 없는 믹스인은 엄격 검사에 걸리지 않고, 대상을 미리 불러올 때(audit) ERROR 줄 "Could not force-load" 만 남긴 채 게임이 계속된다. 그 줄도 실패로 본다.
+      - name: 믹스인 엄격 검사가 켜져 있었는지 확인
+        run: |
+          grep -q "CAFETERIA GAMETEST: 믹스인 엄격 검사 켜짐" gametest-output.log
+          if grep -F "Could not force-load" gametest-output.log; then
+            echo "믹스인 대상 클래스를 불러오지 못했습니다"
+            exit 1
+          fi
+
+      # 게임이 켜져 있는 동안 모드는 실행 표지 파일(config/cafeteria.running)을 두고, 정상으로 꺼질 때 설정을 저장한 다음에 지운다.
+      # 남아 있으면 런처가 꺼진 게임을 20초 동안 켜져 있다고 본다. 게임 테스트는 표지를 켜 둔 채로 끝나므로, 종료 처리가 지우지 않으면 여기서 걸린다.
+      # 폴더 경로가 틀려서 그냥 통과하는 일이 없게 설정 폴더가 있는지부터 본다.
+      - name: 게임이 꺼진 뒤 실행 표지 파일이 지워졌는지 확인
+        run: |
+          test -d "build/run/${{ matrix.run_dir }}/config"
+          test ! -e "build/run/${{ matrix.run_dir }}/config/cafeteria.running"
+
+      - name: 스크린샷과 로그 올리기
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: 1.20.1-${{ matrix.name }}
+          path: |
+            mod-1.20.1/gametest-output.log
+            mod-1.20.1/build/run/${{ matrix.run_dir }}/screenshots/
+            mod-1.20.1/build/run/${{ matrix.run_dir }}/logs/
+            mod-1.20.1/build/run/${{ matrix.run_dir }}/crash-reports/
+          if-no-files-found: warn
+          retention-days: 14

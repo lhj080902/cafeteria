@@ -20,6 +20,16 @@ fabricApi {
 	}
 }
 
+// 임시: 게임 테스트 도구(Fabric 의 클라이언트 게임 테스트 API)를 1.20.1 로 옮겨 증명하는 동안, 아직 1.20.1 로 옮기지 않은 두 테스트는 빌드에서 뺀다.
+// 두 테스트를 옮길 때 이 블록을 지우고 테스트 모드의 진입점 목록(src/gametest/resources/fabric.mod.json)에 다시 넣는다.
+sourceSets {
+	gametest {
+		java {
+			exclude "**/CafeteriaClientGameTest.java", "**/ServerResourcePackTest.java"
+		}
+	}
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	mappings loom.officialMojangMappings()
