@@ -128,6 +128,15 @@ function toast(message, kind = 'info') {
   setTimeout(() => node.remove(), kind === 'error' ? 9000 : 5000);
 }
 
+/**
+ * 사용자가 눌러서 닫을 때까지 남는 알림 (경고 색). 줄마다 요소 하나, 글자는 textContent 로만 넣는다 (모드 이름은 남이 쓴 글자다).
+ */
+function notice(lines) {
+  const node = el('div', { className: 'toast warn', attrs: { title: '눌러서 닫기' } }, lines.map((line) => el('div', { text: line })));
+  node.addEventListener('click', () => node.remove());
+  $('#toasts').append(node);
+}
+
 /** 오류 알림 하나에 보여 줄 목록의 최대 길이 (줄 수, 한 줄 안에서는 쉼표로 이은 항목 수). */
 const MAX_ERROR_ITEMS = 10;
 
@@ -590,12 +599,13 @@ const MODLESS_LOADERS = {
   },
 };
 const OPTIFINE_HINT = '런처는 옵티파인을 대신 받지 않습니다. optifine.net 에서 받은 파일을 골라 주세요.';
-/** 클라이언트 설정 가져오기의 네 가지와 기본값 (메인의 profile-settings-import.js 의 PARTS, DEFAULT_PARTS 와 같다). */
+/** 클라이언트 설정 가져오기의 다섯 가지와 기본값 (메인의 profile-settings-import.js 의 PARTS, DEFAULT_PARTS 와 같다). */
 const IMPORT_PARTS = [
   { id: 'cafeteria', label: 'Cafeteria 설정', checked: true },
   { id: 'keys', label: '조작키', checked: true },
   { id: 'options', label: '게임 설정', checked: true },
   { id: 'servers', label: '서버 목록', checked: false },
+  { id: 'mods', label: '모드', checked: true },
 ];
 const lastPlayedDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -1079,7 +1089,7 @@ async function openSettingsImport(target) {
 }
 
 /**
- * 고른 원본에 맞춰 네 가지 확인란을 기본값으로 되돌린다. 원본에 없는 것은 막고 까닭을 적는다.
+ * 고른 원본에 맞춰 다섯 가지 확인란을 기본값으로 되돌린다. 원본에 없는 것은 막고 까닭을 적는다.
  * Cafeteria 설정은 받는 쪽에 Cafeteria 가 없어도(바닐라, 준비 중인 버전) 가져올 수 있다 (나중에 Cafeteria 가 생기면 그대로 쓰인다).
  */
 function renderSettingsImportParts() {
@@ -1090,7 +1100,13 @@ function renderSettingsImportParts() {
     const box = $(`#import-part-${part.id}`);
     const note = $(`#import-part-${part.id}-note`);
     const have = source.parts[part.id] === true;
-    const notes = [!have && '그 프로필로 게임을 한 번 켜야 생깁니다', part.id === 'cafeteria' && !target.cafeteria && '이 프로필에서는 지금 쓰이지 않습니다'].filter(Boolean);
+    const notes =
+      part.id === 'mods'
+        ? [
+            !have && (source.loader !== 'fabric' || target.loader !== 'fabric' ? 'Fabric 프로필끼리만 옮길 수 있습니다' : '옮길 모드가 없습니다'),
+            have && source.minecraft !== target.minecraft && `Minecraft ${target.minecraft}에 맞는 파일로 바꿔서 옮깁니다`,
+          ].filter(Boolean)
+        : [!have && '그 프로필로 게임을 한 번 켜야 생깁니다', part.id === 'cafeteria' && !target.cafeteria && '이 프로필에서는 지금 쓰이지 않습니다'].filter(Boolean);
     box.disabled = !have;
     box.checked = have && part.checked;
     note.hidden = notes.length === 0;
@@ -1118,26 +1134,54 @@ async function runSettingsImport(event) {
     return;
   }
 
-  const labels = chosen.map((part) => part.label).join(', ');
+  const labels = chosen.filter((part) => part.id !== 'mods').map((part) => part.label).join(', ');
+  const withMods = chosen.some((part) => part.id === 'mods');
+  const asked = [
+    labels && `‘${target.name}’ 의 ${labels}${objectParticle(labels)} ‘${source.name}’ 의 것으로 바꿉니다`,
+    withMods && `‘${source.name}’ 의 모드를 옮깁니다. 이미 있는 모드는 그대로 둡니다.`,
+  ].filter(Boolean);
 
-  if (!window.confirm(`‘${target.name}’ 의 ${labels}${objectParticle(labels)} ‘${source.name}’ 의 것으로 바꿉니다`)) {
+  if (!window.confirm(asked.join('\n'))) {
     return;
   }
 
+  const progress = $('#settings-import-progress');
+  progress.textContent = '';
+  progress.hidden = !withMods;
   setDialogBusy(dialog, true);
 
   try {
     const parts = Object.fromEntries(IMPORT_PARTS.map((part) => [part.id, chosen.includes(part)]));
     const result = await unwrap(api.importProfileSettings({ targetId: target.id, sourceId: source.id, parts }));
     dialog.close();
-    toast(`설정을 가져왔습니다: ${IMPORT_PARTS.filter((part) => result.copied.includes(part.id)).map((part) => part.label).join(', ')}`, 'success');
+    toast(
+      `설정을 가져왔습니다: ${IMPORT_PARTS.filter((part) => result.copied.includes(part.id))
+        .map((part) => (part.id === 'mods' && result.mods ? movedModsLabel(result.mods, target) : part.label))
+        .join(', ')}`,
+      'success',
+    );
+
+    if (result.mods && result.mods.notice.length > 0) {
+      notice(result.mods.notice);
+    }
   } catch (error) {
     // 알림은 창 뒤에 깔리므로 창을 닫고 보여 준다.
     dialog.close();
     showError(error);
   } finally {
+    progress.hidden = true;
     setDialogBusy(dialog, false);
   }
+}
+
+/** 성공 알림의 `모드 N개 (...)`. N 은 사용자의 모드만 센다 (놓은 파일에서 자동으로 받은 필요한 모드를 뺀다). */
+function movedModsLabel(mods, target) {
+  const details = [
+    mods.updated > 0 && `${mods.updated}개는 Minecraft ${target.minecraft}에 맞는 파일로 바꿈`,
+    mods.dependencies > 0 && `필요한 모드 ${mods.dependencies}개 더 받음`,
+    mods.present > 0 && `이미 있는 모드 ${mods.present}개는 그대로 둠`,
+  ].filter(Boolean);
+  return `모드 ${mods.moved.length - mods.dependencies}개${details.length > 0 ? ` (${details.join(', ')})` : ''}`;
 }
 
 /** 홈의 프로필 고르기, 프로필 탭, 새 프로필·편집 창, 클라이언트 설정 가져오기 창, 내 모드·모드 찾기의 [Fabric 으로 바꾸기]. */
@@ -3369,6 +3413,9 @@ function showProgress(progress) {
     if (state.repairing) {
       $('#setting-repair').textContent = `복구 중... ${Math.round(progress.fraction * 100)}%`;
     }
+  } else if (progress.scope === 'settings-import') {
+    // 안내 문구에는 모드 이름이 들어 있을 수 있다. textContent 로만 넣는다.
+    $('#settings-import-progress').textContent = progress.message;
   } else if (progress.scope === 'profile') {
     // 안내 문구에는 프로필에 적힌 모드 이름이 들어 있다. textContent 로만 넣는다.
     $('#profile-import-progress-text').textContent = progress.message;

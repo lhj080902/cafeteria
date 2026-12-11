@@ -1272,6 +1272,13 @@ input[type="range"] {
   border-left-color: var(--success);
 }
 
+/* 사용자가 눌러서 닫을 때까지 남는 알림 (notice) */
+.toast.warn {
+  border-color: rgba(242, 166, 90, 0.5);
+  border-left-color: var(--accent);
+  cursor: pointer;
+}
+
 ::-webkit-scrollbar {
   width: 10px;
 }
