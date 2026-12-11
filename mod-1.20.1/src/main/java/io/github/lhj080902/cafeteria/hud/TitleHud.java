@@ -4,13 +4,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FastColor;
 
 /** 화면 가운데에 크게 뜨는 타이틀과 부제목. 둘을 한 덩어리로 옮기고 크기를 바꾼다. */
 public class TitleHud extends VanillaHudElement {
 	/** 바닐라가 타이틀과 부제목에 거는 배율. */
 	private static final int TITLE_SCALE = 4;
 	private static final int SUBTITLE_SCALE = 2;
-	/** 바닐라(GuiGraphics.drawStringWithBackdrop)가 글자 둘레로 넓혀 까는 배경의 폭 (배율을 걸기 전 기준). */
+	/** 바닐라(1.20.1 은 Gui.drawBackdrop)가 글자 둘레로 넓혀 까는 배경의 폭 (배율을 걸기 전 기준). */
 	private static final int BACKDROP_MARGIN = 2;
 
 	public TitleHud() {
@@ -79,12 +80,26 @@ public class TitleHud extends VanillaHudElement {
 		graphics.pose().translate(graphics.guiWidth() / 2, graphics.guiHeight() / 2, 0.0F);
 		graphics.pose().pushPose();
 		graphics.pose().scale(TITLE_SCALE, TITLE_SCALE, 1.0F);
-		graphics.drawStringWithBackdrop(font, title, -font.width(title) / 2, -10, font.width(title), 0xFFFFFFFF);
+		drawStringWithBackdrop(graphics, minecraft, title, -font.width(title) / 2, -10, font.width(title), 0xFFFFFFFF);
 		graphics.pose().popPose();
 		graphics.pose().pushPose();
 		graphics.pose().scale(SUBTITLE_SCALE, SUBTITLE_SCALE, 1.0F);
-		graphics.drawStringWithBackdrop(font, subtitle, -font.width(subtitle) / 2, 5, font.width(subtitle), 0xFFFFFFFF);
+		drawStringWithBackdrop(graphics, minecraft, subtitle, -font.width(subtitle) / 2, 5, font.width(subtitle), 0xFFFFFFFF);
 		graphics.pose().popPose();
 		graphics.pose().popPose();
+	}
+
+	/**
+	 * 1.20.1 의 GuiGraphics 에는 drawStringWithBackdrop 이 없다. 바닐라 1.20.1 의 타이틀(Gui.drawBackdrop 다음에 그림자 있는 글자)과 같게 그린다:
+	 * 글자 배경이 투명하지 않으면 글자 둘레로 2씩 넓은 배경을 깔고, 그 위에 글자를 그린다.
+	 */
+	private static void drawStringWithBackdrop(GuiGraphics graphics, Minecraft minecraft, Component text, int x, int y, int width, int color) {
+		int background = minecraft.options.getBackgroundColor(0.0F);
+
+		if (background != 0) {
+			graphics.fill(x - BACKDROP_MARGIN, y - BACKDROP_MARGIN, x + width + BACKDROP_MARGIN, y + 9 + BACKDROP_MARGIN, FastColor.ARGB32.multiply(background, color));
+		}
+
+		graphics.drawString(minecraft.font, text, x, y, color, true);
 	}
 }

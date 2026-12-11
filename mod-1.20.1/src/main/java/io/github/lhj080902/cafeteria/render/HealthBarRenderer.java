@@ -5,17 +5,14 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.Camera;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
@@ -39,8 +36,6 @@ public final class HealthBarRenderer {
 	private static final float MIN_DEPTH = 0.05F;
 	/** 바닐라 이름표의 글자 크기: 1픽셀이 0.025블록. */
 	private static final float BLOCKS_PER_PIXEL = 0.025F;
-	/** 바닐라 이름표는 부착점에서 이만큼 위에 글자의 위쪽 끝을 둔다. */
-	private static final double NAME_TAG_LIFT = 0.5;
 	/** 바닐라가 웅크린 상대의 이름표를 숨기기 시작하는 거리. */
 	private static final double SNEAK_RANGE = 32.0;
 	/**
@@ -70,9 +65,16 @@ public final class HealthBarRenderer {
 	private static final int TEXT_COLOR = 0xFFFFFFFF;
 	private static final int BAR_BACKGROUND = 0xFF2B2B2B;
 	private static final int ABSORPTION_COLOR = 0xFFFFD24A;
-	private static final ResourceLocation HEART_CONTAINER = ResourceLocation.withDefaultNamespace("hud/heart/container");
-	private static final ResourceLocation HEART_FULL = ResourceLocation.withDefaultNamespace("hud/heart/full");
-	private static final ResourceLocation ARMOR_FULL = ResourceLocation.withDefaultNamespace("hud/armor_full");
+	/**
+	 * 1.20.1 에는 GUI 스프라이트가 없어서 바닐라 1.20.1 의 HUD 처럼 icons.png 에서 잘라 그린다 (하트 바탕, 꽉 찬 하트, 꽉 찬 갑옷의 왼쪽 위 좌표).
+	 * 1.21.4 의 hud/heart/container, hud/heart/full, hud/armor_full 스프라이트와 같은 그림이다.
+	 */
+	private static final ResourceLocation GUI_ICONS = new ResourceLocation("textures/gui/icons.png");
+	private static final int HEART_CONTAINER_U = 16;
+	private static final int HEART_FULL_U = 52;
+	private static final int HEART_V = 0;
+	private static final int ARMOR_FULL_U = 34;
+	private static final int ARMOR_V = 9;
 
 	/** 마지막으로 월드를 그린 프레임의 행렬과 카메라 위치. 카메라 위치가 null 이면 아직 받은 적이 없다. */
 	private static final Matrix4f POSITION_MATRIX = new Matrix4f();
@@ -107,7 +109,8 @@ public final class HealthBarRenderer {
 	 * 행렬 객체는 다음 프레임에 다시 쓰일 수 있어서 값을 복사해 둔다. 카메라 위치(Vec3)는 바뀌지 않는 값이라 그대로 둔다.
 	 */
 	public static void captureFrame(WorldRenderContext context) {
-		POSITION_MATRIX.set(context.positionMatrix());
+		// 1.20.1 의 WorldRenderContext 에는 positionMatrix 가 없다. 월드를 그릴 때 받은 행렬 스택의 맨 위(카메라 회전)가 같은 행렬이다.
+		POSITION_MATRIX.set(context.matrixStack().last().pose());
 		PROJECTION_MATRIX.set(context.projectionMatrix());
 		cameraPosition = context.camera().getPosition();
 	}
@@ -183,19 +186,14 @@ public final class HealthBarRenderer {
 	/**
 	 * 체력바의 기준점(이름 줄의 위쪽 가운데). 바닐라 이름표의 글자와 같은 자리에 높이 조정을 더한 곳이다.
 	 * 이름 아래에 점수가 있으면 바닐라 이름은 이보다 위로 올라가는데, 그 차이는 높이 조정 설정으로 맞춘다.
+	 * 1.20.1 에는 이름표 부착점(EntityAttachment)이 없다. 바닐라 1.20.1 의 이름표는 발밑 가운데에서 getNameTagOffsetY()(높이 + 0.5) 위에 글자의 위쪽 끝을 둔다.
 	 */
 	private static Vec3 anchor(LivingEntity entity, float partialTick) {
-		Vec3 attachment = entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getYRot(partialTick));
-
-		if (attachment == null) {
-			attachment = new Vec3(0.0, entity.getBbHeight(), 0.0);
-		}
-
-		return entity.getPosition(partialTick).add(attachment).add(0.0, NAME_TAG_LIFT + Modules.HEALTH_BAR.offset.get(), 0.0);
+		return entity.getPosition(partialTick).add(0.0, entity.getNameTagOffsetY() + Modules.HEALTH_BAR.offset.get(), 0.0);
 	}
 
-	/** HUD 단계에서 프레임마다 불린다. F1 로 HUD 를 숨기면 불리지 않는다. */
-	public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
+	/** HUD 단계에서 프레임마다 불린다. F1 로 HUD 를 숨기면 불리지 않는다. partialTick 은 바닐라가 이 프레임에 엔티티를 그린 보간 값이다. */
+	public static void render(GuiGraphics graphics, float partialTick) {
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
 		lastDrawn = List.of();
@@ -217,7 +215,7 @@ public final class HealthBarRenderer {
 			// 대상을 고른 뒤(지난 틱)에 죽었거나 사라졌을 수 있다.
 			if (level.getEntity(id) instanceof LivingEntity entity && entity.isAlive()) {
 				// 바닐라가 엔티티를 그릴 때와 같은 보간 값을 써서 움직이는 상대의 머리 위를 그대로 따라간다.
-				float partialTick = deltaTracker.getGameTimeDeltaPartialTick(!level.tickRateManager().isEntityFrozen(entity));
+				// (1.20.1 에는 틱 속도 조절과 멈춘 엔티티가 없어서 모든 엔티티가 같은 보간 값을 쓴다.)
 				Projected point = project(entity, partialTick, graphics.guiWidth(), graphics.guiHeight());
 
 				if (point != null) {
@@ -305,8 +303,8 @@ public final class HealthBarRenderer {
 		}
 
 		pose.translate(rowLeft, ROW_Y, 0.0F);
-		graphics.blitSprite(RenderType::guiTextured, HEART_CONTAINER, 0, 0, ICON, ICON);
-		graphics.blitSprite(RenderType::guiTextured, HEART_FULL, 0, 0, ICON, ICON);
+		graphics.blit(GUI_ICONS, 0, 0, HEART_CONTAINER_U, HEART_V, ICON, ICON);
+		graphics.blit(GUI_ICONS, 0, 0, HEART_FULL_U, HEART_V, ICON, ICON);
 
 		if (number != null) {
 			graphics.drawString(font, number, ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
@@ -320,7 +318,7 @@ public final class HealthBarRenderer {
 		}
 
 		if (armor != null) {
-			graphics.blitSprite(RenderType::guiTextured, ARMOR_FULL, armorX, 0, ICON, ICON);
+			graphics.blit(GUI_ICONS, armorX, 0, ARMOR_FULL_U, ARMOR_V, ICON, ICON);
 			graphics.drawString(font, armor, armorX + ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
 		}
 

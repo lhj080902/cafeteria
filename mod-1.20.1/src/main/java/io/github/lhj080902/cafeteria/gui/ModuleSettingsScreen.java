@@ -267,6 +267,8 @@ public class ModuleSettingsScreen extends Screen {
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		// 1.20.1 의 Screen.render 는 위젯만 그리고 배경은 그리지 않는다. 1.21.4 처럼 배경을 먼저 그린다.
+		renderBackground(graphics);
 		super.render(graphics, mouseX, mouseY, partialTick);
 		graphics.drawCenteredString(font, title, width / 2, 18, 0xFFFFFFFF);
 		graphics.drawCenteredString(font, module.description(), width / 2, 32, 0xFFA0A0A0);

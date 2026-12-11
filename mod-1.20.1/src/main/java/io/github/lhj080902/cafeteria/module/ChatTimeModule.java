@@ -4,7 +4,6 @@ import com.google.common.collect.MapMaker;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import io.github.lhj080902.cafeteria.module.setting.ModeSetting;
-import net.minecraft.client.GuiMessage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.TextColor;
@@ -56,13 +55,13 @@ public class ChatTimeModule extends Module {
 		super("chat_time", true);
 	}
 
-	/** 채팅창에 넣을 메시지에 지금 시각을 붙인다. 모듈이 꺼져 있으면 그대로 돌려준다. */
-	public GuiMessage decorate(GuiMessage message) {
+	/** 채팅창에 넣을 메시지 내용에 지금 시각을 붙인다. 모듈이 꺼져 있으면 그대로 돌려준다. (1.20.1 의 채팅창은 이때 메시지 객체를 만들지 않아서 내용만 받는다.) */
+	public Component decorate(Component content) {
 		if (!isEnabled()) {
-			return message;
+			return content;
 		}
 
-		return new GuiMessage(message.addedTime(), withTime(message.content(), LocalTime.now()), message.signature(), message.tag());
+		return withTime(content, LocalTime.now());
 	}
 
 	public Component withTime(Component content, LocalTime time) {

@@ -19,8 +19,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.HudLayerRegistrationCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.IdentifiedLayer;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.TooltipComponentCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -30,7 +29,6 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionResult;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
@@ -56,8 +54,6 @@ public class CafeteriaClient implements ClientModInitializer {
 	public static KeyMapping chatSearchKey;
 	/** 핫바 빠른 변경 키 (기본 왼쪽 Alt, 프리룩과 같음). 누른 채 휠을 돌리면 핫바가 다른 줄로 옮겨 간다. 둘 다 키를 직접 읽어서 겹쳐도 동작한다. */
 	public static KeyMapping hotbarCycleKey;
-	/** 겉날개 스왑 키. 기본은 정하지 않음 (조작 설정이나 모듈 설정 화면의 키 버튼에서 정한다). 누르면 흉갑과 겉날개를 바꿔 입는다. */
-	public static KeyMapping elytraSwapKey;
 
 	@Override
 	public void onInitializeClient() {
@@ -71,7 +67,6 @@ public class CafeteriaClient implements ClientModInitializer {
 		hitboxKey = register("key.cafeteria.hitbox", GLFW.GLFW_KEY_UNKNOWN);
 		chatSearchKey = register("key.cafeteria.chat_search", GLFW.GLFW_KEY_Y);
 		hotbarCycleKey = register("key.cafeteria.hotbar_cycle", GLFW.GLFW_KEY_LEFT_ALT);
-		elytraSwapKey = register("key.cafeteria.elytra_swap", GLFW.GLFW_KEY_UNKNOWN);
 		// 한 번 눌러서 동작하는 키는 다른 키 설정과 겹쳐도 동작하도록 직접 센다.
 		KeyState.track(menuKey);
 		KeyState.track(macroKey);
@@ -79,7 +74,6 @@ public class CafeteriaClient implements ClientModInitializer {
 		KeyState.track(fullbrightKey);
 		KeyState.track(hitboxKey);
 		KeyState.track(chatSearchKey);
-		KeyState.track(elytraSwapKey);
 		ConfigManager.load();
 		ClientTickEvents.END_CLIENT_TICK.register(CafeteriaClient::tick);
 		AttackEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
@@ -91,13 +85,17 @@ public class CafeteriaClient implements ClientModInitializer {
 
 			return InteractionResult.PASS;
 		});
-		HudLayerRegistrationCallback.EVENT.register(layers -> {
-			// 채팅보다 위 레이어에 그려서 채팅 글자와 배경이 HUD 를 가리지 않게 한다. (Tab 플레이어 목록보다는 아래)
-			layers.attachLayerAfter(IdentifiedLayer.CHAT, ResourceLocation.fromNamespaceAndPath(MOD_ID, "hud"), (graphics, deltaTracker) -> HudRenderer.render(graphics));
-			// 체력바는 바닐라 HUD 의 맨 앞 단계보다 먼저 그린다. 월드보다는 앞이고 조준선·핫바·채팅보다는 뒤다. F1 로 HUD 를 숨기면 같이 숨는다.
-			layers.attachLayerBefore(IdentifiedLayer.MISC_OVERLAYS, ResourceLocation.fromNamespaceAndPath(MOD_ID, "health_bar"), HealthBarRenderer::render);
-			// 핫바 빠른 변경의 줄 표시는 핫바 바로 다음 층이다. 핫바 층의 조건을 물려받아 F1 이면 그리지 않는다.
-			layers.attachLayerAfter(IdentifiedLayer.HOTBAR_AND_BARS, ResourceLocation.fromNamespaceAndPath(MOD_ID, "hotbar_cycle"), (graphics, deltaTracker) -> Modules.HOTBAR_CYCLE.renderIndicator(graphics));
+		// 1.20.1 의 Fabric API 에는 HUD 층 API 가 없고 바닐라 HUD 를 다 그린 뒤에 부르는 이 콜백 하나뿐이다.
+		// 임시로 여기서 Cafeteria HUD, 체력바, 핫바 빠른 변경의 줄 표시를 차례로 그린다 (1.21.4 의 세 자리로 나누는 일은 다음 작업에서 한다).
+		// 1.21.4 의 세 층은 F1 로 HUD 를 숨기면 돌지 않는데, 이 콜백은 그때도 불리므로 같은 조건을 여기서 본다.
+		HudRenderCallback.EVENT.register((graphics, partialTick) -> {
+			if (Minecraft.getInstance().options.hideGui) {
+				return;
+			}
+
+			HudRenderer.render(graphics);
+			HealthBarRenderer.render(graphics, partialTick);
+			Modules.HOTBAR_CYCLE.renderIndicator(graphics);
 		});
 		// 체력바가 머리 위 지점을 화면 좌표로 옮길 때 쓸, 그 프레임의 행렬과 카메라 위치를 받아 둔다.
 		WorldRenderEvents.END.register(HealthBarRenderer::captureFrame);

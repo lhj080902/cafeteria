@@ -16,10 +16,6 @@ public class MenuBackgroundModule extends Module {
 		super("menu_background", true);
 	}
 
-	public boolean skipsBlur() {
-		return isEnabled() && !blur.get();
-	}
-
 	/** 배경 위에 덮을 색(검은색 + 설정한 불투명도). 0 이면 아무것도 덮지 않는다. */
 	public int dimColor() {
 		return (int) Math.round(dim.get() * 255.0 / 100.0) << 24;

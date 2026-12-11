@@ -166,10 +166,10 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+	public void renderBackground(GuiGraphics graphics) {
 		// 게임 화면 위에 놓일 위치를 그대로 볼 수 있도록 배경을 흐리거나 어둡게 하지 않는다.
 		if (minecraft.level == null) {
-			super.renderBackground(graphics, mouseX, mouseY, partialTick);
+			super.renderBackground(graphics);
 		}
 	}
 
@@ -180,6 +180,8 @@ public class HudEditScreen extends Screen {
 		// 버튼은 아래에서 요소 사이에 직접 그린다. Screen.render 가 배경과 함께 먼저 그리지 않도록 그동안만 숨긴다.
 		settingsButton.visible = false;
 		doneButton.visible = false;
+		// 1.20.1 의 Screen.render 는 위젯만 그리고 배경은 그리지 않는다. 1.21.4 처럼 배경을 먼저 그린다.
+		renderBackground(graphics);
 		super.render(graphics, mouseX, mouseY, partialTick);
 		settingsButton.visible = !busy;
 		doneButton.visible = !busy;
@@ -396,8 +398,9 @@ public class HudEditScreen extends Screen {
 		int bottom = top + element.height(minecraft);
 		int boxLeft = Math.min(settingsButton.getX(), doneButton.getX());
 		int boxTop = Math.min(settingsButton.getY(), doneButton.getY());
-		int boxRight = Math.max(settingsButton.getRight(), doneButton.getRight());
-		int boxBottom = Math.max(settingsButton.getBottom(), doneButton.getBottom());
+		// 1.20.1 의 위젯에는 getRight·getBottom 이 없다.
+		int boxRight = Math.max(settingsButton.getX() + settingsButton.getWidth(), doneButton.getX() + doneButton.getWidth());
+		int boxBottom = Math.max(settingsButton.getY() + settingsButton.getHeight(), doneButton.getY() + doneButton.getHeight());
 
 		if (right <= boxLeft || left >= boxRight || bottom <= boxTop || top >= boxBottom) {
 			return false;
@@ -767,7 +770,7 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
 		HudElement hovered = elementAt(mouseX, mouseY);
 
 		if (hovered == null || scrollY == 0.0) {

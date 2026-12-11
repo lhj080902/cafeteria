@@ -69,6 +69,17 @@ tasks.register("runProductionClientGameTest", net.fabricmc.loom.task.prod.Client
 	}
 }
 
+// 믹스인 엄격 검사 (-PstrictMixins): 두 게임 테스트 실행에서, require = 0 인 주입이라도 한 번도 걸리지 않은 것이 있으면 게임이 시작하다가 실패한다.
+// 게임에 올라온 모든 모드의 믹스인에 걸린다 (Mixin 의 전역 설정이라 Cafeteria 로만 좁힐 수 없다).
+if (project.hasProperty("strictMixins")) {
+	tasks.named("runClientGameTest") {
+		jvmArgs "-Dmixin.debug.countInjections=true"
+	}
+	tasks.named("runProductionClientGameTest") {
+		jvmArgs.add("-Dmixin.debug.countInjections=true")
+	}
+}
+
 processResources {
 	def modVersion = project.version
 	inputs.property "version", modVersion
@@ -90,11 +101,11 @@ processResources {
 }
 
 tasks.withType(JavaCompile).configureEach {
-	it.options.release = 21
+	it.options.release = 17
 	it.options.encoding = "UTF-8"
 }
 
 java {
-	sourceCompatibility = JavaVersion.VERSION_21
-	targetCompatibility = JavaVersion.VERSION_21
+	sourceCompatibility = JavaVersion.VERSION_17
+	targetCompatibility = JavaVersion.VERSION_17
 }

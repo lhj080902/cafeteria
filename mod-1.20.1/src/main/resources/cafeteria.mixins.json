@@ -1,7 +1,7 @@
 {
 	"required": true,
 	"package": "io.github.lhj080902.cafeteria.mixin",
-	"compatibilityLevel": "JAVA_21",
+	"compatibilityLevel": "JAVA_17",
 	"client": [
 		"BookEditScreenMixin",
 		"BossHealthOverlayMixin",
@@ -10,8 +10,8 @@
 		"ChatScreenAccessor",
 		"ChatScreenMixin",
 		"ClientPacketListenerMixin",
+		"CommandSuggestionsAccessor",
 		"ConnectScreenMixin",
-		"DownloadedPackSourceMixin",
 		"EntityMixin",
 		"EditBoxMixin",
 		"EntityRenderDispatcherMixin",
@@ -19,7 +19,6 @@
 		"FramerateLimitTrackerMixin",
 		"GameRendererMixin",
 		"GuiMixin",
-		"HttpUtilMixin",
 		"ItemStackMixin",
 		"JoinMultiplayerScreenMixin",
 		"KeyBindsListKeyEntryMixin",
@@ -34,6 +33,7 @@
 		"OptionsMixin",
 		"PackMixin",
 		"PackRepositoryMixin",
+		"PauseScreenAccessor",
 		"PlayerMixin",
 		"PlayerTabOverlayMixin",
 		"ScreenEffectRendererMixin",
@@ -42,7 +42,6 @@
 		"ScreenshotMixin",
 		"ShulkerBoxBlockMixin",
 		"TextFieldHelperMixin",
-		"WeatherColumnAccessor",
 		"WeatherEffectRendererMixin"
 	],
 	"injectors": {

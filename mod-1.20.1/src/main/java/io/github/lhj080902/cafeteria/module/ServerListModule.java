@@ -1,10 +1,11 @@
 package io.github.lhj080902.cafeteria.module;
 
+import io.github.lhj080902.cafeteria.mixin.PauseScreenAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConnectScreen;
-import net.minecraft.client.gui.screens.GenericMessageScreen;
+import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
@@ -29,7 +30,7 @@ public class ServerListModule extends Module {
 
 	/** Esc 메뉴에 "서버 목록" 버튼을 붙인다. Mod Menu 의 "모드" 버튼을 반으로 줄여 그 오른쪽에 둔다. 그 버튼이 없으면(Mod Menu 를 안 쓰면) 왼쪽 위에 둔다. */
 	public void addPauseButton(Minecraft minecraft, PauseScreen screen, List<AbstractWidget> buttons) {
-		if (!isEnabled() || !screen.showsPauseMenu()) {
+		if (!isEnabled() || !((PauseScreenAccessor) screen).cafeteria$showPauseMenu()) {
 			return;
 		}
 
@@ -63,16 +64,17 @@ public class ServerListModule extends Module {
 			return false;
 		}
 
+		// 바닐라 1.20.1 의 Esc 메뉴 "연결 끊기"와 같은 순서로 나온다 (1.20.1 에는 Minecraft.disconnect 대신 clearLevel 이 있다).
 		boolean local = minecraft.isLocalServer();
 		minecraft.level.disconnect();
 
 		if (local) {
-			minecraft.disconnect(new GenericMessageScreen(SAVING_LEVEL));
+			minecraft.clearLevel(new GenericDirtMessageScreen(SAVING_LEVEL));
 		} else {
-			minecraft.disconnect();
+			minecraft.clearLevel();
 		}
 
-		ConnectScreen.startConnecting(new JoinMultiplayerScreen(new TitleScreen()), minecraft, ServerAddress.parseString(server.ip), server, false, null);
+		ConnectScreen.startConnecting(new JoinMultiplayerScreen(new TitleScreen()), minecraft, ServerAddress.parseString(server.ip), server, false);
 		return true;
 	}
 }

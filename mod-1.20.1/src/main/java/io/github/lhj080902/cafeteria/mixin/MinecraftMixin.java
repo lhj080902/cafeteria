@@ -29,7 +29,7 @@ public abstract class MinecraftMixin {
 	 * 그래서 정리할 팩이 있으면 월드 불러오기를 잠깐 미루고, 다시 읽기가 끝난 뒤에 같은 인수로 이어서 부른다. 바닐라가 월드에 들어 있는 리소스팩을 적용할 때 쓰는 순서와 같다.
 	 */
 	@Inject(method = "doWorldLoad", at = @At("HEAD"), cancellable = true, require = 0)
-	private void cafeteria$beforeLocalWorld(LevelStorageSource.LevelStorageAccess access, PackRepository packs, WorldStem stem, boolean newWorld, CallbackInfo ci) {
+	private void cafeteria$beforeLocalWorld(String levelId, LevelStorageSource.LevelStorageAccess access, PackRepository packs, WorldStem stem, boolean newWorld, CallbackInfo ci) {
 		if (FastPack.standalonePresent()) {
 			return;
 		}
@@ -48,6 +48,6 @@ public abstract class MinecraftMixin {
 
 		ci.cancel();
 		// 정리가 실패해도 월드에는 들어가야 하므로 결과와 상관없이 이어서 부른다 (두 번째에는 정리할 것이 없어 그대로 진행된다).
-		cleanup.whenComplete((ok, error) -> self.execute(() -> self.doWorldLoad(access, packs, stem, newWorld)));
+		cleanup.whenComplete((ok, error) -> self.execute(() -> self.doWorldLoad(levelId, access, packs, stem, newWorld)));
 	}
 }

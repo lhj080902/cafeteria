@@ -117,8 +117,9 @@ public class ChatSearchBar extends EditBox {
 	public void onClick(double mouseX, double mouseY) {
 		grab = mouseX < left + HANDLE_WIDTH ? new double[] {mouseX - left, mouseY - top} : null;
 
+		// 1.20.1 의 위젯에는 getRight 가 없다.
 		if (grab == null) {
-			super.onClick(Math.min(mouseX, getRight() - 1), mouseY);
+			super.onClick(Math.min(mouseX, getX() + getWidth() - 1), mouseY);
 		}
 	}
 

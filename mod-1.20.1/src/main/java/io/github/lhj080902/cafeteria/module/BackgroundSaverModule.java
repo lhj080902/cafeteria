@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.module;
 
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
 import net.minecraft.client.Minecraft;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * 백그라운드 절약. 게임 창이 다른 창 뒤로 가거나(포커스 없음) 최소화되면 화면을 그리는 횟수(FPS)를 낮춰서
@@ -22,7 +23,9 @@ public class BackgroundSaverModule extends Module {
 			return original;
 		}
 
-		return limit(original, minecraft.getWindow().isIconified(), minecraft.isWindowActive());
+		// 1.20.1 의 Window 에는 isIconified 가 없어서 GLFW 에 창 상태를 직접 묻는다.
+		boolean minimized = GLFW.glfwGetWindowAttrib(minecraft.getWindow().getWindow(), GLFW.GLFW_ICONIFIED) == GLFW.GLFW_TRUE;
+		return limit(original, minimized, minecraft.isWindowActive());
 	}
 
 	public int limit(int original, boolean minimized, boolean focused) {

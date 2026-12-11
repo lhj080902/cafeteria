@@ -21,8 +21,8 @@ public final class HudRenderer {
 		frame++;
 		Minecraft minecraft = Minecraft.getInstance();
 
-		// F1(HUD 숨김), F3 디버그 화면, HUD 위치 편집 화면에서는 그리지 않는다.
-		if (minecraft.player == null || minecraft.options.hideGui || minecraft.getDebugOverlay().showDebugScreen() || minecraft.screen instanceof HudEditScreen) {
+		// F1(HUD 숨김), F3 디버그 화면, HUD 위치 편집 화면에서는 그리지 않는다. (1.20.1 은 F3 화면이 켜졌는지를 options.renderDebug 에 둔다.)
+		if (minecraft.player == null || minecraft.options.hideGui || minecraft.options.renderDebug || minecraft.screen instanceof HudEditScreen) {
 			return;
 		}
 

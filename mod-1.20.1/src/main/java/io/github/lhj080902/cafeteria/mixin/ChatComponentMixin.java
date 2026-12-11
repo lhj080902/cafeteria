@@ -9,6 +9,7 @@ import io.github.lhj080902.cafeteria.module.ChatCopyModule;
 import io.github.lhj080902.cafeteria.module.InfiniteChatModule;
 import io.github.lhj080902.cafeteria.util.ChatLineLookup;
 import io.github.lhj080902.cafeteria.util.ChatSearchView;
+import net.minecraft.client.GuiMessageTag;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.MessageSignature;
@@ -40,6 +41,9 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 /**
  * 채팅창은 다른 채팅 모드도 자주 손대는 곳이라, 여기 믹스인은 모두 "적용하지 못해도 게임은 켜지게"(require = 0) 해 둔다.
  * 적용하지 못하면 그 기능만 동작하지 않는다.
+ *
+ * <p>1.20.1 의 채팅창은 메시지 객체(GuiMessage)를 먼저 만들지 않는다. 메시지를 줄바꿈해 표시 줄을 넣고 채팅 기록에도 넣는 일을
+ * 비공개 addMessage(내용, 서명, 시각, 태그, 표시 줄만) 하나가 한다. 마지막 인수가 참이면 표시 줄만 넣는다 (1.21.4 의 addMessageToDisplayQueue 와 같은 일).
  */
 @Mixin(ChatComponent.class)
 public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchView {
@@ -97,23 +101,31 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	}
 
 	@Shadow
-	private void addMessageToDisplayQueue(GuiMessage message) {
+	private void addMessage(Component content, MessageSignature signature, int addedTime, GuiMessageTag tag, boolean onlyTrim) {
 		throw new AssertionError();
+	}
+
+	/** 메시지를 표시 줄에만 넣는다 (채팅 기록에는 넣지 않는다). 1.21.4 의 addMessageToDisplayQueue 와 같다. */
+	@Unique
+	private void cafeteria$addMessageToDisplayQueue(GuiMessage message) {
+		addMessage(message.content(), message.signature(), message.addedTime(), message.tag(), true);
 	}
 
 	/**
 	 * 채팅 시간: 채팅창에 올라가는 메시지 앞에 받은 시각을 붙인다.
 	 * 로그 파일에는 원래 내용이 남도록, 로그를 남긴 다음(logChatMessage 뒤)에 바꾼다.
+	 * 1.20.1 에는 이때 메시지 객체가 없어서, 그 뒤에 표시 줄과 채팅 기록을 만드는 데 쓰는 내용 인수를 바꾼다.
 	 */
 	@ModifyVariable(
 		method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/client/gui/components/ChatComponent;logChatMessage(Lnet/minecraft/client/GuiMessage;)V",
+			target = "Lnet/minecraft/client/gui/components/ChatComponent;logChatMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/client/GuiMessageTag;)V",
 			shift = At.Shift.AFTER),
+		argsOnly = true,
 		require = 0)
-	private GuiMessage cafeteria$addTime(GuiMessage message) {
-		return Modules.CHAT_TIME.decorate(message);
+	private Component cafeteria$addTime(Component content) {
+		return Modules.CHAT_TIME.decorate(content);
 	}
 
 	/**
@@ -136,11 +148,11 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	/**
 	 * 채팅 배율: "채팅 안쪽 좌표로 잰 폭"(폭 ÷ 글자 배율)은 배율을 곱하기 전의 두 값으로 구한다.
 	 * 배율을 곱한 폭은 정수로 내림되므로, 그 값을 다시 나누면 1~2픽셀 좁아져서 한 줄에 들어가는 글자 수가 달라질 수 있다.
-	 * 줄바꿈(addMessageToDisplayQueue)과 클릭 범위(getMessageLineIndexAt, handleChatQueueClicked)가 이 값을 쓴다.
+	 * 줄바꿈(비공개 addMessage)과 클릭 범위(getMessageLineIndexAt, handleChatQueueClicked)가 이 값을 쓴다.
 	 * 세 메서드 모두 Mth.floor(double) 을 처음 부르는 곳이 이 계산이고, 바로 앞에서 getWidth 와 getScale 을 부른다.
 	 */
 	@ModifyArg(
-		method = {"addMessageToDisplayQueue", "getMessageLineIndexAt", "handleChatQueueClicked"},
+		method = {"addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;ILnet/minecraft/client/GuiMessageTag;Z)V", "getMessageLineIndexAt", "handleChatQueueClicked"},
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;floor(D)I", ordinal = 0),
 		require = 0)
 	private double cafeteria$exactInnerWidth(double value) {
@@ -157,13 +169,16 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	 * 무한 채팅: 화면에 보이는 줄(줄바꿈된 줄 단위)의 보관 한도 100줄을 늘린다.
 	 * 채팅 검색 중에는 결과(최대 1000건)가 잘리지 않게 무한 채팅이 꺼져 있어도 무한 채팅과 같은 한도를 쓴다.
 	 */
-	@ModifyExpressionValue(method = "addMessageToDisplayQueue", at = @At(value = "CONSTANT", args = "intValue=100"), require = 0)
+	@ModifyExpressionValue(method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;ILnet/minecraft/client/GuiMessageTag;Z)V", at = @At(value = "CONSTANT", args = "intValue=100", ordinal = 0), require = 0)
 	private int cafeteria$moreDisplayedLines(int limit) {
 		return Modules.CHAT_SEARCH.filtering() ? InfiniteChatModule.LIMIT : Modules.INFINITE_CHAT.limit(limit);
 	}
 
-	/** 무한 채팅: 메시지 원본의 보관 한도 100개를 늘린다 (창 크기를 바꿀 때 이 목록으로 다시 줄바꿈한다). */
-	@ModifyExpressionValue(method = "addMessageToQueue", at = @At(value = "CONSTANT", args = "intValue=100"), require = 0)
+	/**
+	 * 무한 채팅: 메시지 원본의 보관 한도 100개를 늘린다 (창 크기를 바꿀 때 이 목록으로 다시 줄바꿈한다).
+	 * 1.20.1 은 같은 메서드 안에서 표시 줄의 한도(첫째 100) 다음에 채팅 기록의 한도(둘째 100)를 본다.
+	 */
+	@ModifyExpressionValue(method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;ILnet/minecraft/client/GuiMessageTag;Z)V", at = @At(value = "CONSTANT", args = "intValue=100", ordinal = 1), require = 0)
 	private int cafeteria$moreStoredMessages(int limit) {
 		return Modules.INFINITE_CHAT.limit(limit);
 	}
@@ -173,26 +188,47 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	 * 채팅을 위로 올려 보는 중이면 바닐라가 보던 줄을 그대로 두므로(한 줄 더 올림) 밀어 올리지 않는다. 밀면 다른 사람이 채팅할 때마다 위아래로 흔들린다.
 	 * 채팅 검색이 표시 줄을 다시 만드는 동안(검색 결과를 보일 때, 검색을 풀고 되돌릴 때) 넣는 줄은 새 채팅이 아니므로 밀어 올리지 않는다.
 	 */
-	@Inject(method = "addMessageToDisplayQueue", at = @At("HEAD"), require = 0)
-	private void cafeteria$animateNewLine(GuiMessage message, CallbackInfo ci) {
+	@Inject(method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;ILnet/minecraft/client/GuiMessageTag;Z)V", at = @At("HEAD"), require = 0)
+	private void cafeteria$animateNewLine(Component content, MessageSignature signature, int addedTime, GuiMessageTag tag, boolean onlyTrim, CallbackInfo ci) {
 		if (chatScrollbarPos == 0 && !cafeteria$refreshing) {
 			Modules.CHAT_ANIMATION.onMessage();
 		}
 	}
 
 	/**
-	 * 채팅 검색: 채팅창에 들어온 메시지(시간을 붙인 뒤, 채팅 기록에 들어가는 것과 같은 객체)를 검색 기록에 넣는다.
+	 * 채팅 검색: 채팅창에 들어온 메시지(시간을 붙인 뒤, 채팅 기록에 들어가는 것과 같은 내용)를 검색 기록에 넣는다.
 	 * 검색 중이면 검색어와 맞는 메시지만 맞는 부분을 강조해서 보이고, 맞지 않는 메시지는 표시 줄에 넣지 않는다 (채팅 기록에는 그대로 들어간다).
+	 * 1.20.1 은 표시 줄과 채팅 기록을 한 번에 넣으므로, 검색 중에는 표시 줄만 넣게 부르고 (마지막 인수 참) 채팅 기록에는 원래 메시지를 따로 넣는다.
 	 */
 	@WrapOperation(
 		method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;addMessageToDisplayQueue(Lnet/minecraft/client/GuiMessage;)V"),
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;ILnet/minecraft/client/GuiMessageTag;Z)V"),
 		require = 0)
-	private void cafeteria$searchNewMessage(ChatComponent chat, GuiMessage message, Operation<Void> original) {
+	private void cafeteria$searchNewMessage(ChatComponent chat, Component content, MessageSignature signature, int addedTime, GuiMessageTag tag, boolean onlyTrim,
+		Operation<Void> original) {
+		GuiMessage message = new GuiMessage(addedTime, content, signature, tag);
 		GuiMessage shown = Modules.CHAT_SEARCH.record(message);
 
+		if (shown == message) {
+			original.call(chat, content, signature, addedTime, tag, onlyTrim);
+			return;
+		}
+
 		if (shown != null) {
-			original.call(chat, shown);
+			original.call(chat, shown.content(), shown.signature(), shown.addedTime(), shown.tag(), true);
+		}
+
+		cafeteria$addMessageToQueue(message);
+	}
+
+	/** 메시지를 채팅 기록에만 넣는다. 한도는 바닐라가 채팅 기록에 쓰는 것과 같다 (무한 채팅이면 늘어난다). 1.21.4 의 addMessageToQueue 와 같다. */
+	@Unique
+	private void cafeteria$addMessageToQueue(GuiMessage message) {
+		allMessages.add(0, message);
+		int limit = Modules.INFINITE_CHAT.limit(100);
+
+		while (allMessages.size() > limit) {
+			allMessages.remove(allMessages.size() - 1);
 		}
 	}
 
@@ -200,7 +236,7 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	 * 채팅 검색: 바닐라가 표시 줄을 다시 만들 때(배율·창 크기 변경, 서버의 메시지 삭제) 검색 중이면 채팅 기록 대신 검색 결과로 채운다.
 	 * 그러면 검색 전에 남겨 둔 줄은 더 이상 맞지 않으므로, 검색을 풀 때 처음부터 다시 만들게 적어 둔다.
 	 */
-	@WrapMethod(method = "refreshTrimmedMessages", require = 0)
+	@WrapMethod(method = "refreshTrimmedMessage", require = 0)
 	private void cafeteria$refreshDuringSearch(Operation<Void> original) {
 		if (cafeteria$linesBeforeSearch != null) {
 			cafeteria$linesChangedDuringSearch = true;
@@ -224,7 +260,7 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 
 	/**
 	 * 채팅 검색: 지운 메시지를 뺀 검색 결과를 한 번만 만든다. 채팅 기록에 있던 메시지면 바닐라가 그 메시지를 지운 표시로 바꾸고 표시 줄을 다시 만드는데,
-	 * 그때 위의 refreshTrimmedMessages 감싸기가 이미 결과로 채웠으면 다시 하지 않는다 (만들 때마다 검색 기록 전체를 훑는다).
+	 * 그때 위의 refreshTrimmedMessage 감싸기가 이미 결과로 채웠으면 다시 하지 않는다 (만들 때마다 검색 기록 전체를 훑는다).
 	 */
 	@Inject(method = "deleteMessageOrDelay", at = @At("RETURN"), require = 0)
 	private void cafeteria$showResultsWithoutDeleted(MessageSignature signature, CallbackInfoReturnable<?> cir) {
@@ -256,7 +292,7 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 			((ChatComponent) (Object) this).resetChatScroll();
 
 			for (GuiMessage message : Modules.CHAT_SEARCH.results()) {
-				addMessageToDisplayQueue(message);
+				cafeteria$addMessageToDisplayQueue(message);
 			}
 		} finally {
 			cafeteria$refreshing = false;
@@ -287,7 +323,7 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 			newMessageSinceScroll = cafeteria$newSinceScrollBeforeSearch;
 
 			for (int i = arrived - 1; i >= 0; i--) {
-				addMessageToDisplayQueue(allMessages.get(i));
+				cafeteria$addMessageToDisplayQueue(allMessages.get(i));
 			}
 		} finally {
 			cafeteria$refreshing = false;
@@ -312,13 +348,13 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 
 	/** 채팅 애니메이션: 새 줄이 들어온 직후에는 채팅창 전체를 아래로 내려 그렸다가 끌어올린다. */
 	@WrapMethod(method = "render", require = 0)
-	private void cafeteria$slideChat(GuiGraphics graphics, int tickCount, int mouseX, int mouseY, boolean focused, Operation<Void> original) {
+	private void cafeteria$slideChat(GuiGraphics graphics, int tickCount, int mouseX, int mouseY, Operation<Void> original) {
 		ChatComponent chat = (ChatComponent) (Object) this;
 		double lineHeight = 9.0 * (Minecraft.getInstance().options.chatLineSpacing().get() + 1.0) * chat.getScale();
 		float offset = Modules.CHAT_ANIMATION.offset(lineHeight);
 
 		if (offset <= 0.0F) {
-			original.call(graphics, tickCount, mouseX, mouseY, focused);
+			original.call(graphics, tickCount, mouseX, mouseY);
 			return;
 		}
 
@@ -326,7 +362,7 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 		graphics.pose().translate(0.0F, offset, 0.0F);
 
 		try {
-			original.call(graphics, tickCount, mouseX, mouseY, focused);
+			original.call(graphics, tickCount, mouseX, mouseY);
 		} finally {
 			graphics.pose().popPose();
 		}
@@ -337,7 +373,7 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 	 * 그래서 넘어간 줄이 시간 아래가 아니라 본문 첫 글자 아래에서 시작한다.
 	 */
 	@WrapOperation(
-		method = "addMessageToDisplayQueue",
+		method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;ILnet/minecraft/client/GuiMessageTag;Z)V",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ComponentRenderUtils;wrapComponents(Lnet/minecraft/network/chat/FormattedText;ILnet/minecraft/client/gui/Font;)Ljava/util/List;"),
 		require = 0)
 	private List<FormattedCharSequence> cafeteria$indentWrappedLines(FormattedText text, int width, Font font, Operation<List<FormattedCharSequence>> original) {
@@ -370,10 +406,14 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 		return lines;
 	}
 
-	/** 채팅 복사: 줄을 만들 때 그 줄이 어느 메시지의 것인지 적어 둔다 (긴 메시지는 줄 여러 개가 같은 메시지를 가리킨다). */
-	@ModifyExpressionValue(method = "addMessageToDisplayQueue", at = @At(value = "NEW", target = "net/minecraft/client/GuiMessage$Line"), require = 0)
-	private GuiMessage.Line cafeteria$rememberMessage(GuiMessage.Line line, @Local(argsOnly = true) GuiMessage message) {
-		ChatCopyModule.remember(line, message);
+	/**
+	 * 채팅 복사: 줄을 만들 때 그 줄이 어느 메시지의 것인지 적어 둔다 (긴 메시지는 줄 여러 개가 같은 메시지를 가리킨다).
+	 * 1.20.1 은 이때 메시지 객체가 없어서 인수로 같은 내용의 메시지를 만든다 (채팅 복사는 메시지의 내용만 쓴다).
+	 */
+	@ModifyExpressionValue(method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;ILnet/minecraft/client/GuiMessageTag;Z)V", at = @At(value = "NEW", target = "net/minecraft/client/GuiMessage$Line"), require = 0)
+	private GuiMessage.Line cafeteria$rememberMessage(GuiMessage.Line line, @Local(argsOnly = true) Component content, @Local(argsOnly = true) MessageSignature signature,
+		@Local(argsOnly = true) int addedTime, @Local(argsOnly = true) GuiMessageTag tag) {
+		ChatCopyModule.remember(line, new GuiMessage(addedTime, content, signature, tag));
 		return line;
 	}
 

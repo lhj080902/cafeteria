@@ -75,7 +75,7 @@ public class CafeteriaScreen extends Screen {
 		public List<? extends Module> modules() {
 			return switch (this) {
 				case ALL -> null;
-				case COMBAT -> List.of(Modules.FREELOOK, Modules.ZOOM, Modules.HITBOX, Modules.HEALTH_BAR, Modules.TAB_PING, Modules.KEEP_SPRINT, Modules.HOTBAR_CYCLE, Modules.ELYTRA_SWAP);
+				case COMBAT -> List.of(Modules.FREELOOK, Modules.ZOOM, Modules.HITBOX, Modules.HEALTH_BAR, Modules.TAB_PING, Modules.KEEP_SPRINT, Modules.HOTBAR_CYCLE);
 				case VISUAL -> List.of(Modules.FULLBRIGHT, Modules.LOW_FIRE, Modules.NO_FOG, Modules.MENU_BACKGROUND, Modules.NO_TUTORIAL, Modules.CONTAINER_PREVIEW, Modules.SCREENSHOT, Modules.RAIN);
 				case CHAT -> List.of(Modules.CHAT_TIME, Modules.INFINITE_CHAT, Modules.CHAT_COPY, Modules.CHAT_SEARCH, Modules.MENTION, Modules.CHAT_ANIMATION, Modules.KOREAN_CHAT, Modules.MACRO);
 				case HUD -> Modules.HUD;
@@ -294,14 +294,16 @@ public class CafeteriaScreen extends Screen {
 	}
 
 	@Override
-	public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-		super.renderBackground(graphics, mouseX, mouseY, partialTick);
+	public void renderBackground(GuiGraphics graphics) {
+		super.renderBackground(graphics);
 		graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xE6141414);
 		graphics.fill(panelX, panelY, panelX + panelWidth, panelY + 2, ACCENT);
 	}
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		// 1.20.1 의 Screen.render 는 위젯만 그리고 배경은 그리지 않는다. 1.21.4 처럼 배경을 먼저 그린다.
+		renderBackground(graphics);
 		super.render(graphics, mouseX, mouseY, partialTick);
 		graphics.drawString(font, title, panelX + PADDING, panelY + 12, 0xFFFFFFFF);
 		renderTabs(graphics, mouseX, mouseY);
@@ -481,7 +483,7 @@ public class CafeteriaScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
 		scroll = Mth.clamp(scroll - scrollY * 16.0, 0.0, maxScroll());
 		return true;
 	}

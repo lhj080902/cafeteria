@@ -95,8 +95,9 @@ public final class ServerPackOrder {
 			return Optional.empty();
 		}
 
+		// 1.20.1 의 Pack 에는 selectionConfig 가 없다. 서버 팩이 아닌 팩의 isFixedPosition 은 PackMixin 이 바꾸지 않으므로 그 값이 원래 값이다.
 		return Optional.of(ordered.subList(lowest + 1, ordered.size()).stream()
-			.filter(pack -> !isServerPack(pack) && !pack.selectionConfig().fixedPosition())
+			.filter(pack -> !isServerPack(pack) && !pack.isFixedPosition())
 			.map(Pack::getId)
 			.toList());
 	}

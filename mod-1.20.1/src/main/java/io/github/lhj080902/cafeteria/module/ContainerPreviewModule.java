@@ -3,9 +3,11 @@ package io.github.lhj080902.cafeteria.module;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.ItemContainerContents;
 
 import java.util.Optional;
 
@@ -28,19 +30,23 @@ public class ContainerPreviewModule extends Module {
 			return Optional.empty();
 		}
 
-		ItemContainerContents contents = stack.get(DataComponents.CONTAINER);
+		// 1.20.1 은 컨테이너 아이템의 내용물을 데이터 구성요소가 아니라 NBT(BlockEntityTag 의 Items 목록)에 둔다.
+		// 찬 칸이 없는 목록(빈 아이템만 든 목록)은 칸을 셀 때(ContainerPreviewTooltip.of) 걸러진다.
+		CompoundTag data = BlockItem.getBlockEntityData(stack);
+		ListTag contents = data == null ? null : data.getList("Items", Tag.TAG_COMPOUND);
 
-		if (contents == null || !contents.nonEmptyItems().iterator().hasNext()) {
+		if (contents == null || contents.isEmpty()) {
 			return Optional.empty();
 		}
 
-		// 바닐라 꾸러미도 숨김 표시가 있으면 그림을 주지 않는다. 서버가 내용을 숨기려고 붙인 아이템을 드러내지 않는다.
-		if (stack.has(DataComponents.HIDE_TOOLTIP) || stack.has(DataComponents.HIDE_ADDITIONAL_TOOLTIP)) {
+		// 서버가 내용을 숨기려고 붙인 아이템을 드러내지 않는다. 1.20.1 에서 그 표시는 HideFlags 의 "추가 정보" 비트다
+		// (바닐라 1.20.1 은 이 비트가 있으면 셜커 상자의 내용물 줄을 넣지 않는다). 툴팁 전체를 숨기는 표시는 1.20.1 에 없다.
+		if (hidesAdditionalTooltip(stack)) {
 			return Optional.empty();
 		}
 
 		// 아직 열지 않은 전리품 상자는 바닐라의 "???????" 줄을 그대로 둔다.
-		if (stack.has(DataComponents.CONTAINER_LOOT)) {
+		if (data.contains("LootTable", Tag.TAG_STRING)) {
 			return Optional.empty();
 		}
 
@@ -50,6 +56,13 @@ public class ContainerPreviewModule extends Module {
 
 		// 격자에 다 못 그리는 내용물이 있으면 빈 값이 온다. 바닐라 글자 툴팁을 그대로 둬서 정보가 사라지지 않게 한다.
 		return ContainerPreviewTooltip.of(contents);
+	}
+
+	/** 아이템에 "추가 정보 숨김" 표시가 있는지. 바닐라(ItemStack.getHideFlags)와 같은 방법으로 읽는다. */
+	private static boolean hidesAdditionalTooltip(ItemStack stack) {
+		CompoundTag tag = stack.getTag();
+		int flags = tag != null && tag.contains("HideFlags", Tag.TAG_ANY_NUMERIC) ? tag.getInt("HideFlags") : 0;
+		return (flags & ItemStack.TooltipPart.ADDITIONAL.getMask()) != 0;
 	}
 
 	/**

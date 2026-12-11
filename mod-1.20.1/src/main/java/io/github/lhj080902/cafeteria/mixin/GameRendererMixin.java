@@ -21,11 +21,12 @@ public abstract class GameRendererMixin {
 	 * 줌: 월드를 그릴 때 쓰는 시야각만 줄인다.
 	 * getFov 의 결과를 통째로 바꾸지 않고 "월드를 그리는 곳에서 읽은 값"만 바꾸므로,
 	 * 손(아이템)을 그리는 쪽은 다른 모드가 어떤 방식으로 시야각을 읽더라도 줌의 영향을 받지 않는다.
+	 * 1.20.1 의 getFov 는 double 을 돌려준다.
 	 */
 	@ModifyExpressionValue(
 		method = "renderLevel",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;getFov(Lnet/minecraft/client/Camera;FZ)F"))
-	private float cafeteria$zoom(float fov) {
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;getFov(Lnet/minecraft/client/Camera;FZ)D"))
+	private double cafeteria$zoom(double fov) {
 		return fov / Modules.ZOOM.currentFactor();
 	}
 

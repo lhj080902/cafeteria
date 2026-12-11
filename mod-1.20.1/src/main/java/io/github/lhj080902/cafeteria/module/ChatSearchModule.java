@@ -6,6 +6,7 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.gui.ChatSearchBar;
 import io.github.lhj080902.cafeteria.mixin.ChatScreenAccessor;
+import io.github.lhj080902.cafeteria.mixin.CommandSuggestionsAccessor;
 import io.github.lhj080902.cafeteria.mixin.MinecraftInvoker;
 import io.github.lhj080902.cafeteria.mixin.ScreenInvoker;
 import io.github.lhj080902.cafeteria.util.ChatSearchView;
@@ -247,7 +248,7 @@ public class ChatSearchModule extends Module {
 		// 명령어 자동 완성 목록이 떠 있으면 바닐라에 맡긴다. 바닐라는 클릭을 자동 완성 목록(검색칸보다 위에 그려진다)에 가장 먼저 주고,
 		// 목록 밖의 클릭은 위젯 목록을 거쳐 검색칸에 준다 (검색칸이 가린 채팅 줄은 ChatScreenMixin 이 클릭을 받지 않게 한다).
 		ScreenMouseEvents.allowMouseClick(screen).register((current, mouseX, mouseY, button) -> {
-			if (!bar.isMouseOver(mouseX, mouseY) || ((ChatScreenAccessor) screen).cafeteria$commandSuggestions().isVisible()) {
+			if (!bar.isMouseOver(mouseX, mouseY) || ((CommandSuggestionsAccessor) ((ChatScreenAccessor) screen).cafeteria$commandSuggestions()).cafeteria$suggestions() != null) {
 				return true;
 			}
 

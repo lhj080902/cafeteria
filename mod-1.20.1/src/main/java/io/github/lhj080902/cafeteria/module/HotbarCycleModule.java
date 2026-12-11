@@ -9,7 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Inventory;
@@ -17,6 +17,7 @@ import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * 핫바 빠른 변경. 키(기본 왼쪽 Alt)를 누른 채 휠을 돌리면 인벤토리는 그대로 두고 핫바가 위·아래 줄로 옮겨 간다.
@@ -132,14 +133,6 @@ public class HotbarCycleModule extends Module {
 	/** 보낸 클릭을 서버가 받아들였는지 아직 확인하고 있는지 (마지막 묶음부터 CHECK_TICKS 동안, checkPending). */
 	public boolean checking() {
 		return !pending.isEmpty();
-	}
-
-	/**
-	 * 마지막 묶음을 보낸 지 ticks 틱이 지나지 않았거나 (확인하는 동안만 센다), 앞부분만 받은 것 같은 배치가 자리 잡기를 기다리는 중인지.
-	 * 그동안 클라이언트의 인벤토리는 서버가 아직 답하지 않은 예상 배치일 수 있다. 겉날개 스왑이 이 동안의 누름을 미룬다.
-	 */
-	public boolean unsettled(int ticks) {
-		return tentative >= 0 || !pending.isEmpty() && CHECK_TICKS - checkTicks < ticks;
 	}
 
 	/** 마지막으로 줄을 바꾼 방향: -1 위, +1 아래. 휠을 돌린 방향이라서 0 → 3 처럼 끝에서 넘어가도 위로 돌렸으면 -1 이다. 바꾼 적이 없으면 0. */
@@ -503,13 +496,28 @@ public class HotbarCycleModule extends Module {
 		return true;
 	}
 
-	/** 같은 물건인지: 둘 다 비었거나, 같은 아이템이고 닳은 정도(DAMAGE)를 뺀 구성 요소가 같다. 개수는 보지 않는다 (먹기·줍기·쓰기로 바뀔 수 있다). */
+	/**
+	 * 같은 물건인지: 둘 다 비었거나, 같은 아이템이고 닳은 정도(DAMAGE)를 뺀 구성 요소가 같다. 개수는 보지 않는다 (먹기·줍기·쓰기로 바뀔 수 있다).
+	 * 1.20.1 에는 데이터 구성요소가 없어서 아이템 NBT 에서 닳은 정도("Damage")를 빼고 비교한다.
+	 */
 	private static boolean sameStack(ItemStack first, ItemStack second) {
 		if (first.isEmpty() || second.isEmpty()) {
 			return first.isEmpty() && second.isEmpty();
 		}
 
-		return first.getItem() == second.getItem()
-			&& first.getComponentsPatch().forget(type -> type == DataComponents.DAMAGE).equals(second.getComponentsPatch().forget(type -> type == DataComponents.DAMAGE));
+		return first.getItem() == second.getItem() && Objects.equals(tagWithoutDamage(first), tagWithoutDamage(second));
+	}
+
+	/** 닳은 정도를 뺀 아이템 NBT. 남는 것이 없으면 null (닳은 정도만 0 으로 적힌 아이템과 NBT 가 없는 아이템을 같게 본다. 1.21.4 의 구성 요소 차이와 같다). */
+	private static CompoundTag tagWithoutDamage(ItemStack stack) {
+		CompoundTag tag = stack.getTag();
+
+		if (tag == null) {
+			return null;
+		}
+
+		CompoundTag copy = tag.copy();
+		copy.remove("Damage");
+		return copy.isEmpty() ? null : copy;
 	}
 }

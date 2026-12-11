@@ -6,6 +6,7 @@ import io.github.lhj080902.cafeteria.util.HangulComposer;
 import net.minecraft.client.gui.components.EditBox;
 import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -31,6 +32,12 @@ public abstract class EditBoxMixin {
 	/** 마지막으로 조합할 때의 한/영 전환 횟수. 그 사이에 바뀌었으면 조합을 새로 시작한다. */
 	@Unique
 	private int cafeteria$generation;
+
+	/** 1.20.1 의 EditBox.isBordered 는 비공개라서 그림자로 부른다. */
+	@Shadow
+	private boolean isBordered() {
+		throw new AssertionError();
+	}
 
 	@Inject(method = "charTyped", at = @At("HEAD"), cancellable = true, require = 0)
 	private void cafeteria$composeHangul(char character, int modifiers, CallbackInfoReturnable<Boolean> cir) {
@@ -138,7 +145,7 @@ public abstract class EditBoxMixin {
 		boolean korean = Modules.KOREAN_CHAT.isKorean();
 		net.minecraft.network.chat.Component label = net.minecraft.network.chat.Component.translatable(korean ? "cafeteria.korean_chat.korean" : "cafeteria.korean_chat.english");
 		int width = font.width(label) + 4;
-		int right = self.getX() + self.getWidth() - (self.isBordered() ? 2 : 0);
+		int right = self.getX() + self.getWidth() - (isBordered() ? 2 : 0);
 		int top = self.getY() + (self.getHeight() - 10) / 2;
 		graphics.pose().pushPose();
 		graphics.pose().translate(0.0F, 0.0F, 200.0F);

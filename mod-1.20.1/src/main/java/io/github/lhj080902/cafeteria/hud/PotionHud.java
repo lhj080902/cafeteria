@@ -4,7 +4,6 @@ import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 
@@ -63,7 +62,7 @@ public class PotionHud extends HudElement {
 	}
 
 	private static String name(MobEffectInstance effect) {
-		String name = effect.getEffect().value().getDisplayName().getString();
+		String name = effect.getEffect().getDisplayName().getString();
 		int level = effect.getAmplifier() + 1;
 
 		if (level > 1) {
@@ -130,7 +129,8 @@ public class PotionHud extends HudElement {
 			boolean endingSoon = !effect.isInfiniteDuration() && effect.getDuration() <= ENDING_SOON_TICKS;
 
 			if (icons.get()) {
-				graphics.blitSprite(RenderType::guiTextured, minecraft.getMobEffectTextures().get(effect.getEffect()), PADDING, y, ICON, ICON);
+				// 1.20.1 에는 blitSprite 가 없다. 바닐라 1.20.1 의 효과 아이콘(Gui.renderEffects)처럼 아틀라스의 스프라이트를 그대로 그린다.
+				graphics.blit(PADDING, y, 0, ICON, ICON, minecraft.getMobEffectTextures().get(effect.getEffect()));
 				int textX = PADDING + ICON + ICON_GAP;
 				graphics.drawString(minecraft.font, name(effect), textX, y + 1, color, shadow.get());
 				graphics.drawString(minecraft.font, time(effect), textX, y + 10, endingSoon ? ENDING_SOON_COLOR : 0xFFC0C0C0, shadow.get());
