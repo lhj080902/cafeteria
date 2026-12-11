@@ -7,7 +7,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('node:test');
 const { ModManager } = require('../../src/main/mods');
-const { applyModsImport, discardModsImport, listMovableMods, prepareModsImport } = require('../../src/main/profile-mods-import');
+const { applyModsImport, discardModsImport, listMovableMods, prepareModsImport, recordModsImport } = require('../../src/main/profile-mods-import');
 const { TEMPORARY_PREFIX, createJournal } = require('../../src/main/profile');
 const { makeJar, tempDir } = require('./helpers');
 
@@ -39,7 +39,10 @@ const baseOptions = (source, target, extra = {}) => ({
 });
 
 async function place(plan, target, journal = createJournal(fsp.rename)) {
-  return applyModsImport(plan, { targetManager: target.manager, journal });
+  const result = await applyModsImport(plan, { targetManager: target.manager, journal });
+  await recordModsImport(result.placed, { targetManager: target.manager });
+  const { placed, ...counts } = result;
+  return counts;
 }
 
 test('같은 버전: 켜진 모드·꺼진 모드를 그대로 복사하고 출처 기록을 옮긴다', async (t) => {
@@ -282,11 +285,34 @@ test('놓다가 실패하면 journal.rollback 으로 놓은 파일이 없어진�
     return fsp.rename(from, to);
   });
 
-  await assert.rejects(() => place(plan, target, journal), { code: 'EBUSY' });
+  const indexBefore = await target.manager.readIndex();
+  await assert.rejects(() => applyModsImport(plan, { targetManager: target.manager, journal }), { code: 'EBUSY' });
   assert.deepEqual(names(target), ['a.jar']);
   await journal.rollback();
   assert.deepEqual(names(target), []);
+  assert.deepEqual(await target.manager.readIndex(), indexBefore);
+  assert.equal(fs.existsSync(target.manager.indexFile), false);
   await discardModsImport(plan);
+});
+
+test('recordModsImport 는 놓은 이름(겹쳐서 바뀐 이름 포함)으로 출처를 적는다', async (t) => {
+  const source = profile(t, '1.21.4');
+  const target = profile(t, '1.21.4');
+  put(source, 'x.jar', 'x-source');
+  put(source, 'z.jar.disabled', 'z');
+  put(target, 'x.jar', 'x-target');
+  await source.manager.record('x.jar', { source: 'modrinth', projectId: 'X', versionId: 'v', title: '엑스' });
+
+  const plan = await prepareModsImport(baseOptions(source, target));
+  const result = await applyModsImport(plan, { targetManager: target.manager, journal: createJournal(fsp.rename) });
+  await discardModsImport(plan);
+  assert.deepEqual(result.placed.map((entry) => entry.fileName), ['x (2).jar', 'z.jar.disabled']);
+  assert.deepEqual((await target.manager.readIndex()).files, {});
+
+  await recordModsImport(result.placed, { targetManager: target.manager });
+  const { files } = await target.manager.readIndex();
+  assert.deepEqual(files['x (2).jar'], { source: 'modrinth', projectId: 'X', versionId: 'v', title: '엑스' });
+  assert.deepEqual(files['z.jar'], { source: 'local', title: 'z.jar' });
 });
 
 test('discardModsImport 는 임시 폴더를 지운다', async (t) => {

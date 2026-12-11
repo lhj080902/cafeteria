@@ -149,18 +149,30 @@ async function freeName(modsDir, fileName) {
   }
 }
 
-/** 오류가 나면 그대로 던진다. 이미 놓은 파일은 부른 쪽이 journal.rollback 으로 되돌린다. */
+/**
+ * 파일만 놓고 출처 기록은 쓰지 않는다 (기록은 recordModsImport 로, 모든 일이 성공한 뒤에).
+ * 오류가 나면 그대로 던진다. 이미 놓은 파일은 부른 쪽이 journal.rollback 으로 되돌린다.
+ */
 async function applyModsImport(plan, { targetManager, journal }) {
   const moved = [];
+  const placed = [];
 
   for (const item of plan.files) {
     const name = await freeName(targetManager.modsDir, item.fileName);
     await journal.move(item.file, path.join(targetManager.modsDir, name + (item.enabled ? '' : '.disabled')));
-    moved.push(item.enabled ? name : `${name}.disabled`);
-    await targetManager.record(name, item.record);
+    const placedName = item.enabled ? name : `${name}.disabled`;
+    moved.push(placedName);
+    placed.push({ fileName: placedName, record: item.record });
   }
 
-  return { moved, updated: plan.files.filter((item) => item.updated).length, dependencies: plan.files.filter((item) => item.dependency).length };
+  return { moved, placed, updated: plan.files.filter((item) => item.updated).length, dependencies: plan.files.filter((item) => item.dependency).length };
+}
+
+/** applyModsImport 가 놓은 파일의 출처를 받는 쪽 cafeteria-mods.json 에 적는다. */
+async function recordModsImport(placed, { targetManager }) {
+  for (const { fileName, record } of placed) {
+    await targetManager.record(fileName, record);
+  }
 }
 
 /** 임시 폴더를 지운다. 지우지 못해도 던지지 않는다 (백신이 새 jar 를 잠깐 잡고 있을 수 있어 몇 번 다시 해 본다). */
@@ -168,4 +180,4 @@ async function discardModsImport(plan) {
   await fsp.rm(plan.temporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 }
 
-module.exports = { listMovableMods, prepareModsImport, applyModsImport, discardModsImport };
+module.exports = { listMovableMods, prepareModsImport, applyModsImport, recordModsImport, discardModsImport };
