@@ -5,6 +5,7 @@ const path = require('node:path');
 const { LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const { assertGameNotRunning } = require('./game-running');
+const { createBackup, discardBackup, pruneBackups } = require('./settings-backups');
 
 /*
  * 게임 안 Cafeteria 설정(모드가 <게임 폴더>/config/cafeteria.json 에 저장하는 모듈 설정과 HUD 위치)을
@@ -122,30 +123,33 @@ async function readClientSettingsFile(filePath) {
 }
 
 /**
- * Cafeteria 설정을 게임 폴더에 쓴다. 이미 있던 설정은 cafeteria.json.bak 으로 남긴다.
+ * Cafeteria 설정을 게임 폴더에 쓴다. 바꾸기 전의 설정은 백업으로 남긴다 (settings-backups.js).
  * 게임이 켜져 있으면 게임이 끌 때 자기 설정으로 다시 덮어쓰므로, 부르는 쪽에서 게임이 꺼져 있는지 확인한다.
  *
  * @param {object} options
  * @param {string} options.gameDir Cafeteria 게임 폴더 (고른 프로필의 폴더)
  * @param {object} options.settings validateClientSettings 를 통과한 설정
- * @returns {Promise<{backedUp: boolean}>} 기존 설정을 bak 으로 남겼는지
+ * @param {string} options.kind 백업 종류: 설정 파일 가져오기는 'settings-file', 모드 묶음의 설정 적용은 'bundle'
+ * @returns {Promise<{backedUp: boolean}>} 바꾸기 전에 설정 파일이 있어서 그 내용을 백업했는지
  */
-async function applyClientSettings({ gameDir, settings }) {
+async function applyClientSettings({ gameDir, settings, kind }) {
   const file = settingsPath(gameDir);
   const content = JSON.stringify(settings, null, 2);
   const backedUp = await exists(file);
 
+  let backupId = null;
+
   try {
-    if (backedUp) {
-      await fsp.copyFile(file, `${file}.bak`);
-    }
+    backupId = await createBackup(gameDir, ['config/cafeteria.json'], { kind, prune: false });
 
     // config 폴더가 없으면 writeFileAtomic 이 만든다.
     await writeFileAtomic(file, content);
   } catch (error) {
+    if (backupId) await discardBackup(gameDir, backupId); // 아무것도 바뀌지 않았으므로 이번 백업은 남기지 않는다
     throw new LauncherError('SETTINGS_WRITE_FAILED', '설정 파일을 쓰지 못했습니다. 게임을 끈 뒤 다시 시도해 주세요.', { cause: error.code });
   }
 
+  await pruneBackups(gameDir, { keep: backupId }); // 성공한 뒤에야 오래된 백업을 지운다
   return { backedUp };
 }
 
@@ -195,7 +199,7 @@ async function importFlow({ gameDir, chooseFile, confirm, isGameRunning }) {
 
   // 파일을 고르고 확인하는 동안 게임이 켜졌을 수 있다.
   await assertGameNotRunning(isGameRunning);
-  const { backedUp } = await applyClientSettings({ gameDir, settings });
+  const { backedUp } = await applyClientSettings({ gameDir, settings, kind: 'settings-file' });
   return { modules, backedUp };
 }
 

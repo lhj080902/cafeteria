@@ -7,10 +7,11 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { AccountManager } = require('./account');
 const { SETTINGS_EXTENSION, exportFlow, importFlow } = require('./client-settings');
+const { listBackups, restoreBackup } = require('./settings-backups');
 const { EXTERNAL_HOSTS, LOADER_VERSION, OPTIFINE, RELEASES_URL, SUPPORTED_MINECRAFT, USER_AGENT, VERSIONS } = require('./constants');
 const { LauncherError } = require('./errors');
 const { quickStatus } = require('./game-files');
-const { createGameRunningCheck, profileRunning } = require('./game-running');
+const { assertGameNotRunning, createGameRunningCheck, profileRunning } = require('./game-running');
 const http = require('./http');
 const importer = require('./importer');
 const { createInFlight } = require('./in-flight');
@@ -27,7 +28,7 @@ const { PROFILE_EXTENSION } = require('./profile');
 const profileFlow = require('./profile-flow');
 const { assertMigrationFinished, migrateIfNeeded, migrationNotices } = require('./profile-migration');
 const { listMovableMods } = require('./profile-mods-import');
-const { availableParts, importSettings } = require('./profile-settings-import');
+const { availableParts, importSettings, isFresh } = require('./profile-settings-import');
 const { assertAvailable, profileHasCafeteria, profileOrThrow, profileView } = require('./profile-view');
 const { ProfileStore } = require('./profiles');
 const { loadPatchNotes } = require('./patch-notes');
@@ -627,7 +628,7 @@ function handle(channel, handler) {
  * 옵티파인 프로필은 Cafeteria 모드 대신 받아 둔 옵티파인 파일을 본다.
  */
 async function installStatus(minecraftDir, profile, mode) {
-  // 옵티파인 정식판이 없는 버전의 옵티파인 프로필(손으로 고친 파일 등)은 버전 id 가 없어서 설치할 수 없다.
+  // 옵티파인 정식판이 없는 버전(26.3, 26.4)의 옵티파인 프로필은 만들어 둘 수 있지만, 정식판이 들어오기 전에는 버전 id 가 없어서 설치할 수 없다.
   if (!profile || profile.unavailable || (profile.loader === 'optifine' && !hasOptiFine(profile.minecraft))) {
     return { officialLauncherFound: (await installer.findProfileFiles(minecraftDir)).length > 0, installed: false, modInstalled: false };
   }
@@ -1134,8 +1135,19 @@ function registerHandlers() {
   });
 
   handle('import:run', (sourceDirectory, itemIds, overwrite) =>
-    importer.importItems({ sourceDirectory, itemIds, gameDir: assertAvailable(selectedProfile()).dir, overwrite: Boolean(overwrite) }),
-  );
+    exclusive(async () => {
+      const profile = assertAvailable(selectedProfile());
+
+      // 그 프로필의 게임이 켜져 있으면 거절한다 (게임을 끌 때 options.txt 를 다시 써서 가져온 것이 사라진다).
+      return importer.importItems({
+        sourceDirectory,
+        itemIds,
+        gameDir: profile.dir,
+        targetMinecraft: profile.minecraft,
+        isGameRunning: () => isProfileRunning(profile),
+        overwrite: Boolean(overwrite),
+      });
+    }));
 
   // 순서와 검사는 client-settings.js 의 exportFlow, importFlow 에 있다. 여기서는 대화상자만 댄다.
   // 고른 프로필의 Cafeteria 설정을 쓴다. Cafeteria 모드가 없는 프로필이면 거절한다 (cafeteriaProfile).
@@ -1181,7 +1193,7 @@ function registerHandlers() {
           defaultId: 0,
           cancelId: 1,
           message: 'Cafeteria 설정을 가져올까요?',
-          detail: '지금 설정을 덮어씁니다. 기존 설정은 cafeteria.json.bak 으로 남깁니다.',
+          detail: '지금 설정을 덮어씁니다. 바꾸기 전 설정은 남겨 두며, 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다.',
         });
 
         return answer.response === 0;
@@ -1436,6 +1448,8 @@ function registerHandlers() {
   handle('profiles:settingsSources', async (targetId) => {
     const target = assertAvailable(requestedProfile(targetId));
     const sources = [];
+    // 받는 쪽이 새 프로필인지는 창을 열 때 다시 본다 (화면의 프로필 목록은 그동안 달라졌을 수 있다). 새 프로필일 때만 보내는 쪽을 미리 고른다.
+    const targetFresh = await isFresh(target.dir);
 
     for (const profile of readyStore().list()) {
       if (profile.id !== target.id && !profile.unavailable) {
@@ -1450,11 +1464,11 @@ function registerHandlers() {
             // 이 원본만 모드 항목을 끈다.
           }
         }
-        sources.push({ id, name, minecraft, loader, lastPlayedAt, parts });
+        sources.push({ id, name, minecraft, loader, lastPlayedAt, parts, cafeteria: profileHasCafeteria(profile) });
       }
     }
 
-    return { sources };
+    return { sources, targetFresh };
   });
 
   // 받는 쪽 게임이 켜져 있으면 거절한다 (받는 쪽 프로필만 본다. 원본 쪽은 켜져 있어도 마지막으로 저장된 것을 읽는다).
@@ -1479,6 +1493,20 @@ function registerHandlers() {
       });
       send('profiles-changed');
       if (result.mods) send('mods-updated');
+      return result;
+    }),
+  );
+
+  // 설정 되돌리기 (settings-backups.js). 프로필도 백업도 id 로만 가리키고, 백업 id 는 listBackups 가 준 것만 받는다.
+  handle('profiles:listBackups', async (profileId) => listBackups(assertAvailable(requestedProfile(profileId)).dir));
+
+  // 게임이 켜져 있으면 거절한다 (다른 가져오기와 같다).
+  handle('profiles:restoreBackup', (profileId, backupId) =>
+    exclusive(async () => {
+      const profile = assertAvailable(requestedProfile(profileId));
+      await assertGameNotRunning(() => isProfileRunning(profile));
+      const result = await restoreBackup(profile.dir, backupId);
+      send('profiles-changed');
       return result;
     }),
   );

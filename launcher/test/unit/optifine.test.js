@@ -185,7 +185,18 @@ test('assertReceived: 받아 둔 파일이 없으면 OPTIFINE_MISSING (문구에
   await optiFine.importInstaller({ dataDir, file: j3, deps: { table } });
   await optiFine.assertReceived(dataDir, '1.21.4', { table });
   await assert.rejects(optiFine.assertReceived(dataDir, '1.20.1', { table }), { code: 'OPTIFINE_MISSING' });
-  await assert.rejects(optiFine.assertReceived(dataDir, '26.3'), { code: 'OPTIFINE_UNSUPPORTED' });
+  await assert.rejects(optiFine.assertReceived(dataDir, '26.3'), {
+    code: 'OPTIFINE_UNSUPPORTED',
+    message: '26.3 용 옵티파인 정식판이 아직 없습니다. 정식판이 나오면 런처 업데이트 뒤에 이 프로필로 플레이할 수 있습니다.',
+  });
+  // 정식판이 없는 버전은 파일도 받지 않는다.
+  assert.equal(fs.existsSync(path.join(dataDir, 'optifine', 'OptiFine_26.3_HD_U_A1.jar')), false);
+  // 나중에 표에 그 버전이 들어오면 같은 프로필이 정식판 프로필처럼 받은 파일을 요구한다 (옮기기·변환 없음).
+  const withRelease = { ...table, '26.3': { ...table['1.21.4'], fileName: 'OptiFine_26.3_HD_U_A1.jar' } };
+  await assert.rejects(optiFine.assertReceived(dataDir, '26.3', { table: withRelease }), {
+    code: 'OPTIFINE_MISSING',
+    message: '옵티파인 파일이 필요합니다. 프로필 편집에서 받은 파일을 골라 주세요: OptiFine_26.3_HD_U_A1.jar',
+  });
 });
 
 test('ensureOptiFine: 받아 둔 파일이 없거나 sha1 이 다르면 OPTIFINE_MISSING 이고 Patcher 를 돌리지 않는다', async (t) => {

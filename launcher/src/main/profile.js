@@ -799,7 +799,7 @@ async function applyProfile({
 
       // 설정은 맨 마지막에 쓴다. 쓰지 못하면 모드도 되돌린다.
       if (applySettings && profile.settings) {
-        await applyClientSettings({ gameDir, settings: profile.settings });
+        await applyClientSettings({ gameDir, settings: profile.settings, kind: 'bundle' });
         settingsApplied = true;
       }
     } catch (error) {
