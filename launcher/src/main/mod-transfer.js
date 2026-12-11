@@ -28,9 +28,16 @@ function isMissing(error) {
   return error.code === 'NO_COMPATIBLE_FILE' || (error.code === 'HTTP' && error.details && error.details.status === 404);
 }
 
-/** 어느 모드에서 난 오류인지 보이게 메시지 앞에 이름을 붙인다. 코드와 details 는 그대로 둔다. */
+/**
+ * 어느 모드에서 난 오류인지 보이게 메시지 앞에 이름을 붙인다. 우리가 만든 오류(LauncherError)는 코드·details 를 그대로 두고,
+ * 그 밖의 오류(파일 시스템 등)는 메시지에 PC 의 경로가 들어 있을 수 있으므로 메시지를 옮기지 않는다.
+ */
 function withTitle(title, error) {
-  return new LauncherError(error.code || 'TRANSFER_FAILED', `‘${title}’: ${error.message}`, error.details || { cause: error.code });
+  if (error instanceof LauncherError) {
+    return new LauncherError(error.code || 'TRANSFER_FAILED', `‘${title}’: ${error.message}`, error.details || { cause: error.code });
+  }
+
+  return new LauncherError(error.code || 'TRANSFER_FAILED', `‘${title}’: 모드 파일을 준비하지 못했습니다.`, { cause: error.code });
 }
 
 /** 파일 이름이 안전하지 않거나 알려 준 크기가 한 파일의 한도를 넘으면 받지 않는다. */

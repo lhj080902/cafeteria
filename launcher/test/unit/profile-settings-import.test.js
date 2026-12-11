@@ -2,9 +2,13 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { tempDir } = require('./helpers');
+const { makeJar, tempDir } = require('./helpers');
+const { ModManager } = require('../../src/main/mods');
+const { TEMPORARY_PREFIX } = require('../../src/main/profile');
 const { PARTS, DEFAULT_PARTS, availableParts, isFresh, importSettings } = require('../../src/main/profile-settings-import');
 
 const profile = (id, dir, extra = {}) => ({ id, name: id, minecraft: '1.21.4', loader: 'fabric', dir, javaPath: '', createdAt: 0, lastPlayed: 0, ...extra });
@@ -31,8 +35,8 @@ const SRC_OPTIONS = 'version:4189\nkey_key.attack:key.mouse.right\nguiScale:3\nr
 const DST_OPTIONS = 'version:4300\nkey_key.attack:key.mouse.left\nguiScale:1\nresourcePacks:["dst"]\nonlyHere:1\n';
 
 test('상수', () => {
-  assert.deepEqual(PARTS, ['cafeteria', 'keys', 'options', 'servers']);
-  assert.deepEqual(DEFAULT_PARTS, { cafeteria: true, keys: true, options: true, servers: false });
+  assert.deepEqual(PARTS, ['cafeteria', 'keys', 'options', 'servers', 'mods']);
+  assert.deepEqual(DEFAULT_PARTS, { cafeteria: true, keys: true, options: true, servers: false, mods: true });
 });
 
 test('네 묶음을 모두 고르면 cafeteria.json·servers.dat 는 같은 내용, options.txt 는 합쳐진다', async (t) => {
@@ -183,4 +187,183 @@ test('isFresh 는 새 프로필에서 true, options.txt 가 생기면 false', as
   fs.rmSync(path.join(dst, 'options.txt'));
   put(dst, 'config/cafeteria.json', '{}');
   assert.equal(await isFresh(dst), false);
+});
+
+// ---- 모드 항목 ----
+
+const sha1Of = (file) => crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
+const modsOf = (dir) => fs.readdirSync(path.join(dir, 'mods')).filter((name) => !name.startsWith(TEMPORARY_PREFIX)).sort();
+const tempLeft = (dir) => fs.readdirSync(path.join(dir, 'mods')).filter((name) => name.startsWith(TEMPORARY_PREFIX));
+
+function modsSetup(t, sourceVersion = '1.21.4', targetVersion = '1.21.4') {
+  const { src, dst, source, target } = setup(t);
+  source.minecraft = sourceVersion;
+  target.minecraft = targetVersion;
+  fs.mkdirSync(path.join(src, 'mods'));
+  fs.mkdirSync(path.join(dst, 'mods'));
+  const put = (name, id) => makeJar(path.join(src, 'mods', name), { schemaVersion: 1, id, version: '1.0' });
+  const mods = { sourceManager: new ModManager(src), targetManager: new ModManager(dst), targetHasCafeteria: false, modrinth: null, download: null, onProgress: () => {} };
+  return { src, dst, source, target, mods, put };
+}
+
+/** 가짜 Modrinth: 프로젝트 A 하나. 받는 버전에 a-new.jar 가 있다. */
+function fakeSite(t, knownSha1) {
+  const scratch = tempDir(t);
+  const jar = fs.readFileSync(makeJar(path.join(scratch, 'a.jar'), { schemaVersion: 1, id: 'a', version: 'new' }));
+  const hash = crypto.createHash('sha1').update(jar).digest('hex');
+  const info = (title) => ({ projectId: 'A', title, versionId: 'ver-A', version: 'new', fileName: 'a-new.jar', url: 'https://cdn.modrinth.com/A', size: jar.length, hashes: { sha1: hash, sha512: `sha512-${hash}` }, dependencies: [] });
+  const calls = { download: 0 };
+  return {
+    calls,
+    modrinth: {
+      identifyFiles: async (hashes) => Object.fromEntries(hashes.filter((h) => h === knownSha1).map((h) => [h, { project_id: 'A' }])),
+      latestVersionsForFiles: async (hashes) => Object.fromEntries(hashes.filter((h) => h === knownSha1).map((h) => [h, { id: 'ver-A', project_id: 'A' }])),
+      resolveFile: async () => info('A'),
+      describeVersion: async (version, title) => info(title),
+    },
+    download: async (url, destination) => {
+      calls.download += 1;
+      fs.writeFileSync(destination, jar);
+    },
+  };
+}
+
+test('모드만 고르면 같은 버전 모드가 복사되고 copied 에 mods', async (t) => {
+  const { src, dst, source, target, mods, put } = modsSetup(t);
+  put('a.jar', 'a');
+  const result = await importSettings({ source, target, parts: { mods: true }, isTargetRunning: never, mods });
+  assert.deepEqual(result.copied, ['mods']);
+  assert.deepEqual(result.mods, { moved: ['a.jar'], updated: 0, dependencies: 0, present: 0, noVersion: [], failed: [], notice: [] });
+  assert.deepEqual(modsOf(dst), ['a.jar']);
+  assert.equal(sha1Of(path.join(dst, 'mods', 'a.jar')), sha1Of(path.join(src, 'mods', 'a.jar')));
+  assert.deepEqual(tempLeft(dst), []);
+});
+
+test('설정과 모드를 함께: 다른 버전 모드를 받고 notice 에 사용자 문구', async (t) => {
+  const { src, dst, source, target, mods, put } = modsSetup(t, '1.20.1', '1.21.4');
+  put('a-old.jar', 'a');
+  put('x.jar', 'x');
+  put('y.jar', 'y');
+  put('z.jar', 'z');
+  put('w.jar', 'w');
+  const site = fakeSite(t, sha1Of(path.join(src, 'mods', 'a-old.jar')));
+  fs.writeFileSync(path.join(src, 'servers.dat'), 'S');
+  const result = await importSettings({ source, target, parts: { servers: true, mods: true }, isTargetRunning: never, mods: { ...mods, modrinth: site.modrinth, download: site.download } });
+  assert.deepEqual(result.copied, ['servers', 'mods']);
+  assert.deepEqual(result.mods.moved, ['a-new.jar']);
+  assert.equal(result.mods.updated, 1);
+  assert.equal(result.mods.failed.length, 4);
+  assert.ok(result.mods.notice.length > 0);
+  assert.equal(read(dst, 'servers.dat').toString(), 'S');
+  assert.deepEqual(modsOf(dst), ['a-new.jar']);
+  assert.equal((await mods.targetManager.readIndex()).files['a-new.jar'].projectId, 'A');
+});
+
+test('Fabric 이 아닌 프로필이면 모드를 거절한다', async (t) => {
+  const { source, target, mods, put } = modsSetup(t);
+  put('a.jar', 'a');
+  target.loader = 'vanilla';
+  await assert.rejects(importSettings({ source, target, parts: { mods: true }, isTargetRunning: never, mods }), { code: 'BAD_REQUEST', message: 'Fabric 프로필끼리만 모드를 옮길 수 있습니다.' });
+  target.loader = 'fabric';
+  source.loader = 'optifine';
+  await assert.rejects(importSettings({ source, target, parts: { mods: true }, isTargetRunning: never, mods }), { code: 'BAD_REQUEST' });
+});
+
+test('옮길 모드가 없으면 NO_SOURCE_PART', async (t) => {
+  const { source, target, mods } = modsSetup(t);
+  await assert.rejects(importSettings({ source, target, parts: { mods: true }, isTargetRunning: never, mods }), { code: 'NO_SOURCE_PART', message: '옮길 모드가 없습니다.' });
+});
+
+test('준비 전 게임이 켜져 있으면 거절하고 아무것도 받지 않는다', async (t) => {
+  const { dst, source, target, mods, put } = modsSetup(t, '1.20.1', '1.21.4');
+  put('a-old.jar', 'a');
+  const site = fakeSite(t, 'x');
+  await assert.rejects(
+    importSettings({ source, target, parts: { mods: true }, isTargetRunning: async () => true, mods: { ...mods, modrinth: site.modrinth, download: site.download } }),
+    { code: 'GAME_RUNNING' },
+  );
+  assert.equal(site.calls.download, 0);
+  assert.deepEqual(tempLeft(dst), []);
+});
+
+test('준비 뒤 게임이 켜졌으면 아무것도 바꾸지 않는다', async (t) => {
+  const { src, dst, source, target, mods, put } = modsSetup(t);
+  put('a.jar', 'a');
+  fs.writeFileSync(path.join(src, 'servers.dat'), 'S');
+  fs.writeFileSync(path.join(dst, 'servers.dat'), 'OLD');
+  let calls = 0;
+  await assert.rejects(
+    importSettings({ source, target, parts: { servers: true, mods: true }, isTargetRunning: async () => ++calls === 2, mods }),
+    { code: 'GAME_RUNNING' },
+  );
+  assert.equal(read(dst, 'servers.dat').toString(), 'OLD');
+  assert.deepEqual(modsOf(dst), []);
+  assert.deepEqual(tempLeft(dst), []);
+});
+
+test('모드를 놓다 실패하면 설정도 되돌린다', async (t) => {
+  const { src, dst, source, target, mods, put } = modsSetup(t);
+  put('a.jar', 'a');
+  put('b.jar', 'b');
+  fs.writeFileSync(path.join(src, 'servers.dat'), 'S');
+  fs.writeFileSync(path.join(dst, 'servers.dat'), 'OLD');
+  let calls = 0;
+  const rename = async (from, to) => {
+    if (++calls === 2) throw Object.assign(new Error('boom C:\\secret'), { code: 'EIO' });
+    return fsp.rename(from, to);
+  };
+  await assert.rejects(
+    importSettings({ source, target, parts: { servers: true, mods: true }, isTargetRunning: never, mods: { ...mods, rename } }),
+    (error) => error.code === 'SETTINGS_IMPORT_FAILED' && !error.message.includes('secret'),
+  );
+  assert.equal(read(dst, 'servers.dat').toString(), 'OLD');
+  assert.deepEqual(modsOf(dst), []);
+  assert.deepEqual(tempLeft(dst), []);
+});
+
+test('놓다가 파일이 잠겨 있으면 FILE_IN_USE', async (t) => {
+  const { src, dst, source, target, mods, put } = modsSetup(t);
+  put('a.jar', 'a');
+  fs.writeFileSync(path.join(src, 'servers.dat'), 'S');
+  fs.writeFileSync(path.join(dst, 'servers.dat'), 'OLD');
+  const rename = async () => {
+    throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+  };
+  await assert.rejects(
+    importSettings({ source, target, parts: { servers: true, mods: true }, isTargetRunning: never, mods: { ...mods, rename } }),
+    { code: 'FILE_IN_USE', message: '모드 파일을 바꿀 수 없습니다. 게임이 켜져 있으면 끄고 다시 시도해 주세요.' },
+  );
+  assert.equal(read(dst, 'servers.dat').toString(), 'OLD');
+  assert.deepEqual(modsOf(dst), []);
+});
+
+test('모드 준비 중 네트워크 오류면 설정도 쓰지 않는다', async (t) => {
+  const { src, dst, source, target, mods, put } = modsSetup(t, '1.20.1', '1.21.4');
+  put('a-old.jar', 'a');
+  fs.writeFileSync(path.join(src, 'servers.dat'), 'S');
+  const site = fakeSite(t, sha1Of(path.join(src, 'mods', 'a-old.jar')));
+  const download = async () => {
+    throw Object.assign(new Error('offline'), { code: 'NETWORK' });
+  };
+  await assert.rejects(
+    importSettings({ source, target, parts: { servers: true, mods: true }, isTargetRunning: never, mods: { ...mods, modrinth: site.modrinth, download } }),
+    { code: 'NETWORK' },
+  );
+  assert.equal(has(dst, 'servers.dat'), false);
+  assert.deepEqual(modsOf(dst), []);
+  assert.deepEqual(tempLeft(dst), []);
+});
+
+test('기록은 모드를 다 놓은 뒤에 쓴다', async (t) => {
+  const { src, dst, source, target, mods, put } = modsSetup(t, '1.20.1', '1.21.4');
+  put('a-old.jar', 'a');
+  const site = fakeSite(t, sha1Of(path.join(src, 'mods', 'a-old.jar')));
+  const withSite = { ...mods, modrinth: site.modrinth, download: site.download };
+  const failing = async () => {
+    throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+  };
+  await assert.rejects(importSettings({ source, target, parts: { mods: true }, isTargetRunning: never, mods: { ...withSite, rename: failing } }));
+  assert.equal(fs.existsSync(mods.targetManager.indexFile), false);
+  await importSettings({ source, target, parts: { mods: true }, isTargetRunning: never, mods: withSite });
+  assert.equal((await mods.targetManager.readIndex()).files['a-new.jar'].source, 'modrinth');
 });

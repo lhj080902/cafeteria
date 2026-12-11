@@ -370,7 +370,7 @@ test('받은 파일을 읽지 못하면 bad-file 로 넘기지 않고 모드 이
   options.wanted = [want(1)];
   site.downloadAsDirectory = true;
 
-  await assert.rejects(stageForVersion(options), (error) => error.code === 'EISDIR' && error.message.startsWith('‘모드1’: '));
+  await assert.rejects(stageForVersion(options), (error) => error.code === 'EISDIR' && error.message === '‘모드1’: 모드 파일을 준비하지 못했습니다.' && error.details.cause === 'EISDIR');
 });
 
 test('mod-transfer 는 profile.js 를 불러오지 않는다 (profile.js 가 mod-transfer 를 쓰게 되어도 순환하지 않는다)', () => {

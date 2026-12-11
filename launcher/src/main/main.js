@@ -26,6 +26,7 @@ const { playDirect, repairDirect } = require('./play-direct');
 const { PROFILE_EXTENSION } = require('./profile');
 const profileFlow = require('./profile-flow');
 const { assertMigrationFinished, migrateIfNeeded, migrationNotices } = require('./profile-migration');
+const { listMovableMods } = require('./profile-mods-import');
 const { availableParts, importSettings } = require('./profile-settings-import');
 const { assertAvailable, profileHasCafeteria, profileOrThrow, profileView } = require('./profile-view');
 const { ProfileStore } = require('./profiles');
@@ -1436,7 +1437,17 @@ function registerHandlers() {
     for (const profile of readyStore().list()) {
       if (profile.id !== target.id && !profile.unavailable) {
         const { id, name, minecraft, loader, lastPlayedAt } = profile;
-        sources.push({ id, name, minecraft, loader, lastPlayedAt, parts: await availableParts(profile.dir) });
+        const parts = await availableParts(profile.dir);
+        // 모드는 양쪽이 Fabric 일 때만 센다 (그 밖에는 jar 를 읽지 않는다). 읽지 못하면 그 원본만 모드 없음으로 본다.
+        parts.mods = false;
+        if (profile.loader === 'fabric' && target.loader === 'fabric') {
+          try {
+            parts.mods = (await listMovableMods(modManagerFor(profile), { targetHasCafeteria: profileHasCafeteria(target) })).length > 0;
+          } catch {
+            // 이 원본만 모드 항목을 끈다.
+          }
+        }
+        sources.push({ id, name, minecraft, loader, lastPlayedAt, parts });
       }
     }
 
@@ -1449,8 +1460,22 @@ function registerHandlers() {
       const { targetId, sourceId, parts } = fields(request);
       const target = requestedProfile(targetId);
       const source = requestedProfile(sourceId);
-      const result = await importSettings({ source, target, parts, isTargetRunning: () => isProfileRunning(target) });
+      const result = await importSettings({
+        source,
+        target,
+        parts,
+        isTargetRunning: () => isProfileRunning(target),
+        mods: {
+          sourceManager: modManagerFor(source),
+          targetManager: modManagerFor(target),
+          targetHasCafeteria: profileHasCafeteria(target),
+          modrinth,
+          download: http.download,
+          onProgress: (progress) => sendProgress('settings-import', progress),
+        },
+      });
       send('profiles-changed');
+      if (result.mods) send('mods-updated');
       return result;
     }),
   );

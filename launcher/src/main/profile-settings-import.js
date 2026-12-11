@@ -5,10 +5,14 @@ const path = require('node:path');
 const { LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const { assertGameNotRunning } = require('./game-running');
+const { transferNotice } = require('./mod-transfer');
 const { parseOptions, serializeOptions, mergeOptions, isKeyLine, isOptionLine } = require('./options-file');
 
-const PARTS = ['cafeteria', 'keys', 'options', 'servers'];
-const DEFAULT_PARTS = { cafeteria: true, keys: true, options: true, servers: false };
+const { applyModsImport, discardModsImport, listMovableMods, prepareModsImport, recordModsImport } = require('./profile-mods-import');
+const { IN_USE_CODES, createJournal } = require('./profile');
+
+const PARTS = ['cafeteria', 'keys', 'options', 'servers', 'mods'];
+const DEFAULT_PARTS = { cafeteria: true, keys: true, options: true, servers: false, mods: true };
 
 // 이 네 파일 말고는 읽지도 쓰지도 않는다 (FastPack 기록, 서버 팩 순서, downloads, 모드, 월드 등은 복사 대상이 아니다).
 const CAFETERIA_FILE = path.join('config', 'cafeteria.json');
@@ -54,12 +58,14 @@ async function isFresh(profileDir) {
  * @param {object} options
  * @param {object} options.source 원본 프로필
  * @param {object} options.target 받는 프로필
- * @param {object} options.parts { cafeteria, keys, options, servers } 가운데 true 인 것만 가져온다
+ * @param {object} options.parts { cafeteria, keys, options, servers, mods } 가운데 true 인 것만 가져온다
  * @param {() => Promise<boolean>} options.isTargetRunning 받는 쪽 게임이 켜져 있는지
  * @param {(file: string, content: Buffer | string) => Promise<void>} [options.writeFile] 테스트에서 실패를 끼워 넣는 자리
- * @returns {Promise<{copied: string[]}>}
+ * @param {object} [options.mods] mods 를 고를 때만: { sourceManager, targetManager, targetHasCafeteria, modrinth, download, onProgress, rename? }
+ *   (rename 은 테스트에서 모드를 놓다 실패하게 하는 자리)
+ * @returns {Promise<{copied: string[], mods?: object}>}
  */
-async function importSettings({ source, target, parts, isTargetRunning, writeFile = writeFileAtomic }) {
+async function importSettings({ source, target, parts, isTargetRunning, writeFile = writeFileAtomic, mods }) {
   if (source.unavailable === true || target.unavailable === true) {
     throw new LauncherError('PROFILE_UNAVAILABLE', '이 프로필의 폴더를 읽을 수 없습니다. 폴더가 연결돼 있는지 확인해 주세요.');
   }
@@ -69,8 +75,8 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
 
   const chosen = {};
   for (const part of PARTS) chosen[part] = parts?.[part] === true;
-  const selected = PARTS.filter((part) => chosen[part]);
-  if (selected.length === 0) {
+  const selected = PARTS.filter((part) => chosen[part] && part !== 'mods');
+  if (selected.length === 0 && !chosen.mods) {
     throw new LauncherError('BAD_REQUEST', '가져올 설정을 하나 이상 골라 주세요.');
   }
 
@@ -80,6 +86,15 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
     for (const part of selected) {
       if (!have[part]) {
         throw new LauncherError('NO_SOURCE_PART', '고른 설정이 원본 프로필에 없습니다. 그 프로필로 게임을 한 번 켜야 생깁니다.');
+      }
+    }
+
+    if (chosen.mods) {
+      if (source.loader !== 'fabric' || target.loader !== 'fabric') {
+        throw new LauncherError('BAD_REQUEST', 'Fabric 프로필끼리만 모드를 옮길 수 있습니다.');
+      }
+      if ((await listMovableMods(mods.sourceManager, { targetHasCafeteria: mods.targetHasCafeteria })).length === 0) {
+        throw new LauncherError('NO_SOURCE_PART', '옮길 모드가 없습니다.');
       }
     }
 
@@ -102,27 +117,70 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
 
   await assertGameNotRunning(isTargetRunning);
 
-  const done = []; // { file, bak: string | null } 이번 호출에서 이미 바꾼 파일
+  let plan = null;
+  let result = null;
   try {
-    for (const { file, content } of writes) {
-      const bak = (await exists(file)) ? `${file}.bak` : null;
-      if (bak) await fsp.copyFile(file, bak);
-      await writeFile(file, content);
-      done.push({ file, bak });
+    if (chosen.mods) {
+      plan = await prepareModsImport({
+        source,
+        target,
+        sourceManager: mods.sourceManager,
+        targetManager: mods.targetManager,
+        targetHasCafeteria: mods.targetHasCafeteria,
+        modrinth: mods.modrinth,
+        download: mods.download,
+        report: (message, fraction) => mods.onProgress?.({ message, fraction }),
+      });
+      await assertGameNotRunning(isTargetRunning);
+    }
+
+    const done = []; // { file, bak: string | null } 이번 호출에서 이미 바꾼 파일
+    const journal = createJournal(mods?.rename || fsp.rename);
+    let applied = null;
+    try {
+      for (const { file, content } of writes) {
+        const bak = (await exists(file)) ? `${file}.bak` : null;
+        if (bak) await fsp.copyFile(file, bak);
+        await writeFile(file, content);
+        done.push({ file, bak });
+      }
+      if (plan) applied = await applyModsImport(plan, { targetManager: mods.targetManager, journal });
+    } catch (error) {
+      // 놓은 모드를 먼저 되돌린다 (임시 폴더로 돌아간다). 되돌리지 못해도 설정은 되돌리고 원래 오류를 알린다.
+      await journal.rollback().catch(() => {});
+      for (const { file, bak } of done.reverse()) {
+        try {
+          if (bak) await fsp.copyFile(bak, file);
+          else await fsp.rm(file, { force: true });
+        } catch {
+          // 되돌리지 못해도 원래 오류를 알린다. .bak 은 남아 있다.
+        }
+      }
+      throw plan && IN_USE_CODES.includes(error.code) ? new LauncherError('FILE_IN_USE', '모드 파일을 바꿀 수 없습니다. 게임이 켜져 있으면 끄고 다시 시도해 주세요.') : wrap(error);
+    }
+
+    result = { copied: PARTS.filter((part) => chosen[part]) };
+    if (plan) {
+      // 되돌릴 수 있는 구간이 끝난 뒤에야 출처 기록을 쓴다.
+      await recordModsImport(applied.placed, { targetManager: mods.targetManager });
+      const { moved, updated, dependencies } = applied;
+      result.mods = {
+        moved,
+        updated,
+        dependencies,
+        present: plan.present,
+        noVersion: plan.noVersion,
+        failed: plan.failed,
+        notice: transferNotice({ noVersion: plan.noVersion, failed: plan.failed }),
+      };
     }
   } catch (error) {
-    for (const { file, bak } of done.reverse()) {
-      try {
-        if (bak) await fsp.copyFile(bak, file);
-        else await fsp.rm(file, { force: true });
-      } catch {
-        // 되돌리지 못해도 원래 오류를 알린다. .bak 은 남아 있다.
-      }
-    }
     throw wrap(error);
+  } finally {
+    if (plan) await discardModsImport(plan);
   }
 
-  return { copied: PARTS.filter((part) => chosen[part]) };
+  return result;
 }
 
 /** 파일 시스템 오류는 경로가 들어 있으므로 코드만 남기고 한국어 메시지로 바꾼다. */
