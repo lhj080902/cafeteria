@@ -534,6 +534,7 @@
         <div class="muted">모드 묶음 가져오기</div>
         <div id="profile-import-name" class="dialog-title"></div>
       </div>
+      <div id="profile-import-version" class="muted" hidden></div>
       <div id="profile-import-mods" class="list dialog-list"></div>
       <label class="dialog-check"><input id="profile-import-disable-others" type="checkbox" checked><span>모드 묶음에 없는 내 모드는 끄기 (삭제하지 않습니다)</span></label>
       <label id="profile-import-settings-row" class="dialog-check" hidden><input id="profile-import-settings" type="checkbox" checked><span>Cafeteria 설정도 적용 (기존 설정은 cafeteria.json.bak 으로 남깁니다)</span></label>
@@ -628,7 +629,12 @@
         <input id="import-part-servers" type="checkbox">
         <span class="dialog-check-text"><strong>서버 목록</strong><span class="muted">버전마다 들어가는 서버가 달라서 기본으로 꺼 둡니다</span><span id="import-part-servers-note" class="import-part-note" hidden></span></span>
       </label>
+      <label class="dialog-check">
+        <input id="import-part-mods" type="checkbox">
+        <span class="dialog-check-text"><strong>모드</strong><span class="muted">Fabric 모드 (Cafeteria·Fabric API 는 런처가 넣습니다)</span><span id="import-part-mods-note" class="import-part-note" hidden></span></span>
+      </label>
       <p class="muted">바꾸기 전의 파일은 .bak 으로 하나 남깁니다. 받는 프로필의 게임이 켜져 있으면 가져오지 않습니다.</p>
+      <div id="settings-import-progress" class="muted" hidden></div>
       <div class="dialog-actions">
         <button id="settings-import-cancel" type="button" class="button">취소</button>
         <button id="settings-import-run" type="submit" class="button primary">가져오기</button>

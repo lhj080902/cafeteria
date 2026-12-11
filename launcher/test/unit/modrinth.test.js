@@ -130,9 +130,18 @@ test('정식 버전을 베타보다 우선하고, 버전만 지정된 의존성�
   assert.equal(file.versionId, 'v-release');
   assert.equal(file.fileName, 'main.jar');
   assert.deepEqual(file.dependencies, ['DEP1', 'DEP2']);
+  assert.equal(file.size, null, '크기를 알려 주지 않은 파일은 null');
   const versionsCall = fetch.calls.find((call) => call.url.includes('/version?'));
   assert.equal(new URL(versionsCall.url).searchParams.get('loaders'), '["fabric"]');
   assert.equal(new URL(versionsCall.url).searchParams.get('game_versions'), '["1.21.4"]');
+});
+
+test('describeVersion: 사이트가 알려 준 파일 크기를 돌려준다', async () => {
+  const described = await modrinth.describeVersion(
+    { id: 'v1', project_id: 'P1', version_number: '1', files: [{ filename: 'a.jar', url: 'https://cdn.modrinth.com/a.jar', size: 1234, hashes: {} }] },
+    '모드',
+  );
+  assert.equal(described.size, 1234);
 });
 
 test('검색: 프로필의 Minecraft 버전으로 묻는다', async () => {
@@ -170,4 +179,39 @@ test('Minecraft 버전이 없거나 지원하지 않는 버전이면 요청을 �
 test('[실제 서버] 26.3 용 모드 검색 결과가 비어 있지 않다', live, async () => {
   const result = await modrinth.search('', { limit: 5, minecraft: '26.3' });
   assert.ok(result.items.length > 0);
+});
+
+const UPDATE_URL = 'https://api.modrinth.com/v2/version_files/update';
+
+test('여러 파일의 다른 버전 판을 한 번에 묻는다 (정식판만)', async () => {
+  const answer = { a: { project_id: 'P1', id: 'V1', version_number: '1.0', version_type: 'release', files: [], dependencies: [] } };
+  const fetch = fakeFetch({ [UPDATE_URL]: { json: answer } });
+  http.setFetch(fetch);
+  const result = await modrinth.latestVersionsForFiles(['a', 'b'], { minecraft: '26.4', releaseOnly: true });
+  assert.deepEqual(result, answer);
+  assert.equal(fetch.calls.length, 1);
+  assert.equal(fetch.calls[0].method, 'POST');
+  assert.deepEqual(JSON.parse(fetch.calls[0].body), { hashes: ['a', 'b'], algorithm: 'sha1', loaders: ['fabric'], game_versions: ['26.4'], version_types: ['release'] });
+});
+
+test('releaseOnly 가 false 면 판 종류를 가리지 않는다', async () => {
+  const fetch = fakeFetch({ [UPDATE_URL]: { json: {} } });
+  http.setFetch(fetch);
+  await modrinth.latestVersionsForFiles(['a'], { minecraft: '26.4', releaseOnly: false });
+  assert.deepEqual(JSON.parse(fetch.calls[0].body), { hashes: ['a'], algorithm: 'sha1', loaders: ['fabric'], game_versions: ['26.4'] });
+});
+
+test('빈 목록이면 묻지 않는다', async () => {
+  const fetch = fakeFetch({});
+  http.setFetch(fetch);
+  assert.deepEqual(await modrinth.latestVersionsForFiles([], { minecraft: '26.4', releaseOnly: true }), {});
+  assert.equal(fetch.calls.length, 0);
+});
+
+test('[실제 서버] sodium 의 1.20.1 파일로 1.21.4 판을 찾는다', live, async () => {
+  const sha1 = 'bcdbf37d9494e405cba210d7a80ed58e756297b5';
+  const result = await modrinth.latestVersionsForFiles([sha1], { minecraft: '1.21.4', releaseOnly: true });
+  assert.equal(result[sha1].project_id, SODIUM);
+  assert.ok(result[sha1].game_versions.includes('1.21.4'));
+  assert.equal(result[sha1].version_type, 'release');
 });

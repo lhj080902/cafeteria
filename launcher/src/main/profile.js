@@ -4,12 +4,13 @@ const crypto = require('node:crypto');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { applyClientSettings, validateClientSettings } = require('./client-settings');
-const { BUILTIN_MOD_IDS, DOWNLOAD_HOSTS, SUPERSEDED_MOD_IDS } = require('./constants');
+const { BUILTIN_MOD_IDS, DOWNLOAD_HOSTS } = require('./constants');
 const { LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
+const { describeTarget, stageForVersion, transferNotice } = require('./mod-transfer');
 const { baseName, sha1OfFile } = require('./mods');
-const { LIMITS, PROFILE_EXTENSION, packProfile, parseProfile, readProfile, readJarModId } = require('./profile-file');
+const { LIMITS, PROFILE_EXTENSION, RESERVED_MOD_IDS, forbiddenModIds, packProfile, parseProfile, readProfile, readJarModId } = require('./profile-file');
 const { entryFor } = require('./versions');
 
 /*
@@ -20,15 +21,6 @@ const { entryFor } = require('./versions');
  * 바꾸는 도중에 실패하면 그때까지 바꾼 것을 되돌린다.
  */
 
-/** 게임과 로더 자신이 쓰는 모드 id. 이 id 를 가진 jar 는 프로필로 들여오지 않는다. */
-const RESERVED_MOD_IDS = ['minecraft', 'java', 'fabricloader'];
-/**
- * 모드 묶음의 jar 가 가지면 안 되는 모드 id: 런처가 관리하는 모드, Cafeteria 에 내장된 기능과 겹치는 모드, 게임과 로더.
- * Cafeteria 모드가 없는 프로필(cafeteria 가 false)에서는 내장 기능과 겹치는 모드를 쓸 수 있으므로 그 목록만 뺀다. 나머지는 언제나 막는다.
- */
-function forbiddenModIds(cafeteria) {
-  return [...BUILTIN_MOD_IDS, ...(cafeteria ? SUPERSEDED_MOD_IDS : []), ...RESERVED_MOD_IDS];
-}
 /** 프로필의 jar 를 쓸 수 없는 이유. 내보내기가 안내문에 넣는다 (적용할 때는 파일 이름만 알린다). */
 const JAR_PROBLEMS = {
   unsafe: '안에 든 파일이나 폴더가 너무 많거나 깊어서 모드 묶음으로 나눌 수 없는 모드가 있습니다',
@@ -53,6 +45,11 @@ function lookupFailed(error) {
 
 function exportInvalid(reason) {
   return new LauncherError('PROFILE_EXPORT_INVALID', `지금 모드 구성으로는 모드 묶음을 만들 수 없습니다. ${reason}`);
+}
+
+/** 준비하지 못한 모드가 있어서 mods 폴더를 하나도 바꾸지 않았을 때. names: 그 모드들 */
+function modsUnavailable(names) {
+  return new LauncherError('PROFILE_MODS_UNAVAILABLE', `모드 묶음의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다:\n${names.join('\n')}`);
 }
 
 function sha1OfBuffer(data) {
@@ -226,10 +223,11 @@ async function exportProfile({ modManager, gameDir, filePath, name, includeSetti
  * @param {object} options
  * @param {string} options.filePath
  * @param {import('./mods').ModManager} options.modManager
- * @param {string} options.minecraft 고른 프로필의 Minecraft 버전. 다른 버전용 묶음이면 거절한다
+ * @param {string} options.minecraft 고른 프로필의 Minecraft 버전
  * @param {typeof LIMITS} [options.limits]
- * @returns {Promise<{name: string, createdWith: string, hasSettings: boolean, fingerprint: string, mods: {title: string, version: string, fileName: string, kind: 'modrinth' | 'file', size: number, present: boolean}[]}>}
+ * @returns {Promise<{name: string, createdWith: string, hasSettings: boolean, fingerprint: string, minecraft: string, crossVersion: boolean, mods: {title: string, version: string, fileName: string, kind: 'modrinth' | 'file', size: number, present: boolean}[]}>}
  *   fingerprint: 파일 내용의 sha256. applyProfile 에 넘기면 요약을 본 뒤에 파일이 바뀌지 않았는지 확인한다.
+ *   minecraft: 묶음을 만든 프로필의 Minecraft 버전, crossVersion: 그 버전이 고른 프로필의 버전과 다른지.
  *   present: 같은 내용의 파일이 mods 폴더에 이미 있는지 (꺼져 있어도 있는 것이다)
  */
 async function inspectProfile({ filePath, modManager, minecraft, limits = LIMITS }) {
@@ -245,6 +243,8 @@ async function inspectProfile({ filePath, modManager, minecraft, limits = LIMITS
     createdWith: profile.createdWith,
     hasSettings: profile.settings !== null,
     fingerprint: profile.fingerprint,
+    minecraft: profile.minecraft,
+    crossVersion: profile.minecraft !== minecraft,
     mods: profile.mods.map(({ title, version, fileName, kind, size, sha1 }) => ({ title, version, fileName, kind, size, present: presentHashes.has(sha1) })),
   };
 }
@@ -356,6 +356,143 @@ async function stageMissingMods({ profile, items, temporary, identifyFiles, down
   }
 }
 
+/** 파일째 든 모드의 모드 id. 꺼내지 못하거나 읽지 못하면 undefined (그 모드는 모드 id 로 찾지 않는다). */
+function embeddedModId(profile, mod, limits) {
+  try {
+    return readJarModId(profile.extractJar(mod), limits);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 다른 Minecraft 버전용 묶음의 모드를 받는 버전에 맞춰 임시 폴더에 준비한다 (mod-transfer.js 의 stageForVersion, 한도 limits).
+ * 사이트 모드는 받는 버전의 Modrinth 파일로 받고(필요한 모드도 함께), 받는 쪽에 같은 모드가 있으면 받지 않고 그 파일을 쓴다
+ * (꺼져 있으면 planPlacements 가 켠다). 파일째 든 모드는 다른 버전에서 쓸 수 있는지 알 수 없어 넣지 않고, 받는 쪽에 같은 모드
+ * (같은 파일이나 같은 모드 id)가 있을 때만 그 파일을 쓴다.
+ * 받는 버전에 맞는 파일이 없는 모드(noVersion)와 사이트에 없는 모드(failed)는 건너뛰고 알린다.
+ * 받은 파일에 문제가 있는 모드(bad-file)가 하나라도 있으면 아무것도 바꾸지 않도록 던진다.
+ *
+ * @returns {Promise<{items: object[], noVersion: string[], failed: {title: string, reason: string}[], keepHashes: Set<string>}>}
+ *   items: applyProfile 의 items 와 같은 모양 (받은 파일은 item.mod 가 받는 버전의 파일이고 item.record 에 출처 기록이 있다).
+ *   keepHashes: 묶음에 없는 모드를 끌 때 끄지 않을 받는 쪽 파일 — 묶음의 모드와 같은 모드(넣지 못한 것 포함)와 받은 모드가 필요로 하는 모드
+ */
+async function stageOtherVersion({ profile, existing, modManager, temporary, minecraft, cafeteria, modrinth, download, limits, report }) {
+  const site = profile.mods.filter((mod) => mod.kind === 'modrinth');
+  const embedded = profile.mods.filter((mod) => mod.kind === 'file');
+  const titleOf = (mod) => mod.title || mod.fileName;
+  // Modrinth 가 알려 준 답을 모아 둔다 (넣지 못한 사이트 모드의 프로젝트를 알아야 한다).
+  const known = {};
+  const identifyFiles = async (hashes) => {
+    const answer = await modrinth.identifyFiles(hashes);
+    Object.assign(known, answer);
+    return answer;
+  };
+  const target = await describeTarget(modManager, true, { identifyFiles });
+  // 준비하면서 쓴 받는 쪽 파일: 있던 같은 모드와, 받은 모드가 필요로 해서 받지 않은 모드.
+  const used = new Set();
+  const present = {
+    find: (query) => {
+      const file = target.find(query);
+
+      if (file) {
+        used.add(file.sha1);
+      }
+
+      return file;
+    },
+  };
+
+  const result = await stageForVersion({
+    wanted: site.map((mod) => ({ key: mod.fileName, sha1: mod.sha1, title: titleOf(mod), enabled: true })),
+    minecraft,
+    present,
+    temporary,
+    cafeteria,
+    modrinth: { ...modrinth, identifyFiles },
+    download,
+    limits,
+    report: (message, fraction) => report(message, fraction * PREPARE_SHARE),
+  });
+  const broken = result.failed.filter((entry) => entry.reason === 'bad-file');
+
+  if (broken.length > 0) {
+    throw modsUnavailable(broken.map((entry) => entry.title));
+  }
+
+  const items = [];
+  // 받는 쪽에 있는 같은 모드의 파일 found 를 묶음의 모드 mod 로 쓴다.
+  const usePresent = (mod, found) => {
+    // planPlacements 와 swapMods 는 existing 의 항목으로 파일을 가리킨다. mods 폴더를 읽은 뒤에 생긴 파일이면 아무것도 바꾸지 않는다.
+    const file = existing.find((candidate) => candidate.fileName === found.fileName);
+
+    if (!file) {
+      items.push({ mod, present: null, unavailable: true });
+    } else if (!items.some((item) => item.present === file)) {
+      // 묶음의 모드 여럿이 받는 쪽의 같은 파일로 이어지면 그 파일을 한 번만 센다.
+      items.push({ mod, present: file, modId: file.modId });
+    }
+  };
+
+  for (const { key, existing: found } of result.present) {
+    // existing 이 null 이면 이 묶음의 다른 모드가 받은 파일이 대신한다.
+    if (!found) {
+      continue;
+    }
+
+    usePresent(site.find((candidate) => candidate.fileName === key), found);
+  }
+
+  for (const staged of result.staged) {
+    items.push({
+      mod: { title: staged.title, fileName: staged.fileName, sha1: staged.sha1, kind: 'modrinth' },
+      present: null,
+      staged: staged.file,
+      modId: staged.modId,
+      record: staged.record,
+    });
+  }
+
+  const keepHashes = new Set(used);
+  // 받는 쪽에 query 와 같은 모드가 있으면 그 파일을 끄지 않을 것으로 적고 돌려준다.
+  const keep = (query) => {
+    const file = target.find(query);
+
+    if (file) {
+      keepHashes.add(file.sha1);
+    }
+
+    return file;
+  };
+
+  // 넣었든 못 넣었든 묶음의 모드와 같은 모드는 묶음에 있는 것으로 친다: 사이트 모드는 같은 파일이나 같은 Modrinth 프로젝트,
+  // 파일째 든 모드는 같은 파일이나 같은 모드 id.
+  for (const mod of site) {
+    keep({ sha1: mod.sha1, projectId: known[mod.sha1] ? known[mod.sha1].project_id : undefined });
+  }
+
+  // 파일째 든 모드는 받는 쪽에 같은 모드가 있으면 사이트 모드처럼 그 파일을 쓰고(꺼져 있으면 planPlacements 가 켠다),
+  // 없으면 사이트에 없는 모드로 알린다.
+  const notOnSite = [];
+
+  for (const mod of embedded) {
+    const found = keep({ sha1: mod.sha1, modId: embeddedModId(profile, mod, limits) });
+
+    if (found) {
+      usePresent(mod, found);
+    } else {
+      notOnSite.push({ title: titleOf(mod), reason: 'not-on-site' });
+    }
+  }
+
+  return {
+    items,
+    noVersion: result.noVersion,
+    failed: [...result.failed, ...notOnSite],
+    keepHashes,
+  };
+}
+
 /** 프로필의 jar 를 쓸 수 없는 것으로 표시한다. 이유는 처음 걸린 것을 남긴다. */
 function reject(item, problem) {
   item.unavailable = true;
@@ -456,11 +593,11 @@ function createJournal(rename) {
  * 준비한 것으로 mods 폴더를 바꾼다. 옮기는 일은 모두 journal 을 거친다.
  *   a. 새 jar 를 넣는다 (자리를 내준 파일은 임시 폴더의 replaced 로).
  *   b. 이미 있는 프로필 모드 가운데 꺼져 있던 것을 켜고, 그 모드와 모드 id 가 같은 다른 켜진 파일을 끈다.
- *   c. disableOthers 면 프로필에 없는 모드를 끈다.
+ *   c. disableOthers 면 프로필에 없는 모드를 끈다. keepHashes 에 든 파일은 프로필에 있는 것으로 친다.
  *
  * @returns {Promise<{installed: string[], replaced: {old: string, new: string}[], disabled: string[]}>}
  */
-async function swapMods({ items, existing, modsDir, temporary, disableOthers, journal }) {
+async function swapMods({ items, existing, modsDir, temporary, disableOthers, keepHashes = new Set(), journal }) {
   const changes = { installed: [], replaced: [], disabled: [] };
   const profileHashes = new Set(items.map((item) => item.mod.sha1));
   // 원래 자리를 떠난 기존 파일 (치워 둔 것, 이름을 바꾼 것)
@@ -534,7 +671,7 @@ async function swapMods({ items, existing, modsDir, temporary, disableOthers, jo
   if (disableOthers) {
     // 프로필 모드와 모드 id 가 같은 다른 파일은 위에서 이미 자리를 내줬거나 꺼졌다. 남은 것은 프로필과 상관없는 모드다.
     for (const file of existing) {
-      if (file.enabled && !moved.has(file) && !profileHashes.has(file.sha1) && !BUILTIN_MOD_IDS.includes(file.modId)) {
+      if (file.enabled && !moved.has(file) && !profileHashes.has(file.sha1) && !keepHashes.has(file.sha1) && !BUILTIN_MOD_IDS.includes(file.modId)) {
         await disable(file);
       }
     }
@@ -555,6 +692,8 @@ function recordOf({ mod, version }) {
  * 없는 모드를 mods 폴더 안의 임시 폴더에 전부 준비한 뒤에만 mods 폴더를 바꾼다. 하나라도 준비하지 못하면 아무것도 바꾸지 않고,
  * 바꾸는 도중에 실패하면 그때까지 바꾼 것을 되돌린다. 게임이 꺼져 있는지는 부르는 쪽에서 확인한다 (바꾸기 직전의 확인은 beforeSwap 으로).
  * 예전 실행이 남긴 임시 폴더는 건드리지 않는다 (되돌리지 못한 원래 파일이 들어 있을 수 있다).
+ * 다른 Minecraft 버전용 묶음은 받는 버전에 맞춰 준비한다 (stageOtherVersion). 그때는 받는 버전에 맞는 파일이 없는 모드와
+ * 사이트에 없는 모드(받는 쪽에 없는 파일째 든 모드 포함)를 건너뛰고 나머지를 적용한다.
  *
  * @param {object} options
  * @param {string} options.filePath
@@ -563,17 +702,21 @@ function recordOf({ mod, version }) {
  * @param {string} options.gameDir Cafeteria 게임 폴더
  * @param {boolean} [options.disableOthers] 프로필에 없는 모드를 끌지 (기본 모드는 끄지 않는다)
  * @param {boolean} [options.applySettings] 프로필에 든 Cafeteria 설정도 적용할지
- * @param {string} options.minecraft 고른 프로필의 Minecraft 버전. 다른 버전용 묶음이면 거절한다
+ * @param {string} options.minecraft 고른 프로필의 Minecraft 버전. 묶음의 버전과 다르면 이 버전에 맞춰 적용한다
  * @param {boolean} [options.cafeteria] 고른 프로필에 Cafeteria 모드가 있는지 (기본 true). false 면 Cafeteria 에 내장된 기능과 겹치는 모드(SUPERSEDED_MOD_IDS)도 받는다. 기본 모드와 게임·로더 id 는 언제나 막는다
  * @param {(hashes: string[]) => Promise<Record<string, object>>} options.identifyFiles sources/modrinth.js 의 identifyFiles
+ * @param {Function} [options.latestVersionsForFiles] sources/modrinth.js 의 latestVersionsForFiles. 다른 버전용 묶음을 적용할 때 쓴다
+ * @param {Function} [options.resolveFile] sources/modrinth.js 의 resolveFile. 다른 버전용 묶음을 적용할 때 쓴다
+ * @param {Function} [options.describeVersion] sources/modrinth.js 의 describeVersion. 다른 버전용 묶음을 적용할 때 쓴다
  * @param {typeof http.download} [options.download]
  * @param {(progress: {message: string, fraction: number}) => void} [options.onProgress]
  * @param {(from: string, to: string) => Promise<void>} [options.rename] 파일을 옮기는 함수 (테스트가 옮기다 실패하는 경우를 만들 때 바꿔 넣는다)
  * @param {() => void | Promise<void>} [options.beforeSwap] 모드를 다 준비한 뒤 mods 폴더를 바꾸기 직전에 부른다.
  *   준비(내려받기)가 길 수 있어서, 그 사이에 게임이 켜지지 않았는지 부르는 쪽이 한 번 더 확인할 때 쓴다. 던지면 아무것도 바꾸지 않고 그 오류를 그대로 던진다
  * @param {typeof LIMITS} [options.limits]
- * @returns {Promise<{installed: string[], present: number, replaced: string[], disabled: string[], settingsApplied: boolean}>}
- *   installed: 새로 넣은 파일 이름, present: 이미 있던 프로필 모드 수, replaced: "예전 파일 → 새 파일", disabled: 끈 파일의 끄기 전 이름
+ * @returns {Promise<{installed: string[], present: number, replaced: string[], disabled: string[], settingsApplied: boolean, noVersion?: string[], failed?: {title: string, reason: string}[], notice?: string[]}>}
+ *   installed: 새로 넣은 파일 이름, present: 이미 있던 프로필 모드 수, replaced: "예전 파일 → 새 파일", disabled: 끈 파일의 끄기 전 이름.
+ *   다른 버전용 묶음이면 더: noVersion·failed: 건너뛴 모드 (mod-transfer.js 의 stageForVersion 과 같은 모양), notice: 사용자에게 알릴 줄들 (transferNotice)
  */
 async function applyProfile({
   filePath,
@@ -585,6 +728,9 @@ async function applyProfile({
   minecraft,
   cafeteria = true,
   identifyFiles,
+  latestVersionsForFiles,
+  resolveFile,
+  describeVersion,
   download = http.download,
   onProgress = () => {},
   rename = fsp.rename,
@@ -604,7 +750,9 @@ async function applyProfile({
   }
 
   const existing = await scanMods(modManager);
-  const items = profile.mods.map((mod) => {
+  const crossVersion = profile.minecraft !== minecraft;
+  // 다른 버전용 묶음의 items 는 받는 버전의 파일을 준비하면서 만든다 (stageOtherVersion).
+  let items = crossVersion ? [] : profile.mods.map((mod) => {
     const same = existing.filter((file) => file.sha1 === mod.sha1);
     const enabled = same.filter((file) => file.enabled);
     // 같은 내용의 파일이 여럿이면 켜져 있는 것을 쓰고, 켜진 것도 여럿이면 프로필에 적힌 이름의 파일을 쓴다.
@@ -619,15 +767,23 @@ async function applyProfile({
 
   try {
     await fsp.mkdir(path.join(temporary, REPLACED_DIRECTORY), { recursive: true });
-    await stageMissingMods({ profile, items, temporary, identifyFiles, download, limits, report });
+    let other = null;
+
+    if (crossVersion) {
+      const modrinth = { identifyFiles, latestVersionsForFiles, resolveFile, describeVersion };
+      other = await stageOtherVersion({ profile, existing, modManager, temporary, minecraft, cafeteria, modrinth, download, limits, report });
+      items = other.items;
+    } else {
+      await stageMissingMods({ profile, items, temporary, identifyFiles, download, limits, report });
+    }
+
     rejectForbiddenMods(items, cafeteria);
     await planPlacements(items, existing, modsDir);
     const unavailable = items.filter((item) => item.unavailable);
 
     // 여기까지는 mods 폴더의 기존 파일을 하나도 바꾸지 않았다.
     if (unavailable.length > 0) {
-      const fileNames = unavailable.map((item) => item.mod.fileName);
-      throw new LauncherError('PROFILE_MODS_UNAVAILABLE', `모드 묶음의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다:\n${fileNames.join('\n')}`);
+      throw modsUnavailable(unavailable.map((item) => item.mod.fileName));
     }
 
     // 여기서 던지면 아래 finally 가 임시 폴더만 치우고 끝난다.
@@ -639,7 +795,7 @@ async function applyProfile({
     let settingsApplied = false;
 
     try {
-      changes = await swapMods({ items, existing, modsDir, temporary, disableOthers, journal });
+      changes = await swapMods({ items, existing, modsDir, temporary, disableOthers, keepHashes: other ? other.keepHashes : undefined, journal });
 
       // 설정은 맨 마지막에 쓴다. 쓰지 못하면 모드도 되돌린다.
       if (applySettings && profile.settings) {
@@ -674,18 +830,21 @@ async function applyProfile({
     }
 
     for (const item of items.filter((candidate) => candidate.staged)) {
-      await modManager.record(item.target, recordOf(item));
+      await modManager.record(item.target, item.record || recordOf(item));
     }
 
     report('모드 묶음을 적용했습니다.', 1);
 
-    return {
+    const result = {
       installed: changes.installed,
       present: items.filter((item) => item.present).length,
       replaced: changes.replaced.map((change) => `${change.old} → ${change.new}`),
       disabled: changes.disabled,
       settingsApplied,
     };
+
+    // 다른 버전용 묶음은 건너뛴 모드를 함께 알린다.
+    return other ? { ...result, noVersion: other.noVersion, failed: other.failed, notice: transferNotice(other) } : result;
   } finally {
     // 자리를 내준 예전 파일은 이때 실제로 지워진다. 방금 옮긴 jar 를 백신이 잠깐 잡고 있을 수 있어서 몇 번 다시 해 본다 (maxRetries).
     // 그래도 지우지 못하면 적용 결과는 그대로 두고 넘어간다.
@@ -695,4 +854,4 @@ async function applyProfile({
   }
 }
 
-module.exports = { PROFILE_EXTENSION, LIMITS, RESERVED_MOD_IDS, exportProfile, inspectProfile, applyProfile };
+module.exports = { PROFILE_EXTENSION, LIMITS, RESERVED_MOD_IDS, TEMPORARY_PREFIX, IN_USE_CODES, createJournal, forbiddenModIds, exportProfile, inspectProfile, applyProfile };

@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -216,6 +217,8 @@ test('가져오기 흐름: 고른 프로필의 요약을 돌려주되 경로와 
     name: '내 PvP 세팅',
     createdWith: '1.5.0',
     hasSettings: true,
+    minecraft: '1.21.4',
+    crossVersion: false,
     mods: [{ title: 'Alpha', version: '1.0', fileName: 'alpha-1.0.jar', kind: 'file', size: fs.statSync(sender.jar).size, present: false }],
   });
   assert.equal(JSON.stringify(summary).includes(path.basename(filePath)), false);
@@ -542,17 +545,61 @@ test('끌어다 놓은 프로필: 고른 파일과 같은 크기 한도를 디�
   await assert.rejects(flow.choose(recorder(filePath)), { code: 'BAD_PROFILE', message: '모드 묶음 파일이 너무 큽니다.' });
 });
 
-test('가져오기 흐름: 고른 프로필의 버전과 다른 모드 묶음은 안내와 함께 거절하고 기억하지 않는다', async (t) => {
+test('가져오기 흐름: 고른 프로필의 버전과 다른 모드 묶음도 요약을 보여 주고, 고른 프로필의 버전에 맞춰 적용한다', async (t) => {
+  // 26.3 묶음: Alpha(사이트 모드), Beta(파일째), 설정.
   const sender = senderWorld(t);
+  makeJar(path.join(sender.manager.modsDir, 'beta-1.0.jar'), { id: 'beta', name: 'Beta', version: '1.0' });
+  const alpha = crypto.createHash('sha1').update(fs.readFileSync(sender.jar)).digest('hex');
+  const identifyFiles = async (hashes) => Object.fromEntries(hashes.filter((hash) => hash === alpha).map((hash) => [hash, { id: 'VA', project_id: 'PA', files: [{ hashes: { sha1: hash } }] }]));
   const filePath = path.join(tempDir(t), `받은 프로필.${PROFILE_EXTENSION}`);
-  await exportProfile({ modManager: sender.manager, gameDir: sender.gameDir, filePath, name: '26.3 묶음', includeSettings: false, appVersion: '1.5.0', identifyFiles: unknownToModrinth, minecraft: '26.3' });
-  const { flow } = importInto(receiverWorld(t));
+  await exportProfile({ modManager: sender.manager, gameDir: sender.gameDir, filePath, name: '26.3 묶음', includeSettings: true, appVersion: '1.5.0', identifyFiles, minecraft: '26.3' });
 
-  await assert.rejects(flow.choose(recorder(filePath)), { code: 'BAD_PROFILE', message: 'Minecraft 26.3 용 모드 묶음입니다. 그 버전의 프로필을 만들어 고른 뒤 가져오세요.' });
+  // Alpha 는 1.21.4 판이 있지만, 그 판이 필요로 하는 Library 는 1.21.4 판이 없다. 그래서 Alpha 는 맞는 파일이 없는 모드가 되고 아무것도 받지 않는다.
+  const calls = [];
+  const receiver = receiverWorld(t);
+  const { flow } = importInto(receiver, {
+    identifyFiles,
+    latestVersionsForFiles: async (hashes, options) => {
+      calls.push(['latestVersionsForFiles', hashes, options]);
+      return Object.fromEntries(hashes.map((hash) => [hash, { id: 'VA-1.21.4', project_id: 'PA' }]));
+    },
+    describeVersion: async (version, title) => {
+      calls.push(['describeVersion', version.id, title]);
+      return { projectId: 'PA', title, versionId: version.id, fileName: 'alpha-2.0.jar', url: 'https://cdn.modrinth.com/alpha-2.0.jar', size: 1, hashes: { sha1: 'a'.repeat(40) }, dependencies: ['PL'] };
+    },
+    resolveFile: async (projectId, options) => {
+      calls.push(['resolveFile', projectId, options]);
+      throw new LauncherError('NO_COMPATIBLE_FILE', '맞는 파일이 없다');
+    },
+  });
+
+  const summary = await flow.choose(recorder(filePath));
+  assert.equal(summary.minecraft, '26.3');
+  assert.equal(summary.crossVersion, true);
+  assert.deepEqual(summary.mods.map((mod) => [mod.title, mod.kind]), [['Alpha', 'modrinth'], ['Beta', 'file']]);
+  assert.equal(flow.isPending(), true);
+
+  const result = await flow.apply(false, true);
+
+  assert.deepEqual(result, {
+    installed: [],
+    present: 0,
+    replaced: [],
+    disabled: [],
+    settingsApplied: true,
+    noVersion: ['Alpha'],
+    failed: [{ title: 'Beta', reason: 'not-on-site' }],
+    notice: ['해당 버전에 맞는 모드가 없습니다. 나중에 다시 시도해주세요: Alpha', '옮기지 못한 모드: Beta (모드 사이트에 없음)'],
+  });
+  // 넘겨 준 Modrinth 함수들로, 고른 프로필의 버전(1.21.4)에 맞는 파일을 물었다.
+  assert.deepEqual(calls, [
+    ['latestVersionsForFiles', [alpha], { minecraft: '1.21.4', releaseOnly: true }],
+    ['describeVersion', 'VA-1.21.4', 'Alpha'],
+    ['resolveFile', 'PL', { minecraft: '1.21.4' }],
+  ]);
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsOf(receiver), 'utf8')), SETTINGS);
   assert.equal(flow.isPending(), false);
-
-  const other = importInto(receiverWorld(t), { minecraft: () => '26.3' });
-  assert.equal((await other.flow.choose(recorder(filePath))).name, '26.3 묶음');
 });
 
 test('내보내기 흐름: 넘겨 준 Minecraft 버전으로 묶음을 만든다', async (t) => {

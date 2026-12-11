@@ -46,7 +46,7 @@ async function listVersions(projectId, { minecraft } = {}) {
 
 /**
  * Modrinth 의 버전 하나를 런처가 설치할 수 있는 파일 정보로 바꾼다.
- * @returns {Promise<{projectId: string, title: string, versionId: string, version: string, fileName: string, url: string, hashes: object, dependencies: string[]}>}
+ * @returns {Promise<{projectId: string, title: string, versionId: string, version: string, fileName: string, url: string, size: number | null, hashes: object, dependencies: string[]}>}
  */
 async function describeVersion(version, title) {
   const file = (version.files || []).find((candidate) => candidate.primary) || (version.files || [])[0];
@@ -78,6 +78,7 @@ async function describeVersion(version, title) {
     version: version.version_number,
     fileName: file.filename,
     url: file.url,
+    size: typeof file.size === 'number' ? file.size : null,
     hashes: { sha1: file.hashes && file.hashes.sha1, sha512: file.hashes && file.hashes.sha512 },
     dependencies: [...new Set(dependencies)],
   };
@@ -111,6 +112,27 @@ async function identifyFiles(hashes) {
 }
 
 /**
+ * 여러 파일(sha1)의 같은 프로젝트에서 다른 Minecraft 버전(minecraft) Fabric 용 최신 판을 한 번에 묻는다.
+ * releaseOnly 면 정식(release) 판만 본다. 답은 sha1 → Modrinth 버전 객체이고, 찾지 못한 파일은 빠진다.
+ */
+async function latestVersionsForFiles(hashes, { minecraft, releaseOnly }) {
+  entryFor(minecraft);
+
+  if (hashes.length === 0) {
+    return {};
+  }
+
+  const body = { hashes, algorithm: 'sha1', loaders: ['fabric'], game_versions: [minecraft] };
+
+  if (releaseOnly) {
+    body.version_types = ['release'];
+  }
+
+  const found = await http.postJson(`${API}/version_files/update`, body);
+  return found && typeof found === 'object' ? found : {};
+}
+
+/**
  * 지금 쓰는 버전보다 나중에 올라온 버전 중 바꿔 넣을 것을 고른다. 없으면 null.
  * 정식(release) 버전을 쓰는 중이면 정식 버전으로만 올리고, 베타·알파를 쓰는 중이면 더 새로운 베타·알파도 받는다.
  */
@@ -121,4 +143,4 @@ function pickNewerVersion(current, versions) {
   return release || (current.version_type !== 'release' ? newer[0] : null) || null;
 }
 
-module.exports = { search, resolveFile, listVersions, describeVersion, identifyFiles, pickNewerVersion };
+module.exports = { search, resolveFile, listVersions, describeVersion, identifyFiles, latestVersionsForFiles, pickNewerVersion };
