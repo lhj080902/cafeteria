@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.hud.HudLayers;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
@@ -31,6 +32,27 @@ public abstract class GuiMixin {
 	private Component subtitle;
 
 	/**
+	 * HUD 세 자리 (HudLayers): 1.21.4 의 HUD 층과 같은 자리에서 Cafeteria 의 층을 그린다. 붙지 않은 자리의 층은 HudRenderCallback 이 대신 그린다.
+	 * 맨 처음은 체력바(모든 HUD 아래)다.
+	 */
+	@Inject(method = "render", at = @At("HEAD"), require = 0)
+	private void cafeteria$beforeAllHud(GuiGraphics graphics, float partialTick, CallbackInfo ci) {
+		HudLayers.beforeAll(graphics, partialTick);
+	}
+
+	/** HUD 세 자리: 핫바를 그린 바로 뒤는 핫바 빠른 변경의 줄 표시다. */
+	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;renderHotbar(FLnet/minecraft/client/gui/GuiGraphics;)V", shift = At.Shift.AFTER), require = 0)
+	private void cafeteria$afterHotbar(GuiGraphics graphics, float partialTick, CallbackInfo ci) {
+		HudLayers.afterHotbar(graphics, partialTick);
+	}
+
+	/** HUD 세 자리: 채팅을 그린 바로 뒤는 Cafeteria HUD 다 (채팅 위, Tab 플레이어 목록 아래). */
+	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;render(Lnet/minecraft/client/gui/GuiGraphics;III)V", shift = At.Shift.AFTER), require = 0)
+	private void cafeteria$afterChat(GuiGraphics graphics, float partialTick, CallbackInfo ci) {
+		HudLayers.afterChat(graphics, partialTick);
+	}
+
+	/**
 	 * 타이틀 위치·크기: 바닐라가 타이틀을 그리는 동안만 이동·배율 변환을 건다.
 	 * 옮기지 않았고 100%면 아무것도 걸지 않는다. 다른 모드와 겹쳐 주입에 실패해도 게임은 켜지고 타이틀만 바닐라 그대로다.
 	 * 1.20.1 에는 renderTitle 이 없고 render 안에서 바로 그린다. 그 구간("titleAndSubtitle" 프로파일러 구간)의 시작에서 변환을 걸고,
@@ -43,6 +65,18 @@ public abstract class GuiMixin {
 
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/SubtitleOverlay;render(Lnet/minecraft/client/gui/GuiGraphics;)V"), require = 0)
 	private void cafeteria$restoreTitle(GuiGraphics graphics, float partialTick, CallbackInfo ci, @Share("titleTransformed") LocalBooleanRef transformed) {
+		if (transformed.get()) {
+			transformed.set(false);
+			graphics.pose().popPose();
+		}
+	}
+
+	/**
+	 * 타이틀 변환을 거는 주입과 푸는 주입은 따로 붙는다. 거는 쪽만 붙고 푸는 쪽이 다른 모드와 겹쳐 빠지면 변환이 쌓이지 않게, render 가 끝날 때 아직 걸려 있으면 푼다.
+	 * 둘 다 붙어 있으면 위에서 이미 풀었으므로 아무것도 하지 않는다.
+	 */
+	@Inject(method = "render", at = @At("RETURN"), require = 0)
+	private void cafeteria$restoreTitleAtEnd(GuiGraphics graphics, float partialTick, CallbackInfo ci, @Share("titleTransformed") LocalBooleanRef transformed) {
 		if (transformed.get()) {
 			transformed.set(false);
 			graphics.pose().popPose();

@@ -14,6 +14,8 @@ public class MenuBackgroundModule extends Module {
 
 	public MenuBackgroundModule() {
 		super("menu_background", true);
+		// 1.20.1 의 바닐라는 메뉴 뒤를 흐리게 하지 않는다 (흐림 효과는 1.20.5 부터다). 남겨 둘 흐림이 없으므로 쓸 수 없는 설정으로 보인다.
+		blur.markUnavailable();
 	}
 
 	/** 배경 위에 덮을 색(검은색 + 설정한 불투명도). 0 이면 아무것도 덮지 않는다. */

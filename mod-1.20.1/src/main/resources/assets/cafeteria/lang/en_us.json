@@ -271,5 +271,6 @@
 	"cafeteria.fastpack.notice.other_server": "Removed the kept resource pack because this is a different server (%s → %s)",
 	"cafeteria.fastpack.notice.parallel": "Downloaded the resource pack over %s connections (%s MB, %s s)",
 	"cafeteria.locked.fastpack": "Locked: FastPack mod installed",
-	"cafeteria.locked.fastpack.desc": "The standalone FastPack mod is installed, so the built-in one stays off. Remove that mod to use it."
+	"cafeteria.locked.fastpack.desc": "The standalone FastPack mod is installed, so the built-in one stays off. Remove that mod to use it.",
+	"cafeteria.unavailable": "Not available in 1.20.1"
 }

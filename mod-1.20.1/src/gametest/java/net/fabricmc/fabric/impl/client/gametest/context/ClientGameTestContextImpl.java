@@ -57,6 +57,8 @@ import net.fabricmc.fabric.mixin.client.gametest.CyclingButtonWidgetAccessor;
 import net.fabricmc.fabric.mixin.client.gametest.ScreenAccessor;
 import net.fabricmc.loader.api.FabricLoader;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.client.Minecraft;
@@ -484,8 +486,17 @@ public final class ClientGameTestContextImpl implements ClientGameTestContext {
 		}
 
 		try {
+			// 1.20.1: GameRenderer.render 는 그릴 곳(주 렌더 타깃)을 스스로 묶지 않는다 (1.21.4 는 월드를 그리는 단계가 주 렌더 타깃을 묶고 지운다).
+			// 그래서 바닐라의 Minecraft.runTick 처럼 그리기 전에 지우고 묶는다. 묶지 않으면 테스트 작업이 도는 프레임 사이에는 창의 프레임버퍼가 묶여 있어서
+			// 월드는 거기에 그려지고, 주 렌더 타깃에는 지난 프레임의 그림 위에 HUD 와 화면만 한 번 더 그려진다 (반투명한 화면 배경이 두 번 덮인다).
+			RenderSystem.clear(16640, Minecraft.ON_OSX);
+			client.getMainRenderTarget().bindWrite(true);
+			FogRenderer.setupNoFog();
+			RenderSystem.enableCull();
 			// 1.20.1: GameRenderer.render 는 DeltaTracker 대신 부분 틱(float)과 프레임 시각(나노초)을 받는다
 			client.gameRenderer.render(options.tickDelta, Util.getNanos(), true);
+			// 바닐라처럼 다 그리면 푼다 (프레임 사이에는 창의 프레임버퍼가 묶여 있다). 스크린샷은 주 렌더 타깃의 텍스처에서 읽는다.
+			client.getMainRenderTarget().unbindWrite();
 
 			// The vanilla panorama screenshot code has a Thread.sleep(10) here, is this needed?
 

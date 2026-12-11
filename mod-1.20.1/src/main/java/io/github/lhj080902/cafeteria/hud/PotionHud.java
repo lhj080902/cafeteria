@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import net.minecraft.client.Minecraft;
@@ -130,7 +131,10 @@ public class PotionHud extends HudElement {
 
 			if (icons.get()) {
 				// 1.20.1 에는 blitSprite 가 없다. 바닐라 1.20.1 의 효과 아이콘(Gui.renderEffects)처럼 아틀라스의 스프라이트를 그대로 그린다.
+				// 이 그리기는 지금 걸려 있는 섞기 상태를 그대로 쓰므로, 바닐라처럼 섞기를 켜고 그려서 아이콘의 반투명한 픽셀이 불투명하게 나오지 않게 한다.
+				RenderSystem.enableBlend();
 				graphics.blit(PADDING, y, 0, ICON, ICON, minecraft.getMobEffectTextures().get(effect.getEffect()));
+				RenderSystem.disableBlend();
 				int textX = PADDING + ICON + ICON_GAP;
 				graphics.drawString(minecraft.font, name(effect), textX, y + 1, color, shadow.get());
 				graphics.drawString(minecraft.font, time(effect), textX, y + 10, endingSoon ? ENDING_SOON_COLOR : 0xFFC0C0C0, shadow.get());

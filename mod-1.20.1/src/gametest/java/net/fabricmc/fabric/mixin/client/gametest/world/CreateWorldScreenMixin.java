@@ -49,6 +49,7 @@ public abstract class CreateWorldScreenMixin {
 	// 그래서 4.1.1 처럼 지역 변수로 받지 않고 createNewWorld 와 같은 방법으로 여기서 만든다. Lifecycle 은 호출 인수로 넘어오는 값을 쓴다.
 	// confirmWorldCreation 이 onCreate 의 마지막 호출이므로, 부르지 않고 넘어가는 것은 4.1.1 의 cancel 과 같다.
 	@WrapOperation(method = "onCreate", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/worldselection/WorldOpenFlows;confirmWorldCreation(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/gui/screens/worldselection/CreateWorldScreen;Lcom/mojang/serialization/Lifecycle;Ljava/lang/Runnable;Z)V"))
+	@SuppressWarnings("deprecation")
 	private void createLevelDataForServers(Minecraft client, CreateWorldScreen screen, Lifecycle lifecycle, Runnable createWorld, boolean skipWarning, Operation<Void> original, @Local WorldCreationContext settings, @Local WorldDimensions.Complete dimensions, @Local LayeredRegistryAccess<RegistryLayer> dynamicRegistries) {
 		if (DedicatedServerImplUtil.saveLevelDataTo != null) {
 			LevelSettings levelSettings = createLevelSettings(dimensions.specialWorldProperty() == PrimaryLevelData.SpecialWorldProperty.DEBUG);

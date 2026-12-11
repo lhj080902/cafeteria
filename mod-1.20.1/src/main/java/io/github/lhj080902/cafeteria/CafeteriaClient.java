@@ -7,7 +7,7 @@ import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.hud.CombatTracker;
-import io.github.lhj080902.cafeteria.hud.HudRenderer;
+import io.github.lhj080902.cafeteria.hud.HudLayers;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.render.HealthBarRenderer;
 import io.github.lhj080902.cafeteria.util.ScreenshotClipboard;
@@ -85,18 +85,10 @@ public class CafeteriaClient implements ClientModInitializer {
 
 			return InteractionResult.PASS;
 		});
-		// 1.20.1 의 Fabric API 에는 HUD 층 API 가 없고 바닐라 HUD 를 다 그린 뒤에 부르는 이 콜백 하나뿐이다.
-		// 임시로 여기서 Cafeteria HUD, 체력바, 핫바 빠른 변경의 줄 표시를 차례로 그린다 (1.21.4 의 세 자리로 나누는 일은 다음 작업에서 한다).
-		// 1.21.4 의 세 층은 F1 로 HUD 를 숨기면 돌지 않는데, 이 콜백은 그때도 불리므로 같은 조건을 여기서 본다.
-		HudRenderCallback.EVENT.register((graphics, partialTick) -> {
-			if (Minecraft.getInstance().options.hideGui) {
-				return;
-			}
-
-			HudRenderer.render(graphics);
-			HealthBarRenderer.render(graphics, partialTick);
-			Modules.HOTBAR_CYCLE.renderIndicator(graphics);
-		});
+		// 1.20.1 의 Fabric API 에는 HUD 층 API 가 없고, 바닐라 HUD 를 다 그린 뒤에 부르는 이 콜백 하나뿐이다.
+		// Cafeteria 의 세 층(Cafeteria HUD, 체력바, 핫바 빠른 변경의 줄 표시)은 GuiMixin 이 1.21.4 와 같은 자리에서 그리고,
+		// 이 콜백은 그 자리의 주입이 다른 모드와 겹쳐 붙지 않은 층만 대신 그린다 (HudLayers).
+		HudRenderCallback.EVENT.register(HudLayers::fallback);
 		// 체력바가 머리 위 지점을 화면 좌표로 옮길 때 쓸, 그 프레임의 행렬과 카메라 위치를 받아 둔다.
 		WorldRenderEvents.END.register(HealthBarRenderer::captureFrame);
 		// 스크린샷 안내의 [복사] 버튼이 실행하는 명령어: /cafeteria screenshot copy <파일 이름>

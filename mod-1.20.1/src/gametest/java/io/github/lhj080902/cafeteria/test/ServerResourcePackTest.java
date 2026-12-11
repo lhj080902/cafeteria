@@ -19,7 +19,7 @@ import net.minecraft.client.gui.screens.packs.PackSelectionModel;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.resources.language.I18n;
-import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
+import net.minecraft.network.protocol.game.ClientboundResourcePackPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.PackRepository;
@@ -34,9 +34,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 import java.util.Properties;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -734,7 +732,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			requireRecord("거절(월드에서 아니요): 접속", true);
 			step(context, name, reloads, () -> {
 				server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().forEach(player -> player.connection.send(
-					new ClientboundResourcePackPushPacket(UUID.fromString(PACK_ID), packUrl, packSha1, false, Optional.empty()))));
+					new ClientboundResourcePackPacket(packUrl, packSha1, false, null))));
 				waitOrFail(context, name, "서버 리소스팩을 받겠느냐는 물음", minecraft -> minecraft.screen instanceof ConfirmScreen);
 				context.clickScreenButton("gui.no");
 				int before = reloads.get();
@@ -761,7 +759,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static void declineRequiredPack(ClientGameTestContext context, TestDedicatedServerContext server, String packUrl, String packSha1) {
 		String name = "거절(필수 팩 끊기): 끊기";
 		server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().forEach(player -> player.connection.send(
-			new ClientboundResourcePackPushPacket(UUID.fromString(PACK_ID), packUrl, packSha1, true, Optional.empty()))));
+			new ClientboundResourcePackPacket(packUrl, packSha1, true, null))));
 		waitOrFail(context, name, "서버 리소스팩을 받겠느냐는 물음", minecraft -> minecraft.screen instanceof ConfirmScreen);
 		context.clickScreenButton("menu.disconnect");
 
@@ -1068,9 +1066,9 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static void startJoining(ClientGameTestContext context, int port, ServerData.ServerPackStatus status) {
 		String address = "localhost:" + port;
 		context.runOnClient(minecraft -> {
-			ServerData server = new ServerData("Cafeteria pack test", address, ServerData.Type.OTHER);
+			ServerData server = new ServerData("Cafeteria pack test", address, false);
 			server.setResourcePackStatus(status);
-			ConnectScreen.startConnecting(minecraft.screen, minecraft, ServerAddress.parseString(address), server, false, null);
+			ConnectScreen.startConnecting(minecraft.screen, minecraft, ServerAddress.parseString(address), server, false);
 		});
 	}
 
@@ -1086,7 +1084,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static void leave(ClientGameTestContext context) {
 		context.runOnClient(minecraft -> {
 			minecraft.level.disconnect();
-			minecraft.disconnect();
+			minecraft.clearLevel();
 		});
 		context.waitFor(minecraft -> minecraft.level == null, TIMEOUT_TICKS);
 		context.setScreen(TitleScreen::new);

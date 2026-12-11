@@ -8,6 +8,7 @@ public abstract class Setting<T> {
 	private final String id;
 	private final T defaultValue;
 	private T value;
+	private boolean unavailable;
 
 	protected Setting(String id, T defaultValue) {
 		this.id = id;
@@ -42,6 +43,18 @@ public abstract class Setting<T> {
 
 	public Component label() {
 		return Component.translatable("cafeteria.setting." + id);
+	}
+
+	/**
+	 * 이 판(1.20.1)의 게임에 없는 기능이라 쓸 수 없는 설정으로 표시한다. 설정 화면에서는 누를 수 없는 회색 버튼으로 보인다.
+	 * 값은 설정 파일에 그대로 읽고 쓴다 (다른 판에서 쓰던 설정을 가져왔다가 돌려보내도 값이 남는다).
+	 */
+	public void markUnavailable() {
+		unavailable = true;
+	}
+
+	public boolean unavailable() {
+		return unavailable;
 	}
 
 	public abstract JsonElement toJson();

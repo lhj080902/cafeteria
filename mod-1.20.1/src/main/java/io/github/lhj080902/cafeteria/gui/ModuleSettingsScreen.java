@@ -226,6 +226,14 @@ public class ModuleSettingsScreen extends Screen {
 	 * setTooltip 이 아니라 그 함수로 넘긴다 (setTooltip 으로 달면 처음 누르는 순간 사라진다).
 	 */
 	private AbstractWidget createWidget(Setting<?> setting, int x, int y, Tooltip tooltip) {
+		// 이 판의 게임에 없는 기능의 설정: "이름: 1.20.1 에서는 쓸 수 없음" 을 누를 수 없는 회색 버튼으로 보인다. 값은 바꾸지 않는다.
+		if (setting.unavailable()) {
+			Button button = Button.builder(CommonComponents.optionNameValue(setting.label(), Component.translatable("cafeteria.unavailable")), pressed -> {
+			}).bounds(x, y, WIDGET_WIDTH, 20).tooltip(tooltip).build();
+			button.active = false;
+			return button;
+		}
+
 		if (setting instanceof BooleanSetting toggle) {
 			return CycleButton.onOffBuilder(toggle.get())
 				.withTooltip(value -> tooltip)
