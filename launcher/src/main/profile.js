@@ -9,7 +9,7 @@ const { LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
 const { baseName, sha1OfFile } = require('./mods');
-const { LIMITS, PROFILE_EXTENSION, packProfile, parseProfile, readProfile, readJarModId } = require('./profile-file');
+const { LIMITS, PROFILE_EXTENSION, RESERVED_MOD_IDS, forbiddenModIds, packProfile, parseProfile, readProfile, readJarModId } = require('./profile-file');
 const { entryFor } = require('./versions');
 
 /*
@@ -20,15 +20,6 @@ const { entryFor } = require('./versions');
  * 바꾸는 도중에 실패하면 그때까지 바꾼 것을 되돌린다.
  */
 
-/** 게임과 로더 자신이 쓰는 모드 id. 이 id 를 가진 jar 는 프로필로 들여오지 않는다. */
-const RESERVED_MOD_IDS = ['minecraft', 'java', 'fabricloader'];
-/**
- * 모드 묶음의 jar 가 가지면 안 되는 모드 id: 런처가 관리하는 모드, Cafeteria 에 내장된 기능과 겹치는 모드, 게임과 로더.
- * Cafeteria 모드가 없는 프로필(cafeteria 가 false)에서는 내장 기능과 겹치는 모드를 쓸 수 있으므로 그 목록만 뺀다. 나머지는 언제나 막는다.
- */
-function forbiddenModIds(cafeteria) {
-  return [...BUILTIN_MOD_IDS, ...(cafeteria ? SUPERSEDED_MOD_IDS : []), ...RESERVED_MOD_IDS];
-}
 /** 프로필의 jar 를 쓸 수 없는 이유. 내보내기가 안내문에 넣는다 (적용할 때는 파일 이름만 알린다). */
 const JAR_PROBLEMS = {
   unsafe: '안에 든 파일이나 폴더가 너무 많거나 깊어서 모드 묶음으로 나눌 수 없는 모드가 있습니다',

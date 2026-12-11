@@ -5,7 +5,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const AdmZip = require('adm-zip');
 const { validateClientSettings } = require('./client-settings');
-const { CAFETERIA_MOD_FILE_PREFIX } = require('./constants');
+const { BUILTIN_MOD_IDS, CAFETERIA_MOD_FILE_PREFIX, SUPERSEDED_MOD_IDS } = require('./constants');
 const { LauncherError } = require('./errors');
 const { entryFor } = require('./versions');
 
@@ -446,4 +446,14 @@ function readJarModId(data, limits) {
   }
 }
 
-module.exports = { PROFILE_EXTENSION, LIMITS, packProfile, parseProfile, readProfile, readJarModId };
+/** 게임과 로더 자신이 쓰는 모드 id. 이 id 를 가진 jar 는 프로필로 들여오지 않는다. */
+const RESERVED_MOD_IDS = ['minecraft', 'java', 'fabricloader'];
+/**
+ * 모드 묶음의 jar 가 가지면 안 되는 모드 id: 런처가 관리하는 모드, Cafeteria 에 내장된 기능과 겹치는 모드, 게임과 로더.
+ * Cafeteria 모드가 없는 프로필(cafeteria 가 false)에서는 내장 기능과 겹치는 모드를 쓸 수 있으므로 그 목록만 뺀다. 나머지는 언제나 막는다.
+ */
+function forbiddenModIds(cafeteria) {
+  return [...BUILTIN_MOD_IDS, ...(cafeteria ? SUPERSEDED_MOD_IDS : []), ...RESERVED_MOD_IDS];
+}
+
+module.exports = { PROFILE_EXTENSION, LIMITS, RESERVED_MOD_IDS, forbiddenModIds, packProfile, parseProfile, readProfile, readJarModId };

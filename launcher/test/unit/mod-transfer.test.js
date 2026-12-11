@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -38,6 +39,7 @@ function fakeSite(t) {
       jar,
       size: spec.size === undefined ? jar.length : spec.size,
       describe404: Boolean(spec.describe404),
+      noSha1: Boolean(spec.noSha1),
     };
     version.sha1 = crypto.createHash('sha1').update(jar).digest('hex');
     versions[version.id] = version;
@@ -59,7 +61,7 @@ function fakeSite(t) {
       fileName: spec.fileName,
       url: `https://cdn.modrinth.com/${spec.id}`,
       size: spec.size,
-      hashes: { sha1: spec.sha1, sha512: `sha512-${spec.sha1}` },
+      hashes: spec.noSha1 ? { sha512: `sha512-${spec.sha1}` } : { sha1: spec.sha1, sha512: `sha512-${spec.sha1}` },
       dependencies: spec.deps,
     };
   }
@@ -107,6 +109,11 @@ function fakeSite(t) {
 
     if (site.downloadFailure) {
       throw site.downloadFailure(url);
+    }
+
+    if (site.downloadAsDirectory) {
+      fs.mkdirSync(destination);
+      return;
     }
 
     const version = versions[url.slice('https://cdn.modrinth.com/'.length)];
@@ -320,19 +327,74 @@ test('파일 이름이 올바르지 않거나 jar 를 열 수 없으면 그 모�
   site.project('A', { release: { fileName: '../evil.jar' } });
   site.project('B', { release: { fileName: 'b.jar' } });
   site.project('C', { release: { fileName: 'c.jar' } });
+  // 항목이 하나뿐인 jar(fabric.mod.json 이 없다)는 아래 한도 안이다.
+  site.project('H', { release: { fileName: 'h.jar', noMetadata: true } });
   site.know(sha(1), 'A');
   site.know(sha(2), 'B');
   site.know(sha(3), 'C');
-  options.wanted = [want(1), want(2), want(3)];
+  site.know(sha(4), 'H');
+  options.wanted = [want(1), want(2), want(3), want(4)];
   // 항목이 둘인 jar(fabric.mod.json, dummy.txt)를 열 수 없게 한도를 줄인다. 한도를 넘는 jar 는 받지 않는다.
   options.limits = { ...LIMITS, jarEntries: 1 };
 
   const result = await stageForVersion(options);
 
-  assert.deepEqual(result.staged, []);
+  assert.deepEqual(result.staged.map((staged) => staged.key), ['key4']);
   assert.deepEqual(result.failed.map((entry) => [entry.title, entry.reason]), [['모드1', 'bad-file'], ['모드2', 'bad-file'], ['모드3', 'bad-file']]);
-  assert.deepEqual(fs.readdirSync(options.temporary), [], '받은 파일은 지운다');
-  assert.equal(site.calls.download.length, 2, '이름이 잘못된 파일은 받지 않는다');
+  assert.deepEqual(fs.readdirSync(options.temporary), ['h.jar'], '받은 파일은 지운다');
+  assert.equal(site.calls.download.length, 3, '이름이 잘못된 파일은 받지 않는다');
+});
+
+test('Modrinth 가 sha1 을 알려 주지 않은 파일은 받지 않고 failed(bad-file)', async (t) => {
+  const { site, options } = setup(t);
+  site.project('A', { release: { noSha1: true } });
+  site.project('B', { release: { deps: ['D'] } });
+  site.project('D', { release: { noSha1: true } });
+  site.project('H', { release: {} });
+  site.know(sha(1), 'A');
+  site.know(sha(2), 'B');
+  site.know(sha(3), 'H');
+  options.wanted = [want(1), want(2), want(3)];
+
+  const result = await stageForVersion(options);
+
+  assert.deepEqual(result.failed.map((entry) => [entry.title, entry.reason]), [['모드1', 'bad-file'], ['모드2', 'bad-file']]);
+  assert.deepEqual(result.staged.map((staged) => staged.key), ['key3']);
+  assert.equal(site.calls.download.length, 1);
+});
+
+test('받은 파일을 읽지 못하면 bad-file 로 넘기지 않고 모드 이름을 붙여 던진다', async (t) => {
+  const { site, options } = setup(t);
+  site.project('A', { release: {} });
+  site.know(sha(1), 'A');
+  options.wanted = [want(1)];
+  site.downloadAsDirectory = true;
+
+  await assert.rejects(stageForVersion(options), (error) => error.code === 'EISDIR' && error.message.startsWith('‘모드1’: '));
+});
+
+test('mod-transfer 는 profile.js 를 불러오지 않는다 (profile.js 가 mod-transfer 를 쓰게 되어도 순환하지 않는다)', () => {
+  const script = "require('./src/main/mod-transfer'); process.exit(Object.keys(require.cache).some((file) => /[\\\\/]profile\\.js$/.test(file)) ? 1 : 0);";
+  execFileSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..', '..') });
+});
+
+test('켜진 모드가 필요로 하는 다른 받을 모드는 꺼 두었어도 켠다 (그 모드의 의존 모드도)', async (t) => {
+  const { site, options } = setup(t);
+  site.project('A', { release: { deps: ['B'] } });
+  site.project('B', { release: { deps: ['D'] } });
+  site.project('D', { release: {} });
+  site.project('Z', { release: { deps: ['Y'] } });
+  site.project('Y', { release: {} });
+  site.know(sha(1), 'A');
+  site.know(sha(2), 'B');
+  site.know(sha(3), 'Z');
+  site.know(sha(4), 'Y');
+  options.wanted = [want(1, { enabled: true }), want(2, { enabled: false }), want(3, { enabled: false }), want(4, { enabled: false })];
+
+  const result = await stageForVersion(options);
+
+  const enabled = Object.fromEntries(result.staged.map((staged) => [staged.record.projectId, staged.enabled]));
+  assert.deepEqual(enabled, { A: true, B: true, D: true, Z: false, Y: false });
 });
 
 test('의존 모드가 bad-file 이면 그것을 필요로 하는 모드도 bad-file 이고 받은 파일은 지운다', async (t) => {

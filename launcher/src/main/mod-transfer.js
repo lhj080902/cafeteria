@@ -5,8 +5,7 @@ const path = require('node:path');
 const { DOWNLOAD_HOSTS, FABRIC_API_PROJECT } = require('./constants');
 const { LauncherError } = require('./errors');
 const { exists } = require('./fs-util');
-const { forbiddenModIds } = require('./profile');
-const { LIMITS, readJarModId } = require('./profile-file');
+const { LIMITS, forbiddenModIds, readJarModId } = require('./profile-file');
 
 /*
  * 다른 Minecraft 버전의 프로필로 모드를 옮길 때, 받는 버전에 맞는 모드 파일을 Modrinth 에서 찾아 임시 폴더에 준비한다.
@@ -36,7 +35,8 @@ function withTitle(title, error) {
 
 /** 파일 이름이 안전하지 않거나 알려 준 크기가 한 파일의 한도를 넘으면 받지 않는다. */
 function unusable(info, limits) {
-  return !SAFE_FILE_NAME.test(String(info.fileName)) || Boolean(limits && info.size > limits.jarBytes);
+  // 사이트가 sha1 을 알려 주지 않으면 받은 파일을 확인할 수 없다 (http.download 는 빈 해시를 건너뛴다).
+  return !(info.hashes && info.hashes.sha1) || !SAFE_FILE_NAME.test(String(info.fileName)) || Boolean(limits && info.size > limits.jarBytes);
 }
 
 /**
@@ -248,8 +248,10 @@ async function stageForVersion({ wanted, minecraft, present, temporary, cafeteri
       if (limits && (await fsp.stat(file)).size > limits.jarBytes) {
         item.bad = true;
       } else {
+        const data = await fsp.readFile(file);
+
         try {
-          item.modId = readJarModId(await fsp.readFile(file), jarLimits);
+          item.modId = readJarModId(data, jarLimits);
         } catch {
           item.bad = true;
         }
@@ -302,17 +304,28 @@ async function stageForVersion({ wanted, minecraft, present, temporary, cafeteri
     await fsp.rm(item.file, { force: true });
   }
 
+  // 켜 둔 모드가 필요로 하는 모드는 꺼 두었어도 켠다 (필요로 하는 모드가 꺼져 있으면 게임이 켜지지 않는다). 그 모드의 의존 모드도 같다.
+  const enabledGroups = new Set(survivors.filter((group) => group.members.some((mod) => mod.enabled)));
+
+  for (const group of enabledGroups) {
+    for (const other of group.requires) {
+      if (survivors.includes(other)) {
+        enabledGroups.add(other);
+      }
+    }
+  }
+
   const staged = survivors.map((group) => {
     const item = items.find((candidate) => candidate.group === group);
     group.members.slice(1).forEach((mod) => fates.set(mod, { present: null }));
-    return stagedEntry(item, group.leader.key, group.leader.title, group.members.some((mod) => mod.enabled), group.projectId);
+    return stagedEntry(item, group.leader.key, group.leader.title, enabledGroups.has(group), group.projectId);
   });
 
   for (const dependency of dependencies.values()) {
     const users = survivors.filter((group) => group.needs.includes(dependency.projectId));
 
     if (users.length > 0 && dependency.file) {
-      staged.push(stagedEntry(dependency, null, dependency.title, users.some((group) => group.members.some((mod) => mod.enabled)), dependency.projectId));
+      staged.push(stagedEntry(dependency, null, dependency.title, users.some((group) => enabledGroups.has(group)), dependency.projectId));
     }
   }
 
