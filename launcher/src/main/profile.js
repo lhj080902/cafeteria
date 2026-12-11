@@ -368,7 +368,8 @@ function embeddedModId(profile, mod, limits) {
 /**
  * 다른 Minecraft 버전용 묶음의 모드를 받는 버전에 맞춰 임시 폴더에 준비한다 (mod-transfer.js 의 stageForVersion, 한도 limits).
  * 사이트 모드는 받는 버전의 Modrinth 파일로 받고(필요한 모드도 함께), 받는 쪽에 같은 모드가 있으면 받지 않고 그 파일을 쓴다
- * (꺼져 있으면 planPlacements 가 켠다). 파일째 든 모드는 다른 버전에서 쓸 수 있는지 알 수 없어 넣지 않는다.
+ * (꺼져 있으면 planPlacements 가 켠다). 파일째 든 모드는 다른 버전에서 쓸 수 있는지 알 수 없어 넣지 않고, 받는 쪽에 같은 모드
+ * (같은 파일이나 같은 모드 id)가 있을 때만 그 파일을 쓴다.
  * 받는 버전에 맞는 파일이 없는 모드(noVersion)와 사이트에 없는 모드(failed)는 건너뛰고 알린다.
  * 받은 파일에 문제가 있는 모드(bad-file)가 하나라도 있으면 아무것도 바꾸지 않도록 던진다.
  *
@@ -420,15 +421,9 @@ async function stageOtherVersion({ profile, existing, modManager, temporary, min
   }
 
   const items = [];
-
-  for (const { key, existing: found } of result.present) {
-    // existing 이 null 이면 이 묶음의 다른 모드가 받은 파일이 대신한다.
-    if (!found) {
-      continue;
-    }
-
+  // 받는 쪽에 있는 같은 모드의 파일 found 를 묶음의 모드 mod 로 쓴다.
+  const usePresent = (mod, found) => {
     // planPlacements 와 swapMods 는 existing 의 항목으로 파일을 가리킨다. mods 폴더를 읽은 뒤에 생긴 파일이면 아무것도 바꾸지 않는다.
-    const mod = site.find((candidate) => candidate.fileName === key);
     const file = existing.find((candidate) => candidate.fileName === found.fileName);
 
     if (!file) {
@@ -437,6 +432,15 @@ async function stageOtherVersion({ profile, existing, modManager, temporary, min
       // 묶음의 모드 여럿이 받는 쪽의 같은 파일로 이어지면 그 파일을 한 번만 센다.
       items.push({ mod, present: file, modId: file.modId });
     }
+  };
+
+  for (const { key, existing: found } of result.present) {
+    // existing 이 null 이면 이 묶음의 다른 모드가 받은 파일이 대신한다.
+    if (!found) {
+      continue;
+    }
+
+    usePresent(site.find((candidate) => candidate.fileName === key), found);
   }
 
   for (const staged of result.staged) {
@@ -450,12 +454,15 @@ async function stageOtherVersion({ profile, existing, modManager, temporary, min
   }
 
   const keepHashes = new Set(used);
+  // 받는 쪽에 query 와 같은 모드가 있으면 그 파일을 끄지 않을 것으로 적고 돌려준다.
   const keep = (query) => {
     const file = target.find(query);
 
     if (file) {
       keepHashes.add(file.sha1);
     }
+
+    return file;
   };
 
   // 넣었든 못 넣었든 묶음의 모드와 같은 모드는 묶음에 있는 것으로 친다: 사이트 모드는 같은 파일이나 같은 Modrinth 프로젝트,
@@ -464,14 +471,24 @@ async function stageOtherVersion({ profile, existing, modManager, temporary, min
     keep({ sha1: mod.sha1, projectId: known[mod.sha1] ? known[mod.sha1].project_id : undefined });
   }
 
+  // 파일째 든 모드는 받는 쪽에 같은 모드가 있으면 사이트 모드처럼 그 파일을 쓰고(꺼져 있으면 planPlacements 가 켠다),
+  // 없으면 사이트에 없는 모드로 알린다.
+  const notOnSite = [];
+
   for (const mod of embedded) {
-    keep({ sha1: mod.sha1, modId: embeddedModId(profile, mod, limits) });
+    const found = keep({ sha1: mod.sha1, modId: embeddedModId(profile, mod, limits) });
+
+    if (found) {
+      usePresent(mod, found);
+    } else {
+      notOnSite.push({ title: titleOf(mod), reason: 'not-on-site' });
+    }
   }
 
   return {
     items,
     noVersion: result.noVersion,
-    failed: [...result.failed, ...embedded.map((mod) => ({ title: titleOf(mod), reason: 'not-on-site' }))],
+    failed: [...result.failed, ...notOnSite],
     keepHashes,
   };
 }
@@ -676,7 +693,7 @@ function recordOf({ mod, version }) {
  * 바꾸는 도중에 실패하면 그때까지 바꾼 것을 되돌린다. 게임이 꺼져 있는지는 부르는 쪽에서 확인한다 (바꾸기 직전의 확인은 beforeSwap 으로).
  * 예전 실행이 남긴 임시 폴더는 건드리지 않는다 (되돌리지 못한 원래 파일이 들어 있을 수 있다).
  * 다른 Minecraft 버전용 묶음은 받는 버전에 맞춰 준비한다 (stageOtherVersion). 그때는 받는 버전에 맞는 파일이 없는 모드와
- * 사이트에 없는 모드(파일째 든 모드 포함)를 건너뛰고 나머지를 적용한다.
+ * 사이트에 없는 모드(받는 쪽에 없는 파일째 든 모드 포함)를 건너뛰고 나머지를 적용한다.
  *
  * @param {object} options
  * @param {string} options.filePath

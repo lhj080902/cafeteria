@@ -2400,7 +2400,7 @@ test('다른 버전 묶음: 묶음에 없는 모드 끄기가 넣지 못한 모�
   const library = otherVersionJar(t, 'library-1.0+26.3.jar', { id: 'library', name: 'Library', version: '1.0' });
   sender.site.addLatest('PL', library, { title: 'Library' });
 
-  // 받는 쪽은 모두 켜져 있다: Epsilon 과 같은 프로젝트의 예전 판(모드 기록으로 안다), B 와 모드 id 가 같은 파일, A 가 필요로 하는 Library,
+  // 받는 쪽은 모두 켜져 있다: Epsilon 과 같은 프로젝트의 예전 판(모드 기록으로 안다), B 와 모드 id 가 같은 파일(이미 있음), A 가 필요로 하는 Library,
   // 묶음과 상관없는 Delta.
   const receiver = receiverWorld(t);
   receiver.jar('epsilon-0.9+26.3.jar', { id: 'epsilon', name: 'Epsilon', version: '0.9' });
@@ -2413,13 +2413,13 @@ test('다른 버전 묶음: 묶음에 없는 모드 끄기가 넣지 못한 모�
 
   assert.deepEqual(result, {
     installed: ['alpha-2.0+26.3.jar'],
-    present: 0,
+    present: 1,
     replaced: [],
     disabled: ['delta-1.0.jar'],
     settingsApplied: false,
     noVersion: ['Epsilon'],
-    failed: [{ title: 'Beta', reason: 'not-on-site' }],
-    notice: ['해당 버전에 맞는 모드가 없습니다. 나중에 다시 시도해주세요: Epsilon', '옮기지 못한 모드: Beta (모드 사이트에 없음)'],
+    failed: [],
+    notice: ['해당 버전에 맞는 모드가 없습니다. 나중에 다시 시도해주세요: Epsilon'],
   });
   assert.deepEqual(
     fs.readdirSync(receiver.modsDir).sort(),
@@ -2427,6 +2427,54 @@ test('다른 버전 묶음: 묶음에 없는 모드 끄기가 넣지 못한 모�
   );
   // Library 는 이미 있어서 받지 않았다.
   assert.deepEqual(sender.site.downloads.map(({ url }) => url), [newAlphaUrl]);
+});
+
+/** 파일째 든 B(모드 id beta)만 든 1.21.4 묶음을 내보내 둔다. */
+async function betaOnlyProfile(t) {
+  const sender = senderWorld(t);
+  fs.rmSync(sender.files.a);
+  await exportFrom(sender);
+  return sender;
+}
+
+test('다른 버전 묶음: 파일째 든 모드와 같은 모드가 받는 쪽에 꺼져 있으면 켜고 이미 있음으로 센다', async (t) => {
+  const profile = await betaOnlyProfile(t);
+  const nothingSkipped = { noVersion: [], failed: [], notice: [] };
+
+  // 받는 쪽에 B 와 모드 id 가 같은 다른 파일(예전 판)이 꺼져 있다.
+  const receiver = receiverWorld(t);
+  const builtins = tree(receiver.modsDir);
+  const oldBeta = makeJar(path.join(tempDir(t), 'beta-1.0.jar'), { id: 'beta', name: 'Beta', version: '1.0' });
+  fs.copyFileSync(oldBeta, path.join(receiver.modsDir, 'beta-1.0.jar.disabled'));
+
+  const result = await applyToOther(receiver, profile, { disableOthers: true });
+
+  assert.deepEqual(result, { installed: [], present: 1, replaced: [], disabled: [], settingsApplied: false, ...nothingSkipped });
+  assert.deepEqual(tree(receiver.modsDir), { ...builtins, 'beta-1.0.jar': sha1OfFile(oldBeta) });
+
+  // 같은 파일(sha1)이면 모드 id 를 읽지 못해도(B 의 jar 는 항목이 둘이라 이 한도로는 열 수 없다) 같은 모드다.
+  const same = receiverWorld(t);
+  const sameBuiltins = tree(same.modsDir);
+  fs.copyFileSync(profile.files.b, path.join(same.modsDir, 'my-beta.jar.disabled'));
+
+  const sameResult = await applyToOther(same, profile, { disableOthers: true, limits: { ...LIMITS, jarEntries: 1 } });
+
+  assert.deepEqual(sameResult, { installed: [], present: 1, replaced: [], disabled: [], settingsApplied: false, ...nothingSkipped });
+  assert.deepEqual(tree(same.modsDir), { ...sameBuiltins, 'my-beta.jar': sha1OfFile(profile.files.b) });
+  assert.deepEqual(profile.site.downloads, []);
+});
+
+test('다른 버전 묶음: 파일째 든 모드와 같은 모드가 받는 쪽에 켜져 있으면 그대로 두고 이미 있음으로 센다', async (t) => {
+  const profile = await betaOnlyProfile(t);
+  // 받는 쪽에 B 와 모드 id 가 같은 다른 파일이 켜져 있고, 묶음과 상관없는 Delta 도 켜져 있다.
+  const receiver = receiverWorld(t);
+  receiver.jar('beta-1.0.jar', { id: 'beta', name: 'Beta', version: '1.0' });
+  receiver.jar('delta-1.0.jar', { id: 'delta', name: 'Delta', version: '1.0' });
+
+  const result = await applyToOther(receiver, profile, { disableOthers: true });
+
+  assert.deepEqual(result, { installed: [], present: 1, replaced: [], disabled: ['delta-1.0.jar'], settingsApplied: false, noVersion: [], failed: [], notice: [] });
+  assert.deepEqual(fs.readdirSync(receiver.modsDir).sort(), ['beta-1.0.jar', CAFETERIA_JAR, 'delta-1.0.jar.disabled', FABRIC_API_JAR].sort());
 });
 
 test('다른 버전 묶음: 파일째 든 모드를 열 수 없어도 적용하고, 그 모드는 모드 id 로 찾지 않는다', async (t) => {
