@@ -54,7 +54,7 @@ test('네 묶음을 모두 고르면 cafeteria.json·servers.dat 는 같은 내�
   assert.deepEqual(read(dst, 'servers.dat'), servers);
   assert.equal(
     read(dst, 'options.txt').toString(),
-    'version:4189\nkey_key.attack:key.mouse.right\nguiScale:3\nresourcePacks:["dst"]\nonlyHere:1\n',
+    'version:4300\nkey_key.attack:key.mouse.right\nguiScale:3\nresourcePacks:["dst"]\nonlyHere:1\n',
   );
 });
 
@@ -67,9 +67,23 @@ test('조작키만 고르면 받는 쪽 options.txt 의 key_ 줄만 바뀐다', 
   assert.deepEqual(result, { copied: ['keys'] });
   assert.equal(
     read(dst, 'options.txt').toString(),
-    'version:4189\nkey_key.attack:key.mouse.right\nguiScale:1\nresourcePacks:["dst"]\nonlyHere:1\n',
+    'version:4300\nkey_key.attack:key.mouse.right\nguiScale:1\nresourcePacks:["dst"]\nonlyHere:1\n',
   );
   assert.equal(has(dst, 'config/cafeteria.json'), false);
+});
+
+test('다른 버전끼리는 두 프로필의 Minecraft 버전으로 합치고, 받는 버전에 없는 키는 받는 쪽 줄을 두고 skippedKeys 로 알린다', async (t) => {
+  const { src, dst, source, target } = setup(t);
+  source.minecraft = '26.4';
+  put(src, 'options.txt', 'version:5136\nkey_key.inventory:key.keyboard.keypad.period\nkey_key.drop:key.keyboard.lang1\nkey_key.otherPlayers:key.keyboard.i\n');
+  put(dst, 'options.txt', 'version:4189\ngraphicsMode:2\nkey_key.inventory:key.keyboard.e\nkey_key.drop:key.keyboard.q\nkey_key.socialInteractions:key.keyboard.p\n');
+
+  const result = await importSettings({ source, target, parts: { keys: true }, isTargetRunning: never });
+  assert.deepEqual(result, { copied: ['keys'], skippedKeys: ['key.drop'] });
+  assert.equal(
+    read(dst, 'options.txt').toString(),
+    'version:4189\ngraphicsMode:2\nkey_key.inventory:key.keyboard.keypad.decimal\nkey_key.drop:key.keyboard.q\nkey_key.socialInteractions:key.keyboard.i\n',
+  );
 });
 
 test('FastPack 기록과 서버 팩 순서 파일은 복사되지 않는다', async (t) => {

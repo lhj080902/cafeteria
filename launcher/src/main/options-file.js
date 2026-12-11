@@ -3,6 +3,7 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { exists, writeFileAtomic } = require('./fs-util');
+const { toTargetFormat } = require('./options-upgrade');
 
 /** 바닐라는 모르는 키(모드 조작키)를 options.txt 에서 지우므로, 바닐라로 실행하기 전에 key_ 줄을 따로 보관한다. */
 const KEEP_FILE = 'cafeteria-options-keep.txt';
@@ -58,46 +59,46 @@ function lastValues(parsed) {
 }
 
 /**
- * source 에서 pick 이 true 인 키를 target 으로 합친다. 받는 쪽 줄 순서를 지키고,
- * 받는 쪽에만 있는 줄은 남기며, 받는 쪽에 없는 고른 키는 끝에 더한다. version 은 둘 중 작은 숫자.
+ * sourceText 에서 pick 이 true 인 키를 targetText 로 합친다 (두 프로필의 Minecraft 버전이 달라도 된다).
+ * 받는 쪽 줄 순서와 version 을 지키고, 받는 쪽에만 있는 줄은 남기며, 받는 쪽에 없는 고른 키는 끝에 더한다.
+ * 가져오는 줄은 받는 쪽 형식으로 바꾼다 (options-upgrade.js). 받는 버전에 없는 키의 줄은 가져오지 않고 받는 쪽 줄을 둔다.
+ * @param {string | null} targetText 받는 쪽 options.txt (없으면 null: 고른 줄과 보내는 쪽 version 으로 만든다)
+ * @param {string} sourceText 보내는 쪽 options.txt
+ * @param {(key: string) => boolean} pick
+ * @param {{ sourceMinecraft: string | null, targetMinecraft: string }} versions sourceMinecraft 는 모르면 null
+ * @returns {{ text: string, skippedKeys: string[] }} skippedKeys 는 옮기지 않은 조작키의 이름 (key_ 를 뗀 것)
  */
-function mergeOptions(target, source, pick) {
+function mergeOptionsAcross(targetText, sourceText, pick, { sourceMinecraft, targetMinecraft }) {
+  const source = parseOptions(sourceText);
+  const target = targetText === null ? null : parseOptions(targetText);
   const sourceValues = lastValues(source);
-  const chosen = (key) => key !== 'version' && sourceValues.has(key) && pick(key);
+  const chosen = new Map([...sourceValues].filter(([key]) => key !== 'version' && pick(key)));
+  const { lines: imported, skipped } = toTargetFormat(chosen, {
+    sourceVersion: sourceValues.get('version'),
+    sourceMinecraft,
+    targetVersion: target && lastValues(target).get('version'),
+    targetMinecraft,
+    targetHasFile: target !== null,
+  });
+
   const result = [];
   const seen = new Set();
-
   if (target) {
     for (const line of target.lines) {
-      if (line.key === 'version' && sourceValues.has('version')) {
-        const a = Number(line.value);
-        const b = Number(sourceValues.get('version'));
-        result.push(Number.isFinite(b) && Number.isFinite(a) && b < a ? makeLine(`version:${sourceValues.get('version')}`) : line);
-      } else if (line.key !== null && chosen(line.key)) {
-        result.push(makeLine(`${line.key}:${sourceValues.get(line.key)}`));
-      } else {
-        result.push(line);
-      }
+      result.push(line.key !== null && imported.has(line.key) ? makeLine(`${line.key}:${imported.get(line.key)}`) : line);
       if (line.key !== null) seen.add(line.key);
     }
+  } else if (sourceValues.has('version')) {
+    result.push(makeLine(`version:${sourceValues.get('version')}`));
+  }
+  for (const [key, value] of imported) {
+    if (!seen.has(key)) result.push(makeLine(`${key}:${value}`));
   }
 
-  for (const line of source.lines) {
-    if (line.key === null || seen.has(line.key)) continue;
-    if (line.key === 'version') {
-      if (!target) {
-        result.push(makeLine(`version:${sourceValues.get('version')}`));
-        seen.add('version');
-      }
-    } else if (chosen(line.key)) {
-      result.push(makeLine(`${line.key}:${sourceValues.get(line.key)}`));
-      seen.add(line.key);
-    }
-  }
-
-  return target
+  const merged = target
     ? { eol: target.eol, lines: result, bom: target.bom, finalNewline: target.finalNewline }
     : { eol: source.eol, lines: result, bom: false, finalNewline: true };
+  return { text: serializeOptions(merged), skippedKeys: skipped.map((key) => key.slice('key_'.length)) };
 }
 
 /** 바닐라로 실행하기 전에 key_ 줄을 보관한다. 이미 보관본이 있으면(바닐라로 두 번 실행해 이미 지워졌을 수 있다) 덮어쓰지 않는다. 만들었으면 true. */
@@ -142,4 +143,4 @@ async function restoreBeforeFabric(profileDir) {
   return missing.length;
 }
 
-module.exports = { parseOptions, serializeOptions, mergeOptions, isKeyLine, isOptionLine, KEEP_FILE, keepBeforeVanilla, restoreBeforeFabric };
+module.exports = { parseOptions, serializeOptions, mergeOptionsAcross, isKeyLine, isOptionLine, KEEP_FILE, keepBeforeVanilla, restoreBeforeFabric };

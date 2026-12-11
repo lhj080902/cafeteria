@@ -590,7 +590,8 @@ async function main() {
     // (사용자가 실제로 겪은 일: 설정이 든 프로필 카드에서 버튼을 눌렀더니 그 프로필이 받는 쪽이 되어 덮어써졌다.)
     const firstOptions = path.join(profileDir, 'options.txt');
     const firstOptionsBefore = fs.readFileSync(firstOptions, 'utf8');
-    fs.writeFileSync(path.join(vanillaDir, 'options.txt'), 'key_key.attack:key.keyboard.f\nkey_key.use:key.mouse.right\n');
+    // lang1 은 26.3 에만 있는 키라서 1.21.4 로 옮기지 않고 알린다
+    fs.writeFileSync(path.join(vanillaDir, 'options.txt'), 'key_key.attack:key.keyboard.f\nkey_key.use:key.mouse.right\nkey_key.drop:key.keyboard.lang1\n');
     await nav('profiles');
     await cardOf(firstProfile.id).locator('.profile-import').click();
     await settingsImportDialog.waitFor();
@@ -621,7 +622,10 @@ async function main() {
     );
     await settingsImportDialog.waitFor({ state: 'hidden' });
     await waitForText('.toast.success', '1.21.4 Fabric 에 설정을 가져왔습니다: 조작키');
-    assert.match(await text('.toast.success'), /\n되돌리려면 프로필 카드의 \[설정 되돌리기\]를 누르세요\.$/);
+    assert.equal(
+      await text('.toast.success'),
+      '1.21.4 Fabric 에 설정을 가져왔습니다: 조작키\n이 버전에 없는 키라서 옮기지 않은 조작키: key.drop\n되돌리려면 프로필 카드의 [설정 되돌리기]를 누르세요.',
+    );
     assert.notEqual(fs.readFileSync(firstOptions, 'utf8'), firstOptionsBefore, '받는 프로필의 조작키가 바뀌었다');
     assert.equal(fs.existsSync(`${firstOptions}.bak`), false);
     await shot('settings-import-used-done');

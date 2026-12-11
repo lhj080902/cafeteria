@@ -1249,6 +1249,10 @@ function settingsImportMessage(result, target) {
     .join(', ');
   const lines = [`${target.name} 에 설정을 가져왔습니다: ${labels}`];
 
+  if (result.skippedKeys?.length > 0) {
+    lines.push(`이 버전에 없는 키라서 옮기지 않은 조작키: ${result.skippedKeys.join(', ')}`);
+  }
+
   if (result.copied.some((id) => id !== 'mods')) {
     lines.push(UNDO_HINT);
   }

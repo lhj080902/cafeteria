@@ -7,7 +7,7 @@ const { exists, writeFileAtomic } = require('./fs-util');
 const { assertGameNotRunning } = require('./game-running');
 const { transferNotice } = require('./mod-transfer');
 const { createBackup, discardBackup, pruneBackups } = require('./settings-backups');
-const { parseOptions, serializeOptions, mergeOptions, isKeyLine, isOptionLine } = require('./options-file');
+const { parseOptions, mergeOptionsAcross, isKeyLine, isOptionLine } = require('./options-file');
 
 const { applyModsImport, discardModsImport, listMovableMods, prepareModsImport, recordModsImport } = require('./profile-mods-import');
 const { IN_USE_CODES, createJournal } = require('./profile');
@@ -65,7 +65,7 @@ async function isFresh(profileDir) {
  * @param {(file: string, content: Buffer | string) => Promise<void>} [options.writeFile] 테스트에서 실패를 끼워 넣는 자리
  * @param {object} [options.mods] mods 를 고를 때만: { sourceManager, targetManager, targetHasCafeteria, modrinth, download, onProgress, rename? }
  *   (rename 은 테스트에서 모드를 놓다 실패하게 하는 자리)
- * @returns {Promise<{copied: string[], mods?: object}>}
+ * @returns {Promise<{copied: string[], skippedKeys?: string[], mods?: object}>} skippedKeys 는 받는 버전에 없는 키라서 옮기지 않은 조작키 (key_ 를 뗀 이름, 있을 때만)
  */
 async function importSettings({ source, target, parts, isTargetRunning, writeFile = writeFileAtomic, mods }) {
   if (source.unavailable === true || target.unavailable === true) {
@@ -83,6 +83,7 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
   }
 
   const writes = []; // { rel, file, content } rel 은 프로필 폴더 기준 상대 경로 ('/')
+  let skippedKeys = []; // 받는 버전에 없는 키라서 옮기지 않은 조작키
   const add = (rel, content) => writes.push({ rel, file: path.join(target.dir, ...rel.split('/')), content });
   try {
     const have = await availableParts(source.dir);
@@ -105,11 +106,15 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
       add(CAFETERIA_REL, await fsp.readFile(path.join(source.dir, CAFETERIA_FILE)));
     }
     if (chosen.keys || chosen.options) {
-      const sourceOptions = parseOptions((await fsp.readFile(path.join(source.dir, OPTIONS_FILE))).toString('utf8'));
+      const sourceText = (await fsp.readFile(path.join(source.dir, OPTIONS_FILE))).toString('utf8');
       const targetBuffer = await readIfExists(path.join(target.dir, OPTIONS_FILE));
-      const targetOptions = targetBuffer ? parseOptions(targetBuffer.toString('utf8')) : null;
       const pick = (key) => (chosen.keys && isKeyLine(key)) || (chosen.options && isOptionLine(key));
-      add(OPTIONS_FILE, serializeOptions(mergeOptions(targetOptions, sourceOptions, pick)));
+      const merged = mergeOptionsAcross(targetBuffer && targetBuffer.toString('utf8'), sourceText, pick, {
+        sourceMinecraft: source.minecraft,
+        targetMinecraft: target.minecraft,
+      });
+      add(OPTIONS_FILE, merged.text);
+      skippedKeys = merged.skippedKeys;
     }
     if (chosen.servers) {
       add(SERVERS_FILE, await fsp.readFile(path.join(source.dir, SERVERS_FILE)));
@@ -181,6 +186,7 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
 
     if (backupId) await pruneBackups(target.dir); // 성공한 뒤에야 오래된 백업을 지운다
     result = { copied: PARTS.filter((part) => chosen[part]) };
+    if (skippedKeys.length > 0) result.skippedKeys = skippedKeys;
     if (plan) {
       // 되돌릴 수 있는 구간이 끝난 뒤에야 출처 기록을 쓴다. 모든 것이 이미 적용됐으므로 기록을 쓰지 못해도 성공으로 알린다
       // (출처를 잃는 것뿐이고, 모드는 다음에 식별할 때 다시 찾는다).
