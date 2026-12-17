@@ -155,7 +155,7 @@ async function ensureInstalled({ minecraftDir, dataDir, profile, resourcesDir, l
     await installOptiFine({ minecraftDir, dataDir, profile, id, repair, onProgress, deps: { ...DEFAULT_DEPS, ...deps } });
   }
 
-  onProgress({ message: '공식 런처에 Cafeteria 프로필을 등록하는 중...', fraction: 0.9 });
+  onProgress({ message: '공식 런처에 Cafeteria 항목을 등록하는 중...', fraction: 0.9 });
   const icon = await profileIcon(resourcesDir);
 
   for (const file of profileFiles) {
@@ -395,7 +395,7 @@ async function readProfiles(file) {
   if (!json || typeof json !== 'object' || Array.isArray(json)) {
     throw new LauncherError(
       'BAD_PROFILES',
-      '공식 런처의 프로필 파일을 읽을 수 없습니다. 공식 런처를 한 번 실행했다가 종료한 뒤 다시 시도해 주세요.',
+      '공식 런처의 설정 파일을 읽을 수 없습니다. 공식 런처를 한 번 실행했다가 종료한 뒤 다시 시도해 주세요.',
       { file },
     );
   }

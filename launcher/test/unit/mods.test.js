@@ -255,7 +255,11 @@ test('PC의 jar 파일을 mods 폴더로 복사하고, jar 가 아닌 것은 거
 
   const result = await manager.addLocalFiles([jar, text, path.join(downloads, 'missing.jar'), downloads]);
   assert.deepEqual(result.added, ['my-mod.jar']);
-  assert.deepEqual(result.rejected, ['notes.txt', 'missing.jar', path.basename(downloads)]);
+  assert.deepEqual(result.rejected, [
+    { name: 'notes.txt', reason: 'not-jar' },
+    { name: 'missing.jar', reason: 'not-jar' },
+    { name: path.basename(downloads), reason: 'not-jar' },
+  ]);
   assert.deepEqual(fs.readdirSync(modsDir), ['my-mod.jar']);
   assert.deepEqual(fs.readdirSync(bin), ['my-mod.jar.disabled']);
   assert.equal(fs.existsSync(jar), true, '원본은 그대로 둔다');
@@ -408,7 +412,7 @@ test('같은 이름의 파일을 다시 넣으면 덮어쓰고, Cafeteria 모드
   ]);
 
   assert.deepEqual(result.added, ['mymod.jar']);
-  assert.deepEqual(result.rejected, ['my-cafeteria-build.jar']);
+  assert.deepEqual(result.rejected, [{ name: 'my-cafeteria-build.jar', reason: 'cafeteria' }]);
   assert.deepEqual(result.replaced, []);
   assert.deepEqual((await manager.fileNames()).sort(), ['cafeteria-client-1.2.0.jar', 'mymod.jar']);
   assert.equal((await manager.list()).find((mod) => mod.modId === 'mymod').version, '2.0');
@@ -451,7 +455,7 @@ test('겹치는 모드는 추가하지 않는다', async (t) => {
 
   const result = await manager.addLocalFiles([jar]);
   assert.deepEqual(result.added, []);
-  assert.deepEqual(result.rejected, ['fastpack-1.0.0.jar']);
+  assert.deepEqual(result.rejected, [{ name: 'fastpack-1.0.0.jar', reason: 'builtin-feature' }]);
   assert.deepEqual(fs.readdirSync(modsDir), []);
 });
 
@@ -503,7 +507,7 @@ test('cafeteria: true 면 지금처럼 거절한다', async (t) => {
   for (const manager of [new ModManager(path.join(dir, 'g')), new ModManager(path.join(dir, 'g'), { cafeteria: true })]) {
     const source = makeJar(path.join(dir, 'fastpack-b.jar'), { id: 'fastpack', name: 'FastPack' });
     const added = await manager.addLocalFiles([source]);
-    assert.deepEqual(added.rejected, ['fastpack-b.jar']);
+    assert.deepEqual(added.rejected, [{ name: 'fastpack-b.jar', reason: 'builtin-feature' }]);
   }
 });
 

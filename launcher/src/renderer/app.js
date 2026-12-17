@@ -271,8 +271,12 @@ function showView(name) {
     refreshState().catch(showError);
   } else if (name === 'mods') {
     refreshMods();
-  } else if (name === 'browse' && !state.browse.started) {
-    searchMods(true);
+  } else if (name === 'browse') {
+    if (state.browse.started) {
+      refreshInstallButtons();
+    } else {
+      searchMods(true);
+    }
   } else if (name === 'skins') {
     loadSkins();
   }
@@ -678,14 +682,14 @@ async function play() {
     } else if (!result.launched) {
       $('#play-message').textContent = '설치는 끝났습니다.';
       setNotice(
-        '설치는 끝났지만 공식 Minecraft 런처를 자동으로 열지 못했습니다.\n공식 런처를 직접 실행해서 "Cafeteria" 프로필을 고르거나, 설정에서 런처 위치를 지정해 주세요.',
+        '설치는 끝났지만 공식 Minecraft 런처를 자동으로 열지 못했습니다.\n공식 런처를 직접 실행해서 "Cafeteria" 항목을 고르거나, 설정에서 런처 위치를 지정해 주세요.',
       );
     } else if (result.wasRunning) {
       $('#play-message').textContent = '공식 런처가 이미 실행 중이었습니다.';
-      setNotice('"Cafeteria" 프로필이 보이지 않으면 공식 런처를 완전히 종료한 뒤 플레이를 다시 눌러 주세요.');
+      setNotice('공식 런처에 "Cafeteria" 항목이 보이지 않으면 공식 런처를 완전히 종료한 뒤 플레이를 다시 눌러 주세요.');
     } else {
       $('#play-message').textContent = '공식 Minecraft 런처를 열었습니다.';
-      setNotice(['공식 런처에서 "Cafeteria" 프로필이 선택돼 있는지 확인하고 플레이를 누르세요.', modMenuHint].filter(Boolean).join('\n'));
+      setNotice(['공식 런처에서 "Cafeteria" 항목이 선택돼 있는지 확인하고 플레이를 누르세요.', modMenuHint].filter(Boolean).join('\n'));
     }
   } catch (error) {
     $('#play-message').textContent = '플레이를 준비하지 못했습니다.';
@@ -851,11 +855,12 @@ function renderModsProfile() {
 /** 바닐라·옵티파인 프로필의 로더를 Fabric 으로 바꾼다 (내 모드·모드 찾기의 안내). 바뀐 프로필은 profiles-changed 알림으로 다시 그린다. */
 async function switchToFabric(button) {
   const { profile } = state.info;
+  const name = hasDefaultName(profile) ? defaultProfileName(profile.minecraft, 'fabric', profile.id) : profile.name;
   button.disabled = true;
 
   try {
-    await unwrap(api.updateProfile(profile.id, { loader: 'fabric' }));
-    toast(`‘${profile.name}’ 프로필의 로더를 Fabric 으로 바꿨습니다.`, 'success');
+    await unwrap(api.updateProfile(profile.id, { name, loader: 'fabric' }));
+    toast(`‘${profile.name}’ 프로필의 로더를 Fabric 으로 바꿨습니다.${name === profile.name ? '' : ` 이름도 ‘${name}’ 로 바꿨습니다.`}`, 'success');
   } catch (error) {
     showError(error);
   } finally {
@@ -1002,7 +1007,7 @@ function profileCard(profile, selected, several) {
       button('profile-folder', '폴더 열기', () => unwrap(api.openProfileFolder(profile.id)).catch(showError), unavailable),
       several ? button('profile-import', '다른 프로필에서 설정 가져오기', (event) => openSettingsImport(profile, event.currentTarget), unavailable) : null,
       button('profile-restore', '설정 되돌리기', () => openSettingsRestore(profile), unavailable),
-      several ? button('profile-remove danger', '지우기', (event) => removeProfile(profile, event.currentTarget)) : null,
+      several ? button('profile-remove danger', profile.external ? '목록에서 빼기' : '지우기', (event) => removeProfile(profile, event.currentTarget)) : null,
     ]),
   ]);
 }
@@ -1028,10 +1033,10 @@ async function removeProfile(profile, button) {
   }
 }
 
-/** 새 프로필의 기본 이름: `<버전> <로더>`. 같은 이름(대소문자 무시)의 프로필이 있으면 2, 3, ... 을 붙인다. */
-function defaultProfileName(minecraft, loader) {
+/** 프로필의 기본 이름: `<버전> <로더>`. 같은 이름(대소문자 무시)의 다른 프로필이 있으면 2, 3, ... 을 붙인다. self 는 이름을 바꿀 프로필의 id. */
+function defaultProfileName(minecraft, loader, self = null) {
   const base = `${minecraft} ${LOADER_NAMES[loader]}`;
-  const taken = new Set(state.info.profiles.map((profile) => profile.name.toLowerCase()));
+  const taken = new Set(state.info.profiles.filter((profile) => profile.id !== self).map((profile) => profile.name.toLowerCase()));
   let name = base;
 
   for (let number = 2; taken.has(name.toLowerCase()); number += 1) {
@@ -1039,6 +1044,12 @@ function defaultProfileName(minecraft, loader) {
   }
 
   return name;
+}
+
+/** 런처가 지은 이름 그대로인 프로필인지. 그러면 로더를 바꿀 때 이름도 따라 바꾼다 (사람이 지은 이름은 그대로 둔다). */
+function hasDefaultName({ name, minecraft, loader }) {
+  const base = `${minecraft} ${LOADER_NAMES[loader]}`;
+  return name.startsWith(base) && /^( \d+)?$/.test(name.slice(base.length));
 }
 
 /** 새 프로필·편집 창에서 고른 버전의 버전 표 항목 ({ minecraft, cafeteria, optifine }). */
@@ -1060,11 +1071,12 @@ function openProfileDialog(profile) {
   dialog.editing = profile ? profile.id : null;
   dialog.loader = profile ? profile.loader : 'fabric';
   dialog.javaPath = profile ? profile.javaPath : '';
-  dialog.autoName = !profile;
+  dialog.autoName = !profile || hasDefaultName(profile);
+  const everyCafeteria = versions.every((version) => version.cafeteria);
   select.replaceChildren(
     ...versions
       .filter((version) => !profile || version.minecraft === profile.minecraft)
-      .map((version) => el('option', { text: `${version.minecraft} · Cafeteria ${version.cafeteria ? '있음' : '준비 중'}`, attrs: { value: version.minecraft } })),
+      .map((version) => el('option', { text: everyCafeteria ? version.minecraft : `${version.minecraft} · Cafeteria ${version.cafeteria ? '있음' : '준비 중'}`, attrs: { value: version.minecraft } })),
   );
   // 새 프로필은 Cafeteria 가 있는 버전에서 시작한다. 모든 버전에 Cafeteria 가 있어도 처음 프로필과 같은 1.21.4 에서 시작한다 (표의 맨 앞은 가장 옛 버전인 1.20.1).
   select.value = profile ? profile.minecraft : (versions.find((version) => version.cafeteria && version.minecraft === '1.21.4') || versions.find((version) => version.cafeteria) || versions[0]).minecraft;
@@ -1110,7 +1122,7 @@ function renderProfileDialog() {
 /** 버전이나 로더를 바꿨다. 이름을 손대지 않았으면 기본 이름을 따라 바꾸고, 옵티파인이면 받은 파일을 다시 확인한다. */
 function profileDialogChanged() {
   if (state.profileDialog.autoName) {
-    $('#profile-name').value = defaultProfileName($('#profile-version').value, state.profileDialog.loader);
+    $('#profile-name').value = defaultProfileName($('#profile-version').value, state.profileDialog.loader, state.profileDialog.editing);
   }
 
   renderProfileDialog();
@@ -1167,12 +1179,21 @@ async function profileDialogTask(task) {
 function chooseOptiFineFile() {
   // 누를 때의 버전으로 알린다 (옵티파인 상태 칸은 정식판이 있는 버전에서만 보이므로 version.optifine 이 있다).
   const version = dialogVersion();
+  const message = $('#profile-optifine-message');
 
   return profileDialogTask(async () => {
-    const result = await unwrap(api.chooseOptiFineFile());
+    let result;
+
+    try {
+      result = await unwrap(api.chooseOptiFineFile());
+    } catch (error) {
+      // "파일을 확인하는 중..." (showProgress) 이 남지 않게 안내로 되돌린다.
+      message.textContent = OPTIFINE_HINT;
+      throw error;
+    }
 
     if (!result.canceled) {
-      $('#profile-optifine-message').textContent =
+      message.textContent =
         result.minecraft === version.minecraft
           ? `확인했습니다: ${result.fileName}`
           : `${result.minecraft} 용 파일(${result.fileName})을 받아 두었습니다. 이 프로필에는 ${version.optifine.fileName} 이 필요합니다.`;
@@ -1848,7 +1869,6 @@ function reportModUpdate(result) {
 async function updateAllMods() {
   const button = $('#mods-update-all');
   button.disabled = true;
-  button.textContent = '업데이트 중...';
 
   try {
     const result = await unwrap(api.updateAllMods());
@@ -1997,6 +2017,13 @@ function modRow(mod, update) {
   return el('div', { className: mod.enabled ? 'row' : 'row disabled' }, [iconNode(mod.icon, mod.name), body, actions]);
 }
 
+/** 넣지 않은 파일의 까닭 (mods.js 의 addLocalFiles). */
+const REJECT_REASONS = {
+  'not-jar': 'jar 파일이 아닙니다',
+  cafeteria: '런처가 관리하는 모드입니다',
+  'builtin-feature': 'Cafeteria 에 같은 기능이 들어 있습니다',
+};
+
 async function reportAdded(result) {
   if (result.added.length > 0) {
     toast(`모드 ${result.added.length}개를 추가했습니다.`, 'success');
@@ -2007,7 +2034,7 @@ async function reportAdded(result) {
   }
 
   if (result.rejected.length > 0) {
-    toast(`추가하지 않았습니다 (jar 모드 파일이 아니거나, 런처가 관리하는 Cafeteria 모드이거나, Cafeteria 에 같은 기능이 들어 있는 모드):\n${result.rejected.join('\n')}`, 'error');
+    toast(`추가하지 않았습니다:\n${result.rejected.map(({ name, reason }) => `${name}: ${REJECT_REASONS[reason]}`).join('\n')}`, 'error');
   }
 
   await refreshMods();
@@ -2050,6 +2077,17 @@ function iconNode(url, name) {
 
 /* ── 모드 찾기 ─────────────────────────────────── */
 
+/** 찾은 목록 자리의 안내: 글과 그 아래 버튼 하나. */
+function browseNote(text, label, id, run) {
+  const button = el('button', { className: 'button primary', text: label, attrs: { type: 'button', id }, on: { click: run } });
+  return el('div', { className: 'empty' }, [el('div', { text }), button]);
+}
+
+/** CurseForge 키가 없거나 틀렸다는 안내. 버튼은 설정 창의 키 입력 칸을 연다. */
+function curseforgeKeyNote(text) {
+  return browseNote(text, '설정으로 이동', 'browse-go-settings', () => openPage('settings', { section: 'settings-curseforge' }));
+}
+
 async function searchMods(reset) {
   // 모드를 쓰지 않는 프로필(바닐라·옵티파인)이면 찾지 않는다. 검색칸 대신 안내가 보인다 (renderModsProfile).
   if (state.info && noModsReason(state.info.profile)) {
@@ -2069,17 +2107,7 @@ async function searchMods(reset) {
   }
 
   if (browse.source === 'curseforge' && !state.info.settings.hasCurseforgeKey) {
-    results.replaceChildren(
-      el('div', { className: 'empty' }, [
-        el('div', { text: 'CurseForge를 쓰려면 API 키가 필요합니다.\n설정에서 본인 키를 입력하면 여기서 바로 검색하고 받을 수 있어요.' }),
-        el('button', {
-          className: 'button primary',
-          text: '설정으로 이동',
-          attrs: { type: 'button', id: 'browse-go-settings' },
-          on: { click: () => openPage('settings', { section: 'settings-curseforge' }) },
-        }),
-      ]),
-    );
+    results.replaceChildren(curseforgeKeyNote('CurseForge를 쓰려면 API 키가 필요합니다.\n설정에서 본인 키를 입력하면 여기서 바로 검색하고 받을 수 있어요.'));
     return;
   }
 
@@ -2112,7 +2140,45 @@ async function searchMods(reset) {
     }
 
     loading.remove();
-    results.append(el('div', { className: 'empty', text: error.message }));
+
+    if (error.code === 'BAD_CURSEFORGE_KEY') {
+      results.append(curseforgeKeyNote(error.message));
+      return;
+    }
+
+    // 실패한 그 쪽을 다시 받는다. 첫 쪽이면 처음부터 찾는 것과 같고, 그다음 쪽이면 받아 둔 목록 아래에 잇는다.
+    const failed = browseNote(error.message, '다시 시도', 'browse-retry', () => {
+      failed.remove();
+      searchMods(browse.page === 0);
+    });
+    results.append(failed);
+  }
+}
+
+/** [설치] 버튼을 그 모드의 상태에 맞춘다. 런처가 늘 넣어 주는 모드(Fabric API)는 받을 것이 없다. */
+function setInstallButton(button, { builtin, installed }) {
+  button.disabled = builtin || installed;
+  button.textContent = builtin ? '기본 설치됨' : installed ? '설치됨' : '설치';
+}
+
+/** 모드 찾기로 돌아왔을 때 찾아 둔 모드의 [설치] 를 다시 맞춘다: 그사이 내 모드에서 지웠거나 넣었을 수 있다. 받는 중인 버튼은 그대로 둔다. */
+async function refreshInstallButtons() {
+  const { requestId, source } = state.browse;
+
+  try {
+    const installed = new Set(await unwrap(api.installedProjects(source)));
+
+    if (requestId !== state.browse.requestId) {
+      return;
+    }
+
+    for (const button of document.querySelectorAll('#browse-results [data-project-id]')) {
+      if (!state.installButtons.has(`install:${source}:${button.dataset.projectId}`)) {
+        setInstallButton(button, { builtin: button.dataset.builtin === 'true', installed: installed.has(button.dataset.projectId) });
+      }
+    }
+  } catch (error) {
+    showError(error);
   }
 }
 
@@ -2123,12 +2189,8 @@ function browseRow(item) {
     title.append(el('span', { className: 'muted', text: `  ${item.author}` }));
   }
 
-  const install = el('button', {
-    className: 'button primary',
-    text: item.installed ? '설치됨' : '설치',
-    attrs: { type: 'button' },
-  });
-  install.disabled = item.installed;
+  const install = el('button', { className: 'button primary', attrs: { type: 'button', 'data-project-id': item.id, 'data-builtin': item.builtin } });
+  setInstallButton(install, item);
   install.addEventListener('click', async () => {
     const scope = `install:${item.source}:${item.id}`;
     install.disabled = true;
@@ -2137,18 +2199,17 @@ function browseRow(item) {
 
     try {
       const result = await unwrap(api.installMod(item.source, item.id));
-      install.textContent = '설치됨';
+      setInstallButton(install, { installed: true });
       toast(`${result.installed.join(', ')} 설치 완료`, 'success');
 
       for (const warning of result.warnings) {
         toast(warning, 'error');
       }
     } catch (error) {
-      if (error.code === 'ALREADY_INSTALLED') {
-        install.textContent = '설치됨';
-      } else {
-        install.disabled = false;
-        install.textContent = '설치';
+      const installed = error.code === 'ALREADY_INSTALLED';
+      setInstallButton(install, { installed });
+
+      if (!installed) {
         showError(error);
       }
     } finally {
@@ -4036,6 +4097,10 @@ function showProgress(progress) {
     if (state.repairButton) {
       state.repairButton.textContent = `복구 중... ${Math.round(progress.fraction * 100)}%`;
     }
+  } else if (progress.scope === 'update-all') {
+    $('#mods-update-all').textContent = progress.message;
+  } else if (progress.scope === 'optifine') {
+    $('#profile-optifine-message').textContent = progress.message;
   } else if (progress.scope === 'settings-import') {
     // 안내 문구에는 모드 이름이 들어 있을 수 있다. textContent 로만 넣는다.
     $('#settings-import-progress').textContent = progress.message;
@@ -4189,13 +4254,13 @@ function bindSettingsEvents() {
   $('#setting-repair').addEventListener('click', (event) => repairInstall(event.currentTarget));
 
   $('#setting-remove-profile').addEventListener('click', async () => {
-    if (!window.confirm('공식 런처에서 Cafeteria 프로필을 제거할까요?\n프로필 폴더(모드, 설정, 월드)는 지워지지 않습니다.')) {
+    if (!window.confirm('공식 런처의 Cafeteria 항목을 제거할까요?\n프로필 폴더(모드, 설정, 월드)는 지워지지 않습니다.')) {
       return;
     }
 
     try {
       const removed = await unwrap(api.removeLauncherProfile());
-      toast(removed ? 'Cafeteria 프로필을 제거했습니다.' : '제거할 Cafeteria 프로필이 없습니다.', removed ? 'success' : 'info');
+      toast(removed ? '공식 런처의 Cafeteria 항목을 제거했습니다.' : '공식 런처에 Cafeteria 항목이 없습니다.', removed ? 'success' : 'info');
     } catch (error) {
       showError(error);
     }

@@ -247,7 +247,7 @@ class ModManager {
    * 같은 모드(fabric.mod.json 의 id 가 같은 것)의 다른 파일이 이미 있으면 새 파일로 교체한다. 예전 파일은 휴지통으로 간다.
    * 직접 만든 모드처럼 사이트에 없는 모드는 이렇게 새 jar 를 넣는 것이 곧 업데이트다.
    *
-   * @returns {Promise<{added: string[], rejected: string[], replaced: {old: string, new: string}[]}>}
+   * @returns {Promise<{added: string[], rejected: {name: string, reason: 'not-jar' | 'cafeteria' | 'builtin-feature'}[], replaced: {old: string, new: string}[]}>}
    */
   async addLocalFiles(filePaths) {
     await fsp.mkdir(this.modsDir, { recursive: true });
@@ -261,7 +261,7 @@ class ModManager {
       const stat = fileName ? await fsp.stat(source).catch(() => null) : null;
 
       if (!stat || !stat.isFile() || !fileName.toLowerCase().endsWith(ENABLED_SUFFIX) || !FILE_NAME_PATTERN.test(fileName)) {
-        rejected.push(fileName || String(source));
+        rejected.push({ name: fileName || String(source), reason: 'not-jar' });
         continue;
       }
 
@@ -270,7 +270,7 @@ class ModManager {
       // Cafeteria 모드는 런처에 들어 있는 것을 쓴다. 따로 넣으면 같은 모드가 두 벌이 되어 게임이 켜지지 않는다.
       // Cafeteria 모드에 같은 기능이 들어 있는 모드도 함께 켜면 겹치므로 받지 않는다.
       if (modId === CAFETERIA_MOD_ID || (cafeteriaActive && SUPERSEDED_MOD_IDS.includes(modId))) {
-        rejected.push(fileName);
+        rejected.push({ name: fileName, reason: modId === CAFETERIA_MOD_ID ? 'cafeteria' : 'builtin-feature' });
         continue;
       }
 

@@ -17,7 +17,7 @@ const importer = require('./importer');
 const { createInFlight } = require('./in-flight');
 const installer = require('./installer');
 const { openLoginWindow } = require('./login-window');
-const { installMod } = require('./mod-installer');
+const { installMod, isBuiltinProject } = require('./mod-installer');
 const { ModMetadataCache } = require('./mod-metadata');
 const { applyModUpdate, checkModUpdates, updatesAfterChange } = require('./mod-updater');
 const { ModManager, baseName } = require('./mods');
@@ -1049,22 +1049,27 @@ function registerHandlers() {
   handle('mods:updateAll', () =>
     exclusive(async () => {
       const profile = moddedProfile();
+      const updates = [...modUpdates.updates];
       const updated = [];
       const failed = [];
+      const installed = [];
       const warnings = [];
 
       // 하나가 실패해도 나머지는 계속 진행하고, 무엇이 실패했는지 알려 준다.
-      for (const update of [...modUpdates.updates]) {
+      for (const [index, update] of updates.entries()) {
+        sendProgress('update-all', { message: `${index + 1}/${updates.length} 업데이트 중`, fraction: index / updates.length });
+
         try {
           const result = await updateOneMod(profile, update.fileName);
           updated.push(`${result.name} ${result.version}`.trim());
+          installed.push(...result.installed);
           warnings.push(...result.warnings);
         } catch (error) {
           failed.push(`${update.name}: ${error.message}`);
         }
       }
 
-      return { updated, failed, warnings };
+      return { updated, failed, installed, warnings };
     }),
   );
 
@@ -1088,9 +1093,12 @@ function registerHandlers() {
     return {
       total: result.total,
       pageSize: SEARCH_PAGE_SIZE,
-      items: result.items.map((item) => ({ ...item, installed: installed.has(item.id) })),
+      items: result.items.map((item) => ({ ...item, installed: installed.has(item.id), builtin: isBuiltinProject(source, item.id) })),
     };
   });
+
+  // 찾은 목록의 [설치] 를 다시 맞출 때: 고른 프로필에 설치한 그 사이트의 프로젝트 번호들.
+  handle('browse:installed', async (source) => [...(await modManagerFor(moddedProfile()).installedProjects(source))]);
 
   handle('browse:install', (source, projectId) => {
     const profile = moddedProfile();
@@ -1569,9 +1577,12 @@ function registerHandlers() {
       properties: ['openFile'],
     });
 
-    return result.canceled || result.filePaths.length === 0
-      ? { canceled: true }
-      : optiFine.importInstaller({ dataDir: paths.dataDir(), file: result.filePaths[0] });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { canceled: true };
+    }
+
+    sendProgress('optifine', { message: '파일을 확인하는 중...', fraction: 0 });
+    return optiFine.importInstaller({ dataDir: paths.dataDir(), file: result.filePaths[0] });
   });
 
   // 창 버튼은 요청을 보낸 창을 다룬다 (런처 창 또는 페이지 창).

@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   updateAllMods: () => invoke('mods:updateAll'),
 
   searchMods: (source, query, page) => invoke('browse:search', source, query, page),
+  /** 고른 프로필에 설치한 모드들의 그 사이트 프로젝트 번호. */
+  installedProjects: (source) => invoke('browse:installed', source),
   installMod: (source, projectId) => invoke('browse:install', source, projectId),
 
   findImportSources: () => invoke('import:find'),
