@@ -1,6 +1,6 @@
 package io.github.lhj080902.cafeteria.gui;
 
-import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
@@ -679,7 +679,7 @@ public class CafeteriaScreen extends Screen {
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		// 메뉴를 연 키를 다시 누르면 배치 화면까지 모두 닫는다.
-		if (CafeteriaClient.menuKey != null && CafeteriaClient.menuKey.matches(keyCode, scanCode)) {
+		if (KeyState.closesMenu(this, keyCode, scanCode)) {
 			ConfigManager.save();
 			minecraft.setScreen(null);
 			return true;

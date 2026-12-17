@@ -201,6 +201,12 @@ public class ModuleSettingsScreen extends Screen {
 			return true;
 		}
 
+		if (KeyState.closesMenu(this, keyCode, scanCode)) {
+			ConfigManager.save();
+			minecraft.setScreen(null);
+			return true;
+		}
+
 		return super.keyPressed(keyCode, scanCode, modifiers);
 	}
 

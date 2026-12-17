@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.gui;
 
+import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.module.MacroModule;
@@ -159,6 +160,12 @@ public class MacroScreen extends Screen {
 			macro.modifiers = clear ? 0 : MacroModule.currentModifiers(modifiers);
 			listening = -1;
 			rebuildWidgets();
+			return true;
+		}
+
+		if (KeyState.closesMenu(this, keyCode, scanCode)) {
+			ConfigManager.save();
+			minecraft.setScreen(null);
 			return true;
 		}
 

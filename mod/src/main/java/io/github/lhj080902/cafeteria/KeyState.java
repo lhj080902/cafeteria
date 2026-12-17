@@ -4,6 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.Collections;
@@ -24,6 +26,8 @@ public final class KeyState {
 	private static final Map<KeyMapping, Integer> CLICKS = new IdentityHashMap<>();
 	/** 눌려 있지만 뗄 때까지 눌린 것으로 보지 않는 키 설정 (ignoreUntilReleased). */
 	private static final Set<KeyMapping> IGNORED = Collections.newSetFromMap(new IdentityHashMap<>());
+	/** 지금 처리하는 키보드 입력이 키를 누르고 있어서 되풀이된 것인지 (GLFW_REPEAT). */
+	private static boolean repeating;
 
 	private KeyState() {
 	}
@@ -77,6 +81,14 @@ public final class KeyState {
 	}
 
 	/**
+	 * Cafeteria 화면의 keyPressed 에서, 이 입력이 화면을 닫는 메뉴 키인지. 글자칸에 초점이 있으면 글자를 치는 중이고(오른쪽 Shift+ㅂ = ㅃ),
+	 * 되풀이된 입력은 새로 누른 것이 아니므로(게임에서 메뉴를 연 키를 아직 누르고 있는 것) 닫지 않는다.
+	 */
+	public static boolean closesMenu(Screen screen, int keyCode, int scanCode) {
+		return !repeating && !(screen.getFocused() instanceof EditBox) && CafeteriaClient.menuKey.matches(keyCode, scanCode);
+	}
+
+	/**
 	 * 같은 키를 쓰더라도 키 겹침으로 표시하지 않는 쌍인지 (바닐라 조작 설정의 빨간 표시, 모드 설정 화면의 키 버튼).
 	 * 프리룩과 핫바 빠른 변경은 일부러 같은 키(기본 왼쪽 Alt)를 쓰도록 만들었으므로, 두 모듈이 모두 켜져 있을 때만 겹침으로 본다
 	 * (핫바 빠른 변경은 기본으로 꺼져 있다). 다른 쌍은 모두 바닐라처럼 같은 키면 겹침이다.
@@ -113,6 +125,8 @@ public final class KeyState {
 
 	/** 키보드 입력 이벤트. action 은 GLFW 의 PRESS / RELEASE / REPEAT. */
 	public static void onKeyEvent(int keyCode, int scanCode, int action) {
+		repeating = action == GLFW.GLFW_REPEAT;
+
 		if (action == GLFW.GLFW_PRESS) {
 			countClicks(InputConstants.Type.KEYSYM, keyCode, scanCode);
 		}

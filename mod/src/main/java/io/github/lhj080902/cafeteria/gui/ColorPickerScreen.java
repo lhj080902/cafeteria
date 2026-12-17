@@ -1,5 +1,7 @@
 package io.github.lhj080902.cafeteria.gui;
 
+import io.github.lhj080902.cafeteria.KeyState;
+import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -215,6 +217,18 @@ public class ColorPickerScreen extends Screen {
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
 		dragging = 0;
 		return super.mouseReleased(mouseX, mouseY, button);
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		// 메뉴 키는 [취소]와 같다: 고르던 색은 버리고 게임으로 돌아간다. 앞의 세부 화면에서 바꾼 값은 저장한다.
+		if (KeyState.closesMenu(this, keyCode, scanCode)) {
+			ConfigManager.save();
+			minecraft.setScreen(null);
+			return true;
+		}
+
+		return super.keyPressed(keyCode, scanCode, modifiers);
 	}
 
 	private static boolean inside(double x, double y, int left, int top, int w, int h) {

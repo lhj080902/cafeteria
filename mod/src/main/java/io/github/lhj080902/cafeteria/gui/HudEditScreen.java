@@ -1,6 +1,7 @@
 package io.github.lhj080902.cafeteria.gui;
 
 import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
@@ -101,6 +102,9 @@ public class HudEditScreen extends Screen {
 	/** Ctrl 을 누른 채 박스를 그리기 시작했을 때 이미 선택돼 있던 요소들. */
 	private final Set<HudElement> boxBase = new LinkedHashSet<>();
 
+	/** 이 화면에서 메뉴 키를 누르고 아직 다른 것을 하지 않았는지. 이때 떼면 닫는다. */
+	private boolean menuKeyArmed;
+
 	/** 지금 붙어 있는 안내선의 위치. 없으면 NO_GUIDE. */
 	private int guideX = NO_GUIDE;
 	private int guideY = NO_GUIDE;
@@ -130,6 +134,7 @@ public class HudEditScreen extends Screen {
 		resizing = null;
 		boxSelecting = false;
 		clickSelect = null;
+		menuKeyArmed = false;
 	}
 
 	/** 선택한 요소만 기본 위치로 되돌린다. */
@@ -465,6 +470,7 @@ public class HudEditScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		menuKeyArmed = false;
 		// 손잡이와 요소를 버튼보다 먼저 잡는다. 다만 버튼 밖에 잡을 곳이 남는 요소는 버튼 아래에 깔려서 겹친 자리는 버튼이 먼저다 (elementAt).
 		boolean onHud = (button == 0 && handleAt(mouseX, mouseY) != null) || elementAt(mouseX, mouseY) != null;
 
@@ -768,6 +774,7 @@ public class HudEditScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		menuKeyArmed = false;
 		HudElement hovered = elementAt(mouseX, mouseY);
 
 		if (hovered == null || scrollY == 0.0) {
@@ -790,11 +797,16 @@ public class HudEditScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-		// 메뉴를 연 키를 다시 누르면 닫는다.
-		if (CafeteriaClient.menuKey != null && CafeteriaClient.menuKey.matches(keyCode, scanCode) && dragging == null && resizing == null) {
-			onClose();
+		// 메뉴 키(오른쪽 Shift)는 맞춤과 10칸씩의 Shift 이기도 하므로, 누를 때가 아니라 다른 것을 하지 않고 뗄 때 닫는다 (keyReleased).
+		if (CafeteriaClient.menuKey.matches(keyCode, scanCode)) {
+			if (KeyState.closesMenu(this, keyCode, scanCode)) {
+				menuKeyArmed = dragging == null && resizing == null && !boxSelecting;
+			}
+
 			return true;
 		}
+
+		menuKeyArmed = false;
 
 		if (isSelectAll(keyCode)) {
 			selection.clear();
@@ -839,6 +851,16 @@ public class HudEditScreen extends Screen {
 		}
 
 		return super.keyPressed(keyCode, scanCode, modifiers);
+	}
+
+	@Override
+	public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+		if (menuKeyArmed && CafeteriaClient.menuKey.matches(keyCode, scanCode)) {
+			onClose();
+			return true;
+		}
+
+		return super.keyReleased(keyCode, scanCode, modifiers);
 	}
 
 	@Override

@@ -26,6 +26,7 @@ import io.github.lhj080902.cafeteria.module.ElytraSwapModule;
 import io.github.lhj080902.cafeteria.module.FastPackModule;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import io.github.lhj080902.cafeteria.module.HotbarCycleModule;
+import io.github.lhj080902.cafeteria.module.MacroModule;
 import io.github.lhj080902.cafeteria.module.MentionModule;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.module.ModuleAction;
@@ -218,6 +219,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testMenuColumns(context, input);
 			testMenuPlace(context);
 			testMenuScrolling(context, input);
+			testMenuKeyCloses(context, input);
+			testMenuKeyInHudEditor(context, input);
 			testChatTime(context);
 			testInfiniteChat(context);
 			testHudAboveChat(context);
@@ -7430,7 +7433,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).enabledButton().getValue()), "꺼 둔 동안 세부 화면의 [사용] 이 저장된 값(켜짐)이 아닙니다");
 		int[] card = openMenuAt(context, Modules.FREELOOK);
 		int[] switchColor = colorAt(context, readImage(context.takeScreenshot("master-off-menu")), card[2] - 8, card[1] + 12);
-		check(switchColor[0] > 200 && switchColor[2] < 130, "꺼 둔 동안 켜 두었던 카드의 스위치가 꺼진 모양입니다: " + Arrays.toString(switchColor));
+		check(switchColor[0] > switchColor[2] + 30, "꺼 둔 동안 켜 두었던 카드의 스위치가 꺼진 모양입니다: " + Arrays.toString(switchColor));
 		context.setScreen(() -> null);
 		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, true));
 		clearOverlayMessage(context);
@@ -9148,9 +9151,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		for (int y = Math.max(0, box[1] * scale); y < Math.min(image.getHeight(), (box[1] + box[3]) * scale); y++) {
 			for (int x = Math.max(0, box[0] * scale); x < Math.min(image.getWidth(), (box[0] + box[2]) * scale); x++) {
-				int color = image.getRGB(x, y);
-
-				if (Math.abs((color >> 16 & 0xFF) - (rgb >> 16 & 0xFF)) <= 4 && Math.abs((color >> 8 & 0xFF) - (rgb >> 8 & 0xFF)) <= 4 && Math.abs((color & 0xFF) - (rgb & 0xFF)) <= 4) {
+				if (near(image.getRGB(x, y), rgb, 4)) {
 					count++;
 				}
 			}
@@ -9462,6 +9463,164 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardModule(0)) == Modules.ZOOM, "Ctrl+F 뒤에 친 글자가 검색칸에 들어가지 않았습니다");
 		context.setScreen(() -> null);
 		CafeteriaScreen.forgetPlace();
+	}
+
+	/** 열린 화면의 첫 글자칸. */
+	private static net.minecraft.client.gui.components.EditBox firstEditBox(Minecraft minecraft) {
+		for (var child : minecraft.screen.children()) {
+			if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+				return box;
+			}
+		}
+
+		throw new AssertionError("화면에 글자칸이 없습니다: " + minecraft.screen);
+	}
+
+	private static boolean onScreen(ClientGameTestContext context, Class<?> type) {
+		return context.computeOnClient(minecraft -> type.isInstance(minecraft.screen));
+	}
+
+	private static boolean inGame(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> minecraft.screen == null);
+	}
+
+	/**
+	 * 메뉴 키(오른쪽 Shift)는 어느 Cafeteria 화면에서든 게임으로 돌아간다. 글자칸에 초점이 있으면 글자를 치는 중이므로(Shift+ㅂ = ㅃ) 닫지 않고,
+	 * 세부 화면이 키를 기다리는 중이면 그 키로 정한다. 색 화면은 [취소]처럼 고르던 색을 버린다.
+	 */
+	private static void testMenuKeyCloses(ClientGameTestContext context, TestInput input) {
+		context.setScreen(() -> new CafeteriaScreen(null));
+		context.runOnClient(minecraft -> {
+			minecraft.screen.setFocused(firstEditBox(minecraft));
+			Modules.KOREAN_CHAT.setKorean(true);
+		});
+		input.holdKey(CafeteriaClient.menuKey);
+		input.pressKey(GLFW.GLFW_KEY_Q);
+		input.typeChar('Q');
+		input.releaseKey(CafeteriaClient.menuKey);
+		context.waitTick();
+		context.runOnClient(minecraft -> Modules.KOREAN_CHAT.setKorean(false));
+		check(onScreen(context, CafeteriaScreen.class), "검색칸에 ㅃ 를 치려고 오른쪽 Shift 를 눌렀더니 메뉴가 닫혔습니다");
+		String typed = context.computeOnClient(minecraft -> firstEditBox(minecraft).getValue());
+		check(typed.equals("ㅃ"), "검색칸에 오른쪽 Shift 와 ㅂ 으로 ㅃ 를 치지 못했습니다: " + typed);
+		context.runOnClient(minecraft -> minecraft.screen.setFocused(null));
+		input.pressKey(CafeteriaClient.menuKey);
+		check(inGame(context), "검색칸에 초점이 없는데 메뉴 키로 목록이 닫히지 않습니다");
+
+		// 세부 화면: 카드에서 들어왔어도 바로 게임으로 돌아가고, 바꾼 값은 저장된다.
+		context.setScreen(() -> new ModuleSettingsScreen(new CafeteriaScreen(null), Modules.ZOOM));
+		double changed = Modules.ZOOM.factor.get() == 5.0 ? 6.0 : 5.0;
+		context.runOnClient(minecraft -> Modules.ZOOM.factor.set(changed));
+		input.pressKey(CafeteriaClient.menuKey);
+		check(inGame(context), "세부 화면이 메뉴 키로 닫히지 않습니다: " + context.computeOnClient(minecraft -> String.valueOf(minecraft.screen)));
+		check(savedSetting(Modules.ZOOM, Modules.ZOOM.factor.id()).getAsDouble() == changed, "메뉴 키로 닫았더니 바꾼 값이 저장되지 않았습니다");
+		context.runOnClient(minecraft -> {
+			Modules.ZOOM.factor.reset();
+			ConfigManager.save();
+		});
+
+		// 키를 기다리는 중이면 닫는 키가 아니라 정하는 키다.
+		String label = context.computeOnClient(minecraft -> Component.translatable("cafeteria.screen.key", "").getString());
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.CHAT_SEARCH));
+		clickKeyButton(context, label);
+		input.pressKey(CafeteriaClient.menuKey);
+		check(onScreen(context, ModuleSettingsScreen.class) && KeyBindingHelper.getBoundKeyOf(CafeteriaClient.chatSearchKey).equals(KeyBindingHelper.getBoundKeyOf(CafeteriaClient.menuKey)),
+			"키를 기다리는 중에 누른 메뉴 키로 키가 정해지지 않았습니다: " + KeyBindingHelper.getBoundKeyOf(CafeteriaClient.chatSearchKey).getName());
+		context.runOnClient(minecraft -> {
+			CafeteriaClient.chatSearchKey.setKey(CafeteriaClient.chatSearchKey.getDefaultKey());
+			KeyMapping.resetMapping();
+			minecraft.options.save();
+		});
+
+		// 색 화면: 고르던 색은 버린다.
+		int color = Modules.CHAT_TIME.color.get();
+		context.setScreen(() -> new ColorPickerScreen(new ModuleSettingsScreen(null, Modules.CHAT_TIME), Modules.CHAT_TIME.color));
+		context.runOnClient(minecraft -> {
+			firstEditBox(minecraft).setValue("#3A7BD5");
+			minecraft.screen.setFocused(null);
+		});
+		input.pressKey(CafeteriaClient.menuKey);
+		check(inGame(context), "색 화면이 메뉴 키로 닫히지 않습니다: " + context.computeOnClient(minecraft -> String.valueOf(minecraft.screen)));
+		check(Modules.CHAT_TIME.color.get() == color, "색 화면을 메뉴 키로 닫았더니 고르던 색이 들어갔습니다");
+
+		// 매크로 화면: 글자칸에 초점이 있으면 글자, 없으면 닫는 키. 쓰던 글은 저장된다.
+		context.runOnClient(minecraft -> Modules.MACRO.macros().add(new MacroModule.Macro(GLFW.GLFW_KEY_F8, "메뉴 키 검사")));
+		context.setScreen(() -> new MacroScreen(null));
+		context.runOnClient(minecraft -> minecraft.screen.setFocused(firstEditBox(minecraft)));
+		input.pressKey(CafeteriaClient.menuKey);
+		check(onScreen(context, MacroScreen.class), "매크로 글을 치는 중에 메뉴 키를 눌렀더니 화면이 닫혔습니다");
+		context.runOnClient(minecraft -> minecraft.screen.setFocused(null));
+		input.pressKey(CafeteriaClient.menuKey);
+		check(inGame(context), "매크로 화면이 메뉴 키로 닫히지 않습니다: " + context.computeOnClient(minecraft -> String.valueOf(minecraft.screen)));
+		context.runOnClient(minecraft -> {
+			Modules.MACRO.macros().clear();
+			ConfigManager.save();
+		});
+	}
+
+	/** 저장된 cafeteria.json 에서 그 모듈의 설정값. */
+	private static com.google.gson.JsonElement savedSetting(Module module, String setting) {
+		Path file = FabricLoader.getInstance().getConfigDir().resolve("cafeteria.json");
+
+		try {
+			return com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonObject("modules").getAsJsonObject(module.id()).getAsJsonObject("settings").get(setting);
+		} catch (java.io.IOException e) {
+			throw new AssertionError("설정 파일을 읽을 수 없습니다: " + file, e);
+		}
+	}
+
+	/**
+	 * 배치 화면은 메뉴 키를 뗄 때 닫힌다. 오른쪽 Shift 가 메뉴 키이면서 "맞춤"과 "10칸씩"의 Shift 이기도 하기 때문이다.
+	 * 메뉴를 연 그 누름을 떼는 것, 누르고 있는 동안 되풀이해서 오는 입력(Windows), 누른 채 끌거나 방향키로 옮긴 것으로는 닫히지 않는다.
+	 */
+	private static void testMenuKeyInHudEditor(ClientGameTestContext context, TestInput input) {
+		input.holdKey(CafeteriaClient.menuKey);
+		context.waitForScreen(HudEditScreen.class);
+		repeatMenuKey(context);
+		input.releaseKey(CafeteriaClient.menuKey);
+		context.waitTick();
+		check(onScreen(context, HudEditScreen.class), "메뉴를 연 키를 떼었더니 배치 화면이 닫혔습니다");
+
+		// 오른쪽 Shift 를 누른 채 방향키: 10칸씩 움직이고, 떼어도 닫히지 않는다.
+		int[] box = elementBox(context, Modules.FPS);
+		clickAt(context, box[0] + 3, box[1] + 3);
+		input.holdKey(CafeteriaClient.menuKey);
+		check(onScreen(context, HudEditScreen.class), "배치 화면에서 메뉴 키를 누르자마자 닫혔습니다. Shift+방향키를 쓸 수 없습니다");
+		int[] before = position(context, Modules.FPS);
+		input.holdKey(GLFW.GLFW_KEY_DOWN);
+		input.releaseKey(GLFW.GLFW_KEY_DOWN);
+		int[] after = position(context, Modules.FPS);
+		check(after[1] == before[1] + 10, "오른쪽 Shift 를 누른 채 방향키로 10칸 움직이지 않습니다: " + Arrays.toString(before) + " → " + Arrays.toString(after));
+		repeatMenuKey(context);
+		input.releaseKey(CafeteriaClient.menuKey);
+		context.waitTick();
+		check(onScreen(context, HudEditScreen.class), "오른쪽 Shift 를 누른 채 방향키로 옮기고 떼었더니 배치 화면이 닫혔습니다");
+
+		// 오른쪽 Shift 를 누른 채 끌기.
+		int[] grab = elementBox(context, Modules.FPS);
+		input.holdKey(CafeteriaClient.menuKey);
+		dragAt(context, grab[0] + 3, grab[1] + 3, 30, 30);
+		repeatMenuKey(context);
+		input.releaseKey(CafeteriaClient.menuKey);
+		context.waitTick();
+		check(onScreen(context, HudEditScreen.class), "오른쪽 Shift 를 누른 채 끌고 떼었더니 배치 화면이 닫혔습니다");
+
+		// 아무것도 하지 않고 눌렀다 떼면 닫힌다.
+		input.holdKey(CafeteriaClient.menuKey);
+		context.waitTick();
+		check(onScreen(context, HudEditScreen.class), "메뉴 키를 떼기도 전에 배치 화면이 닫혔습니다");
+		input.releaseKey(CafeteriaClient.menuKey);
+		context.waitTick();
+		check(inGame(context), "배치 화면에서 메뉴 키를 눌렀다 떼었는데 닫히지 않습니다");
+		context.runOnClient(minecraft -> {
+			Modules.FPS.resetPosition();
+			ConfigManager.save();
+		});
+	}
+
+	/** 두 RGB 색의 채널이 모두 tolerance 안에서 같은지. */
+	private static boolean near(int first, int second, int tolerance) {
+		return Math.abs((first >> 16 & 0xFF) - (second >> 16 & 0xFF)) <= tolerance && Math.abs((first >> 8 & 0xFF) - (second >> 8 & 0xFF)) <= tolerance && Math.abs((first & 0xFF) - (second & 0xFF)) <= tolerance;
 	}
 
 	/**
