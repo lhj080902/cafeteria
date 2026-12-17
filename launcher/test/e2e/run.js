@@ -1714,14 +1714,15 @@ async function main() {
     const takeCopied = () =>
       app.evaluate(async ({ clipboard, nativeImage }) => {
         const [item] = await clipboard.read();
-        clipboard.clear();
 
         if (!item || !item.types.includes('image/png')) {
           return null;
         }
 
+        // 내용은 read 가 아니라 getType 을 부를 때 클립보드에서 읽는다. 그래서 다 읽은 뒤에 비운다.
         const picture = await item.getType('image/png');
         const { width, height } = nativeImage.createFromBuffer(Buffer.from(await picture.arrayBuffer())).getSize();
+        clipboard.clear();
         return [width, height];
       });
     assert.equal(await takeCopied(), null);
