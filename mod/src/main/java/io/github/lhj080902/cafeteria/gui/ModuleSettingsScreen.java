@@ -199,13 +199,16 @@ public class ModuleSettingsScreen extends PanelScreen {
 				}
 			}
 
-			shown = conflict
-				? Component.literal("[ ").append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.WHITE)).append(" ]").withStyle(ChatFormatting.RED)
-				: key.getTranslatedKeyMessage();
+			shown = conflict ? conflicting(key.getTranslatedKeyMessage()) : key.getTranslatedKeyMessage();
 		}
 
 		keyButton.setMessage(Component.translatable("cafeteria.screen.key", shown));
 		keyButton.setTooltip(conflict ? Tooltip.create(Component.translatable("controls.keybinds.duplicateKeybinds", others)) : null);
+	}
+
+	/** 다른 것과 겹치는 키의 글자: 바닐라 조작 설정처럼 빨간 [ ] 로 감싼다. */
+	static Component conflicting(Component key) {
+		return Component.literal("[ ").append(key.copy().withStyle(ChatFormatting.WHITE)).append(" ]").withStyle(ChatFormatting.RED);
 	}
 
 	/** 키를 바꾸고 바닐라 키 표와 options.txt 에 바로 반영한다 (조작 설정 화면이 하는 것과 같다). */

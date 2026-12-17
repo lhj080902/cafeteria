@@ -94,6 +94,11 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 		return panelY + panelHeight - FOOTER - visibleRows * ROW;
 	}
 
+	/** 한 번에 보이는 본문의 높이. */
+	protected int bodyHeight() {
+		return visibleRows * ROW;
+	}
+
 	private int firstRow() {
 		return (int) Math.round(scroll);
 	}

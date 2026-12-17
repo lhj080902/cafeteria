@@ -12,7 +12,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.CommonComponents;
@@ -206,7 +205,7 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 
 	/** 모든 HUD 위치를 기본으로 되돌릴지 한 번 더 묻는다. 크기는 그대로 둔다. */
 	private void confirmResetAll() {
-		minecraft.setScreen(new ConfirmScreen(confirmed -> {
+		minecraft.setScreen(new PanelConfirmScreen(confirmed -> {
 			if (confirmed) {
 				Modules.HUD.forEach(HudElement::resetPosition);
 				// 채팅 검색칸도 배치 화면에서 옮기므로 함께 되돌린다.
@@ -216,7 +215,7 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 
 			minecraft.setScreen(this);
 		}, Component.translatable("cafeteria.screen.reset_all.title"), Component.translatable("cafeteria.screen.reset_all.message"),
-			Component.translatable("cafeteria.screen.reset_all.confirm"), CommonComponents.GUI_CANCEL));
+			Component.translatable("cafeteria.screen.reset_all.confirm")));
 	}
 
 	/**

@@ -232,6 +232,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testSettingWheelAndArrows(context, input);
 			testSettingDescriptions(context);
 			testKeyWarnings(context);
+			testMacroPanel(context, input);
+			testMacroConflicts(context);
+			testMacroEditing(context, input);
+			testMacroSuggestions(context, input);
+			testColorPanel(context, input);
+			testColorCode(context, input);
 			testChatTime(context);
 			testInfiniteChat(context);
 			testHudAboveChat(context);
@@ -5468,7 +5474,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> new CafeteriaScreen(new HudEditScreen(null)));
 		context.clickScreenButton("cafeteria.screen.reset_all");
 		context.waitForScreen(ConfirmScreen.class);
-		context.takeScreenshot("menu-reset-all-confirm");
+		context.getInput().setCursorPos(2, 2);
+		BufferedImage confirm = readImage(context.takeScreenshot("menu-reset-all-confirm"));
+		int[] yes = buttonBox(context, "cafeteria.screen.reset_all.confirm");
+		// 두 버튼 사이와 버튼 위: 목록 화면과 같은 짙은 바탕이고, 버튼도 같은 모양이다.
+		int between = rgbAt(context, confirm, yes[0] + yes[2] + 5, yes[1] + 10);
+		int over = rgbAt(context, confirm, yes[0] + 2, yes[1] - 6);
+		check((between >> 16 & 0xFF) <= 0x14 + 26 && (between >> 8 & 0xFF) <= 0x14 + 26 && (between & 0xFF) <= 0x14 + 26 && near(between, over, 26), "확인 화면에 짙은 바탕이 없습니다: " + Integer.toHexString(between) + ", " + Integer.toHexString(over));
+		check(near(rgbAt(context, confirm, yes[0], yes[1]), 0x2A2A2A, 2), "확인 화면의 버튼이 Cafeteria 모양이 아닙니다: " + Integer.toHexString(rgbAt(context, confirm, yes[0], yes[1])));
 		// 옮긴 자리는 취소하기 바로 전에 잰다. FPS 상자의 폭은 글자의 자릿수를 따라 바뀌고 그려지는 x 도 따라 움직이므로 (testHudEditor 2),
 		// 취소한 뒤의 자리와 틱을 보내지 않고 비교한다 (checkArrowMove 처럼).
 		int[] moved = position(context, Modules.FPS);
@@ -9654,6 +9667,27 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return screen.panelBounds();
 	}
 
+	/** 열려 있는 패널 화면이 GUI size 안에 있고, 보이는 위젯이 모두 패널 안에 있으며 서로 겹치지 않는지 본다. 패널 {왼쪽, 위, 폭, 높이} 를 돌려준다. */
+	private static int[] checkPanelLayout(ClientGameTestContext context, String where, int[] size) {
+		check(onScreen(context, PanelScreen.class), where + ": 공통 패널을 쓰는 화면이 아닙니다: " + context.computeOnClient(minecraft -> String.valueOf(minecraft.screen)));
+		int[] panel = context.computeOnClient(CafeteriaClientGameTest::settingsPanel);
+		check(panel[0] >= 0 && panel[1] >= 0 && panel[0] + panel[2] <= size[0] && panel[1] + panel[3] <= size[1], where + ": 패널이 화면 밖으로 나갔습니다 " + Arrays.toString(panel));
+		List<Map.Entry<String, int[]>> boxes = List.copyOf(context.computeOnClient(CafeteriaClientGameTest::visibleWidgets).entrySet());
+
+		for (int i = 0; i < boxes.size(); i++) {
+			int[] box = boxes.get(i).getValue();
+			check(box[0] >= panel[0] && box[1] >= panel[1] && box[0] + box[2] <= panel[0] + panel[2] && box[1] + box[3] <= panel[1] + panel[3],
+				where + ": \"" + boxes.get(i).getKey() + "\" 이(가) 패널 " + Arrays.toString(panel) + " 밖에 있습니다 " + Arrays.toString(box));
+
+			for (int j = 0; j < i; j++) {
+				check(!overlaps(box, boxes.get(j).getValue()), where + ": \"" + boxes.get(i).getKey() + "\" 와 \"" + boxes.get(j).getKey() + "\" 이(가) 겹칩니다 "
+					+ Arrays.toString(box) + " " + Arrays.toString(boxes.get(j).getValue()));
+			}
+		}
+
+		return panel;
+	}
+
 	/**
 	 * 설정이 있는 모든 모듈의 세부 화면이 좁은 화면에서도 온전하다: 보이는 위젯은 모두 패널 안에 있고 서로 겹치지 않으며,
 	 * 아래 줄의 [기본값으로]·[완료] 와 제목 옆의 [사용] 이 늘 보인다.
@@ -9668,21 +9702,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 					context.setScreen(() -> new ModuleSettingsScreen(null, module));
 					String where = "GUI " + size[0] + "x" + size[1] + " " + module.id();
-					int[] panel = context.computeOnClient(CafeteriaClientGameTest::settingsPanel);
-					check(panel[0] >= 0 && panel[1] >= 0 && panel[0] + panel[2] <= size[0] && panel[1] + panel[3] <= size[1], where + ": 패널이 화면 밖으로 나갔습니다 " + Arrays.toString(panel));
-					List<Map.Entry<String, int[]>> boxes = List.copyOf(context.computeOnClient(CafeteriaClientGameTest::visibleWidgets).entrySet());
-
-					for (int i = 0; i < boxes.size(); i++) {
-						int[] box = boxes.get(i).getValue();
-						check(box[0] >= panel[0] && box[1] >= panel[1] && box[0] + box[2] <= panel[0] + panel[2] && box[1] + box[3] <= panel[1] + panel[3],
-							where + ": \"" + boxes.get(i).getKey() + "\" 이(가) 패널 " + Arrays.toString(panel) + " 밖에 있습니다 " + Arrays.toString(box));
-
-						for (int j = 0; j < i; j++) {
-							check(!overlaps(box, boxes.get(j).getValue()), where + ": \"" + boxes.get(i).getKey() + "\" 와 \"" + boxes.get(j).getKey() + "\" 이(가) 겹칩니다 "
-								+ Arrays.toString(box) + " " + Arrays.toString(boxes.get(j).getValue()));
-						}
-					}
-
+					int[] panel = checkPanelLayout(context, where, size);
 					int[] reset = buttonBox(context, "cafeteria.screen.reset");
 					int[] done = buttonBox(context, "gui.done");
 					int enabled = context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).enabledButton().getY());
@@ -9974,6 +9994,313 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 열려 있는 모듈 목록("전체" 탭)에서 그 모듈의 카드 둘째 줄에 보이는 글. */
 	private static String cardNote(ClientGameTestContext context, Module module) {
 		return context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardNote(Modules.ALL.indexOf(module)));
+	}
+
+	/** 매크로 목록을 이 매크로들로 바꾼다. */
+	private static void setMacros(ClientGameTestContext context, MacroModule.Macro... macros) {
+		context.runOnClient(minecraft -> {
+			Modules.MACRO.macros().clear();
+			Modules.MACRO.macros().addAll(List.of(macros));
+		});
+	}
+
+	/** 매크로 화면도 세부 화면과 같은 패널을 쓴다: 어느 크기에서도 위젯과 도움말이 패널 안에 있고, 줄이 넘치면 스크롤 막대로 마지막 줄까지 간다. */
+	private static void testMacroPanel(ClientGameTestContext context, TestInput input) {
+		MacroModule.Macro[] macros = new MacroModule.Macro[MacroModule.MAX_MACROS];
+		Arrays.setAll(macros, i -> new MacroModule.Macro(GLFW.GLFW_KEY_UNKNOWN, "매크로 " + (i + 1)));
+
+		for (int[] size : new int[][] {{640, 360}, {427, 240}, {320, 240}, {320, 180}}) {
+			withGuiSize(context, input, size[0], size[1], () -> {
+				String where = "GUI " + size[0] + "x" + size[1] + " 매크로 화면";
+				setMacros(context);
+				context.setScreen(() -> new MacroScreen(null));
+				checkPanelLayout(context, where + " (빈 목록)", size);
+				setMacros(context, macros);
+				context.setScreen(() -> new MacroScreen(null));
+				int[] panel = checkPanelLayout(context, where, size);
+				buttonBox(context, "cafeteria.macro.add");
+				buttonBox(context, "gui.done");
+				check(shownMacros(context).contains("매크로 1") && !shownMacros(context).contains("매크로 20"), where + ": 처음 보이는 줄이 다릅니다: " + shownMacros(context));
+				input.setCursorPos(2, 2);
+				BufferedImage image = readImage(context.takeScreenshot("macro-panel-" + size[0] + "x" + size[1]));
+				int[] row = context.computeOnClient(minecraft -> new int[] {firstEditBox(minecraft).getY()});
+				int bar = rgbAt(context, image, panel[0] + panel[2] - 4, row[0] + 2);
+				check(near(bar, CafeteriaScreen.ACCENT & 0xFFFFFF, 2), where + ": 줄이 넘치는데 스크롤 막대가 없습니다: " + Integer.toHexString(bar));
+				context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(panel[0] + panel[2] / 2.0, panel[1] + panel[3] / 2.0, 0, -50));
+				check(shownMacros(context).contains("매크로 20"), where + ": 끝까지 굴렸는데 마지막 매크로가 보이지 않습니다: " + shownMacros(context));
+				context.setScreen(() -> null);
+			});
+		}
+
+		setMacros(context);
+	}
+
+	/** 열려 있는 매크로 화면에서 보이는 줄의 글. */
+	private static List<String> shownMacros(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> {
+			List<String> shown = new ArrayList<>();
+
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.EditBox box && box.visible) {
+					shown.add(box.getValue());
+				}
+			}
+
+			return shown;
+		});
+	}
+
+	/** 같은 키를 쓰는 매크로와, 조합 없이 쓴 게임 키는 빨간 "[ 키 ]" 로 보이고 툴팁이 상대를 알려 준다. */
+	private static void testMacroConflicts(ClientGameTestContext context) {
+		setMacros(context, new MacroModule.Macro(GLFW.GLFW_KEY_F8, "/spawn"), new MacroModule.Macro(GLFW.GLFW_KEY_F8, "안녕"),
+			new MacroModule.Macro(GLFW.GLFW_KEY_F8, GLFW.GLFW_MOD_CONTROL, "조합"), new MacroModule.Macro(GLFW.GLFW_KEY_E, "가방"),
+			new MacroModule.Macro(GLFW.GLFW_KEY_E, GLFW.GLFW_MOD_ALT, "조합 가방"), new MacroModule.Macro(GLFW.GLFW_KEY_UNKNOWN, "없음 1"), new MacroModule.Macro(GLFW.GLFW_KEY_UNKNOWN, "없음 2"));
+		context.setScreen(() -> new MacroScreen(null));
+		context.getInput().setCursorPos(2, 2);
+		context.takeScreenshot("macro-conflicts");
+		String[][] keys = context.computeOnClient(minecraft -> {
+			String[][] found = new String[Modules.MACRO.macros().size()][];
+
+			for (int i = 0; i < found.length; i++) {
+				var button = ((MacroScreen) minecraft.screen).keyButton(i);
+				found[i] = new String[] {button.getMessage().getString(), button.getTooltip() == null ? "" : tooltipText(minecraft, button)};
+			}
+
+			return found;
+		});
+		String inventory = context.computeOnClient(minecraft -> Component.translatable(minecraft.options.keyInventory.getName()).getString().replace(" ", ""));
+		check(keys[0][0].equals("[ F8 ]") && keys[0][1].contains("안녕") && !keys[0][1].contains("/spawn"), "첫 매크로의 겹침 표시가 다릅니다: " + Arrays.toString(keys[0]));
+		check(keys[1][0].equals("[ F8 ]") && keys[1][1].contains("/spawn") && !keys[1][1].contains("안녕"), "둘째 매크로의 겹침 표시가 다릅니다: " + Arrays.toString(keys[1]));
+		check(keys[2][0].equals("Ctrl + F8") && keys[2][1].isEmpty(), "조합이 다른 매크로가 겹친다고 나옵니다: " + Arrays.toString(keys[2]));
+		check(keys[3][0].equals("[ E ]") && keys[3][1].contains(inventory), "게임 키(" + inventory + ")와 겹치는 매크로의 표시가 다릅니다: " + Arrays.toString(keys[3]));
+		check(keys[4][0].equals("Alt + E") && keys[4][1].isEmpty(), "게임 키와 조합으로 쓴 매크로가 겹친다고 나옵니다: " + Arrays.toString(keys[4]));
+		check(!keys[5][0].contains("[") && keys[5][1].isEmpty() && !keys[6][0].contains("["), "키가 없는 매크로끼리 겹친다고 나옵니다: " + Arrays.toString(keys[5]));
+
+		// 상대의 글을 고치면 툴팁도 따라 바뀐다.
+		context.runOnClient(minecraft -> firstEditBox(minecraft).setValue("/home"));
+		String tooltip = context.computeOnClient(minecraft -> tooltipText(minecraft, ((MacroScreen) minecraft.screen).keyButton(1)));
+		check(tooltip.contains("/home"), "상대 매크로의 글을 바꿨는데 툴팁이 그대로입니다: " + tooltip);
+		context.setScreen(() -> null);
+		setMacros(context);
+	}
+
+	/** [삭제]는 3초 안에 한 번 더 눌러야 지운다. 키를 기다리는 중에 글자칸을 누르면 기다리기를 그만두므로 치는 글자가 키가 되지 않는다. */
+	private static void testMacroEditing(ClientGameTestContext context, TestInput input) {
+		setMacros(context, new MacroModule.Macro(GLFW.GLFW_KEY_F8, "하나"), new MacroModule.Macro(GLFW.GLFW_KEY_F9, "둘"));
+		context.setScreen(() -> new MacroScreen(null));
+		int[] delete = buttonBox(context, "cafeteria.macro.delete");
+		clickAt(context, delete[0] + 5, delete[1] + 5);
+		check(Modules.MACRO.macros().size() == 2, "삭제를 한 번만 눌렀는데 매크로가 지워졌습니다");
+		int[] again = buttonBox(context, "cafeteria.macro.delete_again");
+		check(Arrays.equals(delete, again), "삭제를 누르자 버튼의 자리가 바뀌었습니다: " + Arrays.toString(delete) + " → " + Arrays.toString(again));
+		context.takeScreenshot("macro-delete-again");
+		context.waitTicks(61);
+		check(Arrays.equals(buttonBox(context, "cafeteria.macro.delete"), delete) && Modules.MACRO.macros().size() == 2, "삭제를 한 번 누르고 기다렸는데 처음으로 돌아오지 않았습니다");
+		clickAt(context, delete[0] + 5, delete[1] + 5);
+		clickAt(context, delete[0] + 5, delete[1] + 5);
+		check(Modules.MACRO.macros().size() == 1 && Modules.MACRO.macros().get(0).text.equals("둘"), "삭제를 두 번 눌렀는데 그 매크로만 지워지지 않았습니다: " + Modules.MACRO.macros().size());
+		check(shownMacros(context).equals(List.of("둘")), "지운 뒤 보이는 줄이 다릅니다: " + shownMacros(context));
+
+		// [매크로 추가] 뒤에 키를 누르지 않고 글부터 쳐도 된다.
+		context.clickScreenButton("cafeteria.macro.add");
+		int[] box = context.computeOnClient(minecraft -> {
+			net.minecraft.client.gui.components.EditBox last = null;
+
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.EditBox edit) {
+					last = edit;
+				}
+			}
+
+			return new int[] {last.getX(), last.getY()};
+		});
+		clickAt(context, box[0] + 10, box[1] + 10);
+		input.pressKey(GLFW.GLFW_KEY_B);
+		input.typeChar('b');
+		MacroModule.Macro added = Modules.MACRO.macros().get(1);
+		check(added.key == GLFW.GLFW_KEY_UNKNOWN && added.text.equals("b"), "글자칸을 누르고 쳤는데 친 글자가 키가 됐습니다: 키 " + added.key + ", 글 \"" + added.text + "\"");
+		context.setScreen(() -> null);
+		setMacros(context);
+	}
+
+	/** 명령어 자동완성은 치고 있는 줄 바로 아래에, 아래에 자리가 없으면 바로 위에 뜬다. 치고 있는 글을 가리지 않는다. */
+	private static void testMacroSuggestions(ClientGameTestContext context, TestInput input) {
+		withGuiSize(context, input, 320, 180, () -> {
+			setMacros(context, new MacroModule.Macro(GLFW.GLFW_KEY_F6, ""), new MacroModule.Macro(GLFW.GLFW_KEY_F7, ""), new MacroModule.Macro(GLFW.GLFW_KEY_F8, ""));
+			context.setScreen(() -> new MacroScreen(null));
+			input.setCursorPos(2, 2);
+
+			for (int row : new int[] {0, 2}) {
+				int[] box = context.computeOnClient(minecraft -> {
+					List<net.minecraft.client.gui.components.EditBox> boxes = new ArrayList<>();
+
+					for (var child : minecraft.screen.children()) {
+						if (child instanceof net.minecraft.client.gui.components.EditBox edit) {
+							boxes.add(edit);
+						}
+					}
+
+					var edit = boxes.get(row);
+					edit.setValue("/");
+					minecraft.screen.setFocused(edit);
+					return new int[] {edit.getX(), edit.getY(), edit.getWidth(), edit.getHeight()};
+				});
+				context.waitTicks(5);
+				context.runOnClient(minecraft -> ((MacroScreen) minecraft.screen).suggestions().showSuggestions(false));
+				context.waitTicks(5);
+				BufferedImage image = readImage(context.takeScreenshot("macro-suggestions-row-" + row));
+				// 목록의 글자는 고른 첫 줄이 노란색(0xFFFF00), 나머지가 회색(0xAAAAAA)이다. 첫째 줄의 목록은 아래로, 셋째 줄의 목록은 위로 펼쳐진다.
+				// 쳐 둔 "/" 도 회색이라 그 오른쪽만 본다.
+				java.util.function.IntPredicate yellow = rgb -> near(rgb, 0xFFFF00, 3);
+				int shown = countPixels(context, image, row == 0 ? new int[] {box[0], box[1] + 20, box[2], 16} : new int[] {box[0], box[1] - 7 * 12 - 4, box[2], 16}, yellow);
+				int covered = countPixels(context, image, new int[] {box[0] + 12, box[1] + 3, box[2] - 15, 14}, yellow.or(rgb -> near(rgb, 0xAAAAAA, 3)));
+				check(shown >= 10 && covered == 0, (row + 1) + "째 줄의 자동완성이 그 줄 바로 " + (row == 0 ? "아래" : "위") + "에 있지 않습니다: 고른 제안 " + shown + "픽셀, 글자칸을 가린 글자 " + covered + "픽셀");
+				// 목록에 덮인 옆 줄의 안내 글자(0x555555)와 글자칸의 테두리(밝은 회색)가 목록을 뚫고 보이지 않는다.
+				int hint = countPixels(context, image, new int[] {box[0], row == 0 ? box[1] + 22 : box[1] - 7 * 12 - 1, box[2] - 6, 7 * 12}, rgb -> near(rgb, 0x555555, 3));
+				int border = image.getRGB(box[0] + box[2] - 12, row == 0 ? box[1] + 24 : box[1] - 24) & 0xFF;
+				check(hint == 0 && border < 0x30, (row + 1) + "째 줄의 자동완성에 덮인 줄이 비쳐 보입니다: 안내 글자 " + hint + "픽셀, 테두리 밝기 " + border);
+			}
+
+			context.setScreen(() -> null);
+		});
+		setMacros(context);
+	}
+
+	/** GUI 좌표의 네모 {왼쪽, 위, 폭, 높이} 안에서 색이 조건에 맞는 픽셀 수. 화면 밖은 세지 않는다. */
+	private static int countPixels(ClientGameTestContext context, BufferedImage image, int[] box, java.util.function.IntPredicate color) {
+		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
+		int count = 0;
+
+		for (int y = Math.max(0, box[1] * scale); y < Math.min(image.getHeight(), (box[1] + box[3]) * scale); y++) {
+			for (int x = Math.max(0, box[0] * scale); x < Math.min(image.getWidth(), (box[0] + box[2]) * scale); x++) {
+				if (color.test(image.getRGB(x, y) & 0xFFFFFF)) {
+					count++;
+				}
+			}
+		}
+
+		return count;
+	}
+
+	/** 색 화면도 같은 패널을 쓴다: 어느 크기에서도 위젯·색상 막대·큰 네모가 패널 안에 있고 겹치지 않는다. 쓰이지 않는 불투명도는 고르지 않고 코드는 여섯 자리다. */
+	private static void testColorPanel(ClientGameTestContext context, TestInput input) {
+		ColorSetting color = Modules.CHAT_TIME.color;
+
+		for (int[] size : new int[][] {{640, 360}, {427, 240}, {320, 240}, {320, 180}}) {
+			withGuiSize(context, input, size[0], size[1], () -> {
+				String where = "GUI " + size[0] + "x" + size[1] + " 색 화면";
+				context.setScreen(() -> new ColorPickerScreen(null, color));
+				int[] panel = checkPanelLayout(context, where, size);
+				int[][] areas = context.computeOnClient(minecraft -> {
+					ColorPickerScreen screen = (ColorPickerScreen) minecraft.screen;
+					int[] square = screen.squareBounds();
+					return new int[][] {{square[0], square[1], square[2], square[2]}, screen.hueBarBounds()};
+				});
+
+				for (int[] area : areas) {
+					check(area[0] >= panel[0] && area[1] >= panel[1] && area[0] + area[2] <= panel[0] + panel[2] && area[1] + area[3] <= panel[1] + panel[3] - 30,
+						where + ": 고르는 곳 " + Arrays.toString(area) + " 이 패널 " + Arrays.toString(panel) + " 의 본문 밖에 있습니다");
+					context.computeOnClient(CafeteriaClientGameTest::visibleWidgets).forEach((name, box) -> check(!overlaps(area, box), where + ": 고르는 곳 " + Arrays.toString(area) + " 과 \"" + name + "\" 이(가) 겹칩니다 " + Arrays.toString(box)));
+				}
+
+				check(!overlaps(areas[0], areas[1]) && areas[0][2] >= 60, where + ": 큰 네모가 색상 막대와 겹치거나 너무 작습니다: " + Arrays.toString(areas[0]) + " " + Arrays.toString(areas[1]));
+				input.setCursorPos(2, 2);
+				context.takeScreenshot("color-panel-" + size[0] + "x" + size[1]);
+				context.setScreen(() -> null);
+			});
+		}
+
+		// 예전에 저장한 반투명 값도 열린다. 고르지 않고 취소하면 그 값 그대로다. 완료하면 화면에 보이던 대로 불투명이다.
+		context.runOnClient(minecraft -> color.set(0x80FF0000));
+		context.setScreen(() -> new ColorPickerScreen(null, color));
+		String code = context.computeOnClient(minecraft -> firstEditBox(minecraft).getValue());
+		check(code.equals("#FF0000"), "색 코드가 여섯 자리(#FF0000)가 아닙니다: " + code);
+		context.clickScreenButton("gui.cancel");
+		check(color.get() == 0x80FF0000, "고르지 않고 취소했는데 저장된 값이 바뀌었습니다: " + Integer.toHexString(color.get()));
+		context.setScreen(() -> new ColorPickerScreen(null, color));
+		context.clickScreenButton("gui.done");
+		check(color.get() == 0xFFFF0000 && color.toJson().getAsString().equals("#FFFF0000"), "완료했는데 값이 불투명한 여덟 자리가 아닙니다: " + color.toJson());
+		context.runOnClient(minecraft -> color.reset());
+	}
+
+	/** 틀린 색 코드는 빨갛고 그동안은 [완료]도 Enter 도 듣지 않는다. 맞는 코드에서 Enter 는 [완료]다. 키보드로 고른 버튼에서는 Enter 가 그 버튼을 누른다. */
+	private static void testColorCode(ClientGameTestContext context, TestInput input) {
+		ColorSetting color = Modules.CHAT_TIME.color;
+		int before = color.get();
+		context.setScreen(() -> new ColorPickerScreen(null, color));
+		input.setCursorPos(2, 2);
+
+		for (String wrong : new String[] {"#12", "", "#GGGGGG", "#3A7BD55"}) {
+			context.runOnClient(minecraft -> {
+				firstEditBox(minecraft).setValue(wrong);
+				minecraft.screen.setFocused(firstEditBox(minecraft));
+			});
+			input.pressKey(GLFW.GLFW_KEY_ENTER);
+			check(onScreen(context, ColorPickerScreen.class), "틀린 코드 \"" + wrong + "\" 에서 Enter 를 눌렀는데 화면이 닫혔습니다");
+			check(!context.computeOnClient(minecraft -> buttonActive(minecraft, "gui.done")), "틀린 코드 \"" + wrong + "\" 인데 [완료]를 누를 수 있습니다");
+		}
+
+		context.runOnClient(minecraft -> firstEditBox(minecraft).setValue("#12"));
+		context.waitTick();
+		int[] box = context.computeOnClient(minecraft -> new int[] {firstEditBox(minecraft).getX(), firstEditBox(minecraft).getY(), 24, 20});
+		java.util.function.IntPredicate red = rgb -> (rgb >> 16) > 200 && (rgb >> 8 & 0xFF) < 130 && (rgb & 0xFF) < 130;
+		int wrongRed = countPixels(context, readImage(context.takeScreenshot("color-code-wrong")), box, red);
+		context.runOnClient(minecraft -> firstEditBox(minecraft).setValue("#3A7BD5"));
+		context.waitTick();
+		int rightRed = countPixels(context, readImage(context.takeScreenshot("color-code-right")), box, red);
+		check(wrongRed >= 10 && rightRed == 0, "틀린 코드만 빨갛게 보여야 합니다: 틀린 코드 " + wrongRed + "픽셀, 맞는 코드 " + rightRed + "픽셀");
+		check(context.computeOnClient(minecraft -> buttonActive(minecraft, "gui.done")), "맞는 코드인데 [완료]를 누를 수 없습니다");
+		input.pressKey(GLFW.GLFW_KEY_ENTER);
+		check(inGame(context) && color.get() == 0xFF3A7BD5, "맞는 코드에서 Enter 가 [완료]가 아닙니다: " + Integer.toHexString(color.get()));
+		context.runOnClient(minecraft -> color.set(before));
+
+		// 틀린 코드를 치다가 네모를 누르면 고른 색의 코드로 바뀌고 다시 [완료]할 수 있다. 색상표를 마우스로 누른 뒤의 Enter 도 [완료]다.
+		context.setScreen(() -> new ColorPickerScreen(null, color));
+		int[] square = context.computeOnClient(minecraft -> {
+			firstEditBox(minecraft).setValue("#12");
+			return ((ColorPickerScreen) minecraft.screen).squareBounds();
+		});
+		clickAt(context, square[0] + 1, square[1] + square[2] - 1);
+		check(context.computeOnClient(minecraft -> buttonActive(minecraft, "gui.done") && ColorPickerScreen.parseHex(firstEditBox(minecraft).getValue()) != null), "네모에서 색을 골랐는데 틀린 코드가 남아 있습니다");
+		int[] swatch = context.computeOnClient(minecraft -> {
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof AbstractButton button && button.getMessage().getString().isEmpty()) {
+					return new int[] {button.getX() + 3, button.getY() + 3};
+				}
+			}
+
+			throw new AssertionError("색상표가 없습니다");
+		});
+		clickAt(context, swatch[0], swatch[1]);
+		context.runOnClient(minecraft -> minecraft.setLastInputType(net.minecraft.client.InputType.MOUSE));
+		input.pressKey(GLFW.GLFW_KEY_ENTER);
+		check(inGame(context) && color.get() == ColorSetting.PALETTE[0], "색상표를 누른 뒤 Enter 가 [완료]가 아닙니다: " + Integer.toHexString(color.get()));
+		context.runOnClient(minecraft -> color.set(before));
+
+		// Tab 으로 [취소]까지 가서 Enter 를 누르면 취소다.
+		context.setScreen(() -> new ColorPickerScreen(null, color));
+		context.runOnClient(minecraft -> firstEditBox(minecraft).setValue("#3A7BD5"));
+		String cancel = context.computeOnClient(minecraft -> Component.translatable("gui.cancel").getString());
+
+		for (int i = 0; i < 30 && !context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof AbstractButton button && button.getMessage().getString().equals(cancel)); i++) {
+			input.pressKey(GLFW.GLFW_KEY_TAB);
+		}
+
+		input.pressKey(GLFW.GLFW_KEY_ENTER);
+		check(inGame(context) && color.get() == before, "Tab 으로 고른 [취소]에서 Enter 를 눌렀는데 취소되지 않았습니다: " + Integer.toHexString(color.get()));
+	}
+
+	/** 열려 있는 화면에서 그 글자의 버튼을 누를 수 있는지. */
+	private static boolean buttonActive(Minecraft minecraft, String translationKey) {
+		String text = Component.translatable(translationKey).getString();
+
+		for (var child : minecraft.screen.children()) {
+			if (child instanceof AbstractButton button && button.getMessage().getString().equals(text)) {
+				return button.active;
+			}
+		}
+
+		throw new AssertionError("버튼이 없습니다: " + text);
 	}
 
 	/** 새 버튼 모양은 Cafeteria 화면에만 있다. 바닐라 화면(설정)의 버튼은 리소스의 그림 그대로다. */
