@@ -14,7 +14,7 @@ import net.minecraft.util.Mth;
  */
 public abstract class HudElement extends Module {
 	/** 크기. 1% 단위 (편집 화면에서 꼭짓점을 끌면 이 단위로 바뀐다). */
-	public final NumberSetting scale = add(new NumberSetting("scale", 1.0, 0.5, 2.0, 0.01, "x"));
+	public final NumberSetting scale = add(new NumberSetting("scale", 1.0, 0.5, 2.0, 0.01, "%"));
 
 	/** HUD 위치 편집 화면이 요소를 그리는 동안 true. 평소에는 비어 있는 요소도 이때는 예시 내용을 보여 준다. */
 	private static boolean editing;

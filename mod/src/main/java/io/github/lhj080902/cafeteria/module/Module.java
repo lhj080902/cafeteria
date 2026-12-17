@@ -86,6 +86,11 @@ public abstract class Module {
 		return null;
 	}
 
+	/** 키를 눌러야만 일하는 모듈인지. 켜져 있는데 키가 비어 있으면 목록의 카드에 "키 없음"을 적는다. */
+	public boolean needsKey() {
+		return false;
+	}
+
 	/** 설정 화면 아래쪽에 보여 줄 한 줄. 없으면 null. */
 	public Component status() {
 		return null;

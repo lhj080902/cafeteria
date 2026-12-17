@@ -140,10 +140,22 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 		return scrollBar.place(panelX + panelWidth, bodyTop(), panelY + panelHeight - FOOTER, visibleRows, Math.max(0, rows - visibleRows));
 	}
 
-	/** 키보드로 옮긴 초점이 끝줄에 닿으면 한 줄 더 굴린다. 감춰 둔 위젯은 초점을 받지 못해서, 다음 줄이 보여야 Tab 이 이어진다. */
+	@Override
+	public void tick() {
+		for (GuiEventListener child : children()) {
+			if (child instanceof ConfirmButton button) {
+				button.tick();
+			}
+		}
+	}
+
+	/**
+	 * 누른 버튼이 화면을 다시 만들었으면 그 버튼은 이제 없으므로 초점을 받지 않는다 (바닐라는 누른 위젯에 초점을 준다).
+	 * 키보드로 옮긴 초점이 끝줄에 닿으면 한 줄 더 굴린다. 감춰 둔 위젯은 초점을 받지 못해서, 다음 줄이 보여야 Tab 이 이어진다.
+	 */
 	@Override
 	public void setFocused(GuiEventListener listener) {
-		super.setFocused(listener);
+		super.setFocused(children().contains(listener) ? listener : null);
 		Integer row = body.get(listener);
 
 		if (row != null && minecraft.getLastInputType().isKeyboard()) {
@@ -189,7 +201,10 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 		return super.mouseReleased(mouseX, mouseY, button);
 	}
 
-	/** 본문이 넘치면 휠은 화면을 굴린다. 굴리다가 커서 아래의 값이 바뀌지 않게, 다 보일 때만 위젯이 휠을 받는다. */
+	/**
+	 * 본문이 넘치면 휠은 화면을 굴린다. 굴리다가 커서 아래의 값이 바뀌지 않게, 다 보일 때만 본문의 위젯이 휠을 받는다.
+	 * 제목 줄의 스위치는 휠을 받지 않는다 (바닐라의 CycleButton 은 휠로도 바뀐다).
+	 */
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		if (rows > visibleRows) {
@@ -197,7 +212,13 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 			return true;
 		}
 
-		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+		for (AbstractWidget widget : body.keySet()) {
+			if (widget.isMouseOver(mouseX, mouseY)) {
+				return widget.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+			}
+		}
+
+		return false;
 	}
 
 	@Override

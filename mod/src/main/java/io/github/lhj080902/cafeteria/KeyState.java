@@ -85,13 +85,17 @@ public final class KeyState {
 
 	/**
 	 * 같은 키를 쓰더라도 키 겹침으로 표시하지 않는 쌍인지 (바닐라 조작 설정의 빨간 표시, 모드 설정 화면의 키 버튼).
+	 * 줌의 기본 키(C)는 크리에이티브에서만 쓰는 바닐라 "핫바 저장" 키와 같다. 아무것도 바꾸지 않았는데 빨갛게 보이지 않게 겹침으로 보지 않는다.
 	 * 프리룩과 핫바 빠른 변경은 일부러 같은 키(기본 왼쪽 Alt)를 쓰도록 만들었으므로, 두 모듈이 모두 켜져 있을 때만 겹침으로 본다
 	 * (핫바 빠른 변경은 기본으로 꺼져 있다). 다른 쌍은 모두 바닐라처럼 같은 키면 겹침이다.
 	 */
 	public static boolean overlapAllowed(KeyMapping first, KeyMapping second) {
-		boolean pair = first == CafeteriaClient.freelookKey && second == CafeteriaClient.hotbarCycleKey
-			|| first == CafeteriaClient.hotbarCycleKey && second == CafeteriaClient.freelookKey;
-		return pair && !(Modules.FREELOOK.isSwitchedOn() && Modules.HOTBAR_CYCLE.isSwitchedOn());
+		return isPair(first, second, CafeteriaClient.zoomKey, Minecraft.getInstance().options.keySaveHotbarActivator)
+			|| isPair(first, second, CafeteriaClient.freelookKey, CafeteriaClient.hotbarCycleKey) && !(Modules.FREELOOK.isSwitchedOn() && Modules.HOTBAR_CYCLE.isSwitchedOn());
+	}
+
+	private static boolean isPair(KeyMapping first, KeyMapping second, KeyMapping one, KeyMapping other) {
+		return first == one && second == other || first == other && second == one;
 	}
 
 	/** 이 키 설정의 "한 번 누름"을 세기 시작한다. */

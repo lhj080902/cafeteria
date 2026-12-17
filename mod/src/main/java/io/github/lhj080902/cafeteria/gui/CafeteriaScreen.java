@@ -58,9 +58,10 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 
 	/**
 	 * 카드 하나의 배치와 글. top 은 목록 내용의 맨 위를 0으로 한 세로 위치. name 과 note(둘째 줄)는 폭에 맞춰 자른 글이고,
-	 * tooltip 은 커서를 올렸을 때 나올 글이다 (다 보이면 null). stateShown 은 스위치 옆에 켜짐·꺼짐 글자를 적을 자리가 있는지.
+	 * tooltip 은 커서를 올렸을 때 나올 글이다 (다 보이면 null). stateShown 은 스위치 옆에 켜짐·꺼짐 글자를 적을 자리가 있는지,
+	 * noKey 는 note 가 설명 대신 "키 없음"인지 (노랗게 적는다).
 	 */
-	private record Card(Module module, int column, int top, String name, boolean stateShown, String note, Component tooltip) {
+	private record Card(Module module, int column, int top, String name, boolean stateShown, String note, boolean noKey, Component tooltip) {
 	}
 
 	private record SectionTitle(Component title, int top) {
@@ -277,11 +278,13 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 
 		if (module.isLocked()) {
 			// 설명 자리에 잠긴 까닭을 적고, 어떻게 풀 수 있는지는 툴팁으로 알려 준다.
-			return new Card(module, column, top, name, stateShown, ellipsize(font, Component.translatable(module.lockedReason()).getString(), cardWidth - 16), Component.translatable(module.lockedReason() + ".desc"));
+			return new Card(module, column, top, name, stateShown, ellipsize(font, Component.translatable(module.lockedReason()).getString(), cardWidth - 16), false, Component.translatable(module.lockedReason() + ".desc"));
 		}
 
 		Setting<?> matched = matchedSetting(module, query);
-		String text = matched == null ? description : Component.translatable("cafeteria.screen.matched_setting", matched.label()).getString();
+		boolean noKey = matched == null && module.needsKey() && module.isSwitchedOn() && module.keyMapping().isUnbound();
+		String text = matched != null ? Component.translatable("cafeteria.screen.matched_setting", matched.label()).getString()
+			: noKey ? Component.translatable("cafeteria.macro.no_key").getString() : description;
 		String note = ellipsize(font, text, cardWidth - 16 - (hasDetails(module) ? font.width(Component.translatable("cafeteria.screen.settings")) + 6 : 0));
 		Component tooltip = null;
 
@@ -291,7 +294,7 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 			tooltip = module.description();
 		}
 
-		return new Card(module, column, top, name, stateShown, note, tooltip);
+		return new Card(module, column, top, name, stateShown, note, noKey, tooltip);
 	}
 
 	/** 검색: 모듈 이름, 설명, 설정 이름 중 하나에 검색어가 들어가면 (대소문자 무시, 띄어쓰기 무시). */
@@ -530,7 +533,7 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 		}
 
 		graphics.drawString(font, card.name(), x + 8, y + 7, locked ? 0xFF8A8A8A : 0xFFFFFFFF);
-		graphics.drawString(font, card.note(), x + 8, y + 22, 0xFF9A9A9A, false);
+		graphics.drawString(font, card.note(), x + 8, y + 22, card.noKey() ? 0xFFFFFF55 : 0xFF9A9A9A, false);
 
 		if (!locked && hasDetails(module)) {
 			Component settingsHint = Component.translatable("cafeteria.screen.settings");
@@ -622,6 +625,8 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 				minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
 				module.toggle();
 				ConfigManager.save();
+				// 켜져 있을 때만 적는 글("키 없음")이 있다.
+				layout();
 			} else if (hasDetails(module)) {
 				minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
 				minecraft.setScreen(new ModuleSettingsScreen(this, module));

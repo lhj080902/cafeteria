@@ -228,6 +228,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testSettingsPanelBackdrop(context);
 			testSettingsPanelScroll(context, input);
 			testVanillaButtonsUnchanged(context);
+			testSettingReset(context);
+			testSettingWheelAndArrows(context, input);
+			testSettingDescriptions(context);
+			testKeyWarnings(context);
 			testChatTime(context);
 			testInfiniteChat(context);
 			testHudAboveChat(context);
@@ -2142,6 +2146,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 6) "기본값으로"는 키도 기본(Y)으로 되돌린다.
 		context.clickScreenButton("cafeteria.screen.reset");
+		context.clickScreenButton("cafeteria.screen.reset_again");
 		check(KeyBindingHelper.getBoundKeyOf(key).equals(key.getDefaultKey()), "기본값으로를 눌렀는데 키가 기본으로 돌아가지 않았습니다: " + KeyBindingHelper.getBoundKeyOf(key).getName());
 		check(keyButtonText(context, label).equals(expectedKeyText(context, key, label)), "기본 키로 돌아간 버튼 글자가 다릅니다: " + keyButtonText(context, label));
 		context.takeScreenshot("module-settings-key");
@@ -2225,8 +2230,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				// 프리룩과 핫바 빠른 변경은 일부러 같은 키를 쓰므로 두 모듈이 다 켜져 있을 때만 겹침이다 (testFreelookHotbarCycleKeyConflict).
 				boolean pair = mapping == CafeteriaClient.freelookKey && other == CafeteriaClient.hotbarCycleKey
 					|| mapping == CafeteriaClient.hotbarCycleKey && other == CafeteriaClient.freelookKey;
+				// 줌의 기본 키는 크리에이티브의 "핫바 저장" 키와 같다. 이 쌍은 알리지 않는다 (testKeyWarnings).
+				boolean zoom = mapping == CafeteriaClient.zoomKey && other == minecraft.options.keySaveHotbarActivator;
 
-				if (other != mapping && other.same(mapping) && (!pair || Modules.FREELOOK.isEnabled() && Modules.HOTBAR_CYCLE.isEnabled())) {
+				if (other != mapping && other.same(mapping) && !zoom && (!pair || Modules.FREELOOK.isEnabled() && Modules.HOTBAR_CYCLE.isEnabled())) {
 					return label + "[ " + name + " ]";
 				}
 			}
@@ -6390,7 +6397,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 6) 설정 화면에 보이는 값은 소수 둘째 자리까지.
 		context.runOnClient(minecraft -> Modules.FPS.scale.set(1.25));
-		check(Modules.FPS.scale.format().equals("1.25x"), "크기 표시가 다릅니다: " + Modules.FPS.scale.format());
+		check(Modules.FPS.scale.format().equals("125%"), "크기 표시가 다릅니다: " + Modules.FPS.scale.format());
 
 		context.runOnClient(minecraft -> {
 			Modules.FPS.scale.reset();
@@ -7412,7 +7419,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(20);
 		check(near(zoomFactor(context), Modules.ZOOM.factor.get()) && Modules.FREELOOK.isActive(),
 			"켠 뒤에 떼었다 다시 눌렀는데 줌이나 프리룩이 걸리지 않았습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
-
 		// 꺼져 있어서 키를 물어보지 않는 모듈의 키도 떼면 다시 듣는다. 핫바 빠른 변경은 꺼져 있고 프리룩과 같은 키(왼쪽 Alt)를 쓴다.
 		check(!Modules.HOTBAR_CYCLE.isSwitchedOn() && context.computeOnClient(minecraft -> KeyState.isHeld(CafeteriaClient.hotbarCycleKey)),
 			"켠 뒤에 떼었다 다시 눌렀는데 꺼 둔 핫바 빠른 변경의 키는 아직 무시됩니다");
@@ -8942,14 +8948,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(reloads.get() == before && context.computeOnClient(minecraft -> minecraft.getOverlay() == null && minecraft.screen instanceof ModuleSettingsScreen),
 			"남겨 둔 팩이 없는데 정리 버튼이 리소스를 다시 읽거나 화면을 바꿨습니다");
 
-		// 설명 번역이 없는 설정에는 툴팁이 달리지 않는다.
-		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ZOOM));
-		boolean plain = context.computeOnClient(minecraft -> {
-			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.ZOOM.factor.id());
-			return widget != null && widget.getTooltip() == null;
-		});
-		check(plain, "설명 번역이 없는 설정(줌 배율)의 위젯이 없거나 툴팁이 달려 있습니다");
-
 		// 선택지 버튼·슬라이더·색 버튼의 설명 툴팁도 값을 바꾼 뒤에 남는다.
 		// 설명 번역이 있는 그런 설정은 아직 없어서, 설명이 있는 설정의 id 를 빌린 임시 모듈(어디에도 등록되지 않는다)의 설정 화면으로 본다.
 		List<Setting<?>> described = Modules.FASTPACK.settings();
@@ -9205,9 +9203,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check((track >> 16 & 0xFF) > (track & 0xFF) + 30, "전체 스위치를 껐더니 켜진 스위치의 강조색이 사라졌습니다: " + Integer.toHexString(track));
 	}
 
-	/** 카드의 둘째 줄에 설명이 다 보이면 툴팁이 없고, 잘렸으면 커서를 올렸을 때 설명 전체가 나온다. 잠긴 카드는 잠긴 까닭이 나온다. */
+	/** 카드의 둘째 줄에 설명이 다 보이면 툴팁이 없고, 잘렸거나 "키 없음"에 자리를 내줬으면 커서를 올렸을 때 설명 전체가 나온다. 잠긴 카드는 잠긴 까닭이 나온다. */
 	private static void testCardTooltip(ClientGameTestContext context, TestInput input) {
 		openMenuAt(context, Modules.FREELOOK);
+		String noKey = context.computeOnClient(minecraft -> Component.translatable("cafeteria.macro.no_key").getString());
 		List<String> cut = new ArrayList<>();
 
 		for (int i = 0; i < Modules.ALL.size(); i++) {
@@ -9223,6 +9222,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				check(shown[3].equals(shown[1]), "잠긴 " + module.id() + " 카드의 툴팁이 잠긴 까닭이 아닙니다: " + shown[1]);
 			} else if (shown[0].equals(shown[2])) {
 				check(shown[1] == null, module.id() + " 카드는 설명이 다 보이는데 툴팁이 있습니다: " + shown[1]);
+			} else if (shown[0].equals(noKey)) {
+				check(shown[2].equals(shown[1]), "\"" + noKey + "\" 이 적힌 " + module.id() + " 카드의 툴팁이 설명이 아닙니다: " + shown[1]);
 			} else {
 				cut.add(module.id());
 				check(shown[0].endsWith("…") && shown[2].equals(shown[1]), module.id() + " 카드는 설명이 잘렸는데(" + shown[0] + ") 툴팁이 설명 전체가 아닙니다: " + shown[1]);
@@ -9754,6 +9755,225 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	private static boolean widgetVisible(ClientGameTestContext context, String setting) {
 		return context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting).visible);
+	}
+
+	/** 열린 세부 화면에서 그 설정의 [R] 버튼이 보이는지. 값이 바뀐 줄에만 보인다. */
+	private static boolean resetShown(ClientGameTestContext context, Setting<?> setting) {
+		return context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).resetButton(setting.id()).visible);
+	}
+
+	/** 기본값과 다른 설정의 줄에만 [R] 이 있고 누르면 그 값만 돌아간다. [기본값으로]는 3초 안에 한 번 더 눌러야 모두 되돌린다. */
+	private static void testSettingReset(ClientGameTestContext context) {
+		boolean smooth = Modules.ZOOM.smooth.defaultValue();
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ZOOM));
+		context.waitTicks(2);
+
+		for (Setting<?> setting : Modules.ZOOM.settings()) {
+			check(!resetShown(context, setting), "기본값인 설정(" + setting.id() + ")에 되돌리기 버튼이 있습니다");
+		}
+
+		context.runOnClient(minecraft -> {
+			Modules.ZOOM.factor.set(7.0);
+			Modules.ZOOM.smooth.set(!smooth);
+		});
+		context.waitTicks(2);
+		check(resetShown(context, Modules.ZOOM.factor) && resetShown(context, Modules.ZOOM.smooth) && !resetShown(context, Modules.ZOOM.speed),
+			"바꾼 설정의 줄에만 되돌리기 버튼이 있어야 합니다");
+		context.takeScreenshot("settings-reset-buttons");
+		String tooltip = context.computeOnClient(minecraft -> tooltipText(minecraft, ((ModuleSettingsScreen) minecraft.screen).resetButton(Modules.ZOOM.factor.id())));
+		String wanted = context.computeOnClient(minecraft -> Component.translatable("cafeteria.screen.reset_value", "4.0x").getString());
+		check(tooltip.equals(wanted.replace(" ", "")), "되돌리기 버튼의 툴팁이 \"" + wanted + "\" 이(가) 아닙니다: " + tooltip);
+		int[] button = context.computeOnClient(minecraft -> {
+			var reset = ((ModuleSettingsScreen) minecraft.screen).resetButton(Modules.ZOOM.factor.id());
+			return new int[] {reset.getX() + 4, reset.getY() + 4};
+		});
+		clickAt(context, button[0], button[1]);
+		context.waitTicks(2);
+		check(Modules.ZOOM.factor.get() == 4.0 && Modules.ZOOM.smooth.get() == !smooth, "되돌리기 버튼이 그 값만 되돌리지 않았습니다: " + Modules.ZOOM.factor.get() + ", " + Modules.ZOOM.smooth.get());
+		check(!resetShown(context, Modules.ZOOM.factor), "되돌린 설정에 되돌리기 버튼이 남아 있습니다");
+		String shown = context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.ZOOM.factor.id()).getMessage().getString());
+		check(shown.endsWith("4.0x"), "되돌린 값이 슬라이더에 보이지 않습니다: " + shown);
+		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() == null || minecraft.screen.children().contains(minecraft.screen.getFocused())), "되돌린 뒤 초점이 화면에 없는 위젯에 남아 있습니다");
+
+		// 키도 같은 버튼으로 되돌린다. 키보드로 눌러도 되고, 그러면 초점은 그 키 버튼으로 간다.
+		check(!context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).resetButton(ModuleSettingsScreen.KEY).visible), "기본 키인데 되돌리기 버튼이 있습니다");
+		context.runOnClient(minecraft -> CafeteriaClient.zoomKey.setKey(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_F9)));
+		context.waitTicks(2);
+		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).resetButton(ModuleSettingsScreen.KEY).visible), "키를 바꿨는데 되돌리기 버튼이 없습니다");
+		context.runOnClient(minecraft -> minecraft.screen.setFocused(((ModuleSettingsScreen) minecraft.screen).resetButton(ModuleSettingsScreen.KEY)));
+		context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+		context.waitTicks(2);
+		check(CafeteriaClient.zoomKey.isDefault(), "되돌리기 버튼이 키를 되돌리지 않았습니다: " + CafeteriaClient.zoomKey.saveString());
+		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() != null && minecraft.screen.getFocused() == ((ModuleSettingsScreen) minecraft.screen).settingWidget(ModuleSettingsScreen.KEY)), "키보드로 키를 되돌린 뒤 초점이 키 버튼에 있지 않습니다");
+
+		context.clickScreenButton("cafeteria.screen.reset");
+		check(Modules.ZOOM.smooth.get() == !smooth, "기본값으로를 한 번만 눌렀는데 값이 돌아갔습니다");
+		buttonBox(context, "cafeteria.screen.reset_again");
+		context.waitTicks(61);
+		buttonBox(context, "cafeteria.screen.reset");
+		check(Modules.ZOOM.smooth.get() == !smooth, "기본값으로를 한 번만 누르고 기다렸는데 값이 돌아갔습니다");
+		context.clickScreenButton("cafeteria.screen.reset");
+		context.waitTicks(40);
+		context.clickScreenButton("cafeteria.screen.reset_again");
+		check(Modules.ZOOM.smooth.get() == smooth, "기본값으로를 두 번 눌렀는데 값이 돌아가지 않았습니다");
+		buttonBox(context, "cafeteria.screen.reset");
+		context.setScreen(() -> null);
+	}
+
+	/** 숫자 설정은 휠 한 칸과 방향키 한 번에 한 단위, Shift+방향키로 열 단위 움직인다. 크기는 % 로 적는다. 제목 줄의 스위치는 휠을 받지 않는다. */
+	private static void testSettingWheelAndArrows(ClientGameTestContext context, TestInput input) {
+		Map<NumberSetting, Module> sliders = new java.util.LinkedHashMap<>();
+		sliders.put(Modules.ZOOM.factor, Modules.ZOOM);
+		sliders.put(Modules.FPS.scale, Modules.FPS);
+		sliders.put(Modules.HEALTH_BAR.offset, Modules.HEALTH_BAR);
+		Map<NumberSetting, Double> steps = Map.of(Modules.ZOOM.factor, 0.5, Modules.FPS.scale, 0.01, Modules.HEALTH_BAR.offset, 0.05);
+
+		for (NumberSetting setting : sliders.keySet()) {
+			context.setScreen(() -> new ModuleSettingsScreen(null, sliders.get(setting)));
+			double start = setting.defaultValue();
+			double step = steps.get(setting);
+			context.runOnClient(minecraft -> {
+				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
+				minecraft.screen.mouseScrolled(widget.getX() + 20, widget.getY() + 10, 0, -1);
+			});
+			check(Math.abs(setting.get() - (start - step)) < 1.0E-9, setting.id() + ": 휠 한 칸에 " + start + " → " + setting.get() + " (한 단위 " + step + ")");
+			context.runOnClient(minecraft -> {
+				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
+				minecraft.screen.mouseScrolled(widget.getX() + 20, widget.getY() + 10, 0, 1);
+				minecraft.screen.setFocused(widget);
+			});
+			check(Math.abs(setting.get() - start) < 1.0E-9, setting.id() + ": 휠을 되돌렸는데 " + setting.get() + " 입니다");
+			input.pressKey(GLFW.GLFW_KEY_LEFT);
+			check(Math.abs(setting.get() - (start - step)) < 1.0E-9, setting.id() + ": 왼쪽 방향키 한 번에 " + start + " → " + setting.get() + " (한 단위 " + step + ")");
+			input.pressKey(GLFW.GLFW_KEY_RIGHT);
+			input.holdShift();
+			input.pressKey(GLFW.GLFW_KEY_RIGHT);
+			input.releaseShift();
+			check(Math.abs(setting.get() - (start + step * 10)) < 1.0E-9, setting.id() + ": Shift+오른쪽 방향키가 열 단위가 아닙니다: " + start + " → " + setting.get());
+			String shown = context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id()).getMessage().getString());
+			check(shown.endsWith(setting.format()), setting.id() + ": 슬라이더의 글이 값과 다릅니다: " + shown);
+			context.runOnClient(minecraft -> setting.reset());
+		}
+
+		check(Modules.FPS.scale.format().equals("100%") && Modules.HEALTH_BAR.scale.format().equals("100%") && Modules.ZOOM.factor.format().equals("4.0x"),
+			"크기는 % 로, 배율은 x 로 적어야 합니다: " + Modules.FPS.scale.format() + ", " + Modules.HEALTH_BAR.scale.format() + ", " + Modules.ZOOM.factor.format());
+
+		// 손잡이는 글자를 가리지 않는다: 값이 처음이든 끝이든 이름이 적힌 자리의 그림이 같다.
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ZOOM));
+		input.setCursorPos(2, 2);
+		int[] label = context.computeOnClient(minecraft -> {
+			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.ZOOM.factor.id());
+			return new int[] {widget.getX() + 6, widget.getY() + 2, minecraft.font.width(Modules.ZOOM.factor.label()), 10};
+		});
+		List<BufferedImage> ends = new ArrayList<>();
+
+		for (double value : new double[] {Modules.ZOOM.factor.min(), Modules.ZOOM.factor.max()}) {
+			context.runOnClient(minecraft -> Modules.ZOOM.factor.set(value));
+			context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ZOOM));
+			ends.add(readImage(context.takeScreenshot("settings-slider-" + (int) value)));
+		}
+
+		context.runOnClient(minecraft -> Modules.ZOOM.factor.reset());
+		int white = pixelsOf(context, ends.get(0), label, 0xFFFFFF);
+		check(white > 0 && white == pixelsOf(context, ends.get(1), label, 0xFFFFFF), "슬라이더의 이름이 없거나 손잡이가 이름을 가립니다: " + white + ", " + pixelsOf(context, ends.get(1), label, 0xFFFFFF));
+
+		// 켜고 끄는 스위치는 화면을 굴리다가 바뀌면 안 된다.
+		boolean on = Modules.ZOOM.isSwitchedOn();
+		context.runOnClient(minecraft -> {
+			AbstractWidget enabled = ((ModuleSettingsScreen) minecraft.screen).enabledButton();
+			minecraft.screen.mouseScrolled(enabled.getX() + 5, enabled.getY() + 5, 0, 1);
+		});
+		check(Modules.ZOOM.isSwitchedOn() == on, "제목 줄의 스위치가 휠로 바뀌었습니다");
+		context.setScreen(() -> null);
+	}
+
+	private static JsonObject translations(String language) {
+		try (var stream = CafeteriaClient.class.getResourceAsStream("/assets/cafeteria/lang/" + language + ".json")) {
+			return com.google.gson.JsonParser.parseString(new String(stream.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+		} catch (java.io.IOException e) {
+			throw new AssertionError("번역 파일을 읽을 수 없습니다: " + language, e);
+		}
+	}
+
+	/** 모든 설정에 무엇이 달라지는지 적은 설명이 두 언어에 있고, 두 번역 파일의 키는 같다. 설명이 없는 설정에는 툴팁이 달리지 않는다. */
+	private static void testSettingDescriptions(ClientGameTestContext context) {
+		JsonObject korean = translations("ko_kr");
+		JsonObject english = translations("en_us");
+		check(korean.keySet().equals(english.keySet()), "두 번역 파일의 키가 다릅니다");
+		List<String> missing = new ArrayList<>();
+
+		for (Module module : Modules.ALL) {
+			for (Setting<?> setting : module.settings()) {
+				String key = "cafeteria.setting." + setting.id() + ".desc";
+
+				if (!korean.has(key) && !missing.contains(setting.id())) {
+					missing.add(setting.id());
+				}
+			}
+		}
+
+		check(missing.isEmpty(), "설명이 없는 설정이 " + missing.size() + "개 있습니다: " + missing);
+		Module plain = new Module("gametest_plain", false) {
+			{
+				add(new NumberSetting("gametest_plain_number", 1.0, 0.0, 10.0, 1.0, ""));
+			}
+		};
+		context.setScreen(() -> new ModuleSettingsScreen(null, plain));
+		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget("gametest_plain_number").getTooltip() == null), "설명 번역이 없는 설정에 툴팁이 달려 있습니다");
+		context.setScreen(() -> null);
+	}
+
+	/**
+	 * 줌의 기본 키(C)는 크리에이티브에서만 쓰는 바닐라 "핫바 저장" 키와 같다. 처음부터 빨갛게 보이지 않게 이 쌍은 알리지 않는다 (다른 키와 겹치면 알린다: testModuleKeyButton).
+	 * 키가 있어야 일하는 모듈(겉날개 스왑, 줌 등)이 켜져 있는데 키가 없으면 카드에 노란 "키 없음".
+	 */
+	private static void testKeyWarnings(ClientGameTestContext context) {
+		String label = context.computeOnClient(minecraft -> Component.translatable("cafeteria.screen.key", "").getString());
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ZOOM));
+		check(context.computeOnClient(minecraft -> minecraft.options.keySaveHotbarActivator.same(CafeteriaClient.zoomKey)), "줌과 핫바 저장의 기본 키가 같지 않아 이 검사가 뜻이 없습니다");
+		check(keyButtonText(context, label).equals(label + "C"), "줌 키가 핫바 저장과 겹친다고 빨갛게 나옵니다: " + keyButtonText(context, label));
+
+		String noKey = context.computeOnClient(minecraft -> Component.translatable("cafeteria.macro.no_key").getString());
+		check(Modules.ELYTRA_SWAP.isSwitchedOn() && CafeteriaClient.elytraSwapKey.isUnbound(), "겉날개 스왑은 기본으로 켜져 있고 키가 없어야 합니다");
+		context.getInput().setCursorPos(2, 2);
+		int[] card = openMenuAt(context, Modules.ELYTRA_SWAP);
+		String note = cardNote(context, Modules.ELYTRA_SWAP);
+		check(note.equals(noKey), "키가 없어 일하지 않는 겉날개 스왑의 카드에 \"" + noKey + "\" 이(가) 없습니다: " + note);
+		int yellow = pixelsOf(context, readImage(context.takeScreenshot("menu-no-key")), new int[] {card[0] + 8, card[1] + 21, 60, 10}, 0xFFFF55);
+		check(yellow > 20, "\"" + noKey + "\" 이(가) 노란색이 아닙니다: " + yellow + "픽셀");
+
+		// 카드의 스위치로 끄면 바로 설명으로 바뀌고, 다시 켜면 다시 나온다. 키를 정해도 설명이 나온다.
+		String description = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.description().getString());
+		clickAt(context, card[2], card[1] + 12);
+		String off = cardNote(context, Modules.ELYTRA_SWAP);
+		clickAt(context, card[2], card[1] + 12);
+		check(Modules.ELYTRA_SWAP.isSwitchedOn() && cardNote(context, Modules.ELYTRA_SWAP).equals(noKey), "카드의 스위치로 겉날개 스왑을 다시 켰는데 \"" + noKey + "\" 이(가) 나오지 않습니다: " + cardNote(context, Modules.ELYTRA_SWAP));
+		context.runOnClient(minecraft -> CafeteriaClient.elytraSwapKey.setKey(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_F9)));
+		openMenuAt(context, Modules.ELYTRA_SWAP);
+		String keyed = cardNote(context, Modules.ELYTRA_SWAP);
+		context.runOnClient(minecraft -> CafeteriaClient.elytraSwapKey.setKey(InputConstants.UNKNOWN));
+		check(description.startsWith(keyed.replace("…", "")) && description.startsWith(off.replace("…", "")), "키가 있거나 꺼진 겉날개 스왑의 카드에 설명이 없습니다: " + keyed + " / " + off);
+
+		// 키를 누르는 동안 일하는 줌도 키를 비우면 같다. 켜져 있기만 하면 일하는 히트박스는 키가 없어도 설명 그대로다.
+		boolean hitbox = Modules.HITBOX.isSwitchedOn();
+		context.runOnClient(minecraft -> {
+			CafeteriaClient.zoomKey.setKey(InputConstants.UNKNOWN);
+			Modules.HITBOX.setEnabled(true);
+		});
+		openMenuAt(context, Modules.ZOOM);
+		String zoomNote = cardNote(context, Modules.ZOOM);
+		String hitboxNote = cardNote(context, Modules.HITBOX);
+		context.runOnClient(minecraft -> {
+			CafeteriaClient.zoomKey.setKey(CafeteriaClient.zoomKey.getDefaultKey());
+			Modules.HITBOX.setEnabled(hitbox);
+		});
+		check(zoomNote.equals(noKey) && !hitboxNote.equals(noKey) && CafeteriaClient.hitboxKey.isUnbound(), "키를 비운 줌의 카드에는 \"" + noKey + "\", 키가 없는 히트박스의 카드에는 설명이 있어야 합니다: " + zoomNote + " / " + hitboxNote);
+		context.setScreen(() -> null);
+	}
+
+	/** 열려 있는 모듈 목록("전체" 탭)에서 그 모듈의 카드 둘째 줄에 보이는 글. */
+	private static String cardNote(ClientGameTestContext context, Module module) {
+		return context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardNote(Modules.ALL.indexOf(module)));
 	}
 
 	/** 새 버튼 모양은 Cafeteria 화면에만 있다. 바닐라 화면(설정)의 버튼은 리소스의 그림 그대로다. */
