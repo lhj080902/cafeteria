@@ -8,6 +8,9 @@ import net.minecraft.client.Options;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** 이동 키(WASD)와 마우스 버튼, 스페이스바가 눌렸는지 보여 주는 키스트로크 HUD. */
 public class KeystrokesHud extends HudElement {
 	private static final int KEY = 20;
@@ -45,33 +48,46 @@ public class KeystrokesHud extends HudElement {
 		return height;
 	}
 
-	@Override
-	protected void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
-		Options options = minecraft.options;
-		Font font = minecraft.font;
+	/** 글자가 있는 키 하나. 높이는 모두 KEY 다. */
+	private record Key(int x, int y, int width, String label, boolean down) {
+	}
+
+	private List<Key> keys(Options options) {
 		int row = KEY + GAP;
-		key(graphics, font, KEY + GAP, 0, KEY, KEY, label(options.keyUp), options.keyUp.isDown());
-		key(graphics, font, 0, row, KEY, KEY, label(options.keyLeft), options.keyLeft.isDown());
-		key(graphics, font, KEY + GAP, row, KEY, KEY, label(options.keyDown), options.keyDown.isDown());
-		key(graphics, font, (KEY + GAP) * 2, row, KEY, KEY, label(options.keyRight), options.keyRight.isDown());
-		int y = row * 2;
+		List<Key> keys = new ArrayList<>();
+		keys.add(new Key(KEY + GAP, 0, KEY, label(options.keyUp), options.keyUp.isDown()));
+		keys.add(new Key(0, row, KEY, label(options.keyLeft), options.keyLeft.isDown()));
+		keys.add(new Key(KEY + GAP, row, KEY, label(options.keyDown), options.keyDown.isDown()));
+		keys.add(new Key((KEY + GAP) * 2, row, KEY, label(options.keyRight), options.keyRight.isDown()));
 
 		if (mouseButtons.get()) {
-			key(graphics, font, 0, y, MOUSE_WIDTH, KEY, "LMB", options.keyAttack.isDown());
-			key(graphics, font, MOUSE_WIDTH + GAP, y, MOUSE_WIDTH, KEY, "RMB", options.keyUse.isDown());
-			y += row;
+			keys.add(new Key(0, row * 2, MOUSE_WIDTH, "LMB", options.keyAttack.isDown()));
+			keys.add(new Key(MOUSE_WIDTH + GAP, row * 2, MOUSE_WIDTH, "RMB", options.keyUse.isDown()));
+		}
+
+		return keys;
+	}
+
+	/** 바탕을 모두 그린 다음 글자를 모두 그린다. 1.21.4 와 같은 순서다. 26.x 는 겹치지 않는 것끼리 게임이 모아서 그린다. */
+	@Override
+	protected void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
+		Font font = minecraft.font;
+		List<Key> keys = keys(minecraft.options);
+
+		for (Key key : keys) {
+			graphics.fill(key.x(), key.y(), key.x() + key.width(), key.y() + KEY, background(key.down()));
 		}
 
 		if (spaceBar.get()) {
-			boolean down = options.keyJump.isDown();
+			int y = contentHeight(minecraft) - SPACE_HEIGHT;
+			boolean down = minecraft.options.keyJump.isDown();
 			graphics.fill(0, y, WIDTH, y + SPACE_HEIGHT, background(down));
 			graphics.fill(WIDTH / 2 - 14, y + SPACE_HEIGHT / 2 - 1, WIDTH / 2 + 14, y + SPACE_HEIGHT / 2 + 1, foreground(down));
 		}
-	}
 
-	private void key(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int height, String label, boolean down) {
-		graphics.fill(x, y, x + width, y + height, background(down));
-		graphics.text(font, label, x + (width - font.width(label)) / 2 + 1, y + (height - font.lineHeight) / 2 + 1, foreground(down), false);
+		for (Key key : keys) {
+			graphics.text(font, key.label(), key.x() + (key.width() - font.width(key.label())) / 2 + 1, key.y() + (KEY - font.lineHeight) / 2 + 1, foreground(key.down()), false);
+		}
 	}
 
 	private int background(boolean down) {

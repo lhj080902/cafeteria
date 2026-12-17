@@ -1,7 +1,6 @@
 package io.github.lhj080902.cafeteria.gui;
 
 import io.github.lhj080902.cafeteria.Modules;
-import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.module.MacroModule;
 import io.github.lhj080902.cafeteria.util.KeyCodes;
 import net.minecraft.ChatFormatting;
@@ -9,117 +8,142 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
+import net.minecraft.network.chat.ComponentUtils;
 import com.mojang.blaze3d.platform.InputConstants;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 매크로 편집 화면. 한 줄에 매크로 하나: [키] [보낼 채팅·명령어] [삭제].
+ * 매크로 편집 화면. 한 줄에 매크로 하나: [키] [보낼 채팅·명령어] [삭제] (삭제는 한 번 더 눌러야 한다).
  * 키 버튼을 누른 뒤 키를 누르면 그 키로 정해진다. Ctrl·Shift·Alt 를 누른 채 누르면 조작 키처럼 조합(예: Ctrl + F)으로 정해진다.
- * 키 대신 마우스 가운데·엄지 버튼을 눌러도 그 버튼으로 정해진다.
+ * 키 대신 마우스 가운데·엄지 버튼을 눌러도 그 버튼으로 정해진다. 왼쪽·오른쪽 클릭은 기다리기를 그만두고 평소처럼 누른다. Esc 를 누르면 키가 비워진다.
+ * 다른 매크로나 게임의 키와 겹치면 세부 설정의 키 버튼처럼 빨갛게 표시한다.
  * 슬래시(/)로 시작하는 줄은 채팅창처럼 명령어 자동완성이 뜬다 (Tab 으로 고르기, 서버에 접속해 있을 때).
- * Esc 를 누르면 키가 비워진다. 줄이 화면보다 많으면 휠로 내린다. 매크로 편집 키(기본 오른쪽 Ctrl)로 게임 중 바로 연다.
+ * 매크로 편집 키(기본 오른쪽 Ctrl)로 게임 중 바로 연다.
  */
-public class MacroScreen extends Screen {
-	private static final int ROW = 24;
-	private static final int TOP = 40;
+public class MacroScreen extends PanelScreen {
 	private static final int KEY_WIDTH = 90;
-	private static final int TEXT_WIDTH = 220;
-	private static final int DELETE_WIDTH = 40;
-	private static final int GAP = 4;
+	private static final int DELETE_WIDTH = 44;
+	private static final int CELL_GAP = 4;
 
-	private final Screen parent;
+	/** 줄마다의 키 버튼. */
+	private final List<Button> keyButtons = new ArrayList<>();
 	/** 키를 기다리는 줄 (없으면 -1). */
 	private int listening = -1;
-	/** 맨 위에 보이는 줄. */
-	private int firstRow;
 	/** 지금 글자를 치고 있는 입력칸의 명령어 자동완성 (게임 밖이거나 입력칸이 없으면 null). */
 	private CommandSuggestions suggestions;
 	private EditBox suggestionsFor;
 
 	public MacroScreen(Screen parent) {
-		super(Component.translatable("cafeteria.macro.title"));
-		this.parent = parent;
+		super(parent, Component.translatable("cafeteria.macro.title"));
 	}
 
 	private List<MacroModule.Macro> macros() {
 		return Modules.MACRO.macros();
 	}
 
-	/** 화면에 한 번에 보이는 줄 수. */
-	private int visibleRows() {
-		return Math.max(1, (height - TOP - 40) / ROW);
+	@Override
+	protected Component description() {
+		return Component.translatable("cafeteria.macro.help");
 	}
 
 	@Override
-	protected void init() {
+	protected void initBody(int left, int width) {
 		suggestions = null;
 		suggestionsFor = null;
-		firstRow = Mth.clamp(firstRow, 0, Math.max(0, macros().size() - visibleRows()));
-		int left = (width - (KEY_WIDTH + TEXT_WIDTH + DELETE_WIDTH + GAP * 2)) / 2;
+		keyButtons.clear();
 
-		for (int i = firstRow; i < Math.min(macros().size(), firstRow + visibleRows()); i++) {
+		for (int i = 0; i < macros().size(); i++) {
 			MacroModule.Macro macro = macros().get(i);
-			int y = TOP + (i - firstRow) * ROW;
 			int index = i;
-			addRenderableWidget(Button.builder(keyLabel(index), button -> {
-				listening = index;
-				rebuildWidgets();
-			}).bounds(left, y, KEY_WIDTH, 20).build());
-			EditBox text = new EditBox(font, left + KEY_WIDTH + GAP, y, TEXT_WIDTH, 20, Component.translatable("cafeteria.macro.text"));
+			keyButtons.add(addToBody(i, Button.builder(Component.empty(), button -> listen(index)).bounds(left, 0, KEY_WIDTH, 20).build()));
+			EditBox text = new EditBox(font, left + KEY_WIDTH + CELL_GAP, 0, width - KEY_WIDTH - DELETE_WIDTH - CELL_GAP * 2, 20, Component.translatable("cafeteria.macro.text"));
 			text.setMaxLength(MacroModule.MAX_LENGTH);
 			text.setValue(macro.text);
 			text.setHint(Component.translatable("cafeteria.macro.hint").withStyle(ChatFormatting.DARK_GRAY));
 			text.setResponder(value -> {
 				macro.text = value;
+				// 키가 겹치는 줄의 툴팁에 이 글이 나온다.
+				refreshKeys();
 
 				if (suggestions != null && suggestionsFor == text) {
 					suggestions.updateCommandInfo();
 				}
 			});
-			addRenderableWidget(text);
-			addRenderableWidget(Button.builder(Component.translatable("cafeteria.macro.delete"), button -> {
+			addToBody(i, text);
+			addToBody(i, new ConfirmButton(left + width - DELETE_WIDTH, 0, DELETE_WIDTH, 20, Component.translatable("cafeteria.macro.delete"), Component.translatable("cafeteria.macro.delete_again"), () -> {
 				macros().remove(index);
 				listening = -1;
 				rebuildWidgets();
-			}).bounds(left + KEY_WIDTH + TEXT_WIDTH + GAP * 2, y, DELETE_WIDTH, 20).build());
+			}));
 		}
 
-		int buttonY = height - 28;
+		refreshKeys();
+	}
+
+	@Override
+	protected void initFixed(int left, int right, int titleY, int footerY) {
 		Button add = addRenderableWidget(Button.builder(Component.translatable("cafeteria.macro.add"), button -> {
 			macros().add(new MacroModule.Macro(InputConstants.UNKNOWN.getValue(), ""));
-			firstRow = Math.max(0, macros().size() - visibleRows());
 			listening = macros().size() - 1;
 			rebuildWidgets();
-		}).bounds(width / 2 - 104, buttonY, 100, 20).build());
+			scrollTo(listening);
+		}).bounds(left, footerY, 110, 20).build());
 		add.active = macros().size() < MacroModule.MAX_MACROS;
-		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose()).bounds(width / 2 + 4, buttonY, 100, 20).build());
+		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose()).bounds(right - 80, footerY, 80, 20).build());
 	}
 
-	private Component keyLabel(int index) {
-		if (index == listening) {
-			return Component.literal("> ").append(Component.translatable("cafeteria.macro.press_key")).append(" <").withStyle(ChatFormatting.YELLOW);
+	/** 줄마다 키 버튼의 글자와 툴팁을 지금 키에 맞춘다. */
+	private void refreshKeys() {
+		for (int i = 0; i < keyButtons.size(); i++) {
+			MacroModule.Macro macro = macros().get(i);
+			List<Component> others = List.of();
+			Component shown;
+
+			if (i == listening) {
+				shown = Component.literal("> ").append(Component.translatable("cafeteria.macro.press_key")).append(" <").withStyle(ChatFormatting.YELLOW);
+			} else if (macro.key == InputConstants.UNKNOWN.getValue()) {
+				shown = Component.translatable("cafeteria.macro.no_key");
+			} else {
+				others = Modules.MACRO.conflictsOf(macro);
+				shown = others.isEmpty() ? macro.keyName() : ModuleSettingsScreen.conflicting(macro.keyName());
+			}
+
+			keyButtons.get(i).setMessage(shown);
+			keyButtons.get(i).setTooltip(others.isEmpty() ? null : Tooltip.create(Component.translatable("controls.keybinds.duplicateKeybinds", ComponentUtils.formatList(others, Component.literal(", ")))));
 		}
-
-		MacroModule.Macro macro = macros().get(index);
-		return macro.key == InputConstants.UNKNOWN.getValue() ? Component.translatable("cafeteria.macro.no_key") : macro.keyName();
 	}
 
-	/** 줄의 키 버튼을 누른 것처럼 키를 기다리게 한다 (게임 테스트용). */
+	/** 그 줄이 키를 기다리게 한다. */
 	public void listen(int index) {
 		listening = index;
-		rebuildWidgets();
+		refreshKeys();
+	}
+
+	/** 그 줄의 키 버튼 (게임 테스트용). */
+	public Button keyButton(int index) {
+		return keyButtons.get(index);
+	}
+
+	/** 기다리던 줄의 키를 정한다. */
+	private void setKey(int key, boolean mouse, int modifiers) {
+		MacroModule.Macro macro = macros().get(listening);
+		macro.key = key;
+		macro.mouse = mouse;
+		macro.modifiers = modifiers;
+		listen(-1);
 	}
 
 	/** 글자를 치는 입력칸이 바뀌면 그 칸에 명령어 자동완성을 새로 붙인다. 명령어 목록은 서버에서 오므로 접속해 있을 때만. */
 	private void followFocus() {
-		EditBox focused = getFocused() instanceof EditBox box ? box : null;
+		EditBox focused = getFocused() instanceof EditBox box && box.visible ? box : null;
 
 		if (focused == suggestionsFor) {
 			return;
@@ -129,7 +153,7 @@ public class MacroScreen extends Screen {
 		suggestions = null;
 
 		if (focused != null && minecraft.player != null && minecraft.getConnection() != null) {
-			suggestions = new CommandSuggestions(minecraft, this, focused, font, false, false, 0, 7, false, Integer.MIN_VALUE);
+			suggestions = new CommandSuggestions(minecraft, this, focused, font, false, false, 0, 7, false, 0xE6141414);
 			suggestions.setAllowSuggestions(true);
 			suggestions.updateCommandInfo();
 		}
@@ -141,30 +165,40 @@ public class MacroScreen extends Screen {
 		return suggestions;
 	}
 
+	/** lines 줄짜리 자동완성의 위 끝: 치고 있는 칸 바로 아래, 자리가 없으면 바로 위 (CommandSuggestionsMixin 이 묻는다). */
+	public int suggestionsTop(EditBox box, int lines) {
+		int below = box.getY() + box.getHeight() + 2;
+		return below + lines * 12 <= height ? below : box.getY() - 1 - lines * 12;
+	}
+
+	/** 떠 있는 자동완성 목록은 줄을 따라 움직이지 않으므로 닫는다. 다시 치면 새 자리에 뜬다. */
+	@Override
+	protected void scrollTo(double value) {
+		super.scrollTo(value);
+
+		if (suggestions != null) {
+			suggestions.hide();
+		}
+	}
+
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		followFocus();
 
-		if (listening < 0 && suggestions != null && suggestions.keyPressed(event)) {
-			return true;
-		}
-
-		if (listening >= 0 && listening < macros().size()) {
+		if (listening >= 0) {
 			int keyCode = event.key();
 
 			// Ctrl·Shift·Alt 만 누른 동안은 조합의 나머지 키를 기다린다.
-			if (MacroModule.isModifierKey(keyCode)) {
-				return true;
+			if (!MacroModule.isModifierKey(keyCode)) {
+				boolean clear = keyCode == InputConstants.KEY_ESCAPE;
+				// 설정 파일(GLFW 값)에 적을 수 없는 키(예: 한/영 LANG1)는 1.21.4 에서 이름 없는 키가 왔을 때처럼 키 없음이 된다.
+				setKey(clear || !KeyCodes.hasGlfw(keyCode, false) ? InputConstants.UNKNOWN.getValue() : keyCode, false, clear ? 0 : MacroModule.currentModifiers(KeyCodes.glfwModifiers(event.modifiers())));
 			}
 
-			MacroModule.Macro macro = macros().get(listening);
-			boolean clear = keyCode == InputConstants.KEY_ESCAPE;
-			// 설정 파일(GLFW 값)에 적을 수 없는 키(예: 한/영 LANG1)는 1.21.4 에서 이름 없는 키가 왔을 때처럼 키 없음이 된다.
-			macro.key = clear || !KeyCodes.hasGlfw(keyCode, false) ? InputConstants.UNKNOWN.getValue() : keyCode;
-			macro.mouse = false;
-			macro.modifiers = clear ? 0 : MacroModule.currentModifiers(KeyCodes.glfwModifiers(event.modifiers()));
-			listening = -1;
-			rebuildWidgets();
+			return true;
+		}
+
+		if (suggestions != null && suggestions.keyPressed(event)) {
 			return true;
 		}
 
@@ -173,15 +207,14 @@ public class MacroScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		// 키를 기다리는 중에 가운데·엄지 버튼을 누르면 그 버튼으로 정한다 (왼쪽·오른쪽은 평소처럼 화면의 버튼을 누른다).
-		if (listening >= 0 && listening < macros().size() && MacroModule.isMacroMouseButton(event.button())) {
-			MacroModule.Macro macro = macros().get(listening);
-			macro.key = event.button();
-			macro.mouse = true;
-			macro.modifiers = MacroModule.currentModifiers(0);
-			listening = -1;
-			rebuildWidgets();
-			return true;
+		if (listening >= 0) {
+			if (MacroModule.isMacroMouseButton(event.button())) {
+				setKey(event.button(), true, MacroModule.currentModifiers(0));
+				return true;
+			}
+
+			// 왼쪽·오른쪽 클릭은 키로 정하지 않고 기다리기를 그만둔다. 그래야 글자칸을 누르고 친 글자가 키가 되지 않는다.
+			listen(-1);
 		}
 
 		if (suggestions != null && suggestions.mouseClicked(event)) {
@@ -197,24 +230,15 @@ public class MacroScreen extends Screen {
 			return true;
 		}
 
-		int next = Mth.clamp(firstRow - (int) Math.signum(scrollY), 0, Math.max(0, macros().size() - visibleRows()));
-
-		if (next != firstRow) {
-			firstRow = next;
-			rebuildWidgets();
-		}
-
-		return true;
+		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		graphics.centeredText(font, title, width / 2, 12, 0xFFFFFFFF);
-		graphics.centeredText(font, Component.translatable("cafeteria.macro.help"), width / 2, 24, 0xFFA0A0A0);
 
 		if (macros().isEmpty()) {
-			graphics.centeredText(font, Component.translatable("cafeteria.macro.empty"), width / 2, TOP + 6, 0xFF808080);
+			graphics.centeredText(font, Component.translatable("cafeteria.macro.empty"), width / 2, rowY(0) + 6, 0xFF808080);
 		}
 
 		followFocus();
@@ -222,11 +246,5 @@ public class MacroScreen extends Screen {
 		if (suggestions != null) {
 			suggestions.extractRenderState(graphics, mouseX, mouseY);
 		}
-	}
-
-	@Override
-	public void onClose() {
-		ConfigManager.save();
-		minecraft.gui.setScreen(parent);
 	}
 }

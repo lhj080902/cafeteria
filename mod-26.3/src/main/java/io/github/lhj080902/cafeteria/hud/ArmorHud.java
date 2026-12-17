@@ -24,8 +24,9 @@ public class ArmorHud extends HudElement {
 	public final BooleanSetting background = add(new BooleanSetting("background", false));
 	public final ColorSetting textColor = add(new ColorSetting("text_color", 0xFFFFFFFF));
 
+	/** 2.3.1 까지의 기본 자리(오른쪽 가운데)는 서버의 점수판을 덮었다. */
 	public ArmorHud(double anchorX, double anchorY) {
-		super("armor", true, anchorX, anchorY);
+		super("armor", true, anchorX, anchorY, 0.995, 0.36);
 	}
 
 	private List<ItemStack> items(Minecraft minecraft) {
@@ -112,12 +113,13 @@ public class ArmorHud extends HudElement {
 			graphics.fill(-2, -2, contentWidth(minecraft), contentHeight(minecraft) + 2, 0x80000000);
 		}
 
-		int y = 0;
+		// 아이템을 모두 그린 다음 글자를 모두 그린다. 1.21.4 와 같은 순서다. 26.x 는 겹치지 않는 것끼리 게임이 모아서 그린다.
+		for (int i = 0; i < items.size(); i++) {
+			graphics.item(items.get(i), 0, i * ROW);
+		}
 
-		for (ItemStack stack : items) {
-			graphics.item(stack, 0, y);
-			graphics.text(minecraft.font, label(stack), TEXT_X, y + 4, color(stack));
-			y += ROW;
+		for (int i = 0; i < items.size(); i++) {
+			graphics.text(minecraft.font, label(items.get(i)), TEXT_X, i * ROW + 4, color(items.get(i)));
 		}
 	}
 }

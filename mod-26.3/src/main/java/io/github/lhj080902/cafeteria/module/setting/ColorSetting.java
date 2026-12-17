@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.module.setting;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
+import net.minecraft.network.chat.Component;
 
 /** ARGB 색상 설정. 설정 파일에는 "#AARRGGBB" 문자열로 저장한다. */
 public class ColorSetting extends Setting<Integer> {
@@ -43,6 +44,11 @@ public class ColorSetting extends Setting<Integer> {
 		}
 
 		set(PALETTE[(index + 1) % PALETTE.length]);
+	}
+
+	@Override
+	public Component defaultText() {
+		return Component.literal(String.format("#%06X", defaultValue() & 0xFFFFFF));
 	}
 
 	@Override
