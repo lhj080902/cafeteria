@@ -262,6 +262,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testBossbarPlacement(context, server);
 			testVanillaHudHide(context, input, server);
 			testChatScale(context, input);
+			testChatScaleSlider(context, input);
 			testFullbright(context, input, server);
 			testMasterSwitch(context);
 			testMasterSwitchKeys(context, input);
@@ -271,6 +272,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testNoFog(context, input, server, world.getClientWorld());
 			testInventoryHud(context, server);
 			testArmorDefaultPlace(context, input, server);
+			testHudDrawCalls(context, server);
 			testContainerPreview(context, input, server);
 			testHealthBar(context, input, server);
 
@@ -301,6 +303,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testKoreanImeScreens(context);
 			testChatCopy(context, input);
 			testChatSearch(context, input);
+			testChatSearchTyping(context, input);
 			testChatSearchInHudEditor(context, input);
 			testFreelookHotbarCycleKeyConflict(context);
 			testModuleKeyButton(context, input);
@@ -365,6 +368,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				Modules.BACKGROUND_SAVER.setEnabled(true);
 			});
 			testConfig(context);
+			testConfigUnchanged(context);
 			prepareChatKeptAfterLeaving(context);
 		}
 
@@ -1227,6 +1231,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		input.typeChars("사과");
 		String typed = context.computeOnClient(minecraft -> searchBar(minecraft).getValue());
 		check(typed.equals("사과") && chatInput(context).isEmpty(), "검색칸에 친 글자가 다른 곳에 들어갔습니다: 검색칸 '" + typed + "', 채팅 입력칸 '" + chatInput(context) + "'");
+		waitForSearch(context);
 		List<String> lines = chatLineTexts(context);
 		check(lines.size() == 2 && lines.stream().allMatch(line -> line.contains("사과")), "'사과'로 걸러 보인 채팅이 다릅니다 (채팅창에서 사라진 메시지까지 2개): " + lines);
 		check(Modules.CHAT_SEARCH.matchCount() == 2 && searchCount(context).equals(countLabel(context, 2)), "검색칸의 개수 글자가 다릅니다: " + searchCount(context));
@@ -1259,7 +1264,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof ChatSearchBar), "검색칸을 눌렀는데 초점이 검색칸으로 오지 않았습니다");
 
 		// 대소문자는 가리지 않는다.
-		context.runOnClient(minecraft -> searchBar(minecraft).setValue("apple"));
+		search(context, "apple");
 		lines = chatLineTexts(context);
 		check(lines.size() == 1 && lines.get(0).contains("APPLE"), "대소문자를 가리지 않고 찾지 않았습니다 (apple): " + lines);
 
@@ -1268,6 +1273,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(10);
 		float slide = context.computeOnClient(minecraft -> {
 			searchBar(minecraft).setValue("사과");
+			Modules.CHAT_SEARCH.setQuery(minecraft.gui.getChat(), "사과");
 			return Modules.CHAT_ANIMATION.offset(9.0);
 		});
 		context.runOnClient(minecraft -> Modules.CHAT_ANIMATION.setEnabled(false));
@@ -1289,12 +1295,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(yellow[0] > 0 && yellow[1] >= underline, "검색어와 맞는 부분이 노란색 밑줄로 보이지 않습니다: 노란 픽셀 " + yellow[0] + ", 가장 긴 가로줄 " + yellow[1] + " (밑줄이면 " + underline + " 이상)");
 
 		// 서버가 지운 메시지는 검색 결과에서도 빠진다. 채팅창을 비워 바닐라 채팅 기록에는 없는 메시지도 서명으로 찾아 뺀다.
-		context.runOnClient(minecraft -> searchBar(minecraft).setValue("체리"));
+		search(context, "체리");
 		check(chatLineTexts(context).size() == 1 && searchCount(context).equals(countLabel(context, 1)), "서명된 메시지를 찾지 못했습니다: " + chatLineTexts(context));
 		context.runOnClient(minecraft -> minecraft.gui.getChat().deleteMessage(signature));
 		String none = context.computeOnClient(minecraft -> Component.translatable("cafeteria.chat_search.none").getString());
 		check(chatLineTexts(context).isEmpty() && searchCount(context).equals(none), "서버가 지운 메시지가 검색 결과에 남았습니다: " + chatLineTexts(context) + " / " + searchCount(context));
-		context.runOnClient(minecraft -> searchBar(minecraft).setValue("사과"));
+		search(context, "사과");
 		check(chatLineTexts(context).size() == 3, "검색어를 다시 '사과'로 바꿨는데 결과가 다릅니다: " + chatLineTexts(context));
 
 		// 기본 자리: 오른쪽 끝을 채팅창 배경의 오른쪽 끝에 맞추고, 채팅창이 가장 높을 때(초점 높이)의 위 끝 바로 위.
@@ -1438,10 +1444,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			&& minecraft.screen.getFocused() instanceof net.minecraft.client.gui.components.EditBox box && !(box instanceof ChatSearchBar)), "바닐라 채팅 키로 연 채팅에서 초점이 채팅 입력칸에 있지 않습니다");
 		List<GuiMessage.Line> beforeSecond = chatLineObjects(context);
 		List<String> beforeSecondTexts = chatLineTexts(context);
-		context.runOnClient(minecraft -> searchBar(minecraft).setValue("사과 먹자"));
+		search(context, "사과 먹자");
 		check(chatLineTexts(context).size() == 1, "모듈을 껐다 켰더니 검색 기록이 지워졌습니다: " + chatLineTexts(context));
 
-		// 검색하는 동안 채팅이 오지 않았으면, 검색어를 지울 때 검색 전의 줄 객체가 같은 수만큼 그대로 돌아온다.
+		// 검색하는 동안 채팅이 오지 않았으면, 검색어를 지울 때 검색 전의 줄 객체가 같은 수만큼 그대로 돌아온다. 지울 때는 기다리지 않는다.
 		context.runOnClient(minecraft -> searchBar(minecraft).setValue(""));
 		check(sameLines(chatLineObjects(context), beforeSecond), "검색어를 지웠는데 검색 전의 채팅 줄이 그대로 돌아오지 않았습니다: " + chatLineTexts(context) + " (검색 전 " + beforeSecondTexts + ")");
 
@@ -1485,8 +1491,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 
 		// 검색하는 동안 바닐라가 표시 줄을 다시 만들었으면(채팅 배율 변경 등), 검색을 풀 때 채팅 기록으로 처음부터 다시 만든다 (검색 중에 온 채팅까지).
+		search(context, "사과");
 		context.runOnClient(minecraft -> {
-			searchBar(minecraft).setValue("사과");
 			minecraft.gui.getChat().rescaleChat();
 			minecraft.gui.getChat().addMessage(Component.literal("<Steve> 수박"));
 		});
@@ -1507,7 +1513,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		context.waitFor(minecraft -> minecraft.gui.getGuiTicks() >= addedAt + 60);
 		context.setScreen(() -> new ChatScreen(""));
-		context.runOnClient(minecraft -> searchBar(minecraft).setValue("딸기"));
+		search(context, "딸기");
 		check(chatLineTexts(context).size() == 1 && searchCount(context).equals(countLabel(context, 1)), "채팅 기록에 있는 서명된 메시지를 찾지 못했습니다: " + chatLineTexts(context));
 		context.runOnClient(minecraft -> minecraft.gui.getChat().deleteMessage(later));
 		check(chatLineTexts(context).isEmpty() && searchCount(context).equals(none),
@@ -1526,6 +1532,71 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			ConfigManager.save();
 			minecraft.gui.getChat().clearMessages(false);
 		});
+	}
+
+	/**
+	 * 검색칸에 글자를 이어 치는 동안에는 찾지 않고, 3틱(0.15초) 멈추면 친 것을 한 번에 찾는다 (글자마다 찾으면 기록이 많을 때 칠 때마다 멈칫한다).
+	 * Enter 를 치거나 다 지우면 기다리지 않는다. 기다리는 중에 창 크기가 바뀌면 친 글자로 이어서 찾고, 채팅을 닫으면 찾지 않는다.
+	 */
+	private static void testChatSearchTyping(ClientGameTestContext context, TestInput input) {
+		context.runOnClient(minecraft -> {
+			ChatComponent chat = minecraft.gui.getChat();
+			chat.clearMessages(false);
+			chat.addMessage(Component.literal("<Alex> typing one"));
+			chat.addMessage(Component.literal("<Steve> typing two"));
+		});
+		context.setScreen(() -> new ChatScreen(""));
+		context.runOnClient(minecraft -> minecraft.screen.setFocused(searchBar(minecraft)));
+
+		for (char letter : "typing".toCharArray()) {
+			input.typeChar(letter);
+			context.waitTick();
+			check(Modules.CHAT_SEARCH.query().isEmpty(), "글자를 이어 치는 중에 찾았습니다: '" + Modules.CHAT_SEARCH.query() + "'");
+		}
+
+		context.waitTicks(3);
+		check(Modules.CHAT_SEARCH.query().equals("typing") && chatLineTexts(context).size() == 2 && searchCount(context).equals(countLabel(context, 2)),
+			"글자를 치다 멈췄는데 친 것을 찾지 않았습니다: '" + Modules.CHAT_SEARCH.query() + "', " + chatLineTexts(context) + " / " + searchCount(context));
+
+		// Enter 를 누르면 멈추기를 기다리지 않고 바로 찾는다 (누르기는 1틱이다).
+		input.typeChars(" one");
+		input.pressKey(GLFW.GLFW_KEY_ENTER);
+		check(Modules.CHAT_SEARCH.query().equals("typing one") && chatLineTexts(context).size() == 1 && context.computeOnClient(minecraft -> minecraft.screen instanceof ChatScreen),
+			"검색칸에서 Enter 를 눌렀는데 바로 찾지 않았습니다: '" + Modules.CHAT_SEARCH.query() + "', " + chatLineTexts(context));
+
+		// 다 지우면 바로 풀린다.
+		input.holdControl();
+		input.pressKey(GLFW.GLFW_KEY_A);
+		input.releaseControl();
+		input.pressKey(GLFW.GLFW_KEY_BACKSPACE);
+		check(!Modules.CHAT_SEARCH.filtering() && chatLineTexts(context).size() == 2, "검색칸을 다 지웠는데 바로 풀리지 않았습니다: '" + Modules.CHAT_SEARCH.query() + "', " + chatLineTexts(context));
+
+		// 기다리는 중에 창 크기가 바뀌어도 친 글자는 남고, 멈추면 찾는다.
+		input.typeChars("two");
+		context.runOnClient(minecraft -> minecraft.screen.resize(minecraft, minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight()));
+		String kept = context.computeOnClient(minecraft -> searchBar(minecraft).getValue());
+		check(kept.equals("two"), "찾기를 기다리는 중에 창 크기가 바뀌니 친 글자가 없어졌습니다: '" + kept + "'");
+		context.waitTicks(4);
+		check(Modules.CHAT_SEARCH.query().equals("two") && chatLineTexts(context).size() == 1, "창 크기가 바뀐 뒤 친 글자로 찾지 않았습니다: '" + Modules.CHAT_SEARCH.query() + "', " + chatLineTexts(context));
+
+		// 기다리는 중에 채팅을 닫으면 찾지 않는다.
+		input.typeChars("x");
+		context.setScreen(() -> null);
+		context.waitTicks(5);
+		check(!Modules.CHAT_SEARCH.filtering() && Modules.CHAT_SEARCH.query().isEmpty() && chatLineTexts(context).size() == 2,
+			"채팅을 닫은 뒤에 찾았습니다: '" + Modules.CHAT_SEARCH.query() + "', " + chatLineTexts(context));
+		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
+	}
+
+	/** 검색칸에 text 를 넣고 찾을 때까지 기다린다. */
+	private static void search(ClientGameTestContext context, String text) {
+		context.runOnClient(minecraft -> searchBar(minecraft).setValue(text));
+		waitForSearch(context);
+	}
+
+	/** 검색칸의 글자로 찾을 때까지 기다린다 (글자를 치다 멈춘 뒤에 찾는다). */
+	private static void waitForSearch(ClientGameTestContext context) {
+		context.waitFor(minecraft -> Modules.CHAT_SEARCH.query().equals(searchBar(minecraft).getValue()));
 	}
 
 	/** 열린 화면의 채팅 검색칸. 없으면 null. */
@@ -7847,6 +7918,52 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 	}
 
+	/** 채팅 크기 슬라이더를 끄는 동안에는 채팅을 다시 줄바꿈하지 않고, 놓으면 한 번만 한다 (무한 채팅이 만 개쯤 쌓이면 한 번에 0.1초가 걸린다). */
+	private static void testChatScaleSlider(ClientGameTestContext context, TestInput input) {
+		context.runOnClient(minecraft -> {
+			minecraft.gui.getChat().clearMessages(false);
+			minecraft.gui.getChat().addMessage(Component.literal("크기 슬라이더"));
+		});
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.CHAT));
+		context.waitTicks(3);
+		// 창 좌표의 슬라이더 {왼쪽, 세로 가운데, 폭}
+		double[] slider = context.computeOnClient(minecraft -> {
+			double scale = (double) minecraft.getWindow().getScreenWidth() / minecraft.getWindow().getGuiScaledWidth();
+
+			for (var child : minecraft.screen.children()) {
+				if (child instanceof net.minecraft.client.gui.components.AbstractSliderButton found) {
+					return new double[] {found.getX() * scale, (found.getY() + found.getHeight() / 2.0) * scale, found.getWidth() * scale};
+				}
+			}
+
+			throw new AssertionError("채팅의 설정 화면에 크기 슬라이더가 없습니다");
+		});
+		GuiMessage.Line before = chatLineObjects(context).get(0);
+		double scaleBefore = Modules.CHAT.scale.get();
+		input.setCursorPos(slider[0] + slider[2] * 0.4, slider[1]);
+		input.holdMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+
+		for (int i = 1; i <= 10; i++) {
+			input.setCursorPos(slider[0] + slider[2] * (0.4 + i * 0.03), slider[1]);
+			context.waitTick();
+			check(chatLineObjects(context).get(0) == before, "크기 슬라이더를 끄는 중에 채팅을 다시 줄바꿈했습니다 (" + i + "번째 움직임)");
+		}
+
+		check(Math.abs(Modules.CHAT.scale.get() - scaleBefore) > 0.1, "크기 슬라이더가 움직이지 않아 이 검사가 뜻이 없습니다: " + scaleBefore + " → " + Modules.CHAT.scale.get());
+		input.releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		GuiMessage.Line after = chatLineObjects(context).get(0);
+		check(after != before, "크기 슬라이더를 놓았는데 채팅을 새 크기로 다시 줄바꿈하지 않았습니다");
+		context.waitTicks(3);
+		check(chatLineObjects(context).get(0) == after, "크기 슬라이더를 놓은 뒤 채팅을 여러 번 다시 줄바꿈했습니다");
+		context.setScreen(() -> null);
+		context.runOnClient(minecraft -> {
+			Modules.CHAT.scale.reset();
+			minecraft.gui.getChat().clearMessages(false);
+		});
+		context.waitTicks(3);
+	}
+
 	private static void testFullbright(ClientGameTestContext context, TestInput input, TestServerContext server) {
 		server.runCommand("time set midnight");
 		context.waitTicks(40);
@@ -8611,6 +8728,80 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		checkSavedPlace(context, Modules.ARMOR, 0.5, 0.36, 0.5, 0.36);
 		checkSavedPlace(context, Modules.KEYSTROKES, 0.995, 0.36, 0.995, 0.36);
 		context.waitTicks(5);
+	}
+
+	/**
+	 * HUD 요소는 바탕, 아이콘, 글자를 종류끼리 모아서 그린다. 칸마다 번갈아 그리면 종류가 바뀔 때마다 그리기 호출이 하나씩 더 나간다
+	 * (다 찬 인벤토리 HUD 는 81번 바뀌었다).
+	 */
+	private static void testHudDrawCalls(ClientGameTestContext context, TestServerContext server) {
+		String[] slots = {"armor.head with minecraft:diamond_helmet", "armor.chest with minecraft:diamond_chestplate", "armor.legs with minecraft:diamond_leggings", "armor.feet with minecraft:diamond_boots", "weapon.mainhand with minecraft:netherite_sword"};
+
+		for (String slot : slots) {
+			server.runCommand("item replace entity @a " + slot);
+		}
+
+		for (int i = 0; i < 27; i++) {
+			server.runCommand("item replace entity @a inventory." + i + " with minecraft:" + (i % 2 == 0 ? "arrow 64" : "golden_apple 8"));
+		}
+
+		for (String effect : new String[] {"speed 900 1", "strength 450 0", "regeneration 300 0"}) {
+			server.runCommand("effect give @a minecraft:" + effect);
+		}
+
+		context.waitTicks(10);
+		// 요소 → 그리는 종류: 키스트로크(바탕, 글자), 포션(바탕, 아이콘, 글자), 갑옷(아이템, 글자), 인벤토리(바탕, 아이템, 개수)
+		checkDrawKinds(context, Modules.KEYSTROKES, 2);
+		checkDrawKinds(context, Modules.POTIONS, 3);
+		checkDrawKinds(context, Modules.ARMOR, 2);
+		checkDrawKinds(context, Modules.INVENTORY, 3);
+		server.runCommand("effect clear @a");
+		server.runCommand("clear @a");
+		context.waitTicks(5);
+	}
+
+	/** 요소를 한 번 그리는 동안 그리는 종류가 most 번까지만 바뀌는지 본다. */
+	private static void checkDrawKinds(ClientGameTestContext context, HudElement element, int most) {
+		int switches = context.computeOnClient(minecraft -> {
+			CountingBuffers buffers = new CountingBuffers();
+
+			try {
+				net.minecraft.client.gui.GuiGraphics graphics = new net.minecraft.client.gui.GuiGraphics(minecraft, buffers);
+				check(element.hasContent(minecraft), element.id() + " 에 보여 줄 것이 없어 이 검사가 뜻이 없습니다");
+				element.render(graphics, minecraft);
+				graphics.flush();
+				return buffers.switches;
+			} finally {
+				buffers.memory.close();
+			}
+		});
+		check(switches > 0 && switches <= most, element.id() + " HUD 를 그릴 때 그리는 종류가 " + switches + "번 바뀌었습니다 (많아야 " + most + "번)");
+	}
+
+	/** 그리는 종류(RenderType)가 바뀐 횟수를 세는 버퍼. */
+	private static final class CountingBuffers extends net.minecraft.client.renderer.MultiBufferSource.BufferSource {
+		private final com.mojang.blaze3d.vertex.ByteBufferBuilder memory;
+		private net.minecraft.client.renderer.RenderType last;
+		private int switches;
+
+		CountingBuffers() {
+			this(new com.mojang.blaze3d.vertex.ByteBufferBuilder(1 << 16));
+		}
+
+		private CountingBuffers(com.mojang.blaze3d.vertex.ByteBufferBuilder memory) {
+			super(memory, new it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap<>());
+			this.memory = memory;
+		}
+
+		@Override
+		public com.mojang.blaze3d.vertex.VertexConsumer getBuffer(net.minecraft.client.renderer.RenderType type) {
+			if (type != last) {
+				switches++;
+				last = type;
+			}
+
+			return super.getBuffer(type);
+		}
 	}
 
 	/** 설정 파일에 (x, y) 로 저장된 요소를 읽으면 어느 자리가 되는지 본다. 요소는 부르기 전으로 되돌린다. */
@@ -10103,7 +10294,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 	}
 
-	/** 창 크기를 바꿔 GUI 를 width x height 로 만들고 test 를 돌린 뒤 되돌린다. 640x480 보다 작은 창은 GUI 배율이 1 이라 창 크기가 곧 GUI 크기다. */
+	/** 창 크기를 바꿔 GUI 를 width x height 로 만들고 test 를 돌린 뒤 되돌린다. GUI 배율을 1 로 두므로 창 크기가 곧 GUI 크기다. */
 	private static void withGuiSize(ClientGameTestContext context, TestInput input, int width, int height, Runnable test) {
 		int[] window = context.computeOnClient(minecraft -> new int[] {minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight()});
 		int scale = context.computeOnClient(minecraft -> minecraft.options.guiScale().get());
@@ -11890,6 +12081,47 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		checkWaitsForConfigLock("ensureLoaded", ConfigManager::ensureLoaded);
 		checkWaitsForConfigLock("load", ConfigManager::load);
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 설정 읽기 잠금 — 다른 스레드의 ensureLoaded·load 가 기다렸다가 끝났습니다");
+	}
+
+	/** 바뀐 것이 없으면 설정 파일을 다시 쓰지 않는다. 바뀌었거나, 파일이 없어졌거나, 밖에서 바뀐 파일을 읽은 뒤면 쓴다. */
+	private static void testConfigUnchanged(ClientGameTestContext context) {
+		Path file = FabricLoader.getInstance().getConfigDir().resolve("cafeteria.json");
+		java.nio.file.attribute.FileTime past = java.nio.file.attribute.FileTime.fromMillis(1_000_000_000_000L);
+
+		try {
+			double factor = Modules.ZOOM.factor.get();
+			context.runOnClient(minecraft -> ConfigManager.save());
+			String saved = Files.readString(file, StandardCharsets.UTF_8);
+			Files.setLastModifiedTime(file, past);
+			context.runOnClient(minecraft -> ConfigManager.save());
+			check(Files.getLastModifiedTime(file).equals(past), "바뀐 것이 없는데 설정 파일을 다시 썼습니다");
+
+			context.runOnClient(minecraft -> {
+				Modules.ZOOM.factor.set(factor == 5.0 ? 6.0 : 5.0);
+				ConfigManager.save();
+			});
+			String changed = Files.readString(file, StandardCharsets.UTF_8);
+			check(!changed.equals(saved) && !Files.getLastModifiedTime(file).equals(past), "바꾼 설정을 저장하지 않았습니다");
+
+			Files.delete(file);
+			context.runOnClient(minecraft -> ConfigManager.save());
+			check(Files.isRegularFile(file) && Files.readString(file, StandardCharsets.UTF_8).equals(changed), "없어진 설정 파일을 다시 쓰지 않았습니다");
+
+			// 게임이 마지막으로 쓴 것과 같은 설정이라도, 그사이 밖에서 바뀐 파일을 읽었으면 다시 써야 한다.
+			Files.writeString(file, saved, StandardCharsets.UTF_8);
+			context.runOnClient(minecraft -> {
+				ConfigManager.load();
+				Modules.ZOOM.factor.set(factor == 5.0 ? 6.0 : 5.0);
+				ConfigManager.save();
+			});
+			check(Files.readString(file, StandardCharsets.UTF_8).equals(changed), "밖에서 바뀐 설정 파일을 읽은 뒤 바꾼 설정을 저장하지 않았습니다");
+			context.runOnClient(minecraft -> {
+				Modules.ZOOM.factor.set(factor);
+				ConfigManager.save();
+			});
+		} catch (java.io.IOException e) {
+			throw new AssertionError("설정 파일을 다룰 수 없습니다: " + file, e);
+		}
 	}
 
 	/**

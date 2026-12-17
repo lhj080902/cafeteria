@@ -11,7 +11,6 @@ import io.github.lhj080902.cafeteria.module.Module;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +23,8 @@ public final class ConfigManager {
 	private static boolean loaded;
 	/** 메뉴 키를 이미 알렸는지 (CafeteriaClient.tick). 설정 파일이 있던 사람은 이미 쓰던 사람이므로 알린 것으로 본다. */
 	private static volatile boolean hinted = true;
+	/** 마지막으로 파일에 쓴 글. 그 뒤에 파일을 다시 읽었으면 null. 화면을 닫을 때마다 부르는 저장이 같은 글을 또 쓰지 않게 한다. */
+	private static String written;
 
 	private ConfigManager() {
 	}
@@ -51,6 +52,7 @@ public final class ConfigManager {
 	public static synchronized void load() {
 		// 먼저 표시해 둔다. 읽는 도중에 같은 스레드가 ensureLoaded 를 불러도 다시 읽지 않게.
 		loaded = true;
+		written = null;
 		Path file = file();
 		hinted = Files.isRegularFile(file);
 
@@ -102,7 +104,8 @@ public final class ConfigManager {
 		save();
 	}
 
-	public static void save() {
+	/** 설정을 파일에 쓴다. 지난번에 쓴 것과 같으면 쓰지 않는다 (파일이 없어졌으면 쓴다). */
+	public static synchronized void save() {
 		Path file = file();
 		JsonObject modules = new JsonObject();
 
@@ -114,17 +117,19 @@ public final class ConfigManager {
 		root.addProperty("enabled", MasterSwitch.isOn());
 		root.addProperty("hinted", hinted);
 		root.add("modules", modules);
+		String text = GSON.toJson(root);
+
+		if (text.equals(written) && Files.isRegularFile(file)) {
+			return;
+		}
 
 		try {
 			Files.createDirectories(file.getParent());
 			// 쓰는 도중 게임이 꺼져도 기존 설정이 깨지지 않도록 임시 파일에 쓴 뒤 바꿔치기한다.
 			Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-
-			try (Writer writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
-				GSON.toJson(root, writer);
-			}
-
+			Files.writeString(temp, text);
 			Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+			written = text;
 		} catch (Exception e) {
 			CafeteriaClient.LOGGER.warn("설정 파일을 저장하지 못했습니다: {}", file, e);
 		}
