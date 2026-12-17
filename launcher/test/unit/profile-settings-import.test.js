@@ -40,7 +40,7 @@ test('상수', () => {
   assert.deepEqual(DEFAULT_PARTS, { cafeteria: true, keys: true, options: true, servers: false, mods: true });
 });
 
-test('네 묶음을 모두 고르면 cafeteria.json·servers.dat 는 같은 내용, options.txt 는 합쳐진다', async (t) => {
+test('네 묶음을 모두 고르면 Cafeteria 설정·servers.dat 는 같은 내용, options.txt 는 합쳐진다', async (t) => {
   const { src, dst, source, target } = setup(t);
   const servers = Buffer.from([0, 255, 1, 128, 10, 13]);
   put(src, 'config/cafeteria.json', '{"a":1}');
@@ -50,7 +50,7 @@ test('네 묶음을 모두 고르면 cafeteria.json·servers.dat 는 같은 내�
 
   const result = await importSettings({ source, target, parts: ALL, isTargetRunning: never });
   assert.deepEqual(result, { copied: ['cafeteria', 'keys', 'options', 'servers'] });
-  assert.equal(read(dst, 'config/cafeteria.json').toString(), '{"a":1}');
+  assert.deepEqual(JSON.parse(read(dst, 'config/cafeteria.json').toString()), { a: 1, hinted: false });
   assert.deepEqual(read(dst, 'servers.dat'), servers);
   assert.equal(
     read(dst, 'options.txt').toString(),
@@ -62,7 +62,7 @@ test('다른 프로필의 Cafeteria 설정을 가져와도 받는 쪽 전체 스
   const modules = { zoom: { enabled: true } };
   const cases = [
     { from: { enabled: false, modules }, mine: { enabled: true, modules: {} }, after: { enabled: true, modules } },
-    { from: { enabled: false, modules }, mine: null, after: { modules } },
+    { from: { enabled: false, hinted: true, modules }, mine: null, after: { modules, hinted: false } },
     { from: { modules }, mine: { enabled: false, modules: {} }, after: { enabled: false, modules } },
   ];
 

@@ -93,7 +93,7 @@ test('내보낸 파일을 다른 게임 폴더에 가져오면 같은 설정이 
 
   const settings = await readClientSettingsFile(filePath);
   await applyClientSettings({ gameDir: gameB, settings, kind: 'settings-file' });
-  assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile(gameB), 'utf8')), SAMPLE);
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile(gameB), 'utf8')).modules, SAMPLE.modules);
 });
 
 test('가져올 때 기존 설정을 .bak 이 아니라 백업 하나로 남긴다', async (t) => {
@@ -113,14 +113,14 @@ test('가져올 때 기존 설정을 .bak 이 아니라 백업 하나로 남긴�
   const empty = tempDir(t);
   assert.deepEqual(await applyClientSettings({ gameDir: empty, settings: SAMPLE, kind: 'settings-file' }), { backedUp: false });
   assert.equal(fs.existsSync(`${settingsFile(empty)}.bak`), false);
-  assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile(empty), 'utf8')), SAMPLE);
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile(empty), 'utf8')), { ...SAMPLE, hinted: false });
 });
 
-test('내보낸 설정에는 전체 스위치가 없다', async (t) => {
+test('내보낸 설정에는 사람마다 다른 값(전체 스위치, 메뉴 키를 알렸는지)이 없다', async (t) => {
   const directory = tempDir(t);
   const gameDir = path.join(directory, 'game');
   const filePath = path.join(directory, `내 설정.${SETTINGS_EXTENSION}`);
-  writeGameSettings(gameDir, JSON.stringify({ enabled: false, ...SAMPLE }));
+  writeGameSettings(gameDir, JSON.stringify({ enabled: false, hinted: true, ...SAMPLE }));
 
   assert.deepEqual(await exportClientSettings({ gameDir, filePath, appVersion: '2.4.0' }), { modules: 1 });
   // 모듈마다 있는 enabled 는 그대로 나간다.
@@ -128,7 +128,7 @@ test('내보낸 설정에는 전체 스위치가 없다', async (t) => {
   assert.equal(JSON.parse(fs.readFileSync(settingsFile(gameDir), 'utf8')).enabled, false, '내 파일은 그대로다');
 });
 
-test('설정을 가져와도 내 전체 스위치는 그대로다', async (t) => {
+test('설정을 가져와도 사람마다 다른 값(전체 스위치, 메뉴 키를 알렸는지)은 내 것 그대로다', async (t) => {
   const old = { modules: { fullbright: { enabled: false } } };
   const cases = [
     { mine: { ...old, enabled: false }, received: SAMPLE, after: { ...SAMPLE, enabled: false } },
@@ -136,7 +136,12 @@ test('설정을 가져와도 내 전체 스위치는 그대로다', async (t) =>
     { mine: { ...old, enabled: true }, received: { ...SAMPLE, enabled: false }, after: { ...SAMPLE, enabled: true } },
     // 값이 없으면 켜진 것이다. 받은 것이 꺼져 있어도 생기지 않는다.
     { mine: old, received: { ...SAMPLE, enabled: false }, after: SAMPLE },
-    { mine: null, received: { ...SAMPLE, enabled: false }, after: SAMPLE },
+    // 설정 파일이 없던 사람은 처음 쓰는 사람이다. 게임이 메뉴 키를 한 번 알리게 한다.
+    { mine: null, received: { ...SAMPLE, enabled: false }, after: { ...SAMPLE, hinted: false } },
+    { mine: null, received: { ...SAMPLE, hinted: true }, after: { ...SAMPLE, hinted: false } },
+    { mine: { ...old, hinted: true }, received: { ...SAMPLE, hinted: false }, after: { ...SAMPLE, hinted: true } },
+    // hinted 가 생기기 전의 내 파일에는 값이 없다. 쓰던 사람이므로 그대로 둔다 (모드는 없으면 알린 것으로 본다).
+    { mine: old, received: { ...SAMPLE, hinted: false }, after: SAMPLE },
     // 모드가 맨 위에 더 적어 둔 값도 내 것이 남는다.
     { mine: { ...old, hints: { menu: true } }, received: { ...SAMPLE, hints: { menu: false } }, after: { ...SAMPLE, hints: { menu: true } } },
   ];
@@ -157,7 +162,7 @@ test('지금 설정 파일이 깨져 있어도 설정을 가져온다', async (t
   const gameDir = tempDir(t);
   writeGameSettings(gameDir, '{ 깨진 파일');
   await applyClientSettings({ gameDir, settings: SAMPLE, kind: 'settings-file' });
-  assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile(gameDir), 'utf8')), SAMPLE);
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile(gameDir), 'utf8')), { ...SAMPLE, hinted: false });
 });
 
 test('백업이 다섯 개일 때 가져오기가 성공하면 가장 옛 것이 밀려난다', async (t) => {

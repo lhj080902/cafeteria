@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { applyClientSettings, validateClientSettings, withoutMasterSwitch } = require('./client-settings');
+const { applyClientSettings, validateClientSettings, withoutPersonalValues } = require('./client-settings');
 const { BUILTIN_MOD_IDS, DOWNLOAD_HOSTS } = require('./constants');
 const { IN_USE_CODES, LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
@@ -72,11 +72,11 @@ function findModrinthFile(identified, sha1) {
   return file ? { version, file } : null;
 }
 
-/** 프로필에 넣을 Cafeteria 설정 파일의 내용 (전체 스위치는 뺀다). 파일이 없거나, 너무 크거나, 설정처럼 생기지 않았으면 null (프로필은 설정 없이 만든다). */
+/** 프로필에 넣을 Cafeteria 설정 파일의 내용 (사람마다 다른 값은 뺀다). 파일이 없거나, 너무 크거나, 설정처럼 생기지 않았으면 null (프로필은 설정 없이 만든다). */
 async function readSettingsToExport(gameDir, limits) {
   try {
     const text = await fsp.readFile(path.join(gameDir, 'config', 'cafeteria.json'), 'utf8');
-    const data = Buffer.from(JSON.stringify(withoutMasterSwitch(validateClientSettings(JSON.parse(text))), null, 2));
+    const data = Buffer.from(JSON.stringify(withoutPersonalValues(validateClientSettings(JSON.parse(text))), null, 2));
     // 받는 쪽이 읽지 않을 크기면 넣지 않는다.
     return data.length <= limits.settingsBytes ? data : null;
   } catch {

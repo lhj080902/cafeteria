@@ -59,19 +59,20 @@ function validateClientSettings(value) {
 }
 
 /**
- * 전체 스위치(맨 위의 enabled, 게임 안에서 Cafeteria 를 통째로 끄고 켜는 값)를 뺀 설정. 사람마다 다른 값이라 남에게 주는 파일에 넣지 않고,
- * 받은 것에 있어도 쓰지 않는다 (받은 사람의 Cafeteria 가 꺼지지 않게). 모듈마다 있는 enabled 는 그대로 둔다.
+ * 사람마다 다른 맨 위의 값을 뺀 설정: enabled(전체 스위치. 게임 안에서 Cafeteria 를 통째로 끄고 켠다)와 hinted(메뉴 키를 이미 알렸는지).
+ * 남에게 주는 파일에 넣지 않고, 받은 것에 있어도 쓰지 않는다 (받은 사람의 Cafeteria 가 꺼지지 않게). 모듈마다 있는 enabled 는 그대로 둔다.
  *
  * @param {object} settings
  * @returns {object} 새 객체
  */
-function withoutMasterSwitch({ enabled, ...settings }) {
+function withoutPersonalValues({ enabled, hinted, ...settings }) {
   return settings;
 }
 
 /**
  * 다른 곳(받은 파일, 모드 묶음, 다른 프로필)의 설정을 이 게임 폴더에 쓸 내용으로 만든다. 모듈 설정은 받은 것을 쓰고,
- * 전체 스위치처럼 맨 위에 있는 나머지 값은 지금 파일에 있는 것을 그대로 둔다.
+ * 전체 스위치처럼 맨 위에 있는 나머지 값은 지금 파일에 있는 것을 그대로 둔다. 지금 파일이 없으면 hinted 를 false 로 적어서
+ * 게임이 메뉴 키를 한 번 알리게 한다 (모드는 설정 파일에 hinted 가 없으면 쓰던 사람으로 본다).
  *
  * @param {object} received 받은 설정
  * @param {string | null} currentText 지금 cafeteria.json 의 내용. 파일이 없으면 null
@@ -86,8 +87,8 @@ function mergeReceivedSettings(received, currentText) {
     // 지금 파일이 깨져 있으면 남길 값이 없다.
   }
 
-  const { modules, ...own } = isPlainObject(current) ? current : {};
-  return { ...withoutMasterSwitch(received), ...own };
+  const { modules, ...own } = isPlainObject(current) ? current : { hinted: false };
+  return { ...withoutPersonalValues(received), ...own };
 }
 
 /**
@@ -111,7 +112,7 @@ async function exportClientSettings({ gameDir, filePath, appVersion }) {
   }
 
   const settings = validateClientSettings(parseJson(text));
-  const content = JSON.stringify({ format: FILE_FORMAT, type: FILE_TYPE, createdWith: appVersion, settings: withoutMasterSwitch(settings) }, null, 2);
+  const content = JSON.stringify({ format: FILE_FORMAT, type: FILE_TYPE, createdWith: appVersion, settings: withoutPersonalValues(settings) }, null, 2);
 
   try {
     await writeFileAtomic(filePath, content);
@@ -239,7 +240,7 @@ module.exports = {
   SETTINGS_EXTENSION,
   MAX_SETTINGS_BYTES,
   validateClientSettings,
-  withoutMasterSwitch,
+  withoutPersonalValues,
   mergeReceivedSettings,
   exportClientSettings,
   readClientSettingsFile,

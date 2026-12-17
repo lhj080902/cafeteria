@@ -534,7 +534,7 @@ async function main() {
     const playedOptions = path.join(profileDir, 'options.txt');
     fs.renameSync(playedOptions, path.join(root, 'options.txt'));
     await page.evaluate(() => refreshState());
-    assert.equal(await text('#home-first-profile span'), '루나나 마인크래프트에서 쓰던 설정을 가져올 수 있습니다');
+    assert.equal(await text('#home-first-profile span'), '루나 클라이언트나 마인크래프트에서 쓰던 설정을 가져올 수 있습니다');
     assert.equal(await page.locator('#home-fresh-profile').isHidden(), true, '가져올 다른 프로필이 없다');
     await shot('home-first-profile');
     const firstImportWindow = await openPage('settings', () => page.locator('#home-first-import').click());
