@@ -32,8 +32,15 @@ const state = {
   loginPending: 0,
   /** 설치 복구를 누른 버튼 (도는 동안만, 아니면 null). 'repair' 진행률을 여기에 쓴다. */
   repairButton: null,
-  /** 스크린샷 화면: 지금까지 받은 수, 마지막 요청 번호(늦게 온 옛 응답을 버린다) */
-  screenshots: { profileId: null, profileName: '', folderRequestId: 0, page: 0, order: 'newest', requestId: 0, items: [], total: 0, pageCount: 1, viewing: -1 },
+  /**
+   * 스크린샷 화면: 지금까지 받은 수, 마지막 요청 번호(늦게 온 옛 응답을 버린다).
+   * cards 는 지금 쪽의 칸들 (이름·크기·시각 → 요소), picked 는 여러 장을 지우려고 고른 파일 이름들 (다른 쪽에서 고른 것도 든다).
+   */
+  screenshots: {
+    profileId: null, profileName: '', folderRequestId: 0, page: 0, order: 'newest', requestId: 0, items: [], total: 0, pageCount: 1, viewing: -1, cards: new Map(), picked: new Set(),
+  },
+  /** 탭마다 떠날 때의 스크롤 자리 (view-* id → px) */
+  scrolled: {},
   /** 페이지 창이면 그 페이지('screenshots' | 'patchnotes' | 'settings'), 런처 창이면 null */
   page: null,
   /** 페이지 창을 닫는 중이면 그 작업 (설정 창은 저장이 끝나야 닫힌다) */
@@ -258,6 +265,10 @@ function setChip(node, text, kind) {
 /* ── 화면 전환 ─────────────────────────────────── */
 
 function showView(name) {
+  // 탭은 스크롤 칸 하나를 함께 쓴다. 떠나는 탭의 자리를 적어 두고, 돌아오면 그 자리에서 이어 본다.
+  const content = $('.content');
+  state.scrolled[document.querySelector('.view.active').id] = content.scrollTop;
+
   for (const button of document.querySelectorAll('.nav-item')) {
     button.classList.toggle('active', button.dataset.view === name);
   }
@@ -265,6 +276,8 @@ function showView(name) {
   for (const view of document.querySelectorAll('.view')) {
     view.classList.toggle('active', view.id === `view-${name}`);
   }
+
+  content.scrollTop = state.scrolled[`view-${name}`] || 0;
 
   // 프로필 탭의 카드에는 모드 수와 실행 중 표시가 있어서 열 때마다 새로 받는다.
   if (name === 'home' || name === 'profiles') {
@@ -2471,6 +2484,7 @@ const screenshotDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', t
 /**
  * 스크린샷 목록의 한 쪽을 불러온다. page 는 0 부터. 정렬은 state.screenshots.order (최신순·오래된순).
  * 아래에 쪽 번호가 나와서 오래된 스크린샷도 바로 찾아갈 수 있다.
+ * 보던 쪽을 다시 읽을 때(지우기, 새로 고침)는 보이던 칸을 그대로 두고, 없어졌거나 새로 생긴 칸만 바꾼다.
  */
 async function loadScreenshots(page = state.screenshots.page) {
   const grid = $('#screenshots-grid');
@@ -2482,7 +2496,10 @@ async function loadScreenshots(page = state.screenshots.page) {
   }
 
   const requestId = ++state.screenshots.requestId;
-  grid.replaceChildren(el('div', { className: 'empty', text: '스크린샷을 불러오는 중...' }));
+
+  if (page !== state.screenshots.page || state.screenshots.items.length === 0) {
+    grid.replaceChildren(el('div', { className: 'empty', text: '스크린샷을 불러오는 중...' }));
+  }
 
   try {
     const target = Math.max(0, page);
@@ -2507,13 +2524,23 @@ async function loadScreenshots(page = state.screenshots.page) {
     state.screenshots.total = result.total;
     state.screenshots.pageCount = pageCount;
 
+    const { cards } = state.screenshots;
+    state.screenshots.cards = new Map(
+      result.items.map((item) => {
+        const key = [item.name, item.size, item.modified].join('|');
+        return [key, cards.get(key) || screenshotCard(item)];
+      }),
+    );
+
     if (result.total === 0) {
       grid.replaceChildren(el('div', { className: 'empty', text: '아직 스크린샷이 없습니다.\n게임에서 F2 를 누르면 여기에 나타납니다.' }));
     } else {
-      grid.replaceChildren(...result.items.map(screenshotCard));
+      grid.replaceChildren(...state.screenshots.cards.values());
     }
 
     renderScreenshotPages(pages, target, pageCount, result.total);
+    renderPicked();
+    fillThumbnails(requestId);
   } catch (error) {
     if (requestId === state.screenshots.requestId) {
       // 보던 프로필이 그 사이에 지워졌으면 홈으로 간다.
@@ -2525,6 +2552,33 @@ async function loadScreenshots(page = state.screenshots.page) {
       showError(error);
       grid.replaceChildren(el('div', { className: 'empty', text: '스크린샷을 불러오지 못했습니다.' }));
     }
+  }
+}
+
+/** 썸네일은 한 번에 이만큼씩 청한다. */
+const THUMBNAIL_REQUESTS = 4;
+
+/** 썸네일이 아직 없는 칸을 앞에서부터 채운다. 그사이 목록을 다시 불렀으면(다른 쪽, 새로 고침) 남은 칸은 그쪽에 맡기고 그만둔다. */
+function fillThumbnails(requestId) {
+  const { profileId } = state.screenshots;
+  const waiting = [...document.querySelectorAll('#screenshots-grid .shot-thumb.waiting')];
+
+  const next = async () => {
+    while (waiting.length > 0 && requestId === state.screenshots.requestId) {
+      const box = waiting.shift();
+      box.classList.remove('waiting');
+      const result = await api.screenshotThumbnail(box.parentElement.dataset.name, profileId);
+
+      if (result.ok && result.data) {
+        box.replaceWith(el('img', { className: 'shot-thumb', attrs: { src: result.data, alt: '', draggable: 'false' } }));
+      } else {
+        box.textContent = '미리 보기 없음';
+      }
+    }
+  };
+
+  for (let i = 0; i < THUMBNAIL_REQUESTS; i += 1) {
+    next();
   }
 }
 
@@ -2631,7 +2685,10 @@ function showScreenshotsHome() {
   shots.total = 0;
   shots.viewing = -1;
   shots.requestId += 1;
+  shots.cards = new Map();
+  shots.picked.clear();
   $('#screenshot-dialog').close();
+  renderPicked();
   renderScreenshotsPath();
   loadScreenshotFolders();
 }
@@ -2714,35 +2771,49 @@ function renderScreenshotPages(pages, current, pageCount, total) {
 }
 
 /**
- * 스크린샷 하나. 누르면 크게 보이고, 끌면 운영체제의 파일 끌기가 시작돼 창 밖에 놓을 수 있다.
+ * 스크린샷 하나. 누르면 크게 보이고, 끌면 운영체제의 파일 끌기가 시작돼 창 밖에 놓을 수 있다. 썸네일은 나중에 채운다 (fillThumbnails).
+ * 왼쪽 위 네모로 여러 장을 고른다. 고른 것이 있는 동안에는 칸을 눌러도 크게 보는 대신 고른다.
  * 파일 이름은 디스크에 있는 이름이라 textContent 로만 넣는다 (el).
  */
 function screenshotCard(shot) {
-  const picture = shot.thumbnail
-    ? el('img', { className: 'shot-thumb', attrs: { src: shot.thumbnail, alt: '', draggable: 'false' } })
-    : el('div', { className: 'shot-thumb placeholder', text: '미리 보기 없음' });
+  const open = () => {
+    if (state.screenshots.picked.size > 0) {
+      pickScreenshot(shot.name);
+    } else {
+      viewScreenshotAt(state.screenshots.items.indexOf(shot.name));
+    }
+  };
 
   // <button> 은 브라우저에 따라 끌기가 시작되지 않아서 div 에 버튼 역할을 준다.
   return el(
     'div',
     {
       className: 'shot',
-      attrs: { role: 'button', tabindex: '0', draggable: 'true', title: `${shot.name}\n누르면 크게 보기, 끌어서 다른 곳에 놓기` },
+      attrs: { role: 'button', tabindex: '0', draggable: 'true', title: `${shot.name}\n누르면 크게 보기, 끌어서 다른 곳에 놓기`, 'data-name': shot.name },
       on: {
-        click: () => viewScreenshotAt(state.screenshots.items.indexOf(shot.name)),
+        click: open,
         keydown: (event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
+          // 고르는 네모에서 누른 것은 네모가 받는다.
+          if ((event.key === 'Enter' || event.key === ' ') && !event.target.closest('.shot-pick')) {
             event.preventDefault();
-            viewScreenshotAt(state.screenshots.items.indexOf(shot.name));
+            open();
           }
         },
         dragstart: (event) => startScreenshotDrag(event, shot.name),
       },
     },
     [
-      picture,
+      el('div', { className: 'shot-thumb placeholder waiting' }),
       el('span', { className: 'shot-name', text: shot.name }),
       el('span', { className: 'shot-meta', text: `${screenshotDate.format(shot.modified)} · ${formatSize(shot.size)}` }),
+      el('input', {
+        className: 'shot-pick',
+        attrs: { type: 'checkbox', title: '여러 장 고르기', 'aria-label': `${shot.name} 고르기` },
+        on: {
+          click: (event) => event.stopPropagation(),
+          change: () => pickScreenshot(shot.name),
+        },
+      }),
       el('button', {
         className: 'shot-delete',
         text: '×',
@@ -2759,6 +2830,85 @@ function screenshotCard(shot) {
   );
 }
 
+/** 한 번에 지울 수 있는 스크린샷 수 (메인의 screenshots.js 의 MAX_DELETE 와 같다). */
+const MAX_PICKED = 200;
+
+/** 스크린샷을 고르거나, 이미 고른 것이면 뺀다. */
+function pickScreenshot(name) {
+  const { picked } = state.screenshots;
+
+  if (!picked.delete(name)) {
+    if (picked.size >= MAX_PICKED) {
+      toast(`한 번에 ${MAX_PICKED}장까지 고를 수 있습니다.`);
+    } else {
+      picked.add(name);
+    }
+  }
+
+  renderPicked();
+}
+
+/** 고르기를 그만둔다. */
+function clearPicked() {
+  state.screenshots.picked.clear();
+  renderPicked();
+}
+
+/** 고른 칸을 표시한다. 고른 것이 있는 동안에는 머리 줄에 정렬·새로 고침 대신 장 수와 [휴지통으로] 가 보인다. */
+function renderPicked() {
+  const { picked } = state.screenshots;
+  $('#screenshots-actions').hidden = picked.size > 0;
+  $('#screenshots-picked').hidden = picked.size === 0;
+  $('#screenshots-picked-count').textContent = `${picked.size}장 고름`;
+  $('#screenshots-grid').classList.toggle('picking', picked.size > 0);
+
+  for (const card of document.querySelectorAll('#screenshots-grid .shot')) {
+    const chosen = picked.has(card.dataset.name);
+    card.classList.toggle('picked', chosen);
+    card.querySelector('.shot-pick').checked = chosen;
+  }
+}
+
+/** 고른 스크린샷을 한꺼번에 지운다 (휴지통으로). 한 번 묻고, 옮기지 못한 것만 고른 채로 남긴다. */
+async function deletePicked() {
+  const shots = state.screenshots;
+  const { profileId } = shots;
+
+  if (!window.confirm(`고른 스크린샷 ${shots.picked.size}장을 지울까요?\n휴지통으로 옮겨지므로 다시 되살릴 수 있습니다.`)) {
+    return;
+  }
+
+  const button = $('#screenshots-picked-delete');
+  button.disabled = true;
+
+  try {
+    const { deleted, failed } = await unwrap(api.deleteScreenshots([...shots.picked], profileId));
+
+    // 그사이 이 폴더를 떠났으면 고른 것도 이미 잊었다.
+    if (shots.profileId === profileId) {
+      shots.picked = new Set(failed);
+    }
+
+    if (deleted.length > 0) {
+      toast(`스크린샷 ${deleted.length}장을 휴지통으로 옮겼습니다.`);
+    }
+
+    if (failed.length > 0) {
+      toast(`스크린샷 ${failed.length}장은 휴지통으로 옮기지 못했습니다. 고른 채로 남겨 두었습니다.`, 'error');
+    }
+
+    await loadScreenshots();
+  } catch (error) {
+    if (error.code === 'NO_PROFILE') {
+      showScreenshotsHome();
+    } else {
+      showError(error);
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
 /**
  * 스크린샷을 지운다 (휴지통으로). 한 번 묻고, 지운 뒤에는 목록을 다시 불러온다.
  * 크게 보는 중이었으면 같은 자리의 다음 스크린샷을 보여 주고, 남은 것이 없으면 닫는다.
@@ -2773,6 +2923,7 @@ async function deleteScreenshot(name) {
 
   try {
     await unwrap(api.deleteScreenshot(name, state.screenshots.profileId));
+    state.screenshots.picked.delete(name);
     toast('스크린샷을 휴지통으로 옮겼습니다.');
     await loadScreenshots();
 
@@ -2871,6 +3022,7 @@ async function viewScreenshot(name) {
     $('#screenshot-image').src = url;
     $('#screenshot-image').dataset.name = name;
     $('#screenshot-name').textContent = name;
+    $('#screenshot-copy').textContent = '복사';
     setShotZoom(1);
     updateShotPosition();
 
@@ -2887,6 +3039,16 @@ async function viewScreenshot(name) {
   }
 }
 
+/** 크게 보는 그림을 클립보드에 넣는다. 됐는지는 버튼의 글로 알린다 (알림은 창 뒤에 깔린다). */
+async function copyScreenshot() {
+  try {
+    await unwrap(api.copyScreenshot($('#screenshot-image').dataset.name, state.screenshots.profileId));
+    $('#screenshot-copy').textContent = '복사됨';
+  } catch (error) {
+    showError(error);
+  }
+}
+
 function bindScreenshotEvents() {
   const dialog = $('#screenshot-dialog');
   const image = $('#screenshot-image');
@@ -2895,7 +3057,7 @@ function bindScreenshotEvents() {
   $('#screenshots-back').addEventListener('click', () => screenshotsBack());
   // 뒤로가기: Backspace(입력칸 밖), Alt+←, 마우스 뒤로 버튼. 크게 보기가 열려 있으면 그것부터 닫는다.
   window.addEventListener('keydown', (event) => {
-    const typing = event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]');
+    const typing = event.target instanceof Element && event.target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]');
     const back = (event.key === 'Backspace' && !typing && !event.altKey && !event.ctrlKey && !event.metaKey) || (event.key === 'ArrowLeft' && event.altKey && !typing);
 
     if (back && !event.repeat) {
@@ -2914,12 +3076,15 @@ function bindScreenshotEvents() {
     loadScreenshots(0);
   });
   $('#screenshots-open-folder').addEventListener('click', () => unwrap(api.openScreenshotsFolder(state.screenshots.profileId)).catch(showError));
+  $('#screenshots-picked-cancel').addEventListener('click', () => clearPicked());
+  $('#screenshots-picked-delete').addEventListener('click', () => deletePicked());
   $('#screenshot-close').addEventListener('click', () => dialog.close());
   $('#screenshot-prev').addEventListener('click', () => stepScreenshot(-1));
   $('#screenshot-next').addEventListener('click', () => stepScreenshot(1));
   $('#screenshot-zoom-in').addEventListener('click', () => setShotZoom(shotZoom.scale * 1.25));
   $('#screenshot-zoom-out').addEventListener('click', () => setShotZoom(shotZoom.scale / 1.25));
   $('#screenshot-zoom-reset').addEventListener('click', () => setShotZoom(1));
+  $('#screenshot-copy').addEventListener('click', () => copyScreenshot());
   $('#screenshot-delete').addEventListener('click', () => deleteScreenshot(image.dataset.name));
   image.addEventListener('dragstart', (event) => {
     if (shotZoom.scale > 1) {
@@ -2952,10 +3117,16 @@ function bindScreenshotEvents() {
   window.addEventListener('mouseup', () => {
     shotZoom.panning = null;
   });
-  // 키보드: ← → 로 넘기기, + - 0 으로 확대.
+  // 키보드: ← → 로 넘기기, + - 0 으로 확대, Ctrl+C 로 복사.
   dialog.addEventListener('keydown', (event) => {
     // Alt+← 는 뒤로가기 (위의 window 처리기): 앞 스크린샷으로 넘기지 않는다.
     if (event.altKey) {
+      return;
+    }
+
+    if (event.ctrlKey && event.code === 'KeyC') {
+      event.preventDefault();
+      copyScreenshot();
       return;
     }
 
@@ -3393,8 +3564,12 @@ const SKIN_PREVIEW_SCALE = 7;
 const SKIN_CARD_SCALE = 3.4;
 const SKIN_ADD_SCALE = 4.8;
 
-/** 스킨 탭을 열 때: 계정의 지금 스킨과 등록한 스킨을 받는다. 로그인했으면 메인이 프로필을 새로 받는다. */
+/**
+ * 스킨 탭을 열 때: 계정의 지금 스킨과 등록한 스킨을 받는다. 로그인했으면 메인이 프로필을 새로 받는다.
+ * 고르던 스킨·모델·망토가 있으면 그대로 두고, 없으면 계정의 지금 모습을 따라간다.
+ */
 async function loadSkins() {
+  const before = state.skins.data;
   state.skins.loadFailed = false;
 
   if (!state.skins.data) {
@@ -3403,7 +3578,12 @@ async function loadSkins() {
 
   try {
     if (await updateSkins(() => api.getSkins())) {
-      resetSkinPreview();
+      if (skinPicked(before)) {
+        keepSkinPreview();
+      } else {
+        resetSkinPreview();
+      }
+
       renderSkins();
 
       // 공식 Minecraft 런처에 등록해 둔 스킨을 이번에 가져왔으면 알린다 (메인이 스킨 탭을 열 때마다 확인한다).
@@ -3422,8 +3602,10 @@ async function loadSkins() {
   }
 }
 
-/** 로그인·로그아웃하면 스킨 탭을 새로 받는다 (떠 있을 때만. 아니면 다음에 열 때 받는다). */
+/** 로그인·로그아웃하면 고르던 것을 잊고 스킨 탭을 새로 받는다 (떠 있을 때만. 아니면 다음에 열 때 받는다). */
 function skinsAccountChanged() {
+  resetSkinPreview();
+
   if ($('#view-skins').classList.contains('active')) {
     loadSkins();
   }
@@ -3442,8 +3624,8 @@ async function updateSkins(call) {
   return true;
 }
 
-const activeCapeId = () => {
-  const cape = state.skins.data ? state.skins.data.capes.find((item) => item.active) : null;
+const activeCapeId = (data = state.skins.data) => {
+  const cape = data ? data.capes.find((item) => item.active) : null;
   return cape ? cape.id : null;
 };
 
@@ -3612,16 +3794,22 @@ function previewedSkin() {
   return entry ? { name: entry.name, texture: entry.texture } : null;
 }
 
-/** 적용할 것이 있는지: 로그인했고, 미리 보는 스킨·모델·망토 가운데 계정의 지금 모습과 다른 것이 있으면 true. */
-function skinChanged() {
-  const { data, preview, variant, cape } = state.skins;
+/** 미리 보는 스킨·모델·망토 가운데 계정의 지금 모습(data)과 다른 것이 있는지. */
+function skinPicked(data) {
+  const { preview, variant, cape } = state.skins;
 
-  if (!data || !data.loggedIn || !preview) {
+  if (!data || !preview) {
     return false;
   }
 
   const { current } = data;
-  return preview !== (current ? current.libraryId || 'current' : null) || variant !== (current ? current.variant : null) || cape !== activeCapeId();
+  return preview !== (current ? current.libraryId || 'current' : null) || variant !== (current ? current.variant : null) || cape !== activeCapeId(data);
+}
+
+/** 적용할 것이 있는지: 로그인했고, 계정의 지금 모습과 다른 것을 골랐으면 true. */
+function skinChanged() {
+  const { data } = state.skins;
+  return Boolean(data && data.loggedIn) && skinPicked(data);
 }
 
 /** 오른쪽 칸: 큰 미리보기(끌어서 돌리기), 모델, 망토(로그인했을 때), 적용 */
@@ -4309,14 +4497,19 @@ function bindPageWindowEvents() {
     button.addEventListener('click', () => closePage());
   }
 
-  // Esc: 열린 창(<dialog>)이 있으면 그 창만 닫히게 두고, 없으면 이 창을 닫는다.
+  // Esc: 열린 창(<dialog>)이 있으면 그 창만 닫히게 두고, 스크린샷을 고르는 중이면 고르기만 그만두고, 아니면 이 창을 닫는다.
   // 창의 처리기가 창을 먼저 닫아 버리기 전에 보려고 캡처 단계에서 받는다.
   window.addEventListener(
     'keydown',
     (event) => {
       if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
         event.preventDefault();
-        closePage();
+
+        if (state.screenshots.picked.size > 0) {
+          clearPicked();
+        } else {
+          closePage();
+        }
       }
     },
     true,

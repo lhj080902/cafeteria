@@ -1719,6 +1719,35 @@ body:not(.page-window):has(#view-home.active) .toasts {
   background: #c0392b;
 }
 
+/* 여러 장 고르기: 카드 왼쪽 위의 네모. 마우스를 올리거나 고르는 동안 보인다. */
+.shot-pick {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.shot:hover .shot-pick,
+.shot:focus-within .shot-pick,
+.picking .shot-pick {
+  opacity: 1;
+}
+
+.shot.picked {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.shot-picked {
+  align-items: center;
+}
+
 /* ── 사이드바 아래: 계정, 버전, 알약 ─────────── */
 
 /* 계정 줄 (바로 실행일 때만 보임) */

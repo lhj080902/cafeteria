@@ -7,15 +7,19 @@ const { LauncherError } = require('./errors');
 const { assertAvailable, profileOrThrow } = require('./profile-view');
 
 /*
- * "스크린샷" 화면이 쓰는 프로필 폴더의 screenshots 폴더 다루기: 홈의 폴더 목록, 목록(최신순, 나눠서), 파일 이름 검사.
+ * "스크린샷" 화면이 쓰는 프로필 폴더의 screenshots 폴더 다루기: 홈의 폴더 목록, 목록(최신순, 나눠서), 파일 이름 검사, 만든 썸네일 담아 두기, 여러 장 지우기.
  * 화면은 스크린샷을 파일 이름으로만 가리킨다. 경로는 받지 않고, 받은 이름은 resolveScreenshot 으로 검사한 뒤에만 읽거나 끌어 준다.
- * 썸네일 만들기와 끌어 주기(Electron 의 nativeImage, startDrag)는 main.js 가 맡는다.
+ * 썸네일 만들기, 클립보드에 넣기, 끌어 주기(Electron 의 nativeImage, clipboard, startDrag)는 main.js 가 맡는다.
  */
 
 /** 스크린샷으로 보여 줄 파일의 확장자 (게임은 png 로 저장한다. 직접 넣은 jpg 도 보여 준다). */
 const SCREENSHOT_EXTENSIONS = ['.png', '.jpg', '.jpeg'];
 /** 한 번에 보내는 스크린샷 수. 썸네일을 만드는 데 시간이 걸리므로 나눠서 보낸다. */
 const SCREENSHOT_PAGE_SIZE = 24;
+/** 담아 두는 썸네일의 수. */
+const MAX_THUMBNAILS = 200;
+/** 한 번에 지울 수 있는 스크린샷 수. */
+const MAX_DELETE = 200;
 /** 파일 이름의 최대 길이 (Windows 의 한 경로 조각 한도). */
 const MAX_NAME_LENGTH = 255;
 
@@ -31,18 +35,8 @@ function notFound() {
   return new LauncherError('NO_SCREENSHOT', '스크린샷을 찾을 수 없습니다. 목록을 새로 고쳐 주세요.');
 }
 
-/**
- * 화면이 보낸 스크린샷 이름을 검사하고 그 파일의 경로를 돌려준다.
- * 이름은 폴더 구분자와 콜론(드라이브 문자, NTFS 스트림)이 없는 파일 이름 하나여야 하고(png, jpg), 가리키는 곳이 screenshots 폴더 바로 안의 보통 파일이어야 한다
- * (바로 가기·심볼릭 링크처럼 다른 곳을 가리키는 것은 받지 않는다).
- *
- * 끌어 주기(startDrag)는 끌기가 시작된 바로 그때 불러야 해서, 기다리지 않고 바로 답한다 (동기).
- *
- * @param {string} directory screenshots 폴더
- * @param {unknown} name 화면이 보낸 파일 이름
- * @returns {string} 파일 경로
- */
-function resolveScreenshot(directory, name) {
+/** 화면이 보낸 이름이 screenshots 폴더 바로 안의 그림 파일 이름인지 보고 그 경로를 돌려준다. 파일이 있는지는 보지 않는다 (resolveScreenshot). */
+function screenshotPath(directory, name) {
   if (
     typeof name !== 'string' ||
     name.length === 0 ||
@@ -63,6 +57,22 @@ function resolveScreenshot(directory, name) {
     throw new LauncherError('BAD_REQUEST', '스크린샷 이름이 올바르지 않습니다.');
   }
 
+  return file;
+}
+
+/**
+ * 화면이 보낸 스크린샷 이름을 검사하고 그 파일의 경로를 돌려준다.
+ * 이름은 폴더 구분자와 콜론(드라이브 문자, NTFS 스트림)이 없는 파일 이름 하나여야 하고(png, jpg), 가리키는 곳이 screenshots 폴더 바로 안의 보통 파일이어야 한다
+ * (바로 가기·심볼릭 링크처럼 다른 곳을 가리키는 것은 받지 않는다).
+ *
+ * 끌어 주기(startDrag)는 끌기가 시작된 바로 그때 불러야 해서, 기다리지 않고 바로 답한다 (동기).
+ *
+ * @param {string} directory screenshots 폴더
+ * @param {unknown} name 화면이 보낸 파일 이름
+ * @returns {string} 파일 경로
+ */
+function resolveScreenshot(directory, name) {
+  const file = screenshotPath(directory, name);
   let info;
 
   try {
@@ -101,21 +111,20 @@ async function listScreenshots(directory, { offset = 0, limit = SCREENSHOT_PAGE_
   }
 
   const found = [];
+  const pictures = entries.filter((entry) => entry.isFile() && isScreenshotName(entry.name));
 
-  for (const entry of entries) {
-    if (!entry.isFile() || !isScreenshotName(entry.name)) {
-      continue;
-    }
+  await Promise.all(
+    pictures.map(async ({ name }) => {
+      const file = path.join(directory, name);
 
-    const file = path.join(directory, entry.name);
-
-    try {
-      const info = await fsp.stat(file);
-      found.push({ name: entry.name, file, size: info.size, modified: info.mtimeMs });
-    } catch {
-      // 목록을 읽는 사이에 지워진 파일은 빼고 보여 준다.
-    }
-  }
+      try {
+        const info = await fsp.stat(file);
+        found.push({ name, file, size: info.size, modified: info.mtimeMs });
+      } catch {
+        // 목록을 읽는 사이에 지워진 파일은 빼고 보여 준다.
+      }
+    }),
+  );
 
   // 같은 시각이면 이름의 역순 (게임이 붙이는 이름은 찍은 시각 순이다).
   found.sort((a, b) => b.modified - a.modified || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
@@ -128,6 +137,75 @@ async function listScreenshots(directory, { offset = 0, limit = SCREENSHOT_PAGE_
   const count = Math.max(1, Math.min(SCREENSHOT_PAGE_SIZE, Math.floor(Number(limit) || SCREENSHOT_PAGE_SIZE)));
 
   return { total: found.length, items: found.slice(start, start + count) };
+}
+
+/**
+ * 썸네일을 만들고 담아 둔다. 같은 파일(경로·크기·고친 시각)이면 만들어 둔 것을 주고, MAX_THUMBNAILS 를 넘으면 오래 보지 않은 것부터 버린다.
+ * 만들지 못한 것(null)은 담아 두지 않는다 (게임이 아직 쓰는 중일 수 있다).
+ *
+ * @param {(file: string) => Promise<string | null>} make 썸네일(data: 주소)을 만든다
+ * @returns {(file: string) => Promise<string | null>} 없어진 파일이면 null
+ */
+function createThumbnails(make) {
+  /** 오래 보지 않은 것이 앞에 온다 (Map 은 넣은 순서를 지킨다). */
+  const kept = new Map();
+
+  return async (file) => {
+    const info = await fsp.stat(file).catch(() => null);
+
+    if (!info) {
+      return null;
+    }
+
+    const key = [file, info.size, info.mtimeMs].join('|');
+    const thumbnail = kept.get(key) || (await make(file));
+    kept.delete(key);
+
+    if (thumbnail) {
+      kept.set(key, thumbnail);
+
+      if (kept.size > MAX_THUMBNAILS) {
+        kept.delete(kept.keys().next().value);
+      }
+    }
+
+    return thumbnail;
+  };
+}
+
+/**
+ * 여러 장을 휴지통으로 옮긴다. 이름이 하나라도 올바르지 않거나 MAX_DELETE 를 넘으면 한 장도 옮기지 않고 거절한다.
+ * 옮기지 못한 것은 failed 로 알리고 나머지를 이어서 옮긴다. 그사이 없어진 것은 할 일이 없으므로 지운 것으로 친다.
+ *
+ * @param {string} directory screenshots 폴더
+ * @param {unknown} names 화면이 보낸 파일 이름들
+ * @param {(file: string) => Promise<void>} trash 파일 하나를 휴지통으로 옮긴다
+ * @returns {Promise<{deleted: string[], failed: string[]}>}
+ */
+async function deleteScreenshots(directory, names, trash) {
+  if (!Array.isArray(names) || names.length === 0 || names.length > MAX_DELETE) {
+    throw new LauncherError('BAD_REQUEST', '지울 스크린샷 목록이 올바르지 않습니다.');
+  }
+
+  names.forEach((name) => screenshotPath(directory, name));
+  const deleted = [];
+  const failed = [];
+
+  for (const name of names) {
+    try {
+      await trash(resolveScreenshot(directory, name));
+      deleted.push(name);
+    } catch (error) {
+      if (error.code === 'NO_SCREENSHOT') {
+        deleted.push(name);
+      } else {
+        failed.push(name);
+        console.error('[screenshots:deleteMany]', error.code || error.name);
+      }
+    }
+  }
+
+  return { deleted, failed };
 }
 
 /**
@@ -211,4 +289,6 @@ function profileScreenshotsDir(store, profileId) {
   return screenshotsDir(assertAvailable(profileOrThrow(store, profileId)).dir);
 }
 
-module.exports = { readPreview, profileScreenshotsDir, SCREENSHOT_EXTENSIONS, SCREENSHOT_PAGE_SIZE, screenshotsDir, resolveScreenshot, listScreenshots, listFolders };
+module.exports = {
+  readPreview, profileScreenshotsDir, SCREENSHOT_EXTENSIONS, SCREENSHOT_PAGE_SIZE, screenshotsDir, resolveScreenshot, listScreenshots, listFolders, createThumbnails, deleteScreenshots,
+};

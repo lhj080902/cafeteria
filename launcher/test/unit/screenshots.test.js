@@ -2,9 +2,12 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('node:test');
-const { SCREENSHOT_PAGE_SIZE, listFolders, profileScreenshotsDir, readPreview, listScreenshots, resolveScreenshot, screenshotsDir } = require('../../src/main/screenshots');
+const {
+  SCREENSHOT_PAGE_SIZE, createThumbnails, deleteScreenshots, listFolders, profileScreenshotsDir, readPreview, listScreenshots, resolveScreenshot, screenshotsDir,
+} = require('../../src/main/screenshots');
 const { ProfileStore } = require('../../src/main/profiles');
 const { tempDir } = require('./helpers');
 
@@ -143,6 +146,128 @@ test('스크린샷 목록: 오래된순으로도 준다 (이상한 정렬 값은
   assert.deepEqual((await listScreenshots(directory, { order: 'oldest' })).items.map((item) => item.name), ['a.png', 'b.png', 'c.png']);
   assert.deepEqual((await listScreenshots(directory, { order: 'oldest', offset: 2 })).items.map((item) => item.name), ['c.png']);
   assert.deepEqual((await listScreenshots(directory, { order: '../../etc' })).items.map((item) => item.name), ['c.png', 'b.png', 'a.png']);
+});
+
+test('스크린샷 목록: 파일을 하나씩 기다리지 않고 함께 확인한다', async (t) => {
+  const directory = shotsFolder(t, { 'a.png': 1000, 'b.png': 2000, 'c.png': 3000 });
+  const { stat } = fsp;
+  let now = 0;
+  let most = 0;
+  t.mock.method(fsp, 'stat', async (...args) => {
+    now += 1;
+    most = Math.max(most, now);
+    const info = await stat(...args);
+    now -= 1;
+    return info;
+  });
+
+  assert.equal((await listScreenshots(directory)).total, 3);
+  assert.equal(most, 3);
+});
+
+test('썸네일은 한 번 만들면 담아 두고, 파일의 크기나 고친 시각이 바뀌면 다시 만든다', async (t) => {
+  const directory = shotsFolder(t, { 'a.png': 1000, 'b.png': 2000 });
+  const file = path.join(directory, 'a.png');
+  const made = [];
+  const thumbnail = createThumbnails(async (target) => {
+    made.push(path.basename(target));
+    return `thumb:${made.length}`;
+  });
+
+  assert.equal(await thumbnail(file), 'thumb:1');
+  assert.equal(await thumbnail(file), 'thumb:1');
+  assert.equal(await thumbnail(path.join(directory, 'b.png')), 'thumb:2');
+  assert.deepEqual(made, ['a.png', 'b.png']);
+
+  fs.utimesSync(file, 3000, 3000);
+  assert.equal(await thumbnail(file), 'thumb:3');
+  fs.appendFileSync(file, '!');
+  fs.utimesSync(file, 3000, 3000);
+  assert.equal(await thumbnail(file), 'thumb:4');
+});
+
+test('썸네일은 200장까지 담아 두고, 넘으면 오래 보지 않은 것부터 버린다', async (t) => {
+  const names = Array.from({ length: 201 }, (_, index) => `${index}.png`);
+  const directory = shotsFolder(t, Object.fromEntries(names.map((name) => [name, 1000])));
+  const made = [];
+  const thumbnail = createThumbnails(async (file) => {
+    made.push(path.basename(file));
+    return 'thumb';
+  });
+  const show = (name) => thumbnail(path.join(directory, name));
+
+  for (const name of names.slice(0, 200)) {
+    await show(name);
+  }
+
+  await show('0.png');
+  await show('200.png');
+  made.length = 0;
+  await show('0.png');
+  await show('2.png');
+  await show('1.png');
+  assert.deepEqual(made, ['1.png']);
+});
+
+test('만들지 못한 썸네일은 담아 두지 않는다. 그사이 없어진 파일은 만들지 않는다', async (t) => {
+  const directory = shotsFolder(t, { 'a.png': 1000 });
+  // 게임이 아직 쓰는 중인 그림은 읽지 못한다.
+  const answers = [null, 'thumb'];
+  const thumbnail = createThumbnails(async () => answers.shift());
+
+  assert.equal(await thumbnail(path.join(directory, 'a.png')), null);
+  assert.equal(await thumbnail(path.join(directory, 'a.png')), 'thumb');
+  assert.equal(await thumbnail(path.join(directory, '없음.png')), null);
+});
+
+/** console.error 를 모으면서 task 를 한다. */
+async function withErrors(task) {
+  const lines = [];
+  const original = console.error;
+  console.error = (...args) => lines.push(args.join(' '));
+
+  try {
+    return { result: await task(), lines };
+  } finally {
+    console.error = original;
+  }
+}
+
+test('여러 장 지우기: 옮기지 못한 것만 failed 로 알리고 나머지는 이어서 옮긴다', async (t) => {
+  const directory = shotsFolder(t, { 'a.png': 1000, 'b.png': 2000, 'c.png': 3000 });
+  const trashed = [];
+  const { result, lines } = await withErrors(() =>
+    deleteScreenshots(directory, ['a.png', 'b.png', 'c.png'], async (file) => {
+      if (file.endsWith('b.png')) {
+        throw Object.assign(new Error(`Failed to move item to trash: ${file}`), { code: 'EBUSY' });
+      }
+
+      trashed.push(file);
+    }),
+  );
+
+  assert.deepEqual(result, { deleted: ['a.png', 'c.png'], failed: ['b.png'] });
+  assert.deepEqual(trashed, [path.join(path.resolve(directory), 'a.png'), path.join(path.resolve(directory), 'c.png')]);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /EBUSY/);
+  assert.equal(lines[0].includes(directory), false, '로그에 경로를 남기지 않는다');
+});
+
+test('여러 장 지우기: 그사이 없어진 스크린샷은 지운 것으로 친다', async (t) => {
+  const directory = shotsFolder(t, { 'a.png': 1000 });
+  const trashed = [];
+  const result = await deleteScreenshots(directory, ['없음.png', 'a.png'], async (file) => trashed.push(path.basename(file)));
+  assert.deepEqual(result, { deleted: ['없음.png', 'a.png'], failed: [] });
+  assert.deepEqual(trashed, ['a.png']);
+});
+
+test('여러 장 지우기: 이름이 하나라도 잘못됐거나 200장을 넘으면 한 장도 옮기지 않는다', async (t) => {
+  const directory = shotsFolder(t, { 'a.png': 1000, 'notes.txt': 1000 });
+  const never = async () => assert.fail('한 장도 옮기지 않아야 한다');
+
+  for (const names of [undefined, null, 'a.png', {}, [], ['a.png', '../a.png'], ['a.png', 'notes.txt'], ['a.png', 42], Array(201).fill('a.png')]) {
+    await assert.rejects(deleteScreenshots(directory, names, never), { code: 'BAD_REQUEST' }, JSON.stringify(names));
+  }
 });
 
 test('스크린샷 이름 검사: 폴더 안의 그림 파일 이름이면 그 경로를 돌려준다', (t) => {

@@ -1647,6 +1647,7 @@ async function main() {
     await shotsWindow.locator('#screenshots-folders .shot-folder').first().waitFor();
     assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder').count(), 1, '프로필 수만큼 폴더 칸');
     assert.equal(await shotsPath(), '~');
+    assert.match(await text('#page-screenshots .page-title p'), /끌어 놓으면 복사됩니다/, '끌어 놓아도 원본은 남는다');
     assert.equal(await shotsWindow.locator('#screenshots-back').isDisabled(), true, '홈에서는 뒤로 갈 곳이 없다');
     assert.equal(await shotsWindow.locator('#screenshots-grid').isHidden(), true, '격자는 폴더 안에서만 보인다');
     assert.equal(await shotsWindow.locator('#screenshots-order').isHidden(), true, '정렬은 폴더 안에서만 보인다');
@@ -1669,8 +1670,9 @@ async function main() {
     fs.mkdirSync(screenshotsDir, { recursive: true });
     const picture = path.join(launcherDir, 'resources', 'icon.png');
 
-    for (const [name, seconds] of [['2026-01-01_10.00.00.png', 1000], ['2026-01-02_10.00.00.png', 2000]]) {
-      fs.copyFileSync(picture, path.join(screenshotsDir, name));
+    // 두 장의 크기를 다르게 해서 무엇을 복사했는지 알 수 있게 한다.
+    for (const [name, seconds, image] of [['2026-01-01_10.00.00.png', 1000, encodePng(160, 90, (x, y) => [x, y * 2, 120, 255])], ['2026-01-02_10.00.00.png', 2000, fs.readFileSync(picture)]]) {
+      fs.writeFileSync(path.join(screenshotsDir, name), image);
       fs.utimesSync(path.join(screenshotsDir, name), seconds, seconds);
     }
 
@@ -1688,8 +1690,15 @@ async function main() {
     assert.equal(await shotsWindow.locator('#screenshots-grid').isVisible(), true);
     assert.equal(await shotsWindow.locator('#screenshots-folders').isHidden(), true, '폴더 안에서는 홈 격자를 숨긴다');
     assert.deepEqual(await shotsWindow.locator('#screenshots-grid .shot-name').allInnerTexts(), ['2026-01-02_10.00.00.png', '2026-01-01_10.00.00.png']);
-    await shotsWindow.waitForFunction(() => [...document.querySelectorAll('#screenshots-grid img.shot-thumb')].every((image) => image.naturalWidth > 0));
-    assert.equal(await shotsWindow.locator('#screenshots-grid img.shot-thumb').count(), 2, '썸네일이 보여야 한다');
+    // 목록에는 이름·크기·시각만 있고 썸네일은 칸마다 따로 온다.
+    const thumbnailsShown = (count) =>
+      shotsWindow.waitForFunction((expected) => {
+        const images = [...document.querySelectorAll('#screenshots-grid img.shot-thumb')];
+        return images.length === expected && images.every((image) => image.naturalWidth > 0);
+      }, count);
+    await thumbnailsShown(2);
+    const listed = await shotsWindow.evaluate(() => window.cafeteria.listScreenshots(0, 'newest', state.screenshots.profileId));
+    assert.deepEqual(Object.keys(listed.data.items[0]).sort(), ['modified', 'name', 'size']);
     await shot('screenshots-grid');
 
     await shotsWindow.locator('#screenshots-grid .shot').first().click();
@@ -1700,8 +1709,42 @@ async function main() {
     await shot('screenshots-preview');
     // 크게 보기: → 로 다음 스크린샷, ← 로 돌아오고, + 로 확대하면 창 밖 끌기 대신 옮겨 보기가 된다.
     assert.equal(await text('#screenshot-position'), '1 / 2');
+    // [복사] 와 Ctrl+C 는 보고 있는 그림을 클립보드에 넣는다. 다른 그림으로 넘기면 버튼의 글이 되돌아온다.
+    const copyButton = shotsWindow.locator('#screenshot-copy');
+    const takeCopied = () =>
+      app.evaluate(async ({ clipboard, nativeImage }) => {
+        const [item] = await clipboard.read();
+        clipboard.clear();
+
+        if (!item || !item.types.includes('image/png')) {
+          return null;
+        }
+
+        const picture = await item.getType('image/png');
+        const { width, height } = nativeImage.createFromBuffer(Buffer.from(await picture.arrayBuffer())).getSize();
+        return [width, height];
+      });
+    assert.equal(await takeCopied(), null);
+    // 가장 작은 창에서도 크게 보기의 버튼이 창 안에 다 보인다.
+    const shotsWindowSize = await shotsWindow.evaluate(() => [window.innerWidth, window.innerHeight]);
+    const insideWindow = (...selectors) =>
+      shotsWindow.evaluate((list) => {
+        const inside = ({ left, top, right, bottom }) => left >= 0 && top >= 0 && right <= window.innerWidth && bottom <= window.innerHeight;
+        return list.filter((selector) => !inside(document.querySelector(selector).getBoundingClientRect()));
+      }, selectors);
+    await resizeWindow(640, 440, shotsWindow);
+    assert.deepEqual(await insideWindow('#screenshot-name', '#screenshot-zoom-out', '#screenshot-copy', '#screenshot-close'), []);
+    await shot('screenshots-preview-minimum-window');
+    await resizeWindow(...shotsWindowSize, shotsWindow);
+    await copyButton.click();
+    await waitForText('#screenshot-copy', '복사됨');
+    assert.deepEqual(await takeCopied(), [512, 512]);
     await shotsWindow.keyboard.press('ArrowRight');
     await shotsWindow.waitForFunction(() => document.querySelector('#screenshot-name').textContent === '2026-01-01_10.00.00.png');
+    assert.equal(await copyButton.innerText(), '복사');
+    await shotsWindow.keyboard.press('Control+c');
+    await waitForText('#screenshot-copy', '복사됨');
+    assert.deepEqual(await takeCopied(), [160, 90]);
     assert.equal(await text('#screenshot-position'), '2 / 2');
     assert.equal(await shotsWindow.locator('#screenshot-next').isDisabled(), true, '마지막 스크린샷에서는 다음 버튼을 쓸 수 없다');
     await shotsWindow.locator('#screenshot-prev').click();
@@ -1733,23 +1776,161 @@ async function main() {
       fs.utimesSync(path.join(screenshotsDir, name), 100 + i, 100 + i);
     }
 
+    // 썸네일을 만든 그림(리눅스에서는 그림을 읽어 줄인다)과, 화면이 한꺼번에 청한 썸네일의 수를 적어 둔다. 겹치는 것이 보이게 답을 늦춘다.
+    await app.evaluate(({ ipcMain, nativeImage, shell }) => {
+      const handlers = ipcMain._invokeHandlers;
+      const { createFromPath } = nativeImage;
+      const { trashItem } = shell;
+      const thumbnail = handlers.get('screenshots:thumbnail');
+      const seen = { made: [], asked: 0, now: 0, most: 0, locked: '' };
+      globalThis.e2eShots = seen;
+      nativeImage.createFromPath = (file) => {
+        seen.made.push(file.split(/[\\/]/).pop());
+        return createFromPath(file);
+      };
+      handlers.set('screenshots:thumbnail', async (...args) => {
+        seen.asked += 1;
+        seen.now += 1;
+        seen.most = Math.max(seen.most, seen.now);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        seen.now -= 1;
+        return thumbnail(...args);
+      });
+      // locked 로 끝나는 파일은 다른 프로그램이 쓰고 있는 것처럼 휴지통으로 옮기지 못한다.
+      shell.trashItem = async (target) => {
+        if (seen.locked && target.endsWith(seen.locked)) {
+          throw new Error(`Failed to move item to trash: ${target}`);
+        }
+
+        return trashItem(target);
+      };
+      globalThis.e2eShotsRestore = () => {
+        nativeImage.createFromPath = createFromPath;
+        shell.trashItem = trashItem;
+        handlers.set('screenshots:thumbnail', thumbnail);
+      };
+    });
+    const takeMade = () => app.evaluate(() => globalThis.e2eShots.made.splice(0).sort());
+    const shotNames = () => shotsWindow.locator('#screenshots-grid .shot-name').allInnerTexts();
+    const oldShot = (number) => `2025-06-01_10.00.${String(number).padStart(2, '0')}.png`;
+    const oldShots = (from, to) => Array.from({ length: to - from + 1 }, (_, index) => oldShot(from + index));
+
     await shotsWindow.locator('#screenshots-refresh').click();
     await shotsWindow.locator('#screenshots-pages').waitFor();
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await thumbnailsShown(24);
+    assert.deepEqual(await takeMade(), oldShots(3, 24), '새로 보이는 칸의 썸네일만 만든다');
+    assert.equal(await app.evaluate(() => globalThis.e2eShots.most), 4, '썸네일은 한 번에 넷씩 청한다');
     await shotsWindow.locator('#screenshots-pages .page-button', { hasText: '2' }).click();
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 3);
+    await thumbnailsShown(3);
     await shot('screenshots-page-2');
+    assert.deepEqual(await takeMade(), oldShots(0, 2));
+    // 곧바로 다른 쪽으로 넘기면 앞 쪽의 남은 썸네일은 청하지 않는다 (앞 쪽의 처음 넷과 2쪽의 셋).
+    const asked = await app.evaluate(() => globalThis.e2eShots.asked);
+    await shotsWindow.evaluate(async () => {
+      await loadScreenshots(0);
+      await loadScreenshots(1);
+    });
+    await thumbnailsShown(3);
+    assert.equal((await app.evaluate(() => globalThis.e2eShots.asked)) - asked, 7);
     await shotsWindow.locator('#screenshots-pages .page-button', { hasText: '«' }).click();
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await thumbnailsShown(24);
+    assert.deepEqual(await takeMade(), [], '본 적이 있는 썸네일은 다시 만들지 않는다');
 
-    // 화면은 파일 이름으로만 가리킬 수 있다. 폴더 밖이나 그림이 아닌 파일은 거절한다.
+    // 한 장을 지우면 그 칸만 없어지고 다음 쪽의 첫 장이 들어온다. 나머지 칸은 그대로고, 목록이 "불러오는 중" 으로 바뀌지 않는다.
+    const shotCard = (name) => shotsWindow.locator('#screenshots-grid .shot', { hasText: name });
+    const shotGone = (name) => shotCard(name).waitFor({ state: 'detached' });
+    await shotsWindow.evaluate(() => {
+      const grid = document.querySelector('#screenshots-grid');
+      const seen = (globalThis.e2eGrid = { cards: new Set(grid.children), loading: 0 });
+      new MutationObserver(() => {
+        seen.loading += grid.querySelectorAll('.empty').length;
+      }).observe(grid, { childList: true });
+    });
+    await takeTrashed();
+    await shotCard(oldShot(24)).locator('.shot-delete').click();
+    await shotGone(oldShot(24));
+    await thumbnailsShown(24);
+    assert.deepEqual(await takeTrashed(), [path.join(screenshotsDir, oldShot(24))]);
+    assert.deepEqual(await shotNames(), ['2026-01-02_10.00.00.png', '2026-01-01_10.00.00.png', ...oldShots(2, 23).reverse()]);
+    assert.deepEqual(await takeMade(), [], '나머지 칸의 썸네일을 다시 만들지 않는다');
+    assert.deepEqual(
+      await shotsWindow.evaluate(() => {
+        const { cards, loading } = globalThis.e2eGrid;
+        return [[...document.querySelectorAll('#screenshots-grid .shot')].filter((card) => cards.has(card)).length, loading];
+      }),
+      [23, 0],
+    );
+
+    // 여러 장 지우기: 왼쪽 위 네모로 고르기 시작하면 그다음부터는 칸을 눌러도 고른다. 다른 쪽에서 고른 것도 함께 센다.
+    const pickedBar = shotsWindow.locator('#screenshots-picked');
+    const pickedCount = () => text('#screenshots-picked-count');
+    const pickedShots = () => shotsWindow.locator('#screenshots-grid .shot.picked .shot-name').allInnerTexts();
+    assert.equal(await pickedBar.isHidden(), true);
+    await shotCard(oldShot(23)).locator('.shot-pick').click();
+    await shotCard(oldShot(22)).click();
+    await shotCard(oldShot(21)).click();
+    assert.equal(await pickedCount(), '3장 고름');
+    assert.equal(await screenshotDialog.isHidden(), true, '고르는 동안에는 눌러도 크게 보지 않는다');
+    await shotCard(oldShot(21)).click();
+    assert.deepEqual([await pickedCount(), await pickedShots()], ['2장 고름', [oldShot(23), oldShot(22)]], '한 번 더 누르면 빠진다');
+    await shot('screenshots-picking');
+    await resizeWindow(640, 440, shotsWindow);
+    assert.deepEqual(await insideWindow('#screenshots-picked-count', '#screenshots-picked-cancel', '#screenshots-picked-delete'), []);
+    await shot('screenshots-picking-minimum-window');
+    await resizeWindow(...shotsWindowSize, shotsWindow);
+    await shotsWindow.locator('#screenshots-pages .page-button', { hasText: '2' }).click();
+    await shotCard(oldShot(0)).click();
+    assert.deepEqual([await pickedCount(), await pickedShots()], ['3장 고름', [oldShot(0)]]);
+
+    // 확인은 한 번이고, 옮기지 못한 것만 고른 채로 남는다. 알림에는 PC 의 경로가 없다.
+    const questions = [];
+    const noteQuestion = (dialog) => questions.push(dialog.message());
+    shotsWindow.on('dialog', noteQuestion);
+    await app.evaluate((_electron, name) => {
+      globalThis.e2eShots.locked = name;
+    }, oldShot(22));
+    await shotsWindow.locator('#screenshots-picked-delete').click();
+    await waitForText('.toast.error', '1장은 휴지통으로 옮기지 못했습니다');
+    shotsWindow.off('dialog', noteQuestion);
+    assert.deepEqual(questions, ['고른 스크린샷 3장을 지울까요?\n휴지통으로 옮겨지므로 다시 되살릴 수 있습니다.']);
+    assert.deepEqual(await takeTrashed(), [oldShot(23), oldShot(0)].map((name) => path.join(screenshotsDir, name)));
+    assert.equal((await text('.toast.error .toast-text')).includes(root), false);
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    assert.deepEqual([await pickedCount(), await pickedShots()], ['1장 고름', [oldShot(22)]]);
+    assert.deepEqual(await shotNames(), ['2026-01-02_10.00.00.png', '2026-01-01_10.00.00.png', ...oldShots(1, 22).reverse()], '남은 것이 한 쪽이면 그 쪽을 보여 준다');
+    await toastGone();
+    await shot('screenshots-picked-failed');
+
+    // [고르기 취소] 와 Esc 는 고르기만 그만둔다. 고르지 않을 때의 Esc 는 창을 닫는다.
+    await shotsWindow.locator('#screenshots-picked-cancel').click();
+    assert.deepEqual([await pickedBar.isHidden(), await shotsWindow.locator('#screenshots-refresh').isVisible(), await pickedShots()], [true, true, []]);
+    await shotCard(oldShot(22)).locator('.shot-pick').click();
+    assert.equal(await shotsWindow.locator('#screenshots-refresh').isVisible(), false, '고르는 동안에는 머리 줄에 고른 장 수와 [휴지통으로] 가 보인다');
+    await shotsWindow.keyboard.press('Escape');
+    await pickedBar.waitFor({ state: 'hidden' });
+    assert.equal(shotsWindow.isClosed(), false);
+    assert.equal(await shotCard(oldShot(22)).locator('.shot-pick').isChecked(), false);
+    await app.evaluate(() => globalThis.e2eShotsRestore());
+
+    // 화면은 파일 이름으로만 가리킬 수 있다. 폴더 밖이나 그림이 아닌 파일은 거절한다. 여러 장 가운데 하나만 그래도 한 장도 지우지 않는다.
     const viewedProfileId = await shotsWindow.evaluate(() => state.screenshots.profileId);
 
-    for (const name of ['../options.txt', '..\\x.png', path.join(screenshotsDir, '2026-01-01_10.00.00.png'), 'notes.txt']) {
-      const refused = await shotsWindow.evaluate(([value, id]) => window.cafeteria.viewScreenshot(value, id), [name, viewedProfileId]);
-      assert.equal(refused.ok, false, name);
-      assert.equal(refused.error.code, 'BAD_REQUEST', name);
+    for (const name of ['../options.txt', '../a.png', '..\\x.png', path.join(screenshotsDir, '2026-01-01_10.00.00.png'), 'notes.txt']) {
+      const refused = await shotsWindow.evaluate(
+        async ([value, id]) => {
+          const { viewScreenshot, screenshotThumbnail, copyScreenshot, deleteScreenshots } = window.cafeteria;
+          const answers = [viewScreenshot(value, id), screenshotThumbnail(value, id), copyScreenshot(value, id), deleteScreenshots(['2026-01-01_10.00.00.png', value], id)];
+          return (await Promise.all(answers)).map((answer) => (answer.ok ? 'ok' : answer.error.code));
+        },
+        [name, viewedProfileId],
+      );
+      assert.deepEqual(refused, ['BAD_REQUEST', 'BAD_REQUEST', 'BAD_REQUEST', 'BAD_REQUEST'], name);
     }
+
+    assert.deepEqual(await takeTrashed(), []);
 
     // ── 뒤로가기 ──
     const insideFolder = async () => (await shotsWindow.locator('#screenshots-folders').isHidden()) && (await shotsPath()) === '~ / 1.21.4 Fabric';
@@ -1787,6 +1968,10 @@ async function main() {
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
     await shotsWindow.keyboard.press('Backspace');
     await atHome();
+    // 여러 장 고르는 네모에 초점이 있어도 된다 (글을 쓰는 칸이 아니다).
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
+    await shotsWindow.locator('#screenshots-grid .shot-pick').first().press('Backspace');
+    await atHome();
     // 홈에서 다시 Backspace 를 눌러도 아무 일이 없다.
     await shotsWindow.keyboard.press('Backspace');
     assert.equal(await shotsPath(), '~');
@@ -1802,7 +1987,7 @@ async function main() {
     await shot('screenshots-home-again');
 
     // 프로필 id 가 없거나 모르는 값이면 메인이 NO_PROFILE 로 거절한다 (고른 프로필로 대신 답하지 않는다).
-    for (const request of [() => window.cafeteria.listScreenshots(0, 'newest'), () => window.cafeteria.listScreenshots(0, 'newest', 'no-such-profile'), () => window.cafeteria.viewScreenshot('a.png'), () => window.cafeteria.openScreenshotsFolder()]) {
+    for (const request of [() => window.cafeteria.listScreenshots(0, 'newest'), () => window.cafeteria.listScreenshots(0, 'newest', 'no-such-profile'), () => window.cafeteria.viewScreenshot('a.png'), () => window.cafeteria.screenshotThumbnail('a.png'), () => window.cafeteria.copyScreenshot('a.png'), () => window.cafeteria.deleteScreenshots(['a.png']), () => window.cafeteria.openScreenshotsFolder()]) {
       const refused = await shotsWindow.evaluate(request);
       assert.equal(refused.ok, false, String(request));
       assert.equal(refused.error.code, 'NO_PROFILE', String(request));
@@ -1875,6 +2060,18 @@ async function main() {
     await retry.click();
     await page.waitForFunction(() => document.querySelectorAll('#browse-results .row').length === 40, null, { timeout: 60_000 });
     assert.deepEqual([await browseError.count(), await page.locator('#browse-more').isVisible()], [0, true], '[더 보기] 가 다시 보인다');
+
+    // 다른 탭에 다녀와도 보던 자리 그대로다. 처음 여는 탭은 맨 위에서 시작한다.
+    const scrolled = () => page.evaluate(() => document.querySelector('.content').scrollTop);
+    await page.evaluate(() => {
+      document.querySelector('.content').scrollTop = 900;
+    });
+    await nav('mods');
+    await page.locator('#view-mods.active').waitFor();
+    assert.equal(await scrolled(), 0);
+    await nav('browse');
+    await page.locator('#view-browse.active').waitFor();
+    assert.equal(await scrolled(), 900);
 
     await page.locator('#browse-query').fill('sodium');
     await fakeServers('offline');
@@ -3115,6 +3312,51 @@ async function main() {
     assert.ok(layout.capesScroll > 0 && layout.capesHeight >= layout.capeRow / 2, `망토 목록은 보이면서 안에서 스크롤한다 (${JSON.stringify(layout)})`);
     await shot('skins-minimum-window-capes');
     assert.deepEqual(await coveredByToasts('#skins-apply, .skin-add-card'), [], '알림이 쌓여 있어도 맨 아래까지 내리면 적용 버튼을 누를 수 있다');
+
+    // 고르던 스킨·모델·망토는 다른 탭에 다녀와도 그대로다. 고르던 것이 없으면 계정의 지금 모습을 따라간다 (그사이 밖에서 바꿨을 수 있다).
+    const fakeSkins = (answer) =>
+      app.evaluate(({ ipcMain }, data) => {
+        const handlers = ipcMain._invokeHandlers;
+        globalThis.e2eGetSkins ||= handlers.get('skins:get');
+        handlers.set('skins:get', data ? async () => ({ ok: true, data }) : globalThis.e2eGetSkins);
+      }, answer);
+    const accountWith = (current) => ({
+      loggedIn: true,
+      profileError: null,
+      imported: 0,
+      current,
+      capes: [1, 2].map((number) => ({ id: `e2e-cape-${number}`, alias: `망토 ${number}`, active: number === 1, texture: capePng })),
+      library: ['가', '나'].map((name) => ({ id: `e2e-skin-${name}`, name: `스킨 ${name}`, variant: 'classic', texture: currentPng, current: current.libraryId === `e2e-skin-${name}` })),
+    });
+    const skinChoice = () =>
+      page.evaluate(() => [
+        document.querySelector('#skins-preview-name').textContent,
+        document.querySelector('#skins-variant .segment.active').dataset.variant,
+        document.querySelector('#skins-capes .skin-cape.active .skin-cape-name').textContent,
+        !document.querySelector('#skins-apply').disabled,
+      ]);
+    /** 홈에 다녀와서 스킨 탭이 새 답으로 다시 그려질 때까지 기다린다. */
+    const reopenSkins = async () => {
+      const before = await page.locator('#skins-library .skin-card').first().elementHandle();
+      await nav('home');
+      await nav('skins');
+      await page.waitForFunction((card) => !card.isConnected, before);
+    };
+    await fakeSkins(accountWith({ variant: 'slim', texture: currentPng, libraryId: null }));
+    await reopenSkins();
+    assert.deepEqual(await skinChoice(), ['지금 쓰는 스킨', 'slim', '망토 1', false]);
+    await fakeSkins(accountWith({ variant: 'classic', texture: currentPng, libraryId: 'e2e-skin-가' }));
+    await reopenSkins();
+    assert.deepEqual(await skinChoice(), ['스킨 가', 'classic', '망토 1', false], '고르던 것이 없으면 계정을 따라간다');
+    await skinCard('스킨 나').locator('.skin-card-main').click();
+    await page.locator('#skins-variant [data-variant="slim"]').click();
+    await page.locator('#skins-capes .skin-cape', { hasText: '망토 2' }).click();
+    assert.deepEqual(await skinChoice(), ['스킨 나', 'slim', '망토 2', true]);
+    await reopenSkins();
+    assert.deepEqual(await skinChoice(), ['스킨 나', 'slim', '망토 2', true]);
+    assert.deepEqual(await page.locator('#skins-library .skin-card.selected .skin-card-name').allInnerTexts(), ['스킨 나']);
+    await fakeSkins(null);
+
     // 스킨 탭을 실제 상태(로그인 전)로 되돌린다.
     await page.evaluate(() => loadSkins());
     await page.locator('#skins-login-notice').waitFor();

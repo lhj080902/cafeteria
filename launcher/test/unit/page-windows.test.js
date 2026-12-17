@@ -117,6 +117,12 @@ test('페이지 창은 자기 목록의 요청과 창 버튼만 보낼 수 있�
   assert.equal(pages.allows(settings.webContents, 'window:close'), true);
   assert.equal(pages.allows(screenshots.webContents, 'screenshots:drag'), true);
   assert.equal(pages.allows(screenshots.webContents, 'screenshots:folders'), true, '스크린샷 창의 홈은 프로필 폴더 목록을 받는다');
+
+  for (const channel of ['screenshots:thumbnail', 'screenshots:copy', 'screenshots:deleteMany']) {
+    assert.equal(pages.allows(screenshots.webContents, channel), true, channel);
+    assert.equal(pages.allows(settings.webContents, channel), false, channel);
+  }
+
   assert.equal(pages.allows(patchnotes.webContents, 'app:patchNotes'), true);
 
   // 로그인, 플레이, 모드, 스킨, 모드 묶음, 프로필 바꾸기, 다른 창 열기는 어느 페이지 창도 보낼 수 없다.

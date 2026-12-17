@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, net, safeStorage, screen, shell } = require('electron');
+const { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, net, safeStorage, screen, shell } = require('electron');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -267,6 +267,9 @@ async function screenshotThumbnail(file) {
 
   return `data:image/jpeg;base64,${image.toJPEG(80).toString('base64')}`;
 }
+
+/** 만든 썸네일은 담아 두고 다시 쓴다 (screenshots.js). */
+const thumbnails = screenshots.createThumbnails(screenshotThumbnail);
 
 /** 처리 중인 요청을 보낸 창. 요청 밖이면 런처 창. */
 function senderWindow() {
@@ -1118,20 +1121,19 @@ function registerHandlers() {
   });
 
   // 스크린샷 창의 홈: 프로필마다 스크린샷 장 수와 가장 최근 1장의 썸네일 (프로필 순서).
-  handle('screenshots:folders', () => screenshots.listFolders(readyStore().list(), screenshotThumbnail));
+  handle('screenshots:folders', () => screenshots.listFolders(readyStore().list(), thumbnails));
 
   // 스크린샷: 화면은 프로필 id 와 파일 이름만 보낸다. 여기서 id 로 프로필을 찾고(지운 프로필이면 NO_PROFILE) 이름을 검사한 뒤에만
-  // 읽거나 끌어 준다 (screenshots.js 의 resolveScreenshot).
+  // 읽거나 끌어 준다 (screenshots.js 의 resolveScreenshot). 썸네일은 만드는 데 시간이 걸려서 목록에 넣지 않고 칸마다 따로 준다.
   handle('screenshots:list', async (request) => {
     const { profileId, offset, order } = fields(request);
     const { total, items } = await screenshots.listScreenshots(screenshotsDirFor(profileId), { offset, order: order === 'oldest' ? 'oldest' : 'newest' });
-    const shown = [];
+    return { total, pageSize: screenshots.SCREENSHOT_PAGE_SIZE, items: items.map(({ name, size, modified }) => ({ name, size, modified })) };
+  });
 
-    for (const { name, file, size, modified } of items) {
-      shown.push({ name, size, modified, thumbnail: await screenshotThumbnail(file) });
-    }
-
-    return { total, pageSize: screenshots.SCREENSHOT_PAGE_SIZE, items: shown };
+  handle('screenshots:thumbnail', (request) => {
+    const { profileId, name } = fields(request);
+    return thumbnails(screenshots.resolveScreenshot(screenshotsDirFor(profileId), name));
   });
 
   handle('screenshots:view', async (request) => {
@@ -1140,12 +1142,29 @@ function registerHandlers() {
     return screenshots.readPreview(file, MAX_PREVIEW_BYTES);
   });
 
+  // 그림을 클립보드에 넣는다 (메신저에 붙여 넣을 수 있게).
+  handle('screenshots:copy', async (request) => {
+    const { profileId, name } = fields(request);
+    const image = nativeImage.createFromPath(screenshots.resolveScreenshot(screenshotsDirFor(profileId), name));
+
+    if (image.isEmpty()) {
+      throw new LauncherError('SCREENSHOT_READ_FAILED', '스크린샷을 읽지 못했습니다.');
+    }
+
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([image.toPNG()], { type: 'image/png' }) })]);
+  });
+
   // 스크린샷 지우기: 바로 지우지 않고 휴지통으로 옮긴다 (실수로 지워도 되살릴 수 있게). 이름 검사는 다른 요청과 같다.
   handle('screenshots:delete', async (request) => {
     const { profileId, name } = fields(request);
     const file = screenshots.resolveScreenshot(screenshotsDirFor(profileId), name);
 
     await withoutPaths('SCREENSHOT_TRASH_FAILED', '스크린샷을 휴지통으로 옮기지 못했습니다.', () => shell.trashItem(file));
+  });
+
+  handle('screenshots:deleteMany', (request) => {
+    const { profileId, names } = fields(request);
+    return screenshots.deleteScreenshots(screenshotsDirFor(profileId), names, (file) => shell.trashItem(file));
   });
 
   // profileId 가 null 이면(스크린샷 창의 홈) 프로필 폴더들이 든 profiles 폴더를 연다.
