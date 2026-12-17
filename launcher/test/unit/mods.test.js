@@ -39,6 +39,24 @@ function trashFailed(gameDir) {
   };
 }
 
+/** 파일 함수 하나가 다른 프로그램이 잡고 있는 파일을 만난 것처럼 실패하게 한다. 오류에는 PC 의 경로가 들어 있다. */
+function failFs(t, name, code) {
+  return t.mock.method(fsp, name, async (file) => {
+    throw Object.assign(new Error(`${code}: resource busy or locked, ${name} '${file}'`), { code, path: file });
+  });
+}
+
+/** 그 코드의 LauncherError 이고, 안내문과 details 에 PC 의 경로가 없는지. */
+function failsWithoutPath(code, message, cause) {
+  return (error) => {
+    assert.equal(error.code, code);
+    assert.match(error.message, message);
+    assert.deepEqual(error.details, { cause });
+    assert.doesNotMatch(error.message, /[\\/]/, 'PC 경로가 없어야 한다');
+    return true;
+  };
+}
+
 test('mods 폴더가 없으면 빈 목록', async (t) => {
   const { manager } = setup(t);
   assert.deepEqual(await manager.list(), []);
@@ -598,4 +616,36 @@ test('여러 모드를 한꺼번에 바꿀 때: 이미 그 상태인 것은 바�
     ],
     failed: [],
   });
+});
+
+test('다른 프로그램이 쓰고 있는 모드 파일은 그렇게 알리고 PC 의 경로를 말하지 않는다', async (t) => {
+  const { manager, modsDir } = setup(t);
+  const outside = path.join(tempDir(t), 'a.jar');
+  const inUse = failsWithoutPath('FILE_IN_USE', /^다른 프로그램이 이 모드 파일을 쓰고 있습니다\. 게임을 끈 뒤에 다시 시도해 주세요\.$/, 'EBUSY');
+  makeJar(path.join(modsDir, 'a.jar'), { id: 'a' });
+  makeJar(outside, { id: 'a' });
+
+  // 끄기 (이름 바꾸기)
+  let locked = failFs(t, 'rename', 'EBUSY');
+  await assert.rejects(manager.setEnabled('a.jar', false), inUse);
+  locked.mock.restore();
+  // 같은 이름의 파일 넣기 (덮어쓰기)
+  locked = failFs(t, 'copyFile', 'EBUSY');
+  await assert.rejects(manager.addLocalFiles([outside]), inUse);
+  locked.mock.restore();
+  // 새 버전으로 바꾸기 (예전 파일 치우기)
+  makeJar(path.join(modsDir, 'a-2.jar'), { id: 'a' });
+  locked = failFs(t, 'rm', 'EBUSY');
+  await assert.rejects(manager.replaceFile('a.jar', 'a-2.jar', { source: 'local', enabled: true }), inUse);
+  locked.mock.restore();
+  assert.ok(fs.existsSync(path.join(modsDir, 'a.jar')), '실패하면 파일은 그대로다');
+});
+
+test('그 밖의 까닭으로 모드 파일을 바꾸지 못해도 PC 의 경로를 말하지 않는다', async (t) => {
+  const { manager, modsDir } = setup(t);
+  const outside = path.join(tempDir(t), 'b.jar');
+  makeJar(outside, { id: 'b' });
+  fs.mkdirSync(modsDir);
+  failFs(t, 'copyFile', 'ENOSPC');
+  await assert.rejects(manager.addLocalFiles([outside]), failsWithoutPath('MOD_CHANGE_FAILED', /^모드 파일을 바꾸지 못했습니다/, 'ENOSPC'));
 });

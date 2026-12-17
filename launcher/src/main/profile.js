@@ -5,7 +5,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { applyClientSettings, validateClientSettings, withoutMasterSwitch } = require('./client-settings');
 const { BUILTIN_MOD_IDS, DOWNLOAD_HOSTS } = require('./constants');
-const { LauncherError } = require('./errors');
+const { IN_USE_CODES, LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
 const { describeTarget, stageForVersion, transferNotice } = require('./mod-transfer');
@@ -32,8 +32,6 @@ const JAR_PROBLEMS = {
 const TEMPORARY_PREFIX = '.cafeteria-profile-tmp-';
 /** 임시 폴더 안에서, 새 파일에 자리를 내준 예전 파일을 옮겨 두는 폴더. */
 const REPLACED_DIRECTORY = 'replaced';
-/** 다른 프로그램(대개 켜져 있는 게임)이 파일을 잡고 있을 때 나는 오류 코드. */
-const IN_USE_CODES = ['EBUSY', 'EPERM', 'EACCES'];
 /** 진행률에서 모드를 준비하는 단계가 차지하는 몫. 나머지는 mods 폴더를 바꾸는 단계다. */
 const PREPARE_SHARE = 0.9;
 
@@ -854,4 +852,4 @@ async function applyProfile({
   }
 }
 
-module.exports = { PROFILE_EXTENSION, LIMITS, RESERVED_MOD_IDS, TEMPORARY_PREFIX, IN_USE_CODES, createJournal, forbiddenModIds, exportProfile, inspectProfile, applyProfile };
+module.exports = { PROFILE_EXTENSION, LIMITS, RESERVED_MOD_IDS, TEMPORARY_PREFIX, createJournal, forbiddenModIds, exportProfile, inspectProfile, applyProfile };

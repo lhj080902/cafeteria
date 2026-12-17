@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { BUILTIN_MOD_IDS, CAFETERIA_MOD_FILE_PREFIX, CAFETERIA_MOD_ID, SUPERSEDED_MOD_IDS } = require('./constants');
-const { LauncherError, withoutPaths } = require('./errors');
+const { IN_USE_CODES, LauncherError, withoutPaths } = require('./errors');
 const { exists, readJson, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
 const { ModMetadataCache, gameLabel, wrongGame } = require('./mod-metadata');
@@ -288,7 +288,7 @@ class ModManager {
           await this.moveToTrash(`${fileName}.disabled`);
         }
 
-        await fsp.copyFile(source, destination);
+        await changeModFile(() => fsp.copyFile(source, destination));
       }
 
       await this.record(fileName, { source: 'local' });
@@ -325,11 +325,11 @@ class ModManager {
     this.resolve(newName);
 
     if (baseName(oldFileName) !== newName) {
-      await fsp.rm(this.resolve(oldFileName), { force: true });
+      await changeModFile(() => fsp.rm(this.resolve(oldFileName), { force: true }));
       await this.forget(oldFileName);
     } else if (oldFileName !== newName) {
       // 이름이 같은 새 파일을 받았는데 예전 것이 꺼진 상태(.disabled)로 남아 있는 경우
-      await fsp.rm(this.resolve(oldFileName), { force: true });
+      await changeModFile(() => fsp.rm(this.resolve(oldFileName), { force: true }));
     }
 
     await this.record(newName, info);
@@ -361,8 +361,10 @@ class ModManager {
     const target = path.join(this.modsDir, enabled ? base : `${base}.disabled`);
 
     if (current !== target) {
-      await fsp.rm(target, { force: true });
-      await fsp.rename(current, target);
+      await changeModFile(async () => {
+        await fsp.rm(target, { force: true });
+        await fsp.rename(current, target);
+      });
     }
 
     return path.basename(target);
@@ -466,6 +468,19 @@ class ModManager {
       throw new LauncherError('BUILTIN_MOD', '카페테리아 기본 모드는 끄거나 지울 수 없습니다.');
     }
   }
+}
+
+/** mods 폴더의 파일을 바꾸는 일을 한다. 다른 프로그램(대개 켜져 있는 게임)이 쓰고 있는 파일이면 그렇게 알리고, 오류에 PC 의 경로를 남기지 않는다. */
+function changeModFile(task) {
+  return withoutPaths('MOD_CHANGE_FAILED', '모드 파일을 바꾸지 못했습니다. 디스크에 빈 자리가 있는지 확인하고 다시 시도해 주세요.', async () => {
+    try {
+      return await task();
+    } catch (error) {
+      throw IN_USE_CODES.includes(error.code)
+        ? new LauncherError('FILE_IN_USE', '다른 프로그램이 이 모드 파일을 쓰고 있습니다. 게임을 끈 뒤에 다시 시도해 주세요.', { cause: error.code })
+        : error;
+    }
+  });
 }
 
 function sha1OfFile(file) {

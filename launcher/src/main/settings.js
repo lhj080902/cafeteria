@@ -1,5 +1,6 @@
 'use strict';
 
+const { withoutPaths } = require('./errors');
 const { readJson, writeFileAtomic } = require('./fs-util');
 
 const MIN_MEMORY_GB = 2;
@@ -142,7 +143,9 @@ class SettingsStore {
     const result = this.queue.then(async () => {
       // 앞 작업이 끝난 뒤의 최신 값으로 다음 값을 만든다.
       const next = build();
-      await writeFileAtomic(this.file, JSON.stringify(next, null, 2));
+      await withoutPaths('SETTINGS_SAVE_FAILED', '다른 프로그램이 설정 파일을 쓰고 있거나 디스크에 쓸 수 없습니다. 잠시 뒤에 다시 시도해 주세요.', () =>
+        writeFileAtomic(this.file, JSON.stringify(next, null, 2)),
+      );
       this.values = next;
     });
     // 실패한 작업이 뒤의 작업을 막지 않게 한다.

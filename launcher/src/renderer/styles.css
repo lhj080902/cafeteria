@@ -180,6 +180,11 @@ input {
   overflow-y: auto;
 }
 
+/* 알림이 떠 있는 동안에는 맨 아래 줄이 알림 위로 올라올 만큼 더 내릴 수 있다 (--toasts-space 는 app.js 의 watchToasts). 홈의 알림은 플레이 줄 위에 뜬다. */
+.content:not(:has(#view-home.active)) {
+  padding-bottom: var(--toasts-space, 0px);
+}
+
 .view {
   display: none;
   flex-direction: column;
@@ -318,6 +323,13 @@ input:focus-visible {
 .notice.error {
   border-color: rgba(229, 100, 90, 0.5);
   background: rgba(229, 100, 90, 0.08);
+}
+
+/* 안내 아래의 버튼들 (홈의 게임 오류, 옵티파인 파일 안내) */
+.notice-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .progress {
@@ -1284,6 +1296,8 @@ input[type="range"] {
   flex-direction: column;
   gap: 8px;
   max-width: 420px;
+  /* 닫을 때까지 남는 알림이 여럿이어도 창 위로 넘치지 않게 한다. */
+  max-height: calc(100vh - 150px);
 }
 
 /* 홈에서는 알림이 맨 아래의 플레이 버튼과 프로필 고르기를 가리지 않게 그 위로 올린다. */
@@ -1292,22 +1306,34 @@ body:not(.page-window):has(#view-home.active) .toasts {
 }
 
 .toast {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60vh;
   padding: 10px 14px;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-left: 4px solid var(--accent);
   border-radius: 8px;
   background: var(--bg-hover);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
-  white-space: pre-line;
-  /* 오류 안내문에는 띄어쓰기 없는 긴 파일 이름이 들어 있을 수 있다. 어디서든 줄을 바꾸고, 그래도 길면 알림 안에서 스크롤한다. */
-  max-height: 60vh;
+}
+
+/* 오류 안내문에는 띄어쓰기 없는 긴 파일 이름이 들어 있을 수 있다. 어디서든 줄을 바꾸고, 그래도 길면 글만 스크롤한다 (버튼은 늘 보인다). */
+.toast-text {
+  min-height: 0;
   overflow-y: auto;
   overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.toast-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
 }
 
 .toast .button {
-  display: block;
-  margin-top: 8px;
   padding: 4px 12px;
 }
 
@@ -2065,7 +2091,8 @@ body.page-window .page-header a {
 
 /* 스킨 화면은 창 높이에 맞춘다: 왼쪽 목록만 스크롤하고, 오른쪽 칸은 큰 미리보기를 줄여서 적용 버튼까지 창 안에 둔다. */
 #view-skins.active {
-  height: 100%;
+  /* 알림 때문에 늘어난 본문의 아래 여백만큼 줄어들지 않게 한다 (.content). */
+  height: calc(100% + var(--toasts-space, 0px));
 }
 
 .skins-layout {

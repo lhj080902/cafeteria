@@ -30,8 +30,8 @@ const state = {
   playMessageFor: null,
   /** 아직 끝나지 않은 login() 호출 수. 0 이 되면 로그인 버튼을 되돌린다. */
   loginPending: 0,
-  /** 설치 복구가 도는 동안 true. 이때만 'repair' 진행률을 복구 버튼에 쓴다. */
-  repairing: false,
+  /** 설치 복구를 누른 버튼 (도는 동안만, 아니면 null). 'repair' 진행률을 여기에 쓴다. */
+  repairButton: null,
   /** 스크린샷 화면: 지금까지 받은 수, 마지막 요청 번호(늦게 온 옛 응답을 버린다) */
   screenshots: { profileId: null, profileName: '', folderRequestId: 0, page: 0, order: 'newest', requestId: 0, items: [], total: 0, pageCount: 1, viewing: -1 },
   /** 페이지 창이면 그 페이지('screenshots' | 'patchnotes' | 'settings'), 런처 창이면 null */
@@ -89,6 +89,7 @@ const PLAY_MESSAGES = {
   direct: '플레이를 누르면 게임 파일을 확인하고 바로 실행합니다.',
   official: '플레이를 누르면 설치를 확인하고 공식 Minecraft 런처를 엽니다.',
   running: '게임이 실행 중입니다.',
+  blocked: '지금은 이 프로필로 플레이할 수 없습니다.',
 };
 
 /** { ok, data } 응답에서 data 를 꺼낸다. 실패 응답이면 안내문을 담은 오류를 던진다. */
@@ -128,29 +129,96 @@ function el(tag, { className, text, attrs = {}, on = {} } = {}, children = []) {
   return node;
 }
 
-/** action({ label, run })을 주면 알림에 버튼을 단다. 누르면 알림을 닫고 그 일을 한다. */
+/** 알림은 많아야 이만큼 쌓아 둔다. */
+const MAX_TOASTS = 3;
+
+/**
+ * 알림을 맨 아래에 쌓는다. 같은 글은 하나만 두고(버튼으로 다른 일을 하는 것은 빼고), MAX_TOASTS 를 넘으면 저절로 사라지는 것부터,
+ * 그다음은 오래된 것부터 지운다. lifetime(ms) 뒤에 사라지되 마우스를 올린 동안은 남는다. lifetime 이 없으면 닫을 때까지 남는다.
+ */
+function showToast(node, lifetime = null) {
+  const stack = $('#toasts');
+  const textOf = (other) => other.querySelector('.toast-text').textContent;
+
+  for (const other of [...stack.children]) {
+    if (textOf(other) === textOf(node) && !other.querySelector('.toast-action')) {
+      other.remove();
+    }
+  }
+
+  const older = [...stack.children];
+
+  if (older.length >= MAX_TOASTS) {
+    (older.find((other) => !other.matches('.error, .warn')) || older[0]).remove();
+  }
+
+  stack.append(node);
+
+  if (lifetime) {
+    let timer = setTimeout(() => node.remove(), lifetime);
+    node.addEventListener('mouseenter', () => clearTimeout(timer));
+    node.addEventListener('mouseleave', () => {
+      timer = setTimeout(() => node.remove(), lifetime);
+    });
+  }
+}
+
+/**
+ * 알림을 띄운다. 오류는 [닫기] 를 누를 때까지 남고 [복사] 로 글을 복사한다. 나머지는 저절로 사라진다.
+ * action({ label, run })을 주면 버튼을 단다. 누르면 알림을 닫고 그 일을 한다.
+ */
 function toast(message, kind = 'info', { action } = {}) {
-  const node = el('div', { className: `toast ${kind}`, text: message });
+  const button = (label, run, className = '') => el('button', { className: `button ${className}`, text: label, attrs: { type: 'button' }, on: { click: run } });
+  const buttons = [];
 
   if (action) {
     const press = () => {
       node.remove();
       action.run();
     };
-    node.append(el('button', { className: 'button', text: action.label, attrs: { type: 'button' }, on: { click: press } }));
+    buttons.push(button(action.label, press, 'toast-action'));
   }
 
-  $('#toasts').append(node);
-  setTimeout(() => node.remove(), kind === 'error' || action ? 9000 : 5000);
+  if (kind === 'error') {
+    const copy = button('복사', () =>
+      navigator.clipboard.writeText(message).then(
+        () => {
+          copy.textContent = '복사했습니다';
+        },
+        () => {
+          copy.textContent = '복사하지 못했습니다';
+        },
+      ),
+    );
+    buttons.push(copy, button('닫기', () => node.remove(), 'toast-close'));
+  }
+
+  const node = el('div', { className: `toast ${kind}` }, [el('div', { className: 'toast-text', text: message })]);
+
+  if (buttons.length > 0) {
+    node.append(el('div', { className: 'toast-actions' }, buttons));
+  }
+
+  showToast(node, kind === 'error' ? null : action ? 9000 : 5000);
 }
 
 /**
  * 사용자가 눌러서 닫을 때까지 남는 알림 (경고 색). 줄마다 요소 하나, 글자는 textContent 로만 넣는다 (모드 이름은 남이 쓴 글자다).
  */
 function notice(lines) {
-  const node = el('div', { className: 'toast warn', attrs: { title: '눌러서 닫기' } }, lines.map((line) => el('div', { text: line })));
+  const text = el('div', { className: 'toast-text' }, lines.map((line) => el('div', { text: line })));
+  const node = el('div', { className: 'toast warn', attrs: { title: '눌러서 닫기' } }, [text]);
   node.addEventListener('click', () => node.remove());
-  $('#toasts').append(node);
+  showToast(node);
+}
+
+/** 알림이 떠 있는 동안 본문을 알림 더미만큼 더 내릴 수 있게 한다 (styles.css 의 --toasts-space). 맨 아래 줄의 버튼이 알림에 가려지지 않는다. */
+function watchToasts() {
+  const stack = $('#toasts');
+  new ResizeObserver(() => {
+    // 18px 는 알림 더미와 창 아래의 사이 (styles.css 의 .toasts)
+    document.body.style.setProperty('--toasts-space', stack.childElementCount > 0 ? `${stack.offsetHeight + 18}px` : '0px');
+  }).observe(stack);
 }
 
 /** 오류 알림 하나에 보여 줄 목록의 최대 길이 (줄 수, 한 줄 안에서는 쉼표로 이은 항목 수). */
@@ -474,20 +542,31 @@ async function chooseImportFolder() {
   }
 }
 
-function setNotice(message, kind) {
+/** 홈의 큰 안내. actions({ label, run })는 그 문제를 고치러 가는 버튼들이다 (run 은 누른 버튼을 받는다). */
+function setNotice(message, kind, actions = []) {
   const notice = $('#home-notice');
   notice.hidden = !message;
-  notice.textContent = message || '';
   notice.classList.toggle('error', kind === 'error');
+  notice.replaceChildren(el('div', { className: 'notice-text', text: message || '' }));
+
+  if (actions.length > 0) {
+    const buttons = actions.map(({ label, run }) => el('button', { className: 'button', text: label, attrs: { type: 'button' }, on: { click: (event) => run(event.currentTarget) } }));
+    notice.append(el('div', { className: 'notice-actions' }, buttons));
+  }
 }
 
 function setPlayProgress(fraction) {
   $('#play-progress-fill').style.width = `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`;
 }
 
+/** 플레이할 수 없는 프로필이면 그 까닭 (폴더를 찾을 수 없음, 정식판을 기다리는 옵티파인), 아니면 ''. 메인도 같은 까닭으로 거절한다. */
+function playBlocked(profile) {
+  return profile && (profile.unavailable || waitingForOptiFine(profile)) ? profileNote(profile) : '';
+}
+
 /**
  * 플레이 버튼과 기본 안내 문구를 그린다. 플레이를 준비하는 동안에는 play() 가 직접 쓰므로 건드리지 않는다.
- * 안내 문구는 상황(실행 방식, 게임 실행 여부)이 바뀔 때만 다시 써서, 플레이 결과 안내가 덮이지 않게 한다.
+ * 안내 문구는 상황(실행 방식, 게임 실행 여부, 플레이할 수 없는 프로필)이 바뀔 때만 다시 써서, 플레이 결과 안내가 덮이지 않게 한다.
  */
 function renderPlayButton() {
   if (state.playing) {
@@ -495,11 +574,13 @@ function renderPlayButton() {
   }
 
   const { running } = state.info.game;
+  const blocked = running ? '' : playBlocked(state.info.profile);
   const button = $('#play-button');
-  button.disabled = running;
+  button.disabled = running || blocked !== '';
+  button.title = blocked;
   button.textContent = running ? '실행 중' : '플레이';
 
-  const context = running ? 'running' : state.info.launch.mode;
+  const context = running ? 'running' : blocked ? 'blocked' : state.info.launch.mode;
 
   if (state.playMessageFor !== context) {
     state.playMessageFor = context;
@@ -599,7 +680,8 @@ async function play() {
     }
   } catch (error) {
     $('#play-message').textContent = '플레이를 준비하지 못했습니다.';
-    setNotice(error.message, 'error');
+    const edit = { label: '프로필 편집', run: () => openProfileDialog(state.info.profile) };
+    setNotice(error.message, 'error', error.code === 'OPTIFINE_MISSING' ? [edit] : []);
   } finally {
     state.playing = false;
     renderPlayButton();
@@ -661,7 +743,7 @@ function waitingForOptiFine(profile) {
   return profile.loader === 'optifine' && !profile.unavailable && Boolean(version) && !version.optifine;
 }
 
-/** 홈 머리글 아래의 안내: Cafeteria 기능이 없는 프로필(바닐라, 옵티파인, 준비 중인 버전)과 폴더를 찾을 수 없는 프로필. 없으면 ''. */
+/** 홈 머리글 아래의 안내: Cafeteria 기능이 없는 프로필(바닐라, 옵티파인, 준비 중인 버전)과 플레이할 수 없는 프로필(폴더 없음, 정식판 대기). 없으면 ''. */
 function profileNote(profile) {
   if (!profile) {
     return '';
@@ -669,6 +751,10 @@ function profileNote(profile) {
 
   if (profile.unavailable) {
     return '이 프로필의 폴더를 찾을 수 없습니다. 폴더가 연결돼 있는지 확인하거나 다른 프로필을 고르세요.';
+  }
+
+  if (waitingForOptiFine(profile)) {
+    return optiFineWaitingText(profile.minecraft);
   }
 
   if (MODLESS_LOADERS[profile.loader]) {
@@ -696,10 +782,13 @@ function renderProfiles() {
   state.shownProfile = shown;
   const note = profileNote(profile);
   $('#home-profile-note').hidden = !note;
-  $('#home-profile-note').textContent = note;
+  $('#home-profile-note-text').textContent = note;
+  $('#home-show-profiles').hidden = !(profile && profile.unavailable);
   $('#home-cafeteria-off').hidden = !state.info.status.modDisabled;
   // 만들고 한 번도 켜지 않은 프로필: 다른 프로필의 설정을 가져올 수 있다고 알려 준다 (프로필이 둘 이상일 때).
   $('#home-fresh-profile').hidden = !(profile && profile.fresh && profiles.length > 1);
+  // 프로필이 그것 하나뿐이면 처음 쓰는 사람이다: 다른 클라이언트에서 쓰던 설정을 가져올 수 있다고 알려 준다.
+  $('#home-first-profile').hidden = !(profile && profile.fresh && profiles.length === 1);
   renderProfilePicker();
   renderProfileCards();
   renderModsProfile();
@@ -1428,6 +1517,8 @@ function bindProfileScreens() {
     }
   });
   $('#home-import-settings').addEventListener('click', () => openSettingsImport(state.info.profile));
+  $('#home-first-import').addEventListener('click', () => openPage('settings', { section: 'settings-import' }));
+  $('#home-show-profiles').addEventListener('click', () => showView('profiles'));
   $('#profile-new').addEventListener('click', () => openProfileDialog(null));
 
   for (const button of [$('#mods-switch-fabric'), $('#browse-switch-fabric')]) {
@@ -3721,7 +3812,19 @@ function bindEvents() {
     renderState();
 
     if (!game.running && game.exitCode !== 0 && game.exitCode !== null) {
-      setNotice(`게임이 오류로 종료됐습니다 (코드 ${game.exitCode}). 설정의 로그 폴더에서 latest.log 와 launcher-stderr.log 를 확인해 주세요.`, 'error');
+      // 로그 폴더 열기와 설치 복구는 고른 프로필에 일한다. 게임을 켠 뒤 다른 프로필을 골랐으면 버튼을 두지 않고 어느 프로필인지 적는다.
+      const { profile, profiles } = state.info;
+      const owner = profiles.find((candidate) => candidate.id === game.profileId);
+      const selected = Boolean(profile) && profile.id === game.profileId;
+      const actions = [
+        { label: '로그 폴더 열기', run: () => unwrap(api.openLogsFolder()).catch(showError) },
+        { label: '설치 복구', run: repairInstall },
+      ];
+      setNotice(
+        `${selected || !owner ? '' : `‘${owner.name}’ 프로필의 `}게임이 오류로 종료됐습니다 (코드 ${game.exitCode}). 로그 폴더에서 latest.log 와 launcher-stderr.log 를 확인해 주세요.`,
+        'error',
+        selected ? actions : [],
+      );
     }
   });
 
@@ -3845,6 +3948,27 @@ function bindEvents() {
 
   bindSkinAddEvents();
   bindCommonEvents();
+  watchToasts();
+}
+
+/** 고른 프로필의 설치를 복구하고, 누른 버튼에 진행률을 적는다 (설정 창의 관리, 홈의 게임 오류 안내). */
+async function repairInstall(button) {
+  const label = button.textContent;
+  setButtonBusy(button, true);
+  button.textContent = '복구 중...';
+  state.repairButton = button;
+
+  try {
+    await unwrap(api.repair());
+    toast('설치를 복구했습니다.', 'success');
+  } catch (error) {
+    showError(error);
+  } finally {
+    state.repairButton = null;
+    setButtonBusy(button, false);
+    button.textContent = label;
+    refreshState().catch(showError);
+  }
 }
 
 /** 설치·다운로드 진행 상황을 그 일을 시작한 버튼과 문구에 쓴다. 런처 창과 설정 창(설치 복구)이 받는다. */
@@ -3853,8 +3977,8 @@ function showProgress(progress) {
     $('#play-message').textContent = progress.message;
     setPlayProgress(progress.fraction);
   } else if (progress.scope === 'repair') {
-    if (state.repairing) {
-      $('#setting-repair').textContent = `복구 중... ${Math.round(progress.fraction * 100)}%`;
+    if (state.repairButton) {
+      state.repairButton.textContent = `복구 중... ${Math.round(progress.fraction * 100)}%`;
     }
   } else if (progress.scope === 'settings-import') {
     // 안내 문구에는 모드 이름이 들어 있을 수 있다. textContent 로만 넣는다.
@@ -4006,24 +4130,7 @@ function bindSettingsEvents() {
     shareClientSettings(api.importClientSettings, () => 'Cafeteria 설정을 가져왔습니다. 다음에 게임을 켜면 적용됩니다.'),
   );
 
-  $('#setting-repair').addEventListener('click', async (event) => {
-    const button = event.currentTarget;
-    setButtonBusy(button, true);
-    button.textContent = '복구 중...';
-    state.repairing = true;
-
-    try {
-      await unwrap(api.repair());
-      toast('설치를 복구했습니다.', 'success');
-    } catch (error) {
-      showError(error);
-    } finally {
-      state.repairing = false;
-      setButtonBusy(button, false);
-      button.textContent = '복구';
-      refreshState().catch(showError);
-    }
-  });
+  $('#setting-repair').addEventListener('click', (event) => repairInstall(event.currentTarget));
 
   $('#setting-remove-profile').addEventListener('click', async () => {
     if (!window.confirm('공식 런처에서 Cafeteria 프로필을 제거할까요?\n프로필 폴더(모드, 설정, 월드)는 지워지지 않습니다.')) {

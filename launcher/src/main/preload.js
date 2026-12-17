@@ -156,7 +156,7 @@ contextBridge.exposeInMainWorld('cafeteria', {
   onModsUpdated: (callback) => subscribe('mods-updated', callback),
   /** 모드 업데이트 목록이 바뀔 때마다 받는다. */
   onModUpdates: (callback) => subscribe('mod-updates', callback),
-  /** 바로 실행한 게임이 시작하거나 끝날 때 받는다 ({ running, exitCode }). */
+  /** 바로 실행한 게임이 시작하거나 끝날 때 받는다 ({ running, exitCode, profileId }). */
   onGameState: (callback) => subscribe('game', callback),
   /** 설정 창에서 설정을 저장할 때마다 받는다 ({ settings, curseforge }: 저장된 설정, CurseForge 키를 바꿨는지). */
   onSettingsSaved: (callback) => subscribe('settings-saved', callback),

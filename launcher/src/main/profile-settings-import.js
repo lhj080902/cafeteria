@@ -3,7 +3,7 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { mergeReceivedSettings } = require('./client-settings');
-const { LauncherError } = require('./errors');
+const { IN_USE_CODES, LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const { assertGameNotRunning } = require('./game-running');
 const { transferNotice } = require('./mod-transfer');
@@ -11,7 +11,7 @@ const { createBackup, discardBackup, pruneBackups } = require('./settings-backup
 const { parseOptions, mergeOptionsAcross, isKeyLine, isOptionLine } = require('./options-file');
 
 const { applyModsImport, discardModsImport, listMovableMods, prepareModsImport, recordModsImport } = require('./profile-mods-import');
-const { IN_USE_CODES, createJournal } = require('./profile');
+const { createJournal } = require('./profile');
 
 const PARTS = ['cafeteria', 'keys', 'options', 'servers', 'mods'];
 const DEFAULT_PARTS = { cafeteria: true, keys: true, options: true, servers: false, mods: true };

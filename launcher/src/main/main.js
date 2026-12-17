@@ -9,7 +9,7 @@ const { AccountManager } = require('./account');
 const { SETTINGS_EXTENSION, exportFlow, importFlow } = require('./client-settings');
 const { listBackups, restoreBackup } = require('./settings-backups');
 const { EXTERNAL_HOSTS, LOADER_VERSION, OPTIFINE, RELEASES_URL, SUPPORTED_MINECRAFT, USER_AGENT, VERSIONS } = require('./constants');
-const { LauncherError, withoutPaths } = require('./errors');
+const { LauncherError, unexpectedMessage, withoutPaths } = require('./errors');
 const { quickStatus } = require('./game-files');
 const { assertGameNotRunning, createGameRunningCheck, profileRunning } = require('./game-running');
 const http = require('./http');
@@ -294,11 +294,11 @@ function launchMode() {
 /** 바로 실행한 게임 프로세스와 그 프로필을 지켜보고, 시작과 종료를 화면에 알린다. */
 function trackGame(child, profile) {
   game = { child, profileId: profile.id, dir: profile.dir };
-  send('game', { running: true, exitCode: null });
+  send('game', { running: true, exitCode: null, profileId: profile.id });
   child.once('exit', (code) => {
     if (game && game.child === child) {
       game = null;
-      send('game', { running: false, exitCode: code });
+      send('game', { running: false, exitCode: code, profileId: profile.id });
       // 런처를 켜 둔 채 게임을 하다 껐으면 이제 한가하다. 받아 둔 런처 업데이트를 설치해도 되는지 다시 판단한다.
       updates.reconsider();
     }
@@ -618,7 +618,7 @@ function handle(channel, handler) {
       }
 
       console.error(`[${channel}]`, error);
-      return { ok: false, error: { code: 'UNEXPECTED', message: `예상하지 못한 오류가 발생했습니다: ${error.message}` } };
+      return { ok: false, error: { code: 'UNEXPECTED', message: unexpectedMessage(error) } };
     }
   });
 }
