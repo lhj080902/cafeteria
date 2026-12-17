@@ -9,7 +9,7 @@ const { AccountManager } = require('./account');
 const { SETTINGS_EXTENSION, exportFlow, importFlow } = require('./client-settings');
 const { listBackups, restoreBackup } = require('./settings-backups');
 const { EXTERNAL_HOSTS, LOADER_VERSION, OPTIFINE, RELEASES_URL, SUPPORTED_MINECRAFT, USER_AGENT, VERSIONS } = require('./constants');
-const { LauncherError } = require('./errors');
+const { LauncherError, withoutPaths } = require('./errors');
 const { quickStatus } = require('./game-files');
 const { assertGameNotRunning, createGameRunningCheck, profileRunning } = require('./game-running');
 const http = require('./http');
@@ -18,7 +18,8 @@ const { createInFlight } = require('./in-flight');
 const installer = require('./installer');
 const { openLoginWindow } = require('./login-window');
 const { installMod } = require('./mod-installer');
-const { applyModUpdate, checkModUpdates } = require('./mod-updater');
+const { ModMetadataCache } = require('./mod-metadata');
+const { applyModUpdate, checkModUpdates, updatesAfterChange } = require('./mod-updater');
 const { ModManager, baseName } = require('./mods');
 const { isOfficialLauncherRunning, launchOfficialLauncher } = require('./official-launcher');
 const optiFine = require('./optifine');
@@ -131,6 +132,8 @@ let game = null;
  */
 let officialLaunched = false;
 let identifyingMods = false;
+/** 모드 jar 에서 읽은 정보. 모든 프로필의 모드 관리자(modManagerFor)가 함께 써서, 목록을 받을 때마다 jar 를 다시 열지 않는다. */
+const modMetadata = new ModMetadataCache();
 /**
  * 마지막으로 확인한 모드 업데이트. 화면에는 이름과 버전만 넘기고, 실제로 받을 주소는 여기 보관한 것만 쓴다.
  * @type {{updates: import('./mod-updater').ModUpdate[], checked: number, unknown: string[], notes: string[], checkedAt: number | null}}
@@ -213,7 +216,7 @@ function cafeteriaProfile() {
 
 /** 그 프로필의 모드 관리자. Cafeteria 모드가 들어가지 않는 프로필이면 Cafeteria 모드 파일을 기본 모드로 치지 않는다. */
 function modManagerFor(profile) {
-  return new ModManager(profile.dir, { cafeteria: profileHasCafeteria(profile) });
+  return new ModManager(profile.dir, { cafeteria: profileHasCafeteria(profile), metadata: modMetadata, trash: (file) => shell.trashItem(file) });
 }
 
 /** 설치·실행 함수(installer.js, play-direct.js)에 넘기는 프로필. */
@@ -234,22 +237,6 @@ function screenshotsDirFor(profileId) {
 /** 화면이 보낸 요청 객체. 객체가 아니면 빈 객체. */
 function fields(request) {
   return request && typeof request === 'object' ? request : {};
-}
-
-/**
- * 파일을 읽고 쓰는 일을 한다. 파일 시스템 오류의 메시지에는 PC 의 경로가 들어 있으므로, 코드만 남기고 한국어 메시지로 바꾼다
- * (LauncherError 는 그대로 둔다).
- */
-async function withoutPaths(code, message, task) {
-  try {
-    return await task();
-  } catch (error) {
-    if (error instanceof LauncherError) {
-      throw error;
-    }
-
-    throw new LauncherError(code, message, { cause: error.code || error.name });
-  }
 }
 
 /**
@@ -430,12 +417,13 @@ function refreshModUpdatesInBackground() {
   }
 }
 
-/** 모드 파일이 바뀌었을 때(삭제, 켜기/끄기, 교체) 보관해 둔 업데이트 목록을 그에 맞춘다. */
+/** 모드 파일이 바뀌었을 때(삭제, 켜기/끄기, 교체) 보관해 둔 업데이트 목록을 그에 맞추고, 바뀐 것이 있을 때만 화면에 알린다. */
 function forgetModUpdate(fileName, renamedTo = null) {
-  const updates = modUpdates.updates
-    .map((update) => (baseName(update.fileName) === baseName(fileName) ? renamedTo && { ...update, fileName: renamedTo } : update))
-    .filter(Boolean);
-  setModUpdates({ ...modUpdates, updates });
+  const updates = updatesAfterChange(modUpdates.updates, fileName, renamedTo);
+
+  if (updates !== modUpdates.updates) {
+    setModUpdates({ ...modUpdates, updates });
+  }
 }
 
 /** 고른 프로필(profile)의 모드 하나를 보관해 둔 업데이트 정보대로 바꾼다. 새로 필요한 모드는 그 프로필의 버전으로 받는다. */

@@ -9,8 +9,8 @@
  * - 진짜 .minecraft 는 건드리지 않고 임시 폴더에 가짜 공식 런처 환경을 만들어 쓴다.
  * - Modrinth 와 Fabric 서버에는 실제로 접속한다.
  * - 운영체제 대화상자(파일 고르기, 저장할 곳 고르기, 확인)는 누를 수 없어서, 메인 프로세스의 dialog 함수를 바꿔치기해 정해 둔 답을 돌려주게 한다.
- * - 휴지통(shell.trashItem)도 바꿔치기한다 (CI 의 리눅스에는 휴지통이 없을 수 있다). 프로필 지우기가 휴지통으로 보낸 폴더를 적어 두기만 하고,
- *   그 폴더가 맞는지 확인한 뒤 테스트가 지운다.
+ * - 휴지통(shell.trashItem)도 바꿔치기한다 (CI 의 리눅스에는 휴지통이 없을 수 있다). 휴지통으로 보낸 경로를 적어 두고, 파일(모드)은 치운다.
+ *   폴더(프로필 지우기)는 적어 두기만 하고, 그 폴더가 맞는지 확인한 뒤 테스트가 지운다.
  * - 스크린샷은 test/e2e/output 에 저장된다.
  */
 const assert = require('node:assert/strict');
@@ -225,9 +225,14 @@ async function main() {
 
   // 운영체제 대화상자는 Playwright 가 누를 수 없다. 메인 프로세스의 dialog 함수를 바꿔치기해서, 정해 둔 답을 돌려주고 불린 것을 적어 두게 한다.
   await app.evaluate(({ dialog, shell }) => {
-    // 휴지통으로 보내는 대신 보낸 폴더만 적어 둔다 (takeTrashed). 폴더는 테스트가 확인한 뒤 지운다.
+    // 휴지통으로 보내는 대신 보낸 경로를 적어 두고(takeTrashed) 파일은 치운다. 폴더는 테스트가 확인한 뒤 지운다.
+    const { rmSync, statSync } = process.getBuiltinModule('node:fs');
     globalThis.e2eTrashed = [];
     shell.trashItem = async (target) => {
+      if (statSync(target).isFile()) {
+        rmSync(target);
+      }
+
       globalThis.e2eTrashed.push(target);
     };
     const fake = { save: null, open: null, message: null, hold: null, calls: [] };
@@ -1439,12 +1444,27 @@ async function main() {
     await sodiumRow.locator('.button.primary', { hasText: '설치됨' }).waitFor({ timeout: 60_000 });
     assert.equal(await sodiumRow.locator('.button.primary').isDisabled(), true);
 
+    const AdmZip = require(path.join(launcherDir, 'node_modules', 'adm-zip'));
+    /** mods 폴더에 직접 넣은 것처럼 가짜 모드 jar 를 만든다. */
+    const putModJar = (fileName, metadata) => {
+      const zip = new AdmZip();
+      zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify(metadata)));
+      zip.writeZip(path.join(modsDir, fileName));
+    };
+    const modRow = (fileName) => page.locator('#mods-list .row').filter({ hasText: fileName });
+
     // ── 내 모드: 끄기 / 켜기 / 삭제 ──
     await nav('mods');
     const sodiumMod = page.locator('#mods-list .row').filter({ hasText: 'Sodium' });
     await sodiumMod.waitFor();
     assert.match(await sodiumMod.locator('.row-meta').innerText(), /^Modrinth · sodium-fabric-/);
     await shot('mods-with-sodium');
+    await page.evaluate(() => {
+      window.e2eModUpdates = 0;
+      window.cafeteria.onModUpdates(() => {
+        window.e2eModUpdates += 1;
+      });
+    });
 
     await sodiumMod.locator('.switch').click();
     await page.locator('#mods-list .row.disabled').waitFor();
@@ -1452,15 +1472,37 @@ async function main() {
     await page.locator('#mods-list .row.disabled .switch').click();
     await page.locator('#mods-list .row.disabled').waitFor({ state: 'detached' });
     assert.ok(fs.existsSync(path.join(modsDir, sodiumFile)), '켜면 .jar 로 돌아온다');
+    assert.equal(await page.evaluate(() => window.e2eModUpdates), 0, '새 버전 목록에 없는 모드를 끄고 켜면 새 버전 알림이 오지 않는다');
 
+    // 삭제하면 파일은 휴지통으로 간다.
+    const modRemoveAsked = page.waitForEvent('dialog');
     await sodiumMod.locator('.button.danger').click();
+    assert.equal((await modRemoveAsked).message(), '"Sodium" 모드를 휴지통으로 보낼까요?');
+    await waitForText('.toast.success', 'Sodium 모드를 휴지통으로 보냈습니다');
     await sodiumMod.waitFor({ state: 'detached' });
+    assert.deepEqual(await takeTrashed(), [path.join(modsDir, sodiumFile)]);
     assert.equal(fs.existsSync(path.join(modsDir, sodiumFile)), false, '삭제하면 파일이 없어진다');
     await toastGone();
 
+    // ── 내 모드: 밖에서 넣고 지운 jar 는 런처로 돌아오면 목록에 맞춰진다 ──
+    const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    putModJar('outside-1.0.jar', { id: 'outside', name: '밖에서 넣은 모드', version: '1.0' });
+    await comeBack();
+    await modRow('outside-1.0.jar').waitFor();
+    // 바뀐 것이 없으면 다시 그리지 않는다.
+    await modRow('outside-1.0.jar').evaluate((row) => {
+      row.e2eSame = true;
+    });
+    await comeBack();
+    await page.evaluate(() => window.cafeteria.listMods());
+    await page.waitForTimeout(300);
+    assert.equal(await modRow('outside-1.0.jar').evaluate((row) => row.e2eSame), true, '바뀐 것이 없으면 같은 줄이 그대로 있다');
+    fs.rmSync(path.join(modsDir, 'outside-1.0.jar'));
+    await comeBack();
+    await modRow('outside-1.0.jar').waitFor({ state: 'detached' });
+
     // ── 내 모드: jar 끌어다 놓기 ──
     // 실제 경로가 붙은 File 객체를 만들기 위해 파일 입력 요소를 잠깐 쓰고, 그 파일들로 drop 이벤트를 보낸다.
-    const AdmZip = require(path.join(launcherDir, 'node_modules', 'adm-zip'));
     const localJar = path.join(root, 'my-local-mod.jar');
     const localZip = new AdmZip();
     localZip.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ id: 'my-local-mod', name: '내가 만든 모드', version: '0.1' })));
@@ -1593,6 +1635,7 @@ async function main() {
     const newerLocalZip = new AdmZip();
     newerLocalZip.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ id: 'my-local-mod', name: '내가 만든 모드', version: '0.2' })));
     newerLocalZip.writeZip(newerLocalJar);
+    await takeTrashed();
     await page.locator('#e2e-files').setInputFiles([newerLocalJar]);
     await page.evaluate(() => {
       const transfer = new DataTransfer();
@@ -1600,7 +1643,8 @@ async function main() {
       document.querySelector('#view-mods').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
     });
     await waitForText('.toast', 'my-local-mod.jar → my-local-mod-0.2.jar');
-    assert.equal(fs.existsSync(path.join(modsDir, 'my-local-mod.jar')), false, '같은 모드의 예전 파일은 지워진다');
+    assert.deepEqual(await takeTrashed(), [path.join(modsDir, 'my-local-mod.jar')], '같은 모드의 예전 파일은 휴지통으로 간다');
+    assert.equal(fs.existsSync(path.join(modsDir, 'my-local-mod.jar')), false);
     assert.ok(fs.existsSync(path.join(modsDir, 'my-local-mod-0.2.jar')));
     assert.equal(await page.locator('#mods-list .row').filter({ hasText: '내가 만든 모드' }).count(), 1);
 
@@ -1645,13 +1689,6 @@ async function main() {
 
     // ── 내 모드: 프로필 내보내기 ──
     // 지금 켜 둔 모드는 Modrinth 에 있는 것 둘(Sodium, Lithium)과 어느 사이트에도 없는 직접 만든 모드 하나다.
-    /** mods 폴더에 직접 넣은 것처럼 가짜 모드 jar 를 만든다. */
-    const putModJar = (fileName, metadata) => {
-      const zip = new AdmZip();
-      zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify(metadata)));
-      zip.writeZip(path.join(modsDir, fileName));
-    };
-    const modRow = (fileName) => page.locator('#mods-list .row').filter({ hasText: fileName });
     const profileName = 'E2E 프로필: 테스트';
     const profileFile = path.join(shareDir, 'e2e.cafeteria-profile');
     const exportDialog = page.locator('#profile-export-dialog');

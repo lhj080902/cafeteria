@@ -1395,6 +1395,8 @@ test('읽지 못할 프로필은 내보내지 않는다', async (t) => {
   // 받는 쪽이 받지 않을 만큼 큰 사이트 모드. 그런 파일은 열어 보려고 통째로 읽지도 않는다.
   const withLarge = senderWorld(t);
   fs.rmSync(withLarge.files.b);
+  // 모드 목록이 이름·버전을 읽는 것은 세지 않게, 먼저 한 번 읽혀 둔다 (읽은 정보는 담아 둔다).
+  await withLarge.manager.list();
   const readFile = t.mock.method(fsp, 'readFile');
   await refused(withLarge, ['alpha-1.0.jar'], { limits: { ...LIMITS, jarBytes: sizeOf(withLarge.files.a) - 1 } });
   assert.equal(readFile.mock.calls.some((call) => String(call.arguments[0]) === withLarge.files.a), false);
@@ -1420,6 +1422,8 @@ test('합이 너무 크면 jar 를 읽기 전에 거절한다', async (t) => {
   const sender = senderWorld(t);
   const second = sender.jar('local-1.0.jar', { id: 'local', name: 'Local', version: '1.0' });
   const sum = sizeOf(sender.files.b) + sizeOf(second);
+  // 모드 목록이 이름·버전을 읽는 것은 세지 않게, 먼저 한 번 읽혀 둔다 (읽은 정보는 담아 둔다).
+  await sender.manager.list();
   const readFile = t.mock.method(fsp, 'readFile');
   // 해시는 흘려 읽으며 구하므로(sha1OfFile) 여기에 잡히지 않는다. 잡히는 것은 프로필에 넣으려고 통째로 읽는 것이다.
   const jarsRead = () => readFile.mock.calls.map((call) => String(call.arguments[0])).filter((file) => file.startsWith(sender.manager.modsDir));
@@ -1872,7 +1876,7 @@ test('런처가 못 읽는 jar 는 모드 id 가 없는 것으로 본다', async
   // 런처의 모드 목록도 이 파일들에서 모드 id 를 읽지 못한다.
   for (const fileName of Object.keys(jars)) {
     const file = path.join(receiver.modsDir, fileName);
-    assert.equal(receiver.manager.readMetadata(file, fs.statSync(file)).id, undefined, fileName);
+    assert.equal((await receiver.manager.readMetadata(file, fs.statSync(file))).id, undefined, fileName);
   }
 });
 

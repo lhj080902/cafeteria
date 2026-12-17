@@ -127,6 +127,24 @@ async function checkModUpdates({ modManager, curseforgeKey = '', minecraft }) {
 }
 
 /**
+ * 모드 파일이 바뀌었을 때(삭제, 켜기/끄기, 교체) 보관해 둔 새 버전 목록을 그에 맞춘다.
+ *
+ * @param {ModUpdate[]} updates
+ * @param {string} fileName 바뀐 파일
+ * @param {string | null} [renamedTo] 켜고 꺼서 이름이 바뀌었으면 새 이름. 없으면 목록에서 뺀다
+ * @returns {ModUpdate[]} 그 파일이 목록에 없으면 받은 배열 그대로 (바뀐 것이 없으니 화면에 알리지 않아도 된다)
+ */
+function updatesAfterChange(updates, fileName, renamedTo = null) {
+  const changed = (update) => baseName(update.fileName) === baseName(fileName);
+
+  if (!updates.some(changed)) {
+    return updates;
+  }
+
+  return updates.map((update) => (changed(update) ? renamedTo && { ...update, fileName: renamedTo } : update)).filter(Boolean);
+}
+
+/**
  * 모드 하나를 새 버전으로 바꾼다. 새 파일을 다 받고 검증한 뒤에 예전 파일을 지우므로, 중간에 실패해도 예전 모드는 그대로 남는다.
  * 새 버전이 추가로 요구하는 필수 모드가 있으면 함께 설치한다.
  *
@@ -184,4 +202,4 @@ async function applyModUpdate({ modManager, update, resolveFile, onProgress = ()
   return { fileName, installed, warnings };
 }
 
-module.exports = { checkModUpdates, applyModUpdate };
+module.exports = { checkModUpdates, updatesAfterChange, applyModUpdate };

@@ -260,7 +260,7 @@ async function scanMods(modManager) {
       fileName,
       enabled: baseName(fileName) === fileName,
       sha1: await sha1OfFile(file),
-      modId: modManager.readMetadata(file, await fsp.stat(file)).id,
+      modId: await modManager.modIdOf(file),
     });
   }
 

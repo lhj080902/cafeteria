@@ -13,4 +13,20 @@ class LauncherError extends Error {
   }
 }
 
-module.exports = { LauncherError };
+/**
+ * 파일을 읽고 쓰는 일을 한다. 파일 시스템 오류의 메시지에는 PC 의 경로가 들어 있으므로, 코드만 남기고 한국어 메시지로 바꾼다
+ * (LauncherError 는 그대로 둔다).
+ */
+async function withoutPaths(code, message, task) {
+  try {
+    return await task();
+  } catch (error) {
+    if (error instanceof LauncherError) {
+      throw error;
+    }
+
+    throw new LauncherError(code, message, { cause: error.code || error.name });
+  }
+}
+
+module.exports = { LauncherError, withoutPaths };

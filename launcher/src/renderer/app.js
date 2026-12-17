@@ -17,6 +17,8 @@ const state = {
   browse: { source: 'modrinth', query: '', page: 0, started: false, requestId: 0 },
   /** 설치 진행률을 표시할 버튼: 진행 범위 이름 → 버튼 */
   installButtons: new Map(),
+  /** 내 모드: 지금 그려 둔 목록(modsFingerprint, 그리지 않았으면 null), 마지막 요청 번호와 지금 그려 둔 요청의 번호 */
+  mods: { shown: null, requestId: 0, shownId: 0 },
   /** 마지막으로 확인한 모드 업데이트 (메인 프로세스가 알려 준 것) */
   modUpdates: { updates: [], checked: 0, unknown: [], notes: [], checkedAt: null },
   /** play() 가 도는 동안 true. 이때는 play() 가 플레이 버튼과 안내 문구를 직접 쓴다. */
@@ -696,6 +698,7 @@ function renderProfiles() {
 function profileSwitched() {
   setNotice(null);
   state.playMessageFor = null;
+  state.mods.shown = null;
   $('#mods-list').replaceChildren();
   state.browse.requestId += 1;
   state.browse.started = false;
@@ -1471,21 +1474,42 @@ function bindProfileScreens() {
 
 /* ── 내 모드 ───────────────────────────────────── */
 
-async function refreshMods() {
+/** 목록이 그대로인지 비교할 값: 모드마다 파일 이름·크기·켜짐. */
+function modsFingerprint(mods) {
+  return mods.map((mod) => `${mod.fileName}|${mod.size}|${mod.enabled}`).join('\n');
+}
+
+/**
+ * 모드 목록을 받아 그린다. quiet 면(런처로 돌아왔을 때) 밖에서 바뀐 것이 있을 때만 다시 그리고, 받지 못해도 알리지 않는다.
+ */
+async function refreshMods({ quiet = false } = {}) {
   // 모드를 쓰지 않는 프로필(바닐라·옵티파인)은 목록 대신 안내가 보인다 (renderModsProfile).
   if (state.info && noModsReason(state.info.profile)) {
     return;
   }
 
+  const requestId = ++state.mods.requestId;
   let mods;
 
   try {
     mods = await unwrap(api.listMods());
   } catch (error) {
-    showError(error);
+    if (!quiet) {
+      showError(error);
+    }
+
     return;
   }
 
+  const shown = modsFingerprint(mods);
+
+  // 늦게 온 옛 목록이 새 목록을 덮지 않게 한다.
+  if (requestId < state.mods.shownId || (quiet && shown === state.mods.shown)) {
+    return;
+  }
+
+  state.mods.shownId = requestId;
+  state.mods.shown = shown;
   const list = $('#mods-list');
   list.replaceChildren();
 
@@ -1668,13 +1692,13 @@ function modRow(mod, update) {
         attrs: { type: 'button' },
         on: {
           click: async () => {
-            if (!window.confirm(`"${mod.name}" 모드를 삭제할까요?`)) {
+            if (!window.confirm(`"${mod.name}" 모드를 휴지통으로 보낼까요?`)) {
               return;
             }
 
             try {
               await unwrap(api.removeMod(mod.fileName));
-              toast(`${mod.name} 삭제 완료`, 'success');
+              toast(`${mod.name} 모드를 휴지통으로 보냈습니다`, 'success');
             } catch (error) {
               showError(error);
             }
@@ -3508,8 +3532,14 @@ function bindEvents() {
     }
   });
   api.onSettingsSaved(settingsSaved);
-  // 설정 창에서 설치 복구, 프로필 제거 등을 하고 돌아오면 설치 상태를 다시 받는다.
-  window.addEventListener('focus', () => refreshState().catch(() => {}));
+  // 설정 창에서 설치 복구, 프로필 제거 등을 하고 돌아오면 설치 상태를 다시 받는다. 내 모드를 보고 있었으면 그사이 폴더에 넣거나 지운 모드도 목록에 맞춘다.
+  window.addEventListener('focus', () => {
+    refreshState().catch(() => {});
+
+    if ($('#view-mods').classList.contains('active')) {
+      refreshMods({ quiet: true });
+    }
+  });
   // 프로필이 바뀌면(만들기·이름·로더·Java·고르기·지우기·설정 가져오기·플레이) 홈, 프로필 탭, 내 모드·모드 찾기를 다시 그린다 (renderState).
   api.onProfilesChanged(() => refreshState().catch(showError));
   bindProfileScreens();

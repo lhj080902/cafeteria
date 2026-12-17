@@ -4,13 +4,38 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
+const { ModMetadataCache } = require('../../src/main/mod-metadata');
 const { ModManager } = require('../../src/main/mods');
 const { makeJar, tempDir } = require('./helpers');
 
+/** 게임 폴더 하나. 휴지통으로 보낸 파일은 bin 폴더로 옮긴다. */
 function setup(t) {
   const gameDir = tempDir(t);
-  const manager = new ModManager(gameDir);
+  const bin = tempDir(t);
+  const trash = async (file) => fs.renameSync(file, path.join(bin, path.basename(file)));
+  const manager = new ModManager(gameDir, { trash });
+  return { gameDir, manager, modsDir: manager.modsDir, bin };
+}
+
+/** 휴지통으로 보내지 못하는 PC (휴지통이 없는 드라이브, 다른 프로그램이 잡고 있는 파일). 오류에는 PC 의 경로가 들어 있다. */
+function setupWithoutBin(t) {
+  const gameDir = tempDir(t);
+  const trash = async (file) => {
+    throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${file}'`), { code: 'EBUSY' });
+  };
+  const manager = new ModManager(gameDir, { trash });
   return { gameDir, manager, modsDir: manager.modsDir };
+}
+
+/** 휴지통으로 보내지 못했다는 오류인지. 안내문과 details 에 PC 의 경로가 없어야 한다. */
+function trashFailed(gameDir) {
+  return (error) => {
+    assert.equal(error.code, 'MOD_TRASH_FAILED');
+    assert.match(error.message, /휴지통으로 보내지 못했습니다/);
+    assert.ok(!`${error.message}${JSON.stringify(error.details)}`.includes(gameDir), 'PC 경로가 없어야 한다');
+    assert.deepEqual(error.details, { cause: 'EBUSY' });
+    return true;
+  };
 }
 
 test('mods 폴더가 없으면 빈 목록', async (t) => {
@@ -56,15 +81,43 @@ test('모드를 끄면 .jar.disabled 로, 켜면 .jar 로 이름이 바뀐다', 
   assert.equal(await manager.setEnabled('sodium.jar', true), 'sodium.jar');
 });
 
-test('모드를 삭제하면 파일과 출처 기록이 함께 지워진다', async (t) => {
-  const { manager, modsDir } = setup(t);
+test('모드를 삭제하면 파일은 휴지통으로 가고 출처 기록이 함께 지워진다', async (t) => {
+  const { manager, modsDir, bin } = setup(t);
   makeJar(path.join(modsDir, 'sodium.jar'), { id: 'sodium', name: 'Sodium' });
   await manager.record('sodium.jar', { source: 'modrinth', projectId: 'AANobbMI' });
   assert.deepEqual([...(await manager.installedProjects('modrinth'))], ['AANobbMI']);
 
   await manager.remove('sodium.jar');
   assert.deepEqual(fs.readdirSync(modsDir), []);
+  assert.deepEqual(fs.readdirSync(bin), ['sodium.jar']);
   assert.deepEqual([...(await manager.installedProjects('modrinth'))], []);
+});
+
+test('휴지통으로 보내지 못하면 모드 파일과 출처 기록이 그대로 있다', async (t) => {
+  const { gameDir, manager, modsDir } = setupWithoutBin(t);
+  makeJar(path.join(modsDir, 'sodium.jar'), { id: 'sodium', name: 'Sodium' });
+  await manager.record('sodium.jar', { source: 'modrinth', projectId: 'AANobbMI' });
+
+  await assert.rejects(manager.remove('sodium.jar'), trashFailed(gameDir));
+  assert.deepEqual(fs.readdirSync(modsDir), ['sodium.jar']);
+  assert.deepEqual([...(await manager.installedProjects('modrinth'))], ['AANobbMI']);
+});
+
+test('목록을 읽는 사이에 없어진 파일은 건너뛴다', async (t) => {
+  const gameDir = tempDir(t);
+  const modsDir = path.join(gameDir, 'mods');
+  makeJar(path.join(modsDir, 'a.jar'), { id: 'a' });
+  makeJar(path.join(modsDir, 'b.jar'), { id: 'b' });
+  makeJar(path.join(modsDir, 'c.jar'), { id: 'c' });
+  // a 를 읽는 동안 다른 요청이 b 를 끈다.
+  const metadata = new ModMetadataCache();
+  const read = metadata.read.bind(metadata);
+  metadata.read = async (file, stat) => {
+    fs.rmSync(path.join(modsDir, 'b.jar'), { force: true });
+    return read(file, stat);
+  };
+
+  assert.deepEqual((await new ModManager(gameDir, { metadata }).list()).map((mod) => mod.fileName), ['a.jar', 'c.jar']);
 });
 
 test('꺼 둔 모드도 설치된 프로젝트로 센다. 파일이 없어진 기록은 세지 않는다', async (t) => {
@@ -173,7 +226,7 @@ test('없는 모드를 지우려 하면 안내 오류', async (t) => {
 });
 
 test('PC의 jar 파일을 mods 폴더로 복사하고, jar 가 아닌 것은 거부한다', async (t) => {
-  const { manager, modsDir } = setup(t);
+  const { manager, modsDir, bin } = setup(t);
   const downloads = tempDir(t);
   const jar = makeJar(path.join(downloads, 'my-mod.jar'), { id: 'my-mod', name: 'My Mod' });
   const text = path.join(downloads, 'notes.txt');
@@ -185,6 +238,7 @@ test('PC의 jar 파일을 mods 폴더로 복사하고, jar 가 아닌 것은 거
   assert.deepEqual(result.added, ['my-mod.jar']);
   assert.deepEqual(result.rejected, ['notes.txt', 'missing.jar', path.basename(downloads)]);
   assert.deepEqual(fs.readdirSync(modsDir), ['my-mod.jar']);
+  assert.deepEqual(fs.readdirSync(bin), ['my-mod.jar.disabled']);
   assert.equal(fs.existsSync(jar), true, '원본은 그대로 둔다');
 });
 
@@ -286,7 +340,7 @@ test('Modrinth 에 연결하지 못하면 기록하지 않고 다음에 다시 �
 });
 
 test('같은 모드의 새 파일을 넣으면 예전 파일(켜진 것, 꺼진 것)을 새 파일로 바꾼다', async (t) => {
-  const manager = new ModManager(tempDir(t));
+  const { manager, bin } = setup(t);
   const inbox = tempDir(t);
   makeJar(path.join(manager.modsDir, 'homemade-0.3.0.jar'), { id: 'homemade', name: 'Homemade', version: '0.3.0' });
   makeJar(path.join(manager.modsDir, 'homemade-0.2.0.jar.disabled'), { id: 'homemade', name: 'Homemade', version: '0.2.0' });
@@ -305,8 +359,22 @@ test('같은 모드의 새 파일을 넣으면 예전 파일(켜진 것, 꺼진 
     ],
   );
   assert.deepEqual((await manager.fileNames()).sort(), ['homemade-0.3.1.jar', 'other-1.0.jar']);
+  assert.deepEqual(fs.readdirSync(bin).sort(), ['homemade-0.2.0.jar.disabled', 'homemade-0.3.0.jar'], '예전 파일은 휴지통으로 간다');
   assert.equal((await manager.readIndex()).files['homemade-0.3.0.jar'], undefined);
   assert.deepEqual((await manager.list()).map((mod) => `${mod.name} ${mod.version}`).sort(), ['Homemade 0.3.1', '다른 모드 1.0']);
+});
+
+test('예전 파일을 휴지통으로 보내지 못하면 새 파일도 넣지 않는다 (같은 모드가 두 벌이 되지 않게)', async (t) => {
+  const { gameDir, manager, modsDir } = setupWithoutBin(t);
+  const inbox = tempDir(t);
+  makeJar(path.join(modsDir, 'homemade-0.3.0.jar'), { id: 'homemade', version: '0.3.0' });
+  await assert.rejects(manager.addLocalFiles([makeJar(path.join(inbox, 'homemade-0.3.1.jar'), { id: 'homemade', version: '0.3.1' })]), trashFailed(gameDir));
+  assert.deepEqual(fs.readdirSync(modsDir), ['homemade-0.3.0.jar']);
+
+  // 같은 이름의 파일이 꺼진 채 있을 때도 같다.
+  makeJar(path.join(modsDir, 'same.jar.disabled'), { id: 'same' });
+  await assert.rejects(manager.addLocalFiles([makeJar(path.join(inbox, 'same.jar'), { id: 'same' })]), trashFailed(gameDir));
+  assert.deepEqual(fs.readdirSync(modsDir).sort(), ['homemade-0.3.0.jar', 'same.jar.disabled']);
 });
 
 test('같은 이름의 파일을 다시 넣으면 덮어쓰고, Cafeteria 모드는 따로 넣을 수 없다', async (t) => {
