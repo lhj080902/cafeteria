@@ -325,6 +325,8 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 
 			try (TestDedicatedServerContext server = context.worldBuilder().createServer(whitelisted)) {
 				int port = server.computeOnServer(MinecraftServer::getPort);
+				// 26.x 의 게임 테스트 API 는 서버를 켤 때 이 플레이어를 화이트리스트에 넣어 준다. 그대로 두면 쫓겨나지 않는다.
+				server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getWhiteList().clear());
 				step(context, "다른 서버(들어가지 못함)", reloads, () -> {
 					startJoining(context, port, ServerData.ServerPackStatus.ENABLED);
 					waitOrFail(context, "다른 서버(들어가지 못함)", "접속 끊김 화면", minecraft -> minecraft.gui.screen() instanceof DisconnectedScreen);
