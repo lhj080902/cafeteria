@@ -79,7 +79,7 @@ public class PotionHud extends HudElement {
 		}
 
 		int seconds = effect.getDuration() / 20;
-		return seconds / 60 + ":" + String.format("%02d", seconds % 60);
+		return seconds / 60 + (seconds % 60 < 10 ? ":0" : ":") + seconds % 60;
 	}
 
 	private int rowHeight() {
@@ -126,11 +126,20 @@ public class PotionHud extends HudElement {
 		int color = textColor.get() | 0xFF000000;
 		int y = PADDING;
 
+		// 아이콘을 모두 그린 다음 글자를 모두 그린다. 1.21.4 와 같은 순서다. 26.x 는 겹치지 않는 것끼리 게임이 모아서 그린다.
+		if (icons.get()) {
+			for (MobEffectInstance effect : effects) {
+				graphics.blitSprite(GuiPipeline.TEXTURED, net.minecraft.client.gui.Hud.getMobEffectSprite(effect.getEffect()), PADDING, y, ICON, ICON);
+				y += ICON_ROW;
+			}
+
+			y = PADDING;
+		}
+
 		for (MobEffectInstance effect : effects) {
 			boolean endingSoon = !effect.isInfiniteDuration() && effect.getDuration() <= ENDING_SOON_TICKS;
 
 			if (icons.get()) {
-				graphics.blitSprite(GuiPipeline.TEXTURED, net.minecraft.client.gui.Hud.getMobEffectSprite(effect.getEffect()), PADDING, y, ICON, ICON);
 				int textX = PADDING + ICON + ICON_GAP;
 				graphics.text(minecraft.font, name(effect), textX, y + 1, color, shadow.get());
 				graphics.text(minecraft.font, time(effect), textX, y + 10, endingSoon ? ENDING_SOON_COLOR : 0xFFC0C0C0, shadow.get());

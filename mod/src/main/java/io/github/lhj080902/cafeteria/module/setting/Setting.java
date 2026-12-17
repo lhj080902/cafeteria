@@ -35,6 +35,13 @@ public abstract class Setting<T> {
 		return defaultValue;
 	}
 
+	public boolean isDefault() {
+		return value.equals(defaultValue);
+	}
+
+	/** 기본값을 설정 화면에 보이는 모양으로 (예: "켜짐", "4.0x", "#FFFFFF"). */
+	public abstract Component defaultText();
+
 	/** 범위를 벗어난 값이 들어오면 허용 범위로 보정한다. */
 	protected T sanitize(T value) {
 		return value == null ? defaultValue : value;

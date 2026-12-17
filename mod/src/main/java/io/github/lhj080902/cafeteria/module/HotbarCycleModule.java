@@ -96,6 +96,11 @@ public class HotbarCycleModule extends Module {
 		return CafeteriaClient.hotbarCycleKey;
 	}
 
+	@Override
+	public boolean needsKey() {
+		return true;
+	}
+
 	/** 핫바가 지금 실제로 가 있는 줄 (0~2 인벤토리 위에서부터, 3 제자리). */
 	public int row() {
 		return row;

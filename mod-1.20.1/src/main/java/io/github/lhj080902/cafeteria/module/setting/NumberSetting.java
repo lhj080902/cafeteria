@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.module.setting;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
+import net.minecraft.network.chat.Component;
 
 import java.util.Locale;
 
@@ -27,6 +28,11 @@ public class NumberSetting extends Setting<Double> {
 		return max;
 	}
 
+	/** 값이 움직이는 한 단위. */
+	public double step() {
+		return step;
+	}
+
 	public float asFloat() {
 		return get().floatValue();
 	}
@@ -42,8 +48,22 @@ public class NumberSetting extends Setting<Double> {
 	}
 
 	public String format() {
-		// 단위가 0.1 보다 작으면(HUD 크기의 1% 단위) 소수 둘째 자리까지 보여 준다.
-		String number = step >= 1.0 ? String.valueOf(Math.round(get())) : String.format(Locale.ROOT, step < 0.1 ? "%.2f" : "%.1f", get());
+		return format(get());
+	}
+
+	@Override
+	public Component defaultText() {
+		return Component.literal(format(defaultValue()));
+	}
+
+	private String format(double value) {
+		// 단위가 1 보다 작은 % 는 배율이다 (크기: 1.0 이 100%).
+		if (step < 1.0 && suffix.equals("%")) {
+			return Math.round(value * 100.0) + suffix;
+		}
+
+		// 단위가 0.1 보다 작으면(체력바 높이의 0.05) 소수 둘째 자리까지 보여 준다.
+		String number = step >= 1.0 ? String.valueOf(Math.round(value)) : String.format(Locale.ROOT, step < 0.1 ? "%.2f" : "%.1f", value);
 		return number + suffix;
 	}
 

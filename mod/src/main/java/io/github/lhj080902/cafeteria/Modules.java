@@ -96,7 +96,8 @@ public final class Modules {
 	public static final PingHud PING = new PingHud(LEFT, LEFT_TOP + ROW * 2);
 	public static final CoordinatesHud COORDINATES = new CoordinatesHud(LEFT, LEFT_TOP + ROW * 3);
 	public static final PotionHud POTIONS = new PotionHud(LEFT, LEFT_TOP + ROW * 3 + 0.12);
-	public static final ArmorHud ARMOR = new ArmorHud(RIGHT, 0.36);
+	/** 핫바와 키스트로크 사이. */
+	public static final ArmorHud ARMOR = new ArmorHud(0.81, 0.995);
 	public static final KeystrokesHud KEYSTROKES = new KeystrokesHud(RIGHT, 0.93);
 	public static final ComboHud COMBO = new ComboHud(0.5, 0.62);
 	public static final ReachHud REACH = new ReachHud(0.5, 0.68);

@@ -66,7 +66,7 @@ test('설정 페이지에 저장하지 않은 변경 사항이 있는 동안은 
   // main.js 처럼 잇는다: 바쁜 이유에 넣고, 값이 바뀌면 받아 둔 업데이트를 다시 판단한다.
   const unsaved = createUnsavedSettings(() => updates.reconsider());
   updates = new UpdateManager({
-    autoUpdater: updater,
+    supported: true,
     canInstall: true,
     unsupportedReason: '지원하지 않는 실행 방식입니다.',
     onChange: () => {},
@@ -83,6 +83,7 @@ test('설정 페이지에 저장하지 않은 변경 사항이 있는 동안은 
       },
     },
   });
+  updates.attach(updater);
 
   unsaved.set(true);
   updater.emit('update-downloaded', { version: '9.9.9' });

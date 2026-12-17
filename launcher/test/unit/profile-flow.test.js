@@ -250,7 +250,7 @@ test('가져오기 흐름: 적용하면 고른 프로필이 게임 폴더에 들
   assert.deepEqual(result, { installed: ['alpha-1.0.jar'], present: 0, replaced: [], disabled: ['delta-1.0.jar'], settingsApplied: true });
   assert.deepEqual(modFiles(receiver), ['alpha-1.0.jar', 'delta-1.0.jar.disabled']);
   assert.deepEqual(fs.readFileSync(path.join(receiver.modsDir, 'alpha-1.0.jar')), fs.readFileSync(sender.jar));
-  assert.deepEqual(JSON.parse(fs.readFileSync(settingsOf(receiver), 'utf8')), SETTINGS);
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsOf(receiver), 'utf8')).modules, SETTINGS.modules);
   assert.deepEqual(progress.at(-1), { message: '모드 묶음을 적용했습니다.', fraction: 1 });
 
   assert.equal(flow.isPending(), false);
@@ -471,7 +471,7 @@ test('끌어다 놓은 프로필: 적용하면 게임 폴더에 들어가고 임
 
   assert.deepEqual(result, { installed: ['alpha-1.0.jar'], present: 0, replaced: [], disabled: ['delta-1.0.jar'], settingsApplied: true });
   assert.deepEqual(modFiles(receiver), ['alpha-1.0.jar', 'delta-1.0.jar.disabled']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(settingsOf(receiver), 'utf8')), SETTINGS);
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsOf(receiver), 'utf8')).modules, SETTINGS.modules);
   assert.equal(flow.isPending(), false);
   assert.deepEqual(leftovers(), []);
   await assert.rejects(flow.apply(true, true), NO_PROFILE);
@@ -598,8 +598,27 @@ test('가져오기 흐름: 고른 프로필의 버전과 다른 모드 묶음도
     ['resolveFile', 'PL', { minecraft: '1.21.4' }],
   ]);
   assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(settingsOf(receiver), 'utf8')), SETTINGS);
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsOf(receiver), 'utf8')).modules, SETTINGS.modules);
   assert.equal(flow.isPending(), false);
+});
+
+test('가져오기 흐름: Cafeteria 를 꺼 둔 프로필에는 FastPack 이 든 묶음도 적용한다', async (t) => {
+  const gameDir = tempDir(t);
+  const sender = { gameDir, manager: new ModManager(gameDir, { cafeteria: false }) };
+  makeJar(path.join(sender.manager.modsDir, 'fastpack-1.0.jar'), { id: 'fastpack', name: 'FastPack', version: '1.0' });
+  const filePath = path.join(tempDir(t), `받은 프로필.${PROFILE_EXTENSION}`);
+  await exportProfile({ modManager: sender.manager, gameDir, filePath, name: 'FastPack', includeSettings: false, appVersion: '1.5.0', identifyFiles: unknownToModrinth, cafeteria: false });
+
+  // 켜져 있는지는 폴더를 읽어야 알 수 있어서 답이 늦게 온다.
+  const receiver = receiverWorld(t);
+  const on = importInto(receiver, { cafeteria: async () => true }).flow;
+  await on.choose(recorder(filePath));
+  await assert.rejects(on.apply(false, false), { code: 'PROFILE_MODS_UNAVAILABLE' });
+  assert.deepEqual(modFiles(receiver), ['delta-1.0.jar']);
+
+  const off = importInto(receiver, { cafeteria: async () => false }).flow;
+  await off.choose(recorder(filePath));
+  assert.deepEqual((await off.apply(false, false)).installed, ['fastpack-1.0.jar']);
 });
 
 test('내보내기 흐름: 넘겨 준 Minecraft 버전으로 묶음을 만든다', async (t) => {

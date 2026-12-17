@@ -5,22 +5,26 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.Module;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
-/** 모듈 켜짐 상태와 설정을 config/cafeteria.json 에 저장하고 불러온다. */
+/** 전체 스위치(맨 위의 "enabled"), 메뉴 키를 알렸는지("hinted"), 모듈 켜짐 상태·설정("modules")을 config/cafeteria.json 에 저장하고 불러온다. */
 public final class ConfigManager {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	/** load() 를 한 번이라도 시작했는지. load 와 ensureLoaded 가 잡는 잠금(이 클래스) 안에서만 읽고 쓴다. */
 	private static boolean loaded;
+	/** 메뉴 키를 이미 알렸는지 (CafeteriaClient.tick). 설정 파일이 있던 사람은 이미 쓰던 사람이므로 알린 것으로 본다. */
+	private static volatile boolean hinted = true;
+	/** 마지막으로 파일에 쓴 글. 그 뒤에 파일을 다시 읽었으면 null. 화면을 닫을 때마다 부르는 저장이 같은 글을 또 쓰지 않게 한다. */
+	private static String written;
 
 	private ConfigManager() {
 	}
@@ -48,15 +52,24 @@ public final class ConfigManager {
 	public static synchronized void load() {
 		// 먼저 표시해 둔다. 읽는 도중에 같은 스레드가 ensureLoaded 를 불러도 다시 읽지 않게.
 		loaded = true;
+		written = null;
 		Path file = file();
+		hinted = Files.isRegularFile(file);
 
-		if (!Files.isRegularFile(file)) {
+		if (!hinted) {
 			return;
 		}
 
 		try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
 			JsonObject root = GSON.fromJson(reader, JsonObject.class);
-			JsonElement modules = root == null ? null : root.get("modules");
+
+			if (root == null) {
+				return;
+			}
+
+			MasterSwitch.read(flag(root, "enabled"));
+			hinted = flag(root, "hinted");
+			JsonElement modules = root.get("modules");
 
 			if (modules == null || !modules.isJsonObject()) {
 				return;
@@ -75,7 +88,24 @@ public final class ConfigManager {
 		}
 	}
 
-	public static void save() {
+	/** 맨 위의 참·거짓 값. 없거나(그 값이 생기기 전의 설정 파일) 참·거짓이 아니면 참으로 본다. */
+	private static boolean flag(JsonObject root, String name) {
+		JsonElement value = root.get(name);
+		return value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean() || value.getAsBoolean();
+	}
+
+	public static boolean hinted() {
+		return hinted;
+	}
+
+	/** 메뉴 키를 알렸다고 적어 둔다. */
+	public static void markHinted() {
+		hinted = true;
+		save();
+	}
+
+	/** 설정을 파일에 쓴다. 지난번에 쓴 것과 같으면 쓰지 않는다 (파일이 없어졌으면 쓴다). */
+	public static synchronized void save() {
 		Path file = file();
 		JsonObject modules = new JsonObject();
 
@@ -84,18 +114,22 @@ public final class ConfigManager {
 		}
 
 		JsonObject root = new JsonObject();
+		root.addProperty("enabled", MasterSwitch.isOn());
+		root.addProperty("hinted", hinted);
 		root.add("modules", modules);
+		String text = GSON.toJson(root);
+
+		if (text.equals(written) && Files.isRegularFile(file)) {
+			return;
+		}
 
 		try {
 			Files.createDirectories(file.getParent());
 			// 쓰는 도중 게임이 꺼져도 기존 설정이 깨지지 않도록 임시 파일에 쓴 뒤 바꿔치기한다.
 			Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-
-			try (Writer writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
-				GSON.toJson(root, writer);
-			}
-
+			Files.writeString(temp, text);
 			Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+			written = text;
 		} catch (Exception e) {
 			CafeteriaClient.LOGGER.warn("설정 파일을 저장하지 못했습니다: {}", file, e);
 		}

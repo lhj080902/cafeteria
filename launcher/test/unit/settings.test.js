@@ -234,6 +234,23 @@ test('쓰기에 실패하면 메모리의 설정도 바뀌지 않는다', async 
   assert.equal(store.curseforgeKey(), '');
 });
 
+test('저장하지 못한 까닭을 PC 의 경로 없이 한국어로 알린다', async (t) => {
+  const directory = tempDir(t);
+  const file = path.join(directory, 'settings.json');
+  const store = await new SettingsStore(file, fakeVault).load();
+  fs.mkdirSync(file);
+
+  for (const saving of [store.update({ memoryGb: 12 }), store.setCurseforgeKey('secret')]) {
+    await assert.rejects(saving, (error) => {
+      assert.equal(error.code, 'SETTINGS_SAVE_FAILED');
+      assert.match(error.message, /^다른 프로그램이 설정 파일을 쓰고 있거나 디스크에 쓸 수 없습니다/);
+      assert.ok(error.details.cause, '원인 코드는 남긴다');
+      assert.doesNotMatch(`${error.message}${JSON.stringify(error.details)}`, /[\\/]|secret/);
+      return true;
+    });
+  }
+});
+
 test('겹쳐 부른 update 와 setCurseforgeKey 가 서로의 변경을 덮어쓰지 않는다', async (t) => {
   const file = path.join(tempDir(t), 'settings.json');
   const store = await new SettingsStore(file, fakeVault).load();

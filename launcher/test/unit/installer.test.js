@@ -54,7 +54,7 @@ function readProfiles(minecraftDir, name = 'launcher_profiles.json') {
 
 test('처음 설치: Fabric 버전 정보, 모드, 프로필이 모두 준비된다', async (t) => {
   const { minecraftDir, gameDir, resourcesDir, options, profile } = setup(t);
-  assert.deepEqual(await installer.checkStatus({ minecraftDir, profile, resourcesDir }), { officialLauncherFound: true, installed: false, modInstalled: false });
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, profile, resourcesDir }), { officialLauncherFound: true, installed: false, modInstalled: false, modDisabled: false });
 
   const messages = [];
   await installer.ensureInstalled({ ...options, onProgress: (progress) => messages.push(progress) });
@@ -78,7 +78,7 @@ test('처음 설치: Fabric 버전 정보, 모드, 프로필이 모두 준비된
   assert.deepEqual(json.settings, { keepLauncherOpen: true });
   assert.equal(json.version, 3);
 
-  assert.deepEqual(await installer.checkStatus({ minecraftDir, profile, resourcesDir }), { officialLauncherFound: true, installed: true, modInstalled: true });
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, profile, resourcesDir }), { officialLauncherFound: true, installed: true, modInstalled: true, modDisabled: false });
   assert.equal(messages.at(-1).fraction, 1);
   assert.ok(messages.every((progress, index) => index === 0 || progress.fraction >= messages[index - 1].fraction), '진행률은 줄어들지 않는다');
   // 모드 설치를 ensureMods 로 떼어 낸 뒤에도 화면에 알리는 문구와 구간은 그대로여야 한다
@@ -88,7 +88,7 @@ test('처음 설치: Fabric 버전 정보, 모드, 프로필이 모두 준비된
       ['Fabric 로더 정보를 준비하는 중...', 0.05],
       ['Cafeteria 모드를 설치하는 중...', 0.25],
       ['Fabric API를 확인하는 중...', 0.4],
-      ['공식 런처에 Cafeteria 프로필을 등록하는 중...', 0.9],
+      ['공식 런처에 Cafeteria 항목을 등록하는 중...', 0.9],
       ['준비 완료', 1],
     ],
   );
@@ -143,6 +143,69 @@ test('예전 버전의 Cafeteria 모드는 지우고 새 것만 남긴다', asyn
   makeJar(path.join(gameDir, 'mods', 'sodium.jar'), { id: 'sodium' });
   await installer.ensureInstalled(options);
   assert.deepEqual(fs.readdirSync(path.join(gameDir, 'mods')).sort(), ['cafeteria-client-1.0.0+1.21.4.jar', 'fabric-api-already-here.jar', 'sodium.jar']);
+});
+
+/** 프로필의 mods 폴더에 있는 Cafeteria 모드 파일 이름들. */
+function cafeteriaFiles(gameDir) {
+  return fs.readdirSync(path.join(gameDir, 'mods')).filter((name) => name.startsWith('cafeteria-client-')).sort();
+}
+
+test('꺼 둔 Cafeteria 는 새 버전도 꺼진 채 들어간다', async (t) => {
+  const { gameDir, options } = setup(t);
+  makeJar(path.join(gameDir, 'mods', 'cafeteria-client-0.9.0+1.21.4.jar.disabled'), { id: 'cafeteria' });
+  await installer.ensureInstalled(options);
+  assert.deepEqual(cafeteriaFiles(gameDir), ['cafeteria-client-1.0.0+1.21.4.jar.disabled']);
+
+  // 같은 버전을 다시 넣어도 꺼진 채 그대로다.
+  await installer.ensureInstalled(options);
+  assert.deepEqual(cafeteriaFiles(gameDir), ['cafeteria-client-1.0.0+1.21.4.jar.disabled']);
+});
+
+test('Cafeteria 가 켜진 것이 하나라도 있으면 켠 채로 넣는다', async (t) => {
+  const { gameDir, options } = setup(t);
+  makeJar(path.join(gameDir, 'mods', 'cafeteria-client-0.9.0+1.21.4.jar'), { id: 'cafeteria' });
+  makeJar(path.join(gameDir, 'mods', 'cafeteria-client-0.8.0+1.21.4.jar.disabled'), { id: 'cafeteria' });
+  // 같은 버전이 꺼진 채로도 남아 있다.
+  makeJar(path.join(gameDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar.disabled'), { id: 'cafeteria' });
+  await installer.ensureInstalled(options);
+  assert.deepEqual(cafeteriaFiles(gameDir), ['cafeteria-client-1.0.0+1.21.4.jar']);
+});
+
+test('Cafeteria 가 아무것도 없으면 켠 채로 넣는다', async (t) => {
+  const { gameDir, options } = setup(t);
+  await installer.ensureInstalled(options);
+  assert.deepEqual(cafeteriaFiles(gameDir), ['cafeteria-client-1.0.0+1.21.4.jar']);
+});
+
+test('꺼 둔 파일도 설치된 것으로 본다', async (t) => {
+  const { minecraftDir, gameDir, resourcesDir, options, profile } = setup(t);
+  const status = async () => {
+    const { installed, modInstalled, modDisabled } = await installer.checkStatus({ minecraftDir, profile, resourcesDir });
+    return { installed, modInstalled, modDisabled };
+  };
+  await installer.ensureInstalled(options);
+  assert.deepEqual(await status(), { installed: true, modInstalled: true, modDisabled: false });
+
+  const name = 'cafeteria-client-1.0.0+1.21.4.jar';
+  await options.modManager.setEnabled(name, false);
+  assert.deepEqual(await status(), { installed: true, modInstalled: true, modDisabled: true });
+
+  // 꺼 둔 채 런처가 새 버전으로 바뀌었다: 새 파일은 다음 플레이에 들어가지만 홈이 "설치 필요"로 보이지 않는다.
+  fs.renameSync(path.join(gameDir, 'mods', `${name}.disabled`), path.join(gameDir, 'mods', 'cafeteria-client-0.9.0+1.21.4.jar.disabled'));
+  assert.deepEqual(await status(), { installed: true, modInstalled: true, modDisabled: true });
+
+  // 켜진 옛 파일만 있으면 지금처럼 새 파일이 들어가야 설치된 것이다.
+  await options.modManager.setEnabled('cafeteria-client-0.9.0+1.21.4.jar.disabled', true);
+  assert.deepEqual(await status(), { installed: false, modInstalled: false, modDisabled: false });
+});
+
+test('mods 폴더를 읽을 수 없으면 설치 전으로 본다', async (t) => {
+  const { minecraftDir, gameDir, resourcesDir, profile } = setup(t);
+  // 폴더 자리에 파일이 있다. 읽을 권한이 없는 폴더도 같다. 여기서 실패하면 런처의 상태가 통째로 오지 않아 다른 프로필을 고를 수도 없다.
+  fs.rmSync(path.join(gameDir, 'mods'), { recursive: true, force: true });
+  fs.mkdirSync(gameDir, { recursive: true });
+  fs.writeFileSync(path.join(gameDir, 'mods'), '');
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, profile, resourcesDir }), { officialLauncherFound: true, installed: false, modInstalled: false, modDisabled: false });
 });
 
 test('공식 런처가 없으면 아무것도 설치하지 않고 안내한다', async (t) => {
@@ -480,20 +543,20 @@ test('옵티파인 프로필도 공식 런처가 없으면 게임 파일을 받�
 
 test('옵티파인 프로필은 받아 둔 옵티파인 파일이 맞고 공식 런처에 버전 정보가 있어야 설치된 것으로 본다', async (t) => {
   const { minecraftDir, resourcesDir, dataDir, calls, deps, profile, options } = optiFineSetup(t);
-  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps }), { officialLauncherFound: true, installed: false, modInstalled: true });
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps }), { officialLauncherFound: true, installed: false, modInstalled: true, modDisabled: false });
   // 받아 둔 파일은 그 프로필의 버전 것 하나만 확인한다 (상태를 물을 때마다 7MB 쯤을 읽으므로).
   assert.deepEqual(calls.filter(([name]) => name === 'received'), [['received', dataDir, '1.21.4']]);
 
   await installer.ensureInstalled(options);
-  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps }), { officialLauncherFound: true, installed: true, modInstalled: true });
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps }), { officialLauncherFound: true, installed: true, modInstalled: true, modDisabled: false });
 
   // 받아 둔 파일이 없어지면 (바로 실행도 modInstalled 를 본다) 설치 전으로 보인다.
   const missing = { ...deps, optiFineReceived: async () => false };
-  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps: missing }), { officialLauncherFound: true, installed: false, modInstalled: false });
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps: missing }), { officialLauncherFound: true, installed: false, modInstalled: false, modDisabled: false });
 
   // 공식 런처의 옵티파인 버전 정보가 없어져도 설치 전으로 보인다 (받아 둔 파일은 그대로).
   fs.rmSync(installer.versionJsonPath(minecraftDir, OPTIFINE_ID));
-  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps }), { officialLauncherFound: true, installed: false, modInstalled: true });
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps }), { officialLauncherFound: true, installed: false, modInstalled: true, modDisabled: false });
 });
 
 test('prepareLoaderSwitch: 옵티파인은 바닐라처럼 켜기 전에 조작키를 보관하고, Fabric 으로 켜기 전에 되살린다', async (t) => {

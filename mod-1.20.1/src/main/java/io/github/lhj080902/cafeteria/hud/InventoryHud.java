@@ -71,18 +71,19 @@ public class InventoryHud extends HudElement {
 	protected void draw(GuiGraphics graphics, Minecraft minecraft) {
 		List<ItemStack> items = items(minecraft);
 
-		for (int index = 0; index < COLUMNS * ROWS; index++) {
-			int x = slotX(index);
-			int y = slotY(index);
-
-			if (background.get()) {
-				graphics.fill(x, y, x + 16, y + 16, 0x80000000);
+		// 칸 바탕, 아이템, 개수를 종류끼리 모아서 그린다. 칸마다 번갈아 그리면 그리는 종류가 81번 바뀐다.
+		if (background.get()) {
+			for (int index = 0; index < COLUMNS * ROWS; index++) {
+				graphics.fill(slotX(index), slotY(index), slotX(index) + 16, slotY(index) + 16, 0x80000000);
 			}
+		}
 
-			if (index < items.size()) {
-				graphics.renderItem(items.get(index), x, y);
-				graphics.renderItemDecorations(minecraft.font, items.get(index), x, y);
-			}
+		for (int index = 0; index < items.size(); index++) {
+			graphics.renderItem(items.get(index), slotX(index), slotY(index));
+		}
+
+		for (int index = 0; index < items.size(); index++) {
+			graphics.renderItemDecorations(minecraft.font, items.get(index), slotX(index), slotY(index));
 		}
 	}
 }

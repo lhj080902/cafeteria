@@ -37,7 +37,7 @@ function suggestedFileName(name) {
  * @param {string} options.gameDir Cafeteria 게임 폴더
  * @param {string} options.appVersion 런처 버전
  * @param {string} options.minecraft 고른 프로필의 Minecraft 버전
- * @param {boolean} [options.cafeteria] 고른 프로필에 Cafeteria 모드가 있는지 (기본 true)
+ * @param {boolean} [options.cafeteria] 고른 프로필에 Cafeteria 모드가 켜져 있는지 (기본 true)
  * @param {(hashes: string[]) => Promise<Record<string, object>>} options.identifyFiles sources/modrinth.js 의 identifyFiles
  * @returns {Promise<{mods: number, embedded: string[], hasSettings: boolean} | null>} 취소하면 null
  */
@@ -68,7 +68,7 @@ async function exportFlow({ name, includeSettings, chooseFile, exclusive, modMan
  * @param {() => import('./mods').ModManager} options.modManager 지금 쓰는 게임 폴더의 모드 관리자 (게임 폴더는 설정에서 바뀔 수 있다)
  * @param {() => string} options.gameDir 지금 쓰는 게임 폴더
  * @param {() => string} options.minecraft 지금 고른 프로필의 Minecraft 버전 (고른 프로필은 바뀔 수 있다)
- * @param {() => boolean} [options.cafeteria] 지금 고른 프로필에 Cafeteria 모드가 있는지 (기본 true)
+ * @param {() => boolean | Promise<boolean>} [options.cafeteria] 지금 고른 프로필에 Cafeteria 모드가 켜져 있는지 (기본 true)
  * @param {(hashes: string[]) => Promise<Record<string, object>>} options.identifyFiles sources/modrinth.js 의 identifyFiles
  * @param {Function} [options.latestVersionsForFiles] sources/modrinth.js 의 latestVersionsForFiles (다른 버전용 묶음을 적용할 때)
  * @param {Function} [options.resolveFile] sources/modrinth.js 의 resolveFile (다른 버전용 묶음을 적용할 때)
@@ -202,7 +202,7 @@ function createProfileImport({
             disableOthers: disableOthers === true,
             applySettings: applySettings === true,
             minecraft: minecraft(),
-            cafeteria: cafeteria(),
+            cafeteria: await cafeteria(),
             identifyFiles,
             latestVersionsForFiles,
             resolveFile,

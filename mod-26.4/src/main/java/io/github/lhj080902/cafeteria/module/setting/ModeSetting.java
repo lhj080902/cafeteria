@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.module.setting;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
+import net.minecraft.network.chat.Component;
 
 import java.util.List;
 
@@ -29,6 +30,11 @@ public class ModeSetting extends Setting<String> {
 	@Override
 	protected String sanitize(String value) {
 		return options != null && options.contains(value) ? value : defaultValue();
+	}
+
+	@Override
+	public Component defaultText() {
+		return Component.translatable("cafeteria.mode." + defaultValue());
 	}
 
 	@Override

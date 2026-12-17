@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const { afterEach, test } = require('node:test');
 const { LauncherError } = require('../../src/main/errors');
 const http = require('../../src/main/http');
-const { installMod } = require('../../src/main/mod-installer');
+const { installMod, isBuiltinProject } = require('../../src/main/mod-installer');
 const { ModManager } = require('../../src/main/mods');
 const { fakeFetch, tempDir } = require('./helpers');
 
@@ -92,6 +92,13 @@ test('의존성을 받지 못해도 본 모드는 설치하고 무엇이 빠졌�
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /MISSING/);
   assert.deepEqual(fs.readdirSync(manager.modsDir).sort(), ['A.jar', 'B.jar']);
+});
+
+test('런처가 늘 넣어 주는 Fabric API 는 기본 모드로 알아본다', () => {
+  assert.equal(isBuiltinProject('modrinth', 'P7dR8mSH'), true);
+  assert.equal(isBuiltinProject('curseforge', '306612'), true);
+  assert.equal(isBuiltinProject('modrinth', 'AANobbMI'), false);
+  assert.equal(isBuiltinProject('curseforge', 'P7dR8mSH'), false, '다른 사이트의 번호는 보지 않는다');
 });
 
 test('직접 고른 모드를 받을 수 없으면 오류', async (t) => {

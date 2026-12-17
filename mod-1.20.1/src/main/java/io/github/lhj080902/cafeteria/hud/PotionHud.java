@@ -79,7 +79,7 @@ public class PotionHud extends HudElement {
 		}
 
 		int seconds = effect.getDuration() / 20;
-		return seconds / 60 + ":" + String.format("%02d", seconds % 60);
+		return seconds / 60 + (seconds % 60 < 10 ? ":0" : ":") + seconds % 60;
 	}
 
 	private int rowHeight() {
@@ -126,15 +126,27 @@ public class PotionHud extends HudElement {
 		int color = textColor.get() | 0xFF000000;
 		int y = PADDING;
 
+		// 아이콘을 모두 그린 다음 글자를 모두 그린다. 줄마다 번갈아 그리면 줄 수만큼 그리기 호출이 더 나간다.
+		if (icons.get()) {
+			// 1.20.1 의 그림(blit)은 모으지 않고 바로 그리므로, 모아 둔 바탕을 먼저 내보낸다 (HudElement.render).
+			graphics.flush();
+			// 1.20.1 에는 blitSprite 가 없다. 바닐라 1.20.1 의 효과 아이콘(Gui.renderEffects)처럼 아틀라스의 스프라이트를 그대로 그린다.
+			// 이 그리기는 지금 걸려 있는 섞기 상태를 그대로 쓰므로, 바닐라처럼 섞기를 켜고 그려서 아이콘의 반투명한 픽셀이 불투명하게 나오지 않게 한다.
+			RenderSystem.enableBlend();
+
+			for (MobEffectInstance effect : effects) {
+				graphics.blit(PADDING, y, 0, ICON, ICON, minecraft.getMobEffectTextures().get(effect.getEffect()));
+				y += ICON_ROW;
+			}
+
+			RenderSystem.disableBlend();
+			y = PADDING;
+		}
+
 		for (MobEffectInstance effect : effects) {
 			boolean endingSoon = !effect.isInfiniteDuration() && effect.getDuration() <= ENDING_SOON_TICKS;
 
 			if (icons.get()) {
-				// 1.20.1 에는 blitSprite 가 없다. 바닐라 1.20.1 의 효과 아이콘(Gui.renderEffects)처럼 아틀라스의 스프라이트를 그대로 그린다.
-				// 이 그리기는 지금 걸려 있는 섞기 상태를 그대로 쓰므로, 바닐라처럼 섞기를 켜고 그려서 아이콘의 반투명한 픽셀이 불투명하게 나오지 않게 한다.
-				RenderSystem.enableBlend();
-				graphics.blit(PADDING, y, 0, ICON, ICON, minecraft.getMobEffectTextures().get(effect.getEffect()));
-				RenderSystem.disableBlend();
 				int textX = PADDING + ICON + ICON_GAP;
 				graphics.drawString(minecraft.font, name(effect), textX, y + 1, color, shadow.get());
 				graphics.drawString(minecraft.font, time(effect), textX, y + 10, endingSoon ? ENDING_SOON_COLOR : 0xFFC0C0C0, shadow.get());

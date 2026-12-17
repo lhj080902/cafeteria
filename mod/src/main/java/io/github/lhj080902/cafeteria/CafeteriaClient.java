@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
+import io.github.lhj080902.cafeteria.gui.PauseButtons;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.hud.CombatTracker;
 import io.github.lhj080902.cafeteria.hud.HudRenderer;
@@ -80,6 +81,9 @@ public class CafeteriaClient implements ClientModInitializer {
 		KeyState.track(hitboxKey);
 		KeyState.track(chatSearchKey);
 		KeyState.track(elytraSwapKey);
+		// 줌과 핫바 빠른 변경은 누르고 있는지만 보지만, 전체 스위치를 꺼 둔 동안의 안내(MasterSwitch)를 위해 누름도 센다.
+		KeyState.track(zoomKey);
+		KeyState.track(hotbarCycleKey);
 		ConfigManager.load();
 		ClientTickEvents.END_CLIENT_TICK.register(CafeteriaClient::tick);
 		AttackEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
@@ -116,10 +120,10 @@ public class CafeteriaClient implements ClientModInitializer {
 		ClientReceiveMessageEvents.GAME.register(Modules.MENTION::onSystemMessage);
 		ClientSendMessageEvents.CHAT.register(message -> Modules.MENTION.onSent());
 		ClientSendMessageEvents.COMMAND.register(command -> Modules.MENTION.onSent());
-		// 게임 중 서버 목록: Esc 메뉴에 "서버 목록" 버튼을 붙인다.
+		// Esc 메뉴에 "Cafeteria" 와 "서버 목록" 버튼을 붙인다.
 		ScreenEvents.AFTER_INIT.register((minecraft, screen, width, height) -> {
 			if (screen instanceof net.minecraft.client.gui.screens.PauseScreen pause) {
-				Modules.SERVER_LIST.addPauseButton(minecraft, pause, Screens.getButtons(pause));
+				PauseButtons.add(minecraft, pause, Screens.getButtons(pause));
 			}
 
 			// 채팅 검색: 채팅 화면에 검색칸을 붙인다.
@@ -148,11 +152,25 @@ public class CafeteriaClient implements ClientModInitializer {
 	}
 
 	private static void tick(Minecraft minecraft) {
+		KeyState.tick();
+
 		while (KeyState.consumeClick(menuKey)) {
 			if (minecraft.screen == null) {
 				minecraft.setScreen(new HudEditScreen(null));
 			}
 		}
+
+		// 처음 쓰는 사람에게 메뉴 키를 한 번 알린다. 월드를 불러오는 화면이나 리소스를 읽는 화면이 가리지 않을 때까지 기다린다.
+		if (!ConfigManager.hinted() && minecraft.player != null && minecraft.screen == null && minecraft.getOverlay() == null) {
+			if (!menuKey.isUnbound()) {
+				minecraft.gui.setOverlayMessage(Component.translatable("cafeteria.message.menu_hint", menuKey.getTranslatedKeyMessage()), false);
+			}
+
+			ConfigManager.markHinted();
+		}
+
+		// 전체 스위치가 꺼져 있으면 여기서 모듈 키의 누름을 모두 버린다. 아래는 켜져 있을 때만 할 일이 남는다.
+		MasterSwitch.tick(minecraft);
 
 		while (KeyState.consumeClick(macroKey)) {
 			if (minecraft.screen == null && Modules.MACRO.isEnabled()) {

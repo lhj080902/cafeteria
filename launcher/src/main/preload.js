@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   /** 끌어다 놓은 파일(File 객체 배열)을 mods 폴더에 추가한다. */
   addDroppedFiles: (files) => invoke('mods:addPaths', Array.from(files, (file) => webUtils.getPathForFile(file)).filter(Boolean)),
   setModEnabled: (fileName, enabled) => invoke('mods:setEnabled', fileName, enabled),
+  /** 모드 여러 개를 한꺼번에 켜거나 끈다. { changed: [{ from, to }], failed: [파일 이름] } 을 돌려준다. */
+  setModsEnabled: (fileNames, enabled) => invoke('mods:setEnabledMany', fileNames, enabled),
   removeMod: (fileName) => invoke('mods:remove', fileName),
   openModsFolder: () => invoke('mods:openFolder'),
   /** 마지막으로 확인해 둔 모드 업데이트 목록. */
@@ -39,6 +41,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   updateAllMods: () => invoke('mods:updateAll'),
 
   searchMods: (source, query, page) => invoke('browse:search', source, query, page),
+  /** 고른 프로필에 설치한 모드들의 그 사이트 프로젝트 번호. */
+  installedProjects: (source) => invoke('browse:installed', source),
   installMod: (source, projectId) => invoke('browse:install', source, projectId),
 
   findImportSources: () => invoke('import:find'),
@@ -65,14 +69,20 @@ contextBridge.exposeInMainWorld('cafeteria', {
   listScreenshotFolders: () => invoke('screenshots:folders'),
   /**
    * 아래 스크린샷 요청은 프로필 id(profileId)로 폴더를 정한다. 지운 프로필이면 NO_PROFILE. profileId 를 넘기지 않아도 NO_PROFILE.
-   * 스크린샷 목록(최신순)을 offset 번째부터 한 쪽만큼 받는다: { total, pageSize, items: [{ name, size, modified, thumbnail }] }.
+   * 스크린샷 목록(최신순)을 offset 번째부터 한 쪽만큼 받는다: { total, pageSize, items: [{ name, size, modified }] }.
    */
   listScreenshots: (offset, order, profileId) => invoke('screenshots:list', { profileId, offset, order }),
+  /** 스크린샷 하나의 썸네일(data: 주소). 그림으로 읽지 못하면 null. */
+  screenshotThumbnail: (name, profileId) => invoke('screenshots:thumbnail', { profileId, name }),
   /** 스크린샷 하나를 크게 보여 줄 data: 주소. 스크린샷은 파일 이름으로만 가리킨다. */
   viewScreenshot: (name, profileId) => invoke('screenshots:view', { profileId, name }),
+  /** 그림을 클립보드에 넣는다. */
+  copyScreenshot: (name, profileId) => invoke('screenshots:copy', { profileId, name }),
   /** 그 프로필의 screenshots 폴더를 연다. profileId 가 null 이면 프로필 폴더들이 든 profiles 폴더. */
   openScreenshotsFolder: (profileId) => invoke('screenshots:openFolder', { profileId }),
   deleteScreenshot: (name, profileId) => invoke('screenshots:delete', { profileId, name }),
+  /** 여러 장(최대 200)을 휴지통으로 옮긴다: { deleted, failed } (파일 이름들). */
+  deleteScreenshots: (names, profileId) => invoke('screenshots:deleteMany', { profileId, names }),
   /** 스크린샷을 창 밖으로 끌어 놓을 수 있게 운영체제의 끌기를 시작한다. dragstart 처리기 안에서 부른다. */
   startScreenshotDrag: (name, profileId) => ipcRenderer.send('screenshots:drag', { profileId, name }),
 
@@ -154,7 +164,9 @@ contextBridge.exposeInMainWorld('cafeteria', {
   onModsUpdated: (callback) => subscribe('mods-updated', callback),
   /** 모드 업데이트 목록이 바뀔 때마다 받는다. */
   onModUpdates: (callback) => subscribe('mod-updates', callback),
-  /** 바로 실행한 게임이 시작하거나 끝날 때 받는다 ({ running, exitCode }). */
+  /** 런처를 켤 때 미리 갱신하다가 로그인이 만료된 것을 알았을 때 받는다 ({ loggedIn, name, expired }). 런처 창만 받는다. */
+  onAccount: (callback) => subscribe('account', callback),
+  /** 바로 실행한 게임이 시작하거나 끝날 때 받는다 ({ running, exitCode, profileId }). */
   onGameState: (callback) => subscribe('game', callback),
   /** 설정 창에서 설정을 저장할 때마다 받는다 ({ settings, curseforge }: 저장된 설정, CurseForge 키를 바꿨는지). */
   onSettingsSaved: (callback) => subscribe('settings-saved', callback),

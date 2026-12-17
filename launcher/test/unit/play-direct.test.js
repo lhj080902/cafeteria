@@ -87,6 +87,20 @@ test('세션 확인, 모드, 게임 파일, 실행 순서로 진행하고 실행
   assert.equal(fractions[fractions.length - 1], 1);
 });
 
+test('게임 파일을 받는 동안의 남은 시간을 그대로 알린다', async () => {
+  const events = [];
+  const { base } = setup({
+    deps: {
+      ensureGameFiles: async ({ onProgress }) => {
+        onProgress({ message: '파일', fraction: 0.5, remainingSeconds: 120 });
+        return { versionJson: { id: '1.21.4' }, layout: {} };
+      },
+    },
+  });
+  await playDirect({ ...base, onProgress: (progress) => events.push(progress) });
+  assert.equal(events.find((event) => event.message === '파일').remainingSeconds, 120);
+});
+
 test('로그인이 안 돼 있으면 아무것도 받지 않고 멈춘다', async () => {
   const failing = {
     session: async () => {

@@ -9,8 +9,8 @@
  * - 진짜 .minecraft 는 건드리지 않고 임시 폴더에 가짜 공식 런처 환경을 만들어 쓴다.
  * - Modrinth 와 Fabric 서버에는 실제로 접속한다.
  * - 운영체제 대화상자(파일 고르기, 저장할 곳 고르기, 확인)는 누를 수 없어서, 메인 프로세스의 dialog 함수를 바꿔치기해 정해 둔 답을 돌려주게 한다.
- * - 휴지통(shell.trashItem)도 바꿔치기한다 (CI 의 리눅스에는 휴지통이 없을 수 있다). 프로필 지우기가 휴지통으로 보낸 폴더를 적어 두기만 하고,
- *   그 폴더가 맞는지 확인한 뒤 테스트가 지운다.
+ * - 휴지통(shell.trashItem)도 바꿔치기한다 (CI 의 리눅스에는 휴지통이 없을 수 있다). 휴지통으로 보낸 경로를 적어 두고, 파일(모드)은 치운다.
+ *   폴더(프로필 지우기)는 적어 두기만 하고, 그 폴더가 맞는지 확인한 뒤 테스트가 지운다.
  * - 스크린샷은 test/e2e/output 에 저장된다.
  */
 const assert = require('node:assert/strict');
@@ -176,14 +176,17 @@ async function main() {
 
   // CAFETERIA_E2E_EXECUTABLE 을 주면 빌드된(패키징된) 런처 실행 파일을 대상으로 같은 검사를 한다.
   const packaged = process.env.CAFETERIA_E2E_EXECUTABLE;
-  /** 런처를 켠다. 맨 끝에서 한 번 더 켠다 (고른 프로필의 폴더를 찾을 수 없을 때). */
-  const launch = () =>
+  /**
+   * 런처를 켠다. 맨 끝에서 몇 번 더 켠다 (고른 프로필의 폴더를 찾을 수 없을 때, Windows 에 설치한 런처일 때).
+   * env 는 바꿀 환경 변수, preload 는 런처보다 먼저 읽을 파일 (installed.js).
+   */
+  const launch = ({ env = {}, preload = null } = {}) =>
     electron.launch({
       // 기본은 런처 폴더에 설치된 Electron 으로 소스를 바로 실행한다 (require('electron') 은 실행 파일 경로를 돌려준다).
       executablePath: packaged || require('electron'),
       cwd: launcherDir,
       // --no-sandbox 는 컨테이너에서 root 로 돌릴 때만 필요한 옵션. 일반 PC에서는 없어도 된다.
-      args: [...(process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : []), ...(packaged ? [] : ['.'])],
+      args: [...(process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : []), ...(preload ? ['-r', preload] : []), ...(packaged ? [] : ['.'])],
       // CAFETERIA_DATA_DIR 은 바로 실행(Windows)에서만 쓰이지만, 어디서 돌려도 진짜 게임 폴더를 보지 않게 같이 임시 폴더로 돌린다.
       env: {
         ...process.env,
@@ -191,6 +194,7 @@ async function main() {
         CAFETERIA_GAME_DIR: gameDir,
         CAFETERIA_DATA_DIR: path.join(root, 'data'),
         CAFETERIA_USER_DATA: userDataDir,
+        ...env,
       },
     });
   const app = await launch();
@@ -225,10 +229,21 @@ async function main() {
 
   // 운영체제 대화상자는 Playwright 가 누를 수 없다. 메인 프로세스의 dialog 함수를 바꿔치기해서, 정해 둔 답을 돌려주고 불린 것을 적어 두게 한다.
   await app.evaluate(({ dialog, shell }) => {
-    // 휴지통으로 보내는 대신 보낸 폴더만 적어 둔다 (takeTrashed). 폴더는 테스트가 확인한 뒤 지운다.
+    // 휴지통으로 보내는 대신 보낸 경로를 적어 두고(takeTrashed) 파일은 치운다. 폴더는 테스트가 확인한 뒤 지운다.
+    const { rmSync, statSync } = process.getBuiltinModule('node:fs');
     globalThis.e2eTrashed = [];
     shell.trashItem = async (target) => {
+      if (statSync(target).isFile()) {
+        rmSync(target);
+      }
+
       globalThis.e2eTrashed.push(target);
+    };
+    // 폴더를 여는 대신 그 경로를 적어 둔다 (takeOpened).
+    globalThis.e2eOpened = [];
+    shell.openPath = async (target) => {
+      globalThis.e2eOpened.push(target);
+      return '';
     };
     const fake = { save: null, open: null, message: null, hold: null, calls: [] };
     const realMessageBox = dialog.showMessageBox;
@@ -267,6 +282,15 @@ async function main() {
   const takeDialogCalls = () => app.evaluate(() => globalThis.e2eDialogs.calls.splice(0));
   /** 지금까지 휴지통으로 보낸 경로를 꺼내고 비운다. */
   const takeTrashed = () => app.evaluate(() => globalThis.e2eTrashed.splice(0));
+  /** 지금까지 연 폴더의 경로를 꺼내고 비운다. 아직 하나도 없으면 잠깐 기다린다. */
+  const takeOpened = () =>
+    app.evaluate(async () => {
+      for (let tries = 0; tries < 100 && globalThis.e2eOpened.length === 0; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
+      return globalThis.e2eOpened.splice(0);
+    });
   /** 다음 열기 대화상자가 releaseDialogs 를 부를 때까지 답하지 않게 한다 (창이 메인의 답을 기다리는 동안의 화면을 보려고). */
   const holdDialogs = () =>
     app.evaluate(() => {
@@ -309,7 +333,95 @@ async function main() {
   const text = (selector) => ui.locator(selector).innerText();
   const waitForText = (selector, expected) => ui.locator(selector, { hasText: expected }).first().waitFor({ timeout: 60_000 });
   const nav = (view) => page.locator(`.nav-item[data-view="${view}"]`).click();
-  const toastGone = () => ui.locator('.toast').first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
+  /** 알림이 사라지기를 기다린다. 오류 알림은 저절로 사라지지 않으므로 [닫기] 를 누르고, 마우스가 놓인 알림도 남으므로 마우스를 치운다. */
+  const toastGone = async () => {
+    await ui.mouse.move(1, 1);
+    await ui.evaluate(() => document.querySelectorAll('.toast.error .toast-close').forEach((button) => button.click()));
+    await ui.locator('.toast').first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
+  };
+  /**
+   * 런처 창에 알림을 셋 쌓고 스크롤 칸을 모두 맨 아래까지 내렸을 때, selector 에 맞는 것 가운데 알림에 덮이는 것의 글을 돌려준다.
+   * 알림을 치우면 아래 여백도 되돌아와야 한다.
+   */
+  const coveredByToasts = async (selector) => {
+    const painted = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.evaluate(() => {
+      notice(['눌러서 닫는 알림', '둘째 줄']);
+      toast('오류 알림', 'error');
+      toast('버튼이 있는 알림', 'success', { action: { label: '되돌리기', run: () => {} } });
+    });
+    await painted();
+    const covered = await page.evaluate((controls) => {
+      for (const node of document.querySelectorAll('.content, .view.active *')) {
+        node.scrollTop = node.scrollHeight;
+      }
+
+      const toasts = document.querySelector('#toasts').getBoundingClientRect();
+      const under = (box) => box.bottom > toasts.top && box.top < toasts.bottom && box.right > toasts.left && box.left < toasts.right;
+      const shown = [...document.querySelectorAll(controls)].filter((node) => node.getBoundingClientRect().width > 0);
+      return shown.length === 0 ? [`보이는 ${controls} 가 없다`] : shown.filter((node) => under(node.getBoundingClientRect())).map((node) => node.textContent.trim() || node.className);
+    }, selector);
+    await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
+    await painted();
+    assert.equal(await page.locator('.content').evaluate((node) => getComputedStyle(node).paddingBottom), '0px', '알림이 다 사라지면 아래 여백이 되돌아온다');
+    return covered;
+  };
+  /** selector 의 글 가운데 낱말 중간에서 줄이 바뀐 낱말들. */
+  const brokenWords = (selector) =>
+    ui.locator(selector).evaluate((node) => {
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      const broken = [];
+
+      while (walker.nextNode()) {
+        const { currentNode } = walker;
+
+        for (const { 0: word, index } of currentNode.data.matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(currentNode, index);
+          range.setEnd(currentNode, index + word.length);
+          const tops = [...range.getClientRects()].map((box) => box.top);
+
+          if (Math.max(...tops) - Math.min(...tops) > 8) {
+            broken.push(word);
+          }
+        }
+      }
+
+      return broken;
+    });
+  /** 런처 창의 selector 글이 바뀔 때마다 적어 둔다. takeTexts 로 꺼낸다. */
+  const watchText = (selector) =>
+    page.locator(selector).evaluate((node) => {
+      globalThis.e2eTexts = [];
+      new MutationObserver(() => globalThis.e2eTexts.push(node.textContent)).observe(node, { childList: true });
+    });
+  const takeTexts = () => page.evaluate(() => globalThis.e2eTexts.splice(0));
+  /**
+   * 메인이 인터넷에 묻는 것을 바꿔치기한다. 'offline' 은 모두 끊기고, 'forbidden' 은 모두 403 이고, 'lithium-needs-krypton' 은 진짜 답에서
+   * Lithium 의 버전마다 필수 모드로 Krypton 을 넣는다. null 이면 진짜 서버로 되돌린다.
+   */
+  const fakeServers = (kind) =>
+    app.evaluate(
+      ({ net }, [mainFile, fake]) => {
+        const real = (url, options) => net.fetch(url, options);
+        const fakes = {
+          offline: () => Promise.reject(new Error('끊김')),
+          forbidden: async () => new Response('', { status: 403 }),
+          'lithium-needs-krypton': async (url, options) => {
+            const response = await real(url, options);
+
+            if (!String(url).includes('/project/gvQqBUqZ/version')) {
+              return response;
+            }
+
+            const versions = await response.json();
+            return Response.json(versions.map((version) => ({ ...version, dependencies: [{ project_id: 'fQEb0iXm', dependency_type: 'required' }] })));
+          },
+        };
+        process.getBuiltinModule('node:module').createRequire(mainFile)('./http').setFetch(fakes[fake] || real);
+      },
+      [path.join(launcherDir, 'src', 'main', 'main.js'), kind],
+    );
   /** 열린 페이지 창: 페이지 이름 → 그 창의 화면 */
   const pageWindows = new Map();
   const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
@@ -418,6 +530,31 @@ async function main() {
     // 사이드바는 홈 / 프로필 / 내 모드 / 모드 찾기 / 스킨. 스크린샷·패치노트·설정은 맨 아래 알약 버튼으로 연다.
     assert.deepEqual(await page.locator('.sidebar .nav-item').evaluateAll((items) => items.map((item) => item.dataset.view)), ['home', 'profiles', 'mods', 'browse', 'skins']);
 
+    // ── 홈: 프로필이 하나이고 한 번도 켜지 않았으면 쓰던 설정을 가져올 수 있다고 알려 주고, 설정 창의 그 자리를 연다 ──
+    assert.equal(await page.locator('#home-first-profile').isHidden(), true, '게임을 켠 적이 있으면 보이지 않는다');
+    const playedOptions = path.join(profileDir, 'options.txt');
+    fs.renameSync(playedOptions, path.join(root, 'options.txt'));
+    await page.evaluate(() => refreshState());
+    assert.equal(await text('#home-first-profile span'), '루나 클라이언트나 마인크래프트에서 쓰던 설정을 가져올 수 있습니다');
+    assert.equal(await page.locator('#home-fresh-profile').isHidden(), true, '가져올 다른 프로필이 없다');
+    await shot('home-first-profile');
+    const firstImportWindow = await openPage('settings', () => page.locator('#home-first-import').click());
+    await sectionInView('settings-import');
+    await closePageWindow(firstImportWindow, () => firstImportWindow.keyboard.press('Escape'));
+    fs.renameSync(path.join(root, 'options.txt'), playedOptions);
+    await page.evaluate(() => refreshState());
+    await page.locator('#home-first-profile').waitFor({ state: 'hidden' });
+
+    // 예상 못 한 파일 오류(mods 폴더 자리에 파일이 있음)의 글에도 PC 의 경로가 없다.
+    fs.writeFileSync(modsDir, '');
+    const unexpected = await page.evaluate(() => window.cafeteria.listMods());
+    assert.deepEqual([unexpected.ok, unexpected.error.code], [false, 'UNEXPECTED']);
+    assert.ok(!JSON.stringify(unexpected).includes(root), unexpected.error.message);
+    // 그래도 런처의 상태는 온다 (아니면 프로필 목록도 [플레이]도 없어서 다른 프로필로 갈 수 없다). 이 프로필로 설정을 가져오는 창도 열린다.
+    const stillWorks = await page.evaluate((id) => Promise.all([window.cafeteria.getState(), window.cafeteria.settingsSources(id)]), firstProfile.id);
+    assert.deepEqual(stillWorks.map(({ ok }) => ok), [true, true], 'mods 폴더를 읽을 수 없어도 상태와 설정을 가져올 프로필 목록은 온다');
+    fs.rmSync(modsDir);
+
     // ── 프로필 탭: 옮겨진 1.21.4 Fabric 카드 하나 ──
     const profilesIndex = path.join(gameDir, 'profiles', 'profiles.json');
     const profileCards = page.locator('#profiles-list .profile-card');
@@ -431,6 +568,8 @@ async function main() {
     assert.equal(await firstCard.locator('.profile-card-name').innerText(), '1.21.4 Fabric');
     assert.equal(await firstCard.locator('.profile-card-kind').innerText(), '1.21.4 · Fabric');
     assert.equal(await firstCard.locator('.chip', { hasText: '사용 중' }).count(), 1);
+    assert.equal(await firstCard.locator('.profile-card-actions button').first().innerText(), '플레이', '카드의 첫 버튼');
+    assert.equal(await firstCard.locator('.profile-play').isDisabled(), false, '이미 고른 프로필도 카드에서 바로 플레이한다');
     assert.equal(await firstCard.locator('.profile-select').isDisabled(), true, '이미 고른 프로필이다');
     assert.equal(await firstCard.locator('.profile-remove').count(), 0, '마지막 프로필에는 지우기 버튼이 없다');
     assert.equal(await firstCard.locator('.profile-import').count(), 0, '프로필이 하나면 설정 가져오기 버튼이 없다');
@@ -440,7 +579,19 @@ async function main() {
     const profileDialog = page.locator('#profile-dialog');
     await page.locator('#profile-new').click();
     await profileDialog.waitFor();
-    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1 · Cafeteria 있음', '1.21.4 · Cafeteria 있음', '26.3 · Cafeteria 있음', '26.4 · Cafeteria 있음']);
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1', '1.21.4', '26.3', '26.4']);
+    // Cafeteria 가 없는 버전이 있을 때만 버전마다 있는지 적는다.
+    await page.evaluate(() => {
+      document.querySelector('#profile-dialog').close();
+      state.info.versions[0].cafeteria = false;
+      openProfileDialog(null);
+    });
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1 · Cafeteria 준비 중', '1.21.4 · Cafeteria 있음', '26.3 · Cafeteria 있음', '26.4 · Cafeteria 있음']);
+    await page.evaluate(() => {
+      document.querySelector('#profile-dialog').close();
+      state.info.versions[0].cafeteria = true;
+      openProfileDialog(null);
+    });
     assert.equal(await page.locator('#profile-version').inputValue(), '1.21.4', '처음에는 Cafeteria 가 있는 버전');
     assert.equal(await page.locator('#profile-name').inputValue(), '1.21.4 Fabric 2', '기본 이름은 <버전> <로더>, 같은 이름이 있으면 번호를 붙인다');
     assert.equal(await page.locator('#profile-loader [data-loader="forge"]').isDisabled(), true, '포지는 준비 중');
@@ -463,6 +614,7 @@ async function main() {
     const vanillaProfile = readJson(path.join(vanillaDir, 'cafeteria-profile.json'));
     assert.deepEqual([vanillaProfile.name, vanillaProfile.minecraft, vanillaProfile.loader], ['26.3 바닐라', '26.3', 'vanilla']);
     assert.equal(readJson(profilesIndex).selected, firstProfile.id, '만들기만 하고 고르지는 않는다');
+    assert.equal(await text('.toast.success'), '‘26.3 바닐라’ 프로필을 만들었습니다. 카드의 [플레이] 를 누르면 이 프로필로 시작합니다.');
     const vanillaCard = cardOf(vanillaProfile.id);
     assert.equal(await vanillaCard.locator('.profile-card-kind').innerText(), '26.3 · 바닐라');
     assert.equal(await profileCards.locator('.profile-remove').count(), 2, '프로필이 둘이면 둘 다 지울 수 있다');
@@ -470,13 +622,25 @@ async function main() {
     await toastGone();
     await shot('profiles-two');
 
+    // 알림이 쌓여 있어도 맨 아래까지 내리면 마지막 카드의 버튼을 누를 수 있다 (가장 작은 창, 카드 열 장).
+    const firstSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await resizeWindow(920, 600);
+    await page.evaluate(() => {
+      state.info.profiles = Array.from({ length: 10 }, (_, index) => ({ ...state.info.profiles[index % 2], id: `p-e2e-${index}` }));
+      renderProfileCards();
+    });
+    assert.deepEqual(await coveredByToasts('#profiles-list .profile-card-actions button'), []);
+    await page.evaluate(() => refreshState());
+    await cardCount(2);
+    await resizeWindow(...firstSize);
+
     // ── 프로필 편집: 버전은 보여 주기만 하고(다른 버전은 새 프로필로), Java 는 편집 창에서만 고른다 ──
     await vanillaCard.locator('.profile-edit').click();
     await profileDialog.waitFor();
     assert.equal(await text('#profile-dialog-title'), '프로필 편집');
     assert.equal(await text('#profile-save'), '저장');
     assert.equal(await page.locator('#profile-name').inputValue(), '26.3 바닐라');
-    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['26.3 · Cafeteria 있음']);
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['26.3']);
     assert.equal(await page.locator('#profile-version').isDisabled(), true, '편집에서는 버전을 바꾸지 않는다');
     assert.equal(await text('#profile-version-note'), '다른 버전은 새 프로필로 만드세요');
     assert.equal(await page.locator('#profile-loader [data-loader="vanilla"]').getAttribute('class'), 'segment active');
@@ -485,6 +649,11 @@ async function main() {
     assert.equal(await page.locator('#profile-java-clear').isDisabled(), true, '비어 있으면 비울 것이 없다');
     assert.equal(await page.locator('#profile-new-note').isHidden(), true);
     await shot('profile-edit');
+    // 런처가 지은 이름(26.3 바닐라)은 로더를 바꾸면 따라 바뀐다.
+    await page.locator('#profile-loader [data-loader="fabric"]').click();
+    assert.equal(await page.locator('#profile-name').inputValue(), '26.3 Fabric');
+    await page.locator('#profile-loader [data-loader="vanilla"]').click();
+    assert.equal(await page.locator('#profile-name').inputValue(), '26.3 바닐라');
     await page.locator('#profile-cancel').click();
     await profileDialog.waitFor({ state: 'hidden' });
     assert.equal(readJson(path.join(vanillaDir, 'cafeteria-profile.json')).name, '26.3 바닐라', '취소하면 아무것도 바꾸지 않는다');
@@ -501,10 +670,54 @@ async function main() {
     assert.equal(await text('#profile-picker-name'), '1.21.4 Fabric');
     assert.equal(await text('#profile-picker-kind'), '1.21.4 · Fabric');
 
-    // ── 알림은 플레이 버튼과 프로필 고르기를 가리지 않는다. 누를 때까지 남는 알림(notice)이 가리면 플레이를 누를 수 없다 ──
+    // ── 알림: 오류는 닫을 때까지 남고 복사할 수 있다. 나머지는 저절로 사라지되 마우스를 올린 동안은 남는다 ──
+    const errorToast = page.locator('.toast.error');
+    await page.evaluate(() => {
+      toast('검사용 오류\n둘째 줄', 'error');
+      toast('검사용 알림');
+    });
+    await page.locator('.toast.info').hover();
+    await page.waitForTimeout(7_000);
+    assert.equal(await page.locator('.toast.info').count(), 1, '마우스를 올린 동안은 사라지지 않는다');
+    await page.locator('#hero-subtitle').hover();
+    await page.locator('.toast.info').waitFor({ state: 'detached', timeout: 7_000 });
+    await page.waitForTimeout(4_000);
+    assert.equal(await errorToast.count(), 1, '오류 알림은 15초가 지나도 남아 있다');
+    await errorToast.locator('.button', { hasText: '복사' }).click();
+    await waitForText('.toast.error .button', '복사했습니다');
+    assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), '검사용 오류\n둘째 줄');
+    await errorToast.locator('.toast-close').click();
+    await errorToast.waitFor({ state: 'detached' });
+    // 같은 글은 하나로 합치고 많아야 셋만 둔다. 넘으면 저절로 사라지는 것을 먼저, 그다음 오래된 것을 지운다.
+    const toastTexts = () => page.locator('.toast .toast-text').allInnerTexts();
+    await page.evaluate(() => ['오류 1', '오류 2', '오류 1'].forEach((message) => toast(message, 'error')));
+    assert.deepEqual(await toastTexts(), ['오류 2', '오류 1']);
+    await page.evaluate(() => ['알림 1', '알림 2'].forEach((message) => toast(message)));
+    assert.deepEqual(await toastTexts(), ['오류 2', '오류 1', '알림 2']);
+    await page.evaluate(() => ['오류 3', '오류 4'].forEach((message) => toast(message, 'error')));
+    assert.deepEqual(await toastTexts(), ['오류 1', '오류 3', '오류 4']);
+    await toastGone();
+    // 버튼이 있는 알림은 맨 나중에 지운다 (되돌리기를 누를 수 있어야 한다).
+    await page.evaluate(() => {
+      ['오류 1', '오류 2'].forEach((message) => toast(message, 'error'));
+      toast('모드 2개를 껐습니다', 'success', { action: { label: '되돌리기', run: () => {} } });
+      toast('오류 3', 'error');
+    });
+    assert.deepEqual(await toastTexts(), ['오류 2', '모드 2개를 껐습니다', '오류 3']);
+    await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
+    // 모드 업데이트의 경고는 여럿이어도 알림 하나다. 하나씩 띄우면 업데이트하지 못한 모드의 목록을 밀어낸다.
+    await page.evaluate(() => {
+      toast('업데이트하지 못한 모드:\n모드 가', 'error');
+      reportModUpdate({ warnings: ['경고 1', '경고 2'], installed: ['모드 나'] });
+    });
+    assert.deepEqual(await toastTexts(), ['업데이트하지 못한 모드:\n모드 가', '경고 1\n경고 2', '함께 필요한 모드를 설치했습니다: 모드 나']);
+    await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
+
+    // ── 알림은 플레이 버튼과 프로필 고르기를 가리지 않는다. 닫을 때까지 남는 알림이 가리면 플레이를 누를 수 없다 ──
     await page.evaluate(() => {
       notice(['‘1.21.4 Fabric’ 에 설정을 가져왔습니다.', '옮기지 못한 모드: 알림이 두 줄이 되게 하는 이름이 긴 모드 (모드 사이트에 없음)']);
       toast('런처 검사에서 띄운 알림', 'error');
+      toast('버튼이 있는 알림', 'success', { action: { label: '되돌리기', run: () => {} } });
     });
     /** 요소의 한가운데를 누르면 그 요소(나 그 안의 것)가 눌리는지. */
     const clickable = (selector) =>
@@ -540,6 +753,36 @@ async function main() {
     const pickerBox = await page.locator('#profile-picker').boundingBox();
     assert.ok(menuBox.y + menuBox.height <= pickerBox.y + 0.5, '목록은 고르기 버튼 위로 펼쳐진다');
     await shot('home-profile-menu');
+    // 위·아래 방향키로 옮겨 다니고(끝에서 처음으로 돈다) Enter 로 누른다. 처음에는 고른 프로필에 있다. 맨 아래는 [새 프로필].
+    const focusedItem = () => page.evaluate(() => document.activeElement.textContent);
+    const menuOrder = [await focusedItem()];
+
+    for (let i = 0; i < 4; i += 1) {
+      await page.keyboard.press('ArrowDown');
+      menuOrder.push(await focusedItem());
+    }
+
+    assert.deepEqual(menuOrder, ['1.21.4 Fabric1.21.4 · Fabric', '26.3 바닐라26.3 · 바닐라', '프로필 관리', '새 프로필', '1.21.4 Fabric1.21.4 · Fabric']);
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await focusedItem(), '새 프로필');
+    await page.keyboard.press('Enter');
+    await profileDialog.waitFor();
+    assert.equal(await text('#profile-dialog-title'), '새 프로필');
+    assert.equal(await profileMenu.isHidden(), true);
+    assert.equal(await page.locator('#view-profiles.active').count(), 1, '만든 프로필의 카드가 보이게 프로필 탭에서 연다');
+    await page.locator('#profile-cancel').click();
+    await profileDialog.waitFor({ state: 'hidden' });
+    await nav('home');
+    await page.locator('#profile-picker').press('Enter');
+    await profileMenu.waitFor();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await versionLabel('26.3 · 바닐라');
+    assert.equal(await profileMenu.isHidden(), true);
+    await page.locator('#profile-picker').click();
+    await profileMenu.locator(`[data-profile-id="${firstProfile.id}"]`).click();
+    await versionLabel('1.21.4 · Fabric');
+    await page.locator('#profile-picker').click();
     await profileMenu.locator(`[data-profile-id="${vanillaProfile.id}"]`).click();
     await profileMenu.waitFor({ state: 'hidden' });
     await versionLabel('26.3 · 바닐라');
@@ -566,6 +809,7 @@ async function main() {
     assert.match(await text('#mods-vanilla-notice'), /바닐라 프로필은 모드를 쓰지 않습니다/);
     assert.equal(await page.locator('#mods-switch-fabric').isVisible(), true);
     assert.equal(await page.locator('#mods-list').isHidden(), true, '목록 대신 안내가 보인다');
+    assert.equal(await page.locator('#mods-tools').isHidden(), true, '찾을 목록이 없으면 검색 줄도 없다');
     assert.equal(await text('#mods-profile-label'), '프로필: 26.3 바닐라 (26.3 · 바닐라)');
     const modsHeaderButtons = () =>
       page.locator('#view-mods .view-header .actions button').evaluateAll((buttons) => buttons.filter((button) => !button.hidden).map((button) => button.id));
@@ -578,9 +822,16 @@ async function main() {
 
     // ── 홈: 새 프로필에 다른 프로필의 설정 가져오기 (원본 1.21.4, 조작키만) ──
     await nav('home');
-    await page.locator('#home-import-settings').click();
     const settingsImportDialog = page.locator('#settings-import-dialog');
+    // 여는 동안 누른 버튼이 기다리는 중임을 보여 준다.
+    await page.evaluate(() => {
+      const button = document.querySelector('#home-import-settings');
+      globalThis.e2eLabels = [];
+      new MutationObserver(() => globalThis.e2eLabels.push([button.textContent, button.disabled])).observe(button, { childList: true });
+    });
+    await page.locator('#home-import-settings').click();
     await settingsImportDialog.waitFor();
+    assert.deepEqual(await page.evaluate(() => globalThis.e2eLabels), [['불러오는 중...', true], ['다른 프로필에서 설정 가져오기', false]]);
     assert.equal(await text('#settings-import-title'), '설정 가져오기');
     assert.match(await text('#settings-import-target'), /^26\.3 바닐라/, '받는 쪽은 홈에서 고른 프로필');
     assert.equal(await page.locator('#settings-import-source').inputValue(), firstProfile.id, '받는 쪽이 새 프로필이면 최근에 플레이한 다른 프로필을 미리 고른다');
@@ -665,6 +916,50 @@ async function main() {
     await shot('settings-import-used-done');
     await toastGone();
 
+    // 가장 작은 창에서도 두 프로필의 이름(24자)이 잘리지 않는다.
+    const longNames = ['가나다라마바사아자차카타파하거너더러머버서어저처', '고노도로모보소오조초코토포호구누두루무부수우주추'];
+    const renameBoth = (names) =>
+      page.evaluate(async ([ids, next]) => {
+        for (const [index, id] of ids.entries()) {
+          await window.cafeteria.updateProfile(id, { name: next[index] });
+        }
+
+        await refreshState();
+      }, [[firstProfile.id, vanillaProfile.id], names]);
+    const usualSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await renameBoth(longNames);
+    await resizeWindow(920, 600);
+    await cardOf(firstProfile.id).locator('.profile-import').click();
+    await settingsImportDialog.waitFor();
+    await page.locator('#settings-import-source').selectOption(vanillaProfile.id);
+    const nameRoom = await page.evaluate(() => {
+      const select = document.querySelector('#settings-import-source');
+      const target = document.querySelector('#settings-import-target');
+      const style = getComputedStyle(select);
+      const label = document.body.appendChild(document.createElement('span'));
+      label.style.font = style.font;
+      label.style.whiteSpace = 'nowrap';
+      label.style.position = 'absolute';
+      label.textContent = select.selectedOptions[0].textContent;
+      const needed = label.getBoundingClientRect().width;
+      label.remove();
+      return {
+        needed,
+        // 24px 는 고르기 칸의 화살표 자리
+        room: select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24,
+        target: [target.scrollWidth, target.clientWidth],
+        text: target.textContent,
+      };
+    });
+    assert.equal(nameRoom.text, `${longNames[0]} (1.21.4 · Fabric)`);
+    assert.ok(nameRoom.needed <= nameRoom.room, `보내는 프로필의 이름이 잘린다: ${JSON.stringify(nameRoom)}`);
+    assert.ok(nameRoom.target[0] <= nameRoom.target[1], `받는 프로필의 이름이 잘린다: ${JSON.stringify(nameRoom)}`);
+    await shot('settings-import-long-names');
+    await page.locator('#settings-import-cancel').click();
+    await settingsImportDialog.waitFor({ state: 'hidden' });
+    await renameBoth(['1.21.4 Fabric', '26.3 바닐라']);
+    await resizeWindow(...usualSize);
+
     // 설정 되돌리기: 그 프로필의 백업 목록에서 골라 되돌린다
     await cardOf(firstProfile.id).locator('.profile-restore').click();
     const restoreDialog = page.locator('#settings-restore-dialog');
@@ -726,6 +1021,16 @@ async function main() {
     assert.equal(await page.locator('#settings-restore-run').isDisabled(), true);
     await page.locator('#settings-restore-cancel').click();
     await page.locator('#settings-restore-dialog').waitFor({ state: 'hidden' });
+    // 창을 열 때는 모드가 있는지만 보고 jar 를 해시하지 않는다 (모드가 많은 프로필이 있어도 바로 열린다).
+    await app.evaluate(() => {
+      const nodeFs = process.getBuiltinModule('node:fs');
+      const { createReadStream } = nodeFs;
+      globalThis.e2eHashed = [];
+      nodeFs.createReadStream = (file, ...rest) => {
+        globalThis.e2eHashed.push(String(file));
+        return createReadStream(file, ...rest);
+      };
+    });
     const openImportOf = async (target, source) => {
       await nav('profiles');
       await cardOf(target.id).locator('.profile-import').click();
@@ -737,6 +1042,7 @@ async function main() {
 
     // ① 같은 버전 두 Fabric 프로필: 모드만 골라 가져오면 그 jar 가 받는 쪽 mods 에 생긴다
     await openImportOf(sameVersionTarget, sameVersionSource);
+    assert.deepEqual(await app.evaluate(() => globalThis.e2eHashed.filter((file) => file.endsWith('e2e-own-mod.jar'))), []);
     assert.equal(await modsBox.isChecked(), true, '옮길 모드가 있으면 기본으로 켜져 있다');
     assert.equal(await modsBox.isDisabled(), false);
     assert.equal(await text('#import-part-mods-note'), '', '같은 버전이면 덧붙이는 설명이 없다');
@@ -887,7 +1193,7 @@ async function main() {
     assert.equal(readJson(path.join(vanillaDir, 'cafeteria-profile.json')).javaPath, '');
     await page.locator('#profile-name').fill('26.3 테스트');
     await page.locator('#profile-loader [data-loader="fabric"]').click();
-    assert.equal(await page.locator('#profile-name').inputValue(), '26.3 테스트', '편집에서는 로더를 바꿔도 이름을 그대로 둔다');
+    assert.equal(await page.locator('#profile-name').inputValue(), '26.3 테스트', '손으로 적은 이름은 로더를 바꿔도 그대로 둔다');
     assert.equal(await page.locator('#profile-vanilla-warning').isHidden(), true);
     await page.locator('#profile-save').click();
     await profileDialog.waitFor({ state: 'hidden' });
@@ -902,6 +1208,12 @@ async function main() {
     assert.equal(await vanillaCard.locator('.profile-card-kind').innerText(), '26.3 · Fabric');
     await shot('profile-edited');
     await toastGone();
+    await vanillaCard.locator('.profile-edit').click();
+    await profileDialog.waitFor();
+    await page.locator('#profile-loader [data-loader="vanilla"]').click();
+    assert.equal(await page.locator('#profile-name').inputValue(), '26.3 테스트', '전에 사람이 지은 이름도 그대로 둔다');
+    await page.locator('#profile-cancel').click();
+    await profileDialog.waitFor({ state: 'hidden' });
 
     // ── 고른 프로필(26.3)을 지우면 폴더는 휴지통으로 가고 첫 프로필(1.21.4)이 골라진다 ──
     await nav('profiles');
@@ -948,6 +1260,28 @@ async function main() {
     assert.equal(await page.locator('#profile-name').isDisabled(), false);
     assert.equal(await page.locator('#profile-loader [data-loader="forge"]').isDisabled(), true, '포지는 계속 막혀 있다');
     await waitForText('#profile-optifine-state', '필요함');
+    // 고른 파일을 확인하는 동안 그렇다고 알려 준다. 맞지 않는 파일이면 까닭을 적고 안내는 원래대로 돌아온다.
+    const wrongOptiFine = path.join(root, 'not-optifine.jar');
+    const optiFineHint = await text('#profile-optifine-message');
+    fs.writeFileSync(wrongOptiFine, '옵티파인이 아닌 파일');
+    await watchText('#profile-optifine-message');
+    await answerDialogs({ open: wrongOptiFine });
+    await page.locator('#profile-optifine-choose').click();
+    await page.locator('#profile-dialog-error').waitFor();
+    assert.deepEqual(await takeTexts(), ['파일을 확인하는 중...', optiFineHint]);
+    await answerDialogs({ open: null });
+    await takeDialogCalls();
+    // 내용이 창보다 길어도(가장 작은 창에서도) 아래 줄의 버튼은 여백을 두고 늘 보인다.
+    const dialogSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+
+    for (const size of [dialogSize, [920, 600]]) {
+      await resizeWindow(...size);
+      const room = await page.evaluate(() => document.querySelector('#profile-dialog').getBoundingClientRect().bottom - document.querySelector('#profile-save').getBoundingClientRect().bottom);
+      assert.ok(room >= 16 && room <= 24, `[만들기] 아래 여백 (${size.join('x')}): ${room}px`);
+    }
+
+    await shot('profile-dialog-minimum-window');
+    await resizeWindow(...dialogSize);
     await page.locator('#profile-save').click();
     await profileDialog.waitFor({ state: 'hidden' });
     await cardCount(2);
@@ -963,20 +1297,28 @@ async function main() {
     assert.equal(await text('#home-profile-note'), '옵티파인: Cafeteria 기능과 모드 없이 켜집니다');
     await page.locator('#play-button').click();
     await waitForText('#home-notice', '옵티파인 파일이 필요합니다');
-    assert.equal(await text('#home-notice'), `옵티파인 파일이 필요합니다. 프로필 편집에서 받은 파일을 골라 주세요: ${optiFineFile}`);
+    assert.equal(await text('#home-notice .notice-text'), `옵티파인 파일이 필요합니다. 프로필 편집에서 받은 파일을 골라 주세요: ${optiFineFile}`);
     assert.equal(await text('#play-message'), '플레이를 준비하지 못했습니다.');
     assert.equal(cafeteriaProfile(), undefined, '받기 전에 막혀서 공식 런처 항목도 만들지 않는다');
+    assert.equal(await page.evaluate(() => document.body.textContent.includes('Cafeteria 프로필')), false, '"프로필"은 런처의 프로필만 뜻한다');
     await shot('home-optifine-missing');
+    await page.locator('#home-notice .button', { hasText: '프로필 편집' }).click();
+    await profileDialog.waitFor();
+    assert.equal(await text('#profile-dialog-title'), '프로필 편집');
+    assert.equal(await page.locator('#profile-name').inputValue(), '1.21.4 옵티파인', '고른 프로필의 편집 창이 열린다');
+    await page.locator('#profile-cancel').click();
+    await profileDialog.waitFor({ state: 'hidden' });
     await nav('mods');
     await waitForText('#mods-vanilla-notice', '옵티파인 프로필은 모드를 쓰지 않습니다');
     assert.deepEqual(await modsHeaderButtons(), ['mods-open-folder']);
 
     // ── 내 모드의 [Fabric 으로 바꾸기]: 고른 프로필(옵티파인)의 로더가 Fabric 이 되고, 안내 대신 모드 목록과 머리글 버튼이 보인다 ──
     await page.locator('#mods-switch-fabric').click();
-    await waitForText('.toast.success', '‘1.21.4 옵티파인’ 프로필의 로더를 Fabric 으로 바꿨습니다.');
+    await waitForText('.toast.success', '‘1.21.4 옵티파인’ 프로필의 로더를 Fabric 으로 바꿨습니다. 이름도 ‘1.21.4 Fabric 2’ 로 바꿨습니다.');
     await page.locator('#mods-vanilla-notice').waitFor({ state: 'hidden' });
-    assert.equal(readJson(path.join(optiFineDir, 'cafeteria-profile.json')).loader, 'fabric');
-    assert.equal(await text('#mods-profile-label'), '프로필: 1.21.4 옵티파인 (1.21.4 · Fabric)');
+    const switched = readJson(path.join(optiFineDir, 'cafeteria-profile.json'));
+    assert.deepEqual([switched.loader, switched.name], ['fabric', '1.21.4 Fabric 2'], '런처가 지은 이름은 로더를 따라간다');
+    assert.equal(await text('#mods-profile-label'), '프로필: 1.21.4 Fabric 2 (1.21.4 · Fabric)');
     assert.equal(await page.locator('#mods-list').evaluate((list) => list.hidden), false);
     assert.deepEqual(await modsHeaderButtons(), ['profile-export', 'profile-import', 'mods-check-updates', 'mods-open-folder', 'mods-add']);
     await shot('mods-switched-fabric');
@@ -994,10 +1336,27 @@ async function main() {
     await page.locator('#home-profile-note').waitFor({ state: 'hidden' });
     assert.equal(await text('#hero-subtitle'), 'Minecraft 1.21.4 · Fabric Loader 0.20.1');
     assert.equal(await page.locator('#home-notice').isHidden(), true, '다른 프로필을 고르면 앞 프로필의 플레이 안내는 지운다');
+    // 홈의 안내는 낱말 가운데에서 줄이 바뀌지 않는다. 띄어쓰기가 없는 긴 글(파일 이름)은 칸 밖으로 나가지 않게 어디서든 바꾼다.
+    const playMessage = await text('#play-message');
+    await page.evaluate(() => {
+      const words = `${'플레이를누르면 설치확인하고 공식런처를엽니다 '.repeat(8)}${'a'.repeat(300)}`;
+      document.querySelector('#play-message').textContent = words;
+      setNotice(words);
+    });
+
+    for (const selector of ['#play-message', '#home-notice']) {
+      assert.deepEqual((await brokenWords(selector)).filter((word) => !word.startsWith('a')), [], `${selector} 의 낱말이 중간에서 잘린다`);
+      assert.ok(await page.locator(selector).evaluate((node) => node.scrollWidth <= node.clientWidth), `${selector} 의 글이 칸 밖으로 나간다`);
+    }
+
+    await page.evaluate((message) => {
+      document.querySelector('#play-message').textContent = message;
+      setNotice(null);
+    }, playMessage);
     assert.equal(await page.locator('#home-fresh-profile').isHidden(), true);
     await toastGone();
 
-    // ── 옵티파인 정식판이 없는 26.3: 프로필을 미리 만들어 둘 수 있고, 카드에 정식판 대기 중이 보이며, 플레이는 안내 문구로 거절된다 ──
+    // ── 옵티파인 정식판이 없는 26.3: 프로필을 미리 만들어 둘 수 있고, 카드에 정식판 대기 중이 보이며, 플레이는 누를 수 없고 까닭이 보인다 ──
     const waitingText = '26.3 용 옵티파인 정식판이 아직 없습니다. 정식판이 나오면 런처 업데이트 뒤에 이 프로필로 플레이할 수 있습니다.';
     await nav('profiles');
     await page.locator('#profile-new').click();
@@ -1025,9 +1384,18 @@ async function main() {
     await versionLabel('26.3 · 옵티파인');
     await toastGone();
     await nav('home');
-    await page.locator('#play-button').click();
-    await waitForText('#home-notice', '정식판이 아직 없습니다');
-    assert.equal(await text('#home-notice'), waitingText);
+    assert.deepEqual(
+      await waitingCard.locator('.profile-play').evaluate((button) => [button.disabled, button.title]),
+      [true, waitingText],
+      '카드의 [플레이] 도 누를 수 없고 까닭이 보인다',
+    );
+    assert.equal(await page.locator('#play-button').isDisabled(), true, '정식판이 없으면 플레이를 누를 수 없다');
+    assert.equal(await page.locator('#play-button').getAttribute('title'), waitingText);
+    assert.equal(await text('#home-profile-note'), waitingText);
+    assert.equal(await text('#play-message'), '지금은 이 프로필로 플레이할 수 없습니다.');
+    // 화면과 따로 메인도 거절한다.
+    const waitingRefused = await page.evaluate(() => window.cafeteria.play());
+    assert.deepEqual([waitingRefused.ok, waitingRefused.error.code, waitingRefused.error.message], [false, 'OPTIFINE_UNSUPPORTED', waitingText]);
     assert.equal(cafeteriaProfile(), undefined, '받기 전에 막혀서 공식 런처 항목도 만들지 않는다');
     await shot('home-optifine-waiting');
     await nav('profiles');
@@ -1166,9 +1534,20 @@ async function main() {
       assert.equal(account.wasHidden, true, '공식 런처로 실행하고 로그인하지 않았으면 계정 줄이 없다');
     }
 
-    // ── 플레이: 설치 + 공식 런처 실행 ──
+    // ── 플레이: 설치 + 공식 런처 실행. 준비하는 동안 작업 표시줄에도 진행을 그리고, 끝나거나 실패하면 지운다 ──
+    await app.evaluate(({ BrowserWindow }) => {
+      globalThis.e2eBar = [];
+      BrowserWindow.getAllWindows()[0].setProgressBar = (value) => globalThis.e2eBar.push(value);
+    });
+    const takeBar = () => app.evaluate(() => globalThis.e2eBar.splice(0));
+    const assertBar = async (name) => {
+      const bar = await takeBar();
+      assert.ok(bar.length > 1 && bar.slice(0, -1).every((value) => value >= 0 && value <= 1), `${name}: ${JSON.stringify(bar)}`);
+      assert.equal(bar.at(-1), -1, name);
+    };
     await page.locator('#play-button').click();
-    await waitForText('#home-notice', '"Cafeteria" 프로필이 선택돼 있는지');
+    await waitForText('#home-notice', '공식 런처에서 "Cafeteria" 항목이 선택돼 있는지');
+    assert.match(await text('#home-notice'), /오른쪽 Shift/);
     await waitForText('#install-status', '설치됨');
     assert.equal(await text('#play-message'), '공식 Minecraft 런처를 열었습니다.');
     assert.equal(await text('#play-button'), '플레이');
@@ -1188,6 +1567,54 @@ async function main() {
 
     assert.ok(fs.existsSync(launchedMarker), '공식 런처(가짜)가 실행돼야 한다');
     await shot('home-after-play');
+    await assertBar('끝나면 지운다');
+    // 공식 런처의 프로필 파일이 깨져 있어서 준비하다가 실패한다.
+    const officialProfiles = fs.readFileSync(profilesFile);
+    fs.writeFileSync(profilesFile, '깨진 파일');
+    await page.locator('#play-button').click();
+    await waitForText('#play-message', '플레이를 준비하지 못했습니다.');
+    fs.writeFileSync(profilesFile, officialProfiles);
+    await assertBar('실패해도 지운다');
+
+    // 게임 파일을 받는 동안의 남은 시간 (바로 실행에서만 받으므로 메인의 알림을 흉내 낸다).
+    const downloading = (remainingSeconds) =>
+      app.evaluate(({ BrowserWindow }, seconds) => {
+        BrowserWindow.getAllWindows()[0].webContents.send('progress', { scope: 'play', message: '게임 파일을 내려받는 중... 120.5 / 630.1MB', fraction: 0.23, remainingSeconds: seconds });
+      }, remainingSeconds);
+    await page.evaluate(() => {
+      document.querySelector('#play-progress').hidden = false;
+    });
+
+    for (const [seconds, expected] of [[170, ' · 약 3분 남음'], [59, ' · 1분 안에 끝납니다'], [null, '']]) {
+      await downloading(seconds);
+      await page.waitForFunction((message) => document.querySelector('#play-message').textContent === message, `게임 파일을 내려받는 중... 120.5 / 630.1MB${expected}`, { timeout: 5000 });
+    }
+
+    const playedSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await resizeWindow(920, 600);
+    await downloading(170);
+    await waitForText('#play-message', '약 3분 남음');
+    await shot('home-downloading');
+    await resizeWindow(...playedSize);
+    await page.evaluate(() => {
+      document.querySelector('#play-progress').hidden = true;
+      state.playMessageFor = null;
+      renderPlayButton();
+    });
+
+    const AdmZip = require(path.join(launcherDir, 'node_modules', 'adm-zip'));
+    /** mods 폴더에 직접 넣은 것처럼 가짜 모드 jar 를 만든다. */
+    const putModJar = (fileName, metadata) => {
+      const zip = new AdmZip();
+      zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify(metadata)));
+      zip.writeZip(path.join(modsDir, fileName));
+    };
+    const modRow = (fileName) => page.locator('#mods-list .row').filter({ hasText: fileName });
+    /** 다른 창에 갔다가 런처로 돌아온 것처럼 한다. */
+    const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    /** 지금 보이는 모드의 파일 이름 (화면 순서). */
+    const shownMods = () => page.locator('#mods-list .row-meta').evaluateAll((items) => items.map((item) => item.textContent.split(' · ')[1]));
+    const filterMods = (label) => page.locator('#mods-filter .segment', { hasText: label }).click();
 
     // ── 내 모드: 기본 모드 표시 ──
     await nav('mods');
@@ -1196,7 +1623,43 @@ async function main() {
     assert.equal(await page.locator('#mods-list .row').count(), 2);
     assert.equal(await page.locator('#mods-list .chip', { hasText: '기본 모드' }).count(), 2);
     assert.equal(await page.locator('#mods-list .button.danger').count(), 0, '기본 모드에는 삭제 버튼이 없다');
+    assert.equal(await modRow(bundledMod).locator('.switch').count(), 1, 'Cafeteria 모드는 켜고 끌 수 있다');
+    assert.equal(await modRow('fabric-api-').locator('.switch').count(), 0, 'Fabric API 는 잠겨 있다');
     await shot('mods-builtin');
+
+    // ── Cafeteria 모드 끄기: 줄이 흐려지고 홈이 알려 준다. 꺼 둔 채 플레이해도 꺼진 채로 남고, 홈에서 다시 켠다 ──
+    await modRow(bundledMod).locator('.switch').click();
+    await page.locator('#mods-list .row.disabled', { hasText: bundledMod }).waitFor();
+    assert.ok(fs.existsSync(path.join(modsDir, `${bundledMod}.disabled`)));
+    await shot('mods-cafeteria-off');
+    await nav('home');
+    await waitForText('#home-cafeteria-off', '이 프로필은 Cafeteria 모드를 꺼 두었습니다');
+    await waitForText('#install-status', '설치됨');
+    await page.locator('#play-button').click();
+    await waitForText('#home-notice', '공식 런처에서 "Cafeteria" 항목이 선택돼 있는지');
+    assert.doesNotMatch(await text('#home-notice'), /오른쪽 Shift/, 'Cafeteria 모드가 꺼져 있으면 게임 안에 그 메뉴가 없다');
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), [`${bundledMod}.disabled`, 'fabric-api-0.119.4+1.21.4.jar']);
+    await shot('home-cafeteria-off');
+    await page.locator('#home-cafeteria-on').click();
+    await page.locator('#home-cafeteria-off').waitFor({ state: 'hidden' });
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), [bundledMod, 'fabric-api-0.119.4+1.21.4.jar']);
+
+    // ── 게임이 오류로 꺼지면 홈에서 바로 로그 폴더를 열고 설치를 복구한다 (바로 실행한 게임이 꺼졌다는 메인의 알림을 흉내 낸다) ──
+    const gameEnded = (profileId) =>
+      app.evaluate(({ BrowserWindow }, id) => BrowserWindow.getAllWindows()[0].webContents.send('game', { running: false, exitCode: 1, profileId: id }), profileId);
+    await gameEnded(firstProfile.id);
+    await waitForText('#home-notice', '게임이 오류로 종료됐습니다 (코드 1). 로그 폴더에서 latest.log 와 launcher-stderr.log 를 확인해 주세요.');
+    await shot('home-game-error');
+    await page.locator('#home-notice .button', { hasText: '로그 폴더 열기' }).click();
+    assert.deepEqual(await takeOpened(), [path.join(profileDir, 'logs')]);
+    await page.locator('#home-notice .button', { hasText: '설치 복구' }).click();
+    await waitForText('.toast.success', '설치를 복구했습니다.');
+    await waitForText('#home-notice .button', '설치 복구');
+    await toastGone();
+    // 그사이 다른 프로필을 골랐으면 버튼을 두지 않는다 (로그 폴더와 설치 복구는 고른 프로필에 일한다).
+    await gameEnded('p-other000');
+    await page.waitForFunction(() => document.querySelectorAll('#home-notice .button').length === 0);
+    assert.match(await text('#home-notice'), /게임이 오류로 종료됐습니다 \(코드 1\)/);
 
     // ── 스크린샷 (알약으로 여는 페이지): 없을 때 안내문 → 생기면 최신순 썸네일, 누르면 크게 보기 ──
     // 창은 홈(프로필마다 폴더 한 칸)에서 열린다. 프로필은 하나뿐이고 아직 스크린샷이 없어 0장이다.
@@ -1207,6 +1670,7 @@ async function main() {
     await shotsWindow.locator('#screenshots-folders .shot-folder').first().waitFor();
     assert.equal(await shotsWindow.locator('#screenshots-folders .shot-folder').count(), 1, '프로필 수만큼 폴더 칸');
     assert.equal(await shotsPath(), '~');
+    assert.match(await text('#page-screenshots .page-title p'), /끌어 놓으면 복사됩니다/, '끌어 놓아도 원본은 남는다');
     assert.equal(await shotsWindow.locator('#screenshots-back').isDisabled(), true, '홈에서는 뒤로 갈 곳이 없다');
     assert.equal(await shotsWindow.locator('#screenshots-grid').isHidden(), true, '격자는 폴더 안에서만 보인다');
     assert.equal(await shotsWindow.locator('#screenshots-order').isHidden(), true, '정렬은 폴더 안에서만 보인다');
@@ -1229,8 +1693,9 @@ async function main() {
     fs.mkdirSync(screenshotsDir, { recursive: true });
     const picture = path.join(launcherDir, 'resources', 'icon.png');
 
-    for (const [name, seconds] of [['2026-01-01_10.00.00.png', 1000], ['2026-01-02_10.00.00.png', 2000]]) {
-      fs.copyFileSync(picture, path.join(screenshotsDir, name));
+    // 두 장의 크기를 다르게 해서 무엇을 복사했는지 알 수 있게 한다.
+    for (const [name, seconds, image] of [['2026-01-01_10.00.00.png', 1000, encodePng(160, 90, (x, y) => [x, y * 2, 120, 255])], ['2026-01-02_10.00.00.png', 2000, fs.readFileSync(picture)]]) {
+      fs.writeFileSync(path.join(screenshotsDir, name), image);
       fs.utimesSync(path.join(screenshotsDir, name), seconds, seconds);
     }
 
@@ -1248,8 +1713,15 @@ async function main() {
     assert.equal(await shotsWindow.locator('#screenshots-grid').isVisible(), true);
     assert.equal(await shotsWindow.locator('#screenshots-folders').isHidden(), true, '폴더 안에서는 홈 격자를 숨긴다');
     assert.deepEqual(await shotsWindow.locator('#screenshots-grid .shot-name').allInnerTexts(), ['2026-01-02_10.00.00.png', '2026-01-01_10.00.00.png']);
-    await shotsWindow.waitForFunction(() => [...document.querySelectorAll('#screenshots-grid img.shot-thumb')].every((image) => image.naturalWidth > 0));
-    assert.equal(await shotsWindow.locator('#screenshots-grid img.shot-thumb').count(), 2, '썸네일이 보여야 한다');
+    // 목록에는 이름·크기·시각만 있고 썸네일은 칸마다 따로 온다.
+    const thumbnailsShown = (count) =>
+      shotsWindow.waitForFunction((expected) => {
+        const images = [...document.querySelectorAll('#screenshots-grid img.shot-thumb')];
+        return images.length === expected && images.every((image) => image.naturalWidth > 0);
+      }, count);
+    await thumbnailsShown(2);
+    const listed = await shotsWindow.evaluate(() => window.cafeteria.listScreenshots(0, 'newest', state.screenshots.profileId));
+    assert.deepEqual(Object.keys(listed.data.items[0]).sort(), ['modified', 'name', 'size']);
     await shot('screenshots-grid');
 
     await shotsWindow.locator('#screenshots-grid .shot').first().click();
@@ -1260,8 +1732,43 @@ async function main() {
     await shot('screenshots-preview');
     // 크게 보기: → 로 다음 스크린샷, ← 로 돌아오고, + 로 확대하면 창 밖 끌기 대신 옮겨 보기가 된다.
     assert.equal(await text('#screenshot-position'), '1 / 2');
+    // [복사] 와 Ctrl+C 는 보고 있는 그림을 클립보드에 넣는다. 다른 그림으로 넘기면 버튼의 글이 되돌아온다.
+    const copyButton = shotsWindow.locator('#screenshot-copy');
+    const takeCopied = () =>
+      app.evaluate(async ({ clipboard, nativeImage }) => {
+        const [item] = await clipboard.read();
+
+        if (!item || !item.types.includes('image/png')) {
+          return null;
+        }
+
+        // 내용은 read 가 아니라 getType 을 부를 때 클립보드에서 읽는다. 그래서 다 읽은 뒤에 비운다.
+        const picture = await item.getType('image/png');
+        const { width, height } = nativeImage.createFromBuffer(Buffer.from(await picture.arrayBuffer())).getSize();
+        clipboard.clear();
+        return [width, height];
+      });
+    assert.equal(await takeCopied(), null);
+    // 가장 작은 창에서도 크게 보기의 버튼이 창 안에 다 보인다.
+    const shotsWindowSize = await shotsWindow.evaluate(() => [window.innerWidth, window.innerHeight]);
+    const insideWindow = (...selectors) =>
+      shotsWindow.evaluate((list) => {
+        const inside = ({ left, top, right, bottom }) => left >= 0 && top >= 0 && right <= window.innerWidth && bottom <= window.innerHeight;
+        return list.filter((selector) => !inside(document.querySelector(selector).getBoundingClientRect()));
+      }, selectors);
+    await resizeWindow(640, 440, shotsWindow);
+    assert.deepEqual(await insideWindow('#screenshot-name', '#screenshot-zoom-out', '#screenshot-copy', '#screenshot-close'), []);
+    await shot('screenshots-preview-minimum-window');
+    await resizeWindow(...shotsWindowSize, shotsWindow);
+    await copyButton.click();
+    await waitForText('#screenshot-copy', '복사됨');
+    assert.deepEqual(await takeCopied(), [512, 512]);
     await shotsWindow.keyboard.press('ArrowRight');
     await shotsWindow.waitForFunction(() => document.querySelector('#screenshot-name').textContent === '2026-01-01_10.00.00.png');
+    assert.equal(await copyButton.innerText(), '복사');
+    await shotsWindow.keyboard.press('Control+c');
+    await waitForText('#screenshot-copy', '복사됨');
+    assert.deepEqual(await takeCopied(), [160, 90]);
     assert.equal(await text('#screenshot-position'), '2 / 2');
     assert.equal(await shotsWindow.locator('#screenshot-next').isDisabled(), true, '마지막 스크린샷에서는 다음 버튼을 쓸 수 없다');
     await shotsWindow.locator('#screenshot-prev').click();
@@ -1293,23 +1800,161 @@ async function main() {
       fs.utimesSync(path.join(screenshotsDir, name), 100 + i, 100 + i);
     }
 
+    // 썸네일을 만든 그림(리눅스에서는 그림을 읽어 줄인다)과, 화면이 한꺼번에 청한 썸네일의 수를 적어 둔다. 겹치는 것이 보이게 답을 늦춘다.
+    await app.evaluate(({ ipcMain, nativeImage, shell }) => {
+      const handlers = ipcMain._invokeHandlers;
+      const { createFromPath } = nativeImage;
+      const { trashItem } = shell;
+      const thumbnail = handlers.get('screenshots:thumbnail');
+      const seen = { made: [], asked: 0, now: 0, most: 0, locked: '' };
+      globalThis.e2eShots = seen;
+      nativeImage.createFromPath = (file) => {
+        seen.made.push(file.split(/[\\/]/).pop());
+        return createFromPath(file);
+      };
+      handlers.set('screenshots:thumbnail', async (...args) => {
+        seen.asked += 1;
+        seen.now += 1;
+        seen.most = Math.max(seen.most, seen.now);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        seen.now -= 1;
+        return thumbnail(...args);
+      });
+      // locked 로 끝나는 파일은 다른 프로그램이 쓰고 있는 것처럼 휴지통으로 옮기지 못한다.
+      shell.trashItem = async (target) => {
+        if (seen.locked && target.endsWith(seen.locked)) {
+          throw new Error(`Failed to move item to trash: ${target}`);
+        }
+
+        return trashItem(target);
+      };
+      globalThis.e2eShotsRestore = () => {
+        nativeImage.createFromPath = createFromPath;
+        shell.trashItem = trashItem;
+        handlers.set('screenshots:thumbnail', thumbnail);
+      };
+    });
+    const takeMade = () => app.evaluate(() => globalThis.e2eShots.made.splice(0).sort());
+    const shotNames = () => shotsWindow.locator('#screenshots-grid .shot-name').allInnerTexts();
+    const oldShot = (number) => `2025-06-01_10.00.${String(number).padStart(2, '0')}.png`;
+    const oldShots = (from, to) => Array.from({ length: to - from + 1 }, (_, index) => oldShot(from + index));
+
     await shotsWindow.locator('#screenshots-refresh').click();
     await shotsWindow.locator('#screenshots-pages').waitFor();
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await thumbnailsShown(24);
+    assert.deepEqual(await takeMade(), oldShots(3, 24), '새로 보이는 칸의 썸네일만 만든다');
+    assert.equal(await app.evaluate(() => globalThis.e2eShots.most), 4, '썸네일은 한 번에 넷씩 청한다');
     await shotsWindow.locator('#screenshots-pages .page-button', { hasText: '2' }).click();
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 3);
+    await thumbnailsShown(3);
     await shot('screenshots-page-2');
+    assert.deepEqual(await takeMade(), oldShots(0, 2));
+    // 곧바로 다른 쪽으로 넘기면 앞 쪽의 남은 썸네일은 청하지 않는다 (앞 쪽의 처음 넷과 2쪽의 셋).
+    const asked = await app.evaluate(() => globalThis.e2eShots.asked);
+    await shotsWindow.evaluate(async () => {
+      await loadScreenshots(0);
+      await loadScreenshots(1);
+    });
+    await thumbnailsShown(3);
+    assert.equal((await app.evaluate(() => globalThis.e2eShots.asked)) - asked, 7);
     await shotsWindow.locator('#screenshots-pages .page-button', { hasText: '«' }).click();
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    await thumbnailsShown(24);
+    assert.deepEqual(await takeMade(), [], '본 적이 있는 썸네일은 다시 만들지 않는다');
 
-    // 화면은 파일 이름으로만 가리킬 수 있다. 폴더 밖이나 그림이 아닌 파일은 거절한다.
+    // 한 장을 지우면 그 칸만 없어지고 다음 쪽의 첫 장이 들어온다. 나머지 칸은 그대로고, 목록이 "불러오는 중" 으로 바뀌지 않는다.
+    const shotCard = (name) => shotsWindow.locator('#screenshots-grid .shot', { hasText: name });
+    const shotGone = (name) => shotCard(name).waitFor({ state: 'detached' });
+    await shotsWindow.evaluate(() => {
+      const grid = document.querySelector('#screenshots-grid');
+      const seen = (globalThis.e2eGrid = { cards: new Set(grid.children), loading: 0 });
+      new MutationObserver(() => {
+        seen.loading += grid.querySelectorAll('.empty').length;
+      }).observe(grid, { childList: true });
+    });
+    await takeTrashed();
+    await shotCard(oldShot(24)).locator('.shot-delete').click();
+    await shotGone(oldShot(24));
+    await thumbnailsShown(24);
+    assert.deepEqual(await takeTrashed(), [path.join(screenshotsDir, oldShot(24))]);
+    assert.deepEqual(await shotNames(), ['2026-01-02_10.00.00.png', '2026-01-01_10.00.00.png', ...oldShots(2, 23).reverse()]);
+    assert.deepEqual(await takeMade(), [], '나머지 칸의 썸네일을 다시 만들지 않는다');
+    assert.deepEqual(
+      await shotsWindow.evaluate(() => {
+        const { cards, loading } = globalThis.e2eGrid;
+        return [[...document.querySelectorAll('#screenshots-grid .shot')].filter((card) => cards.has(card)).length, loading];
+      }),
+      [23, 0],
+    );
+
+    // 여러 장 지우기: 왼쪽 위 네모로 고르기 시작하면 그다음부터는 칸을 눌러도 고른다. 다른 쪽에서 고른 것도 함께 센다.
+    const pickedBar = shotsWindow.locator('#screenshots-picked');
+    const pickedCount = () => text('#screenshots-picked-count');
+    const pickedShots = () => shotsWindow.locator('#screenshots-grid .shot.picked .shot-name').allInnerTexts();
+    assert.equal(await pickedBar.isHidden(), true);
+    await shotCard(oldShot(23)).locator('.shot-pick').click();
+    await shotCard(oldShot(22)).click();
+    await shotCard(oldShot(21)).click();
+    assert.equal(await pickedCount(), '3장 고름');
+    assert.equal(await screenshotDialog.isHidden(), true, '고르는 동안에는 눌러도 크게 보지 않는다');
+    await shotCard(oldShot(21)).click();
+    assert.deepEqual([await pickedCount(), await pickedShots()], ['2장 고름', [oldShot(23), oldShot(22)]], '한 번 더 누르면 빠진다');
+    await shot('screenshots-picking');
+    await resizeWindow(640, 440, shotsWindow);
+    assert.deepEqual(await insideWindow('#screenshots-picked-count', '#screenshots-picked-cancel', '#screenshots-picked-delete'), []);
+    await shot('screenshots-picking-minimum-window');
+    await resizeWindow(...shotsWindowSize, shotsWindow);
+    await shotsWindow.locator('#screenshots-pages .page-button', { hasText: '2' }).click();
+    await shotCard(oldShot(0)).click();
+    assert.deepEqual([await pickedCount(), await pickedShots()], ['3장 고름', [oldShot(0)]]);
+
+    // 확인은 한 번이고, 옮기지 못한 것만 고른 채로 남는다. 알림에는 PC 의 경로가 없다.
+    const questions = [];
+    const noteQuestion = (dialog) => questions.push(dialog.message());
+    shotsWindow.on('dialog', noteQuestion);
+    await app.evaluate((_electron, name) => {
+      globalThis.e2eShots.locked = name;
+    }, oldShot(22));
+    await shotsWindow.locator('#screenshots-picked-delete').click();
+    await waitForText('.toast.error', '1장은 휴지통으로 옮기지 못했습니다');
+    shotsWindow.off('dialog', noteQuestion);
+    assert.deepEqual(questions, ['고른 스크린샷 3장을 지울까요?\n휴지통으로 옮겨지므로 다시 되살릴 수 있습니다.']);
+    assert.deepEqual(await takeTrashed(), [oldShot(23), oldShot(0)].map((name) => path.join(screenshotsDir, name)));
+    assert.equal((await text('.toast.error .toast-text')).includes(root), false);
+    await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
+    assert.deepEqual([await pickedCount(), await pickedShots()], ['1장 고름', [oldShot(22)]]);
+    assert.deepEqual(await shotNames(), ['2026-01-02_10.00.00.png', '2026-01-01_10.00.00.png', ...oldShots(1, 22).reverse()], '남은 것이 한 쪽이면 그 쪽을 보여 준다');
+    await toastGone();
+    await shot('screenshots-picked-failed');
+
+    // [고르기 취소] 와 Esc 는 고르기만 그만둔다. 고르지 않을 때의 Esc 는 창을 닫는다.
+    await shotsWindow.locator('#screenshots-picked-cancel').click();
+    assert.deepEqual([await pickedBar.isHidden(), await shotsWindow.locator('#screenshots-refresh').isVisible(), await pickedShots()], [true, true, []]);
+    await shotCard(oldShot(22)).locator('.shot-pick').click();
+    assert.equal(await shotsWindow.locator('#screenshots-refresh').isVisible(), false, '고르는 동안에는 머리 줄에 고른 장 수와 [휴지통으로] 가 보인다');
+    await shotsWindow.keyboard.press('Escape');
+    await pickedBar.waitFor({ state: 'hidden' });
+    assert.equal(shotsWindow.isClosed(), false);
+    assert.equal(await shotCard(oldShot(22)).locator('.shot-pick').isChecked(), false);
+    await app.evaluate(() => globalThis.e2eShotsRestore());
+
+    // 화면은 파일 이름으로만 가리킬 수 있다. 폴더 밖이나 그림이 아닌 파일은 거절한다. 여러 장 가운데 하나만 그래도 한 장도 지우지 않는다.
     const viewedProfileId = await shotsWindow.evaluate(() => state.screenshots.profileId);
 
-    for (const name of ['../options.txt', '..\\x.png', path.join(screenshotsDir, '2026-01-01_10.00.00.png'), 'notes.txt']) {
-      const refused = await shotsWindow.evaluate(([value, id]) => window.cafeteria.viewScreenshot(value, id), [name, viewedProfileId]);
-      assert.equal(refused.ok, false, name);
-      assert.equal(refused.error.code, 'BAD_REQUEST', name);
+    for (const name of ['../options.txt', '../a.png', '..\\x.png', path.join(screenshotsDir, '2026-01-01_10.00.00.png'), 'notes.txt']) {
+      const refused = await shotsWindow.evaluate(
+        async ([value, id]) => {
+          const { viewScreenshot, screenshotThumbnail, copyScreenshot, deleteScreenshots } = window.cafeteria;
+          const answers = [viewScreenshot(value, id), screenshotThumbnail(value, id), copyScreenshot(value, id), deleteScreenshots(['2026-01-01_10.00.00.png', value], id)];
+          return (await Promise.all(answers)).map((answer) => (answer.ok ? 'ok' : answer.error.code));
+        },
+        [name, viewedProfileId],
+      );
+      assert.deepEqual(refused, ['BAD_REQUEST', 'BAD_REQUEST', 'BAD_REQUEST', 'BAD_REQUEST'], name);
     }
+
+    assert.deepEqual(await takeTrashed(), []);
 
     // ── 뒤로가기 ──
     const insideFolder = async () => (await shotsWindow.locator('#screenshots-folders').isHidden()) && (await shotsPath()) === '~ / 1.21.4 Fabric';
@@ -1347,6 +1992,10 @@ async function main() {
     await shotsWindow.waitForFunction(() => document.querySelectorAll('#screenshots-grid .shot').length === 24);
     await shotsWindow.keyboard.press('Backspace');
     await atHome();
+    // 여러 장 고르는 네모에 초점이 있어도 된다 (글을 쓰는 칸이 아니다).
+    await shotsWindow.locator('#screenshots-folders .shot-folder').first().click();
+    await shotsWindow.locator('#screenshots-grid .shot-pick').first().press('Backspace');
+    await atHome();
     // 홈에서 다시 Backspace 를 눌러도 아무 일이 없다.
     await shotsWindow.keyboard.press('Backspace');
     assert.equal(await shotsPath(), '~');
@@ -1362,7 +2011,7 @@ async function main() {
     await shot('screenshots-home-again');
 
     // 프로필 id 가 없거나 모르는 값이면 메인이 NO_PROFILE 로 거절한다 (고른 프로필로 대신 답하지 않는다).
-    for (const request of [() => window.cafeteria.listScreenshots(0, 'newest'), () => window.cafeteria.listScreenshots(0, 'newest', 'no-such-profile'), () => window.cafeteria.viewScreenshot('a.png'), () => window.cafeteria.openScreenshotsFolder()]) {
+    for (const request of [() => window.cafeteria.listScreenshots(0, 'newest'), () => window.cafeteria.listScreenshots(0, 'newest', 'no-such-profile'), () => window.cafeteria.viewScreenshot('a.png'), () => window.cafeteria.screenshotThumbnail('a.png'), () => window.cafeteria.copyScreenshot('a.png'), () => window.cafeteria.deleteScreenshots(['a.png']), () => window.cafeteria.openScreenshotsFolder()]) {
       const refused = await shotsWindow.evaluate(request);
       assert.equal(refused.ok, false, String(request));
       assert.equal(refused.error.code, 'NO_PROFILE', String(request));
@@ -1414,15 +2063,48 @@ async function main() {
     await nav('browse');
     await page.locator('#browse-results .row').first().waitFor({ timeout: 60_000 });
     assert.equal(await page.locator('#browse-results .row').count(), 20);
+    const foundRow = (title) => page.locator('#browse-results .row').filter({ has: page.locator('.row-title', { hasText: new RegExp(`^${title}\\s`) }) }).first();
+    // 런처가 늘 넣어 주는 Fabric API 는 받을 것이 없다.
+    const fabricApiButton = foundRow('Fabric API').locator('.button.primary');
+    assert.deepEqual([await fabricApiButton.innerText(), await fabricApiButton.isDisabled()], ['기본 설치됨', true]);
     await shot('browse-popular');
 
+    // 인터넷이 끊기면 까닭과 [다시 시도] 가 보이고, 누르면 같은 것을 다시 받는다.
+    const browseError = page.locator('#browse-results .empty');
+    const retry = browseError.locator('.button', { hasText: '다시 시도' });
+    await fakeServers('offline');
     await page.locator('#browse-more').click();
+    await waitForText('#browse-results .empty', '서버에 연결하지 못했습니다');
+    await retry.click();
+    await retry.waitFor();
+    assert.deepEqual([await browseError.count(), await page.locator('#browse-results .row').count()], [1, 20], '또 실패해도 안내는 하나고 받아 둔 목록은 그대로다');
+    await browseError.scrollIntoViewIfNeeded();
+    await shot('browse-offline');
+    await fakeServers(null);
+    await retry.click();
     await page.waitForFunction(() => document.querySelectorAll('#browse-results .row').length === 40, null, { timeout: 60_000 });
+    assert.deepEqual([await browseError.count(), await page.locator('#browse-more').isVisible()], [0, true], '[더 보기] 가 다시 보인다');
+
+    // 다른 탭에 다녀와도 보던 자리 그대로다. 처음 여는 탭은 맨 위에서 시작한다.
+    const scrolled = () => page.evaluate(() => document.querySelector('.content').scrollTop);
+    await page.evaluate(() => {
+      document.querySelector('.content').scrollTop = 900;
+    });
+    await nav('mods');
+    await page.locator('#view-mods.active').waitFor();
+    assert.equal(await scrolled(), 0);
+    await nav('browse');
+    await page.locator('#view-browse.active').waitFor();
+    assert.equal(await scrolled(), 900);
 
     await page.locator('#browse-query').fill('sodium');
+    await fakeServers('offline');
     await page.locator('#browse-form button[type="submit"]').click();
+    await retry.waitFor();
+    await fakeServers(null);
+    await retry.click();
     await waitForText('#browse-results .row-title', 'Sodium');
-    const sodiumRow = page.locator('#browse-results .row').filter({ has: page.locator('.row-title', { hasText: /^Sodium\s/ }) }).first();
+    const sodiumRow = foundRow('Sodium');
     const installButton = sodiumRow.locator('.button.primary');
     assert.equal(await installButton.innerText(), '설치');
     await installButton.click();
@@ -1445,6 +2127,12 @@ async function main() {
     await sodiumMod.waitFor();
     assert.match(await sodiumMod.locator('.row-meta').innerText(), /^Modrinth · sodium-fabric-/);
     await shot('mods-with-sodium');
+    await page.evaluate(() => {
+      window.e2eModUpdates = 0;
+      window.cafeteria.onModUpdates(() => {
+        window.e2eModUpdates += 1;
+      });
+    });
 
     await sodiumMod.locator('.switch').click();
     await page.locator('#mods-list .row.disabled').waitFor();
@@ -1452,21 +2140,53 @@ async function main() {
     await page.locator('#mods-list .row.disabled .switch').click();
     await page.locator('#mods-list .row.disabled').waitFor({ state: 'detached' });
     assert.ok(fs.existsSync(path.join(modsDir, sodiumFile)), '켜면 .jar 로 돌아온다');
+    assert.equal(await page.evaluate(() => window.e2eModUpdates), 0, '새 버전 목록에 없는 모드를 끄고 켜면 새 버전 알림이 오지 않는다');
 
+    // 삭제하면 파일은 휴지통으로 간다.
+    const modRemoveAsked = page.waitForEvent('dialog');
     await sodiumMod.locator('.button.danger').click();
+    assert.equal((await modRemoveAsked).message(), '"Sodium" 모드를 휴지통으로 보낼까요?');
+    await waitForText('.toast.success', 'Sodium 모드를 휴지통으로 보냈습니다');
     await sodiumMod.waitFor({ state: 'detached' });
+    assert.deepEqual(await takeTrashed(), [path.join(modsDir, sodiumFile)]);
     assert.equal(fs.existsSync(path.join(modsDir, sodiumFile)), false, '삭제하면 파일이 없어진다');
     await toastGone();
+    // 모드 찾기로 돌아가면 지운 모드는 다시 [설치] 다 (찾은 목록은 그대로).
+    await nav('browse');
+    await sodiumRow.locator('.button.primary', { hasText: /^설치$/ }).waitFor();
+    assert.equal(await sodiumRow.locator('.button.primary').isDisabled(), false);
+    await nav('mods');
+
+    // ── 내 모드: 밖에서 넣고 지운 jar 는 런처로 돌아오면 목록에 맞춰진다 ──
+    putModJar('outside-1.0.jar', { id: 'outside', name: '밖에서 넣은 모드', version: '1.0' });
+    await comeBack();
+    await modRow('outside-1.0.jar').waitFor();
+    // 바뀐 것이 없으면 다시 그리지 않는다.
+    await modRow('outside-1.0.jar').evaluate((row) => {
+      row.e2eSame = true;
+    });
+    await comeBack();
+    await page.evaluate(() => window.cafeteria.listMods());
+    await page.waitForTimeout(300);
+    assert.equal(await modRow('outside-1.0.jar').evaluate((row) => row.e2eSame), true, '바뀐 것이 없으면 같은 줄이 그대로 있다');
+    fs.rmSync(path.join(modsDir, 'outside-1.0.jar'));
+    await comeBack();
+    await modRow('outside-1.0.jar').waitFor({ state: 'detached' });
 
     // ── 내 모드: jar 끌어다 놓기 ──
     // 실제 경로가 붙은 File 객체를 만들기 위해 파일 입력 요소를 잠깐 쓰고, 그 파일들로 drop 이벤트를 보낸다.
-    const AdmZip = require(path.join(launcherDir, 'node_modules', 'adm-zip'));
     const localJar = path.join(root, 'my-local-mod.jar');
     const localZip = new AdmZip();
     localZip.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ id: 'my-local-mod', name: '내가 만든 모드', version: '0.1' })));
     localZip.writeZip(localJar);
     const notJar = path.join(root, 'notes.txt');
     fs.writeFileSync(notJar, 'jar 가 아닌 파일');
+    const refusedJars = ['cafeteria', 'fastpack'].map((id) => {
+      const zip = new AdmZip();
+      zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ id, name: id, version: '1.0' })));
+      zip.writeZip(path.join(root, `my-${id}.jar`));
+      return path.join(root, `my-${id}.jar`);
+    });
     await page.evaluate(() => {
       const input = document.createElement('input');
       input.type = 'file';
@@ -1474,7 +2194,7 @@ async function main() {
       input.id = 'e2e-files';
       document.body.append(input);
     });
-    await page.locator('#e2e-files').setInputFiles([localJar, notJar]);
+    await page.locator('#e2e-files').setInputFiles([localJar, notJar, ...refusedJars]);
     await page.evaluate(() => {
       const transfer = new DataTransfer();
 
@@ -1486,6 +2206,10 @@ async function main() {
     });
     await waitForText('.toast.success', '모드 1개를 추가했습니다.');
     await waitForText('.toast.error', 'notes.txt');
+    assert.equal(
+      await text('.toast.error .toast-text'),
+      '추가하지 않았습니다:\nnotes.txt: jar 파일이 아닙니다\nmy-cafeteria.jar: 런처가 관리하는 모드입니다\nmy-fastpack.jar: Cafeteria 에 같은 기능이 들어 있습니다',
+    );
     const localRow = page.locator('#mods-list .row').filter({ hasText: '내가 만든 모드' });
     await localRow.waitFor();
     assert.match(await localRow.locator('.row-meta').innerText(), /^직접 추가 · my-local-mod\.jar/);
@@ -1556,6 +2280,7 @@ async function main() {
     localZip.writeZip(path.join(modsDir, 'my-local-mod.jar'));
     await nav('mods');
     assert.equal(await page.locator('#mods-update-badge').isHidden(), true, '확인하기 전에는 숫자 표시가 없다');
+    await fakeServers('lithium-needs-krypton');
     await page.locator('#mods-check-updates').click();
     await waitForText('.toast', '새 버전이 나온 모드가 2개 있습니다.');
     assert.equal(await text('#mods-update-badge'), '2');
@@ -1565,8 +2290,23 @@ async function main() {
     const outdatedRow = page.locator('#mods-list .row').filter({ hasText: sodiumOld.oldFile });
     assert.equal(await outdatedRow.locator('.chip.update').innerText(), `새 버전 ${sodiumOld.newest}`);
     assert.equal(await page.locator('#mods-list .chip.update').count(), 2);
+    await filterMods('새 버전');
+    assert.deepEqual((await shownMods()).sort(), [sodiumOld.oldFile, lithiumOld.oldFile].sort());
+    await filterMods('전체');
     await toastGone();
     await shot('mods-updates-found');
+
+    // "모두 업데이트": 몇 개째인지 보인다. 인터넷이 끊겨 모두 실패하면 까닭을 알리고 예전 파일은 그대로다.
+    await fakeServers('offline');
+    await watchText('#mods-update-all');
+    await page.locator('#mods-update-all').click();
+    await waitForText('.toast.error', '업데이트하지 못한 모드');
+    await page.locator('#mods-update-all', { hasText: '모두 업데이트' }).waitFor();
+    assert.deepEqual(await takeTexts(), ['1/2 업데이트 중', '2/2 업데이트 중', '모두 업데이트']);
+    assert.ok([sodiumOld, lithiumOld].every(({ oldFile }) => fs.existsSync(path.join(modsDir, oldFile))), '실패하면 예전 파일이 남는다');
+    assert.equal(await text('#mods-update-badge'), '2');
+    await fakeServers('lithium-needs-krypton');
+    await toastGone();
 
     // 한 개만 업데이트: 새 파일로 바뀌고 예전 파일은 사라진다
     await outdatedRow.locator('.button.primary', { hasText: '업데이트' }).click();
@@ -1580,6 +2320,11 @@ async function main() {
     // 나머지는 "모두 업데이트"
     await page.locator('#mods-update-all').click();
     await waitForText('.toast.success', '모드 1개를 업데이트했습니다');
+    // 새 버전에 새로 필요해진 모드는 함께 받고, 무엇을 받았는지 알린다.
+    await waitForText('.toast', '함께 필요한 모드를 설치했습니다: Krypton');
+    await fakeServers(null);
+    const krypton = fs.readdirSync(modsDir).find((name) => name.startsWith('krypton-'));
+    assert.ok(krypton, 'Krypton 도 mods 폴더에 있어야 한다');
     await page.locator('#mods-update-badge').waitFor({ state: 'hidden' });
     assert.equal(fs.existsSync(path.join(modsDir, lithiumOld.oldFile)), false, '예전 Lithium 파일은 지워진다');
     assert.ok(fs.existsSync(path.join(modsDir, lithiumOld.newestFile)), '새 Lithium 파일이 있어야 한다');
@@ -1587,12 +2332,16 @@ async function main() {
     assert.equal(await page.locator('#mods-list .chip.update').count(), 0);
     await toastGone();
     await shot('mods-updated');
+    fs.rmSync(path.join(modsDir, krypton));
+    await comeBack();
+    await modRow(krypton).waitFor({ state: 'detached' });
 
     // 사이트에 없는 모드는 새 jar 를 넣으면 예전 파일과 바뀐다
     const newerLocalJar = path.join(root, 'my-local-mod-0.2.jar');
     const newerLocalZip = new AdmZip();
     newerLocalZip.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ id: 'my-local-mod', name: '내가 만든 모드', version: '0.2' })));
     newerLocalZip.writeZip(newerLocalJar);
+    await takeTrashed();
     await page.locator('#e2e-files').setInputFiles([newerLocalJar]);
     await page.evaluate(() => {
       const transfer = new DataTransfer();
@@ -1600,9 +2349,108 @@ async function main() {
       document.querySelector('#view-mods').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
     });
     await waitForText('.toast', 'my-local-mod.jar → my-local-mod-0.2.jar');
-    assert.equal(fs.existsSync(path.join(modsDir, 'my-local-mod.jar')), false, '같은 모드의 예전 파일은 지워진다');
+    assert.deepEqual(await takeTrashed(), [path.join(modsDir, 'my-local-mod.jar')], '같은 모드의 예전 파일은 휴지통으로 간다');
+    assert.equal(fs.existsSync(path.join(modsDir, 'my-local-mod.jar')), false);
     assert.ok(fs.existsSync(path.join(modsDir, 'my-local-mod-0.2.jar')));
     assert.equal(await page.locator('#mods-list .row').filter({ hasText: '내가 만든 모드' }).count(), 1);
+    await toastGone();
+
+    // ── 내 모드: 이름·설명·파일 이름으로 찾기, 골라 보기 ──
+    const modsQuery = page.locator('#mods-query');
+    putModJar('bulk-a-1.0.jar', { id: 'bulk-a', name: '묶음 가', version: '1.0', description: '설명에만 적힌 낱말' });
+    putModJar('bulk-b-1.0.jar', { id: 'bulk-b', name: '묶음 나', version: '1.0' });
+    putModJar('bulk-c-1.0.jar', { id: 'bulk-c', name: '묶음 다', version: '1.0' });
+    await comeBack();
+    await modRow('bulk-c-1.0.jar').waitFor();
+
+    for (const [typed, fileName] of [['묶음 나', 'bulk-b-1.0.jar'], ['적힌 낱말', 'bulk-a-1.0.jar'], ['BULK-C', 'bulk-c-1.0.jar']]) {
+      await modsQuery.fill(typed);
+      assert.deepEqual(await shownMods(), [fileName], `검색: ${typed}`);
+    }
+
+    await modsQuery.fill('없는 모드');
+    assert.equal(await text('#mods-list'), '조건에 맞는 모드가 없습니다');
+    await shot('mods-search-empty');
+    await modsQuery.fill('bulk');
+    await modRow('bulk-c-1.0.jar').locator('.switch').click();
+    await page.locator('#mods-list .row.disabled').waitFor();
+    await filterMods('꺼짐');
+    assert.deepEqual(await shownMods(), ['bulk-c-1.0.jar.disabled']);
+    await filterMods('켜짐');
+    assert.deepEqual(await shownMods(), ['bulk-a-1.0.jar', 'bulk-b-1.0.jar']);
+    await filterMods('전체');
+
+    // ── 내 모드: 보이는 모드 한꺼번에 끄기와 되돌리기. 보이지 않는 모드, 먼저 꺼 둔 모드(bulk-c), 기본 모드는 건드리지 않는다 ──
+    const enabledMods = () => fs.readdirSync(modsDir).filter((name) => name.endsWith('.jar')).sort();
+    const enabledBefore = enabledMods();
+    await page.locator('#mods-disable-visible').click();
+    await waitForText('.toast', '모드 2개를 껐습니다');
+    assert.deepEqual(enabledMods(), enabledBefore.filter((name) => !name.startsWith('bulk-')));
+    await page.waitForFunction(() => document.querySelectorAll('#mods-list .row.disabled').length === 3);
+    await shot('mods-disabled-visible');
+    await page.locator('.toast .button', { hasText: '되돌리기' }).click();
+    await waitForText('.toast', '모드 2개를 켰습니다');
+    assert.deepEqual(enabledMods(), enabledBefore, '방금 끈 것만 다시 켠다');
+    await toastGone();
+    // 그사이 없어진 파일은 실패로 알리고 나머지를 끈다.
+    await modsQuery.fill('');
+    fs.rmSync(path.join(modsDir, 'bulk-b-1.0.jar'));
+    await page.locator('#mods-disable-visible').click();
+    await waitForText('.toast.error', '묶음 나');
+    assert.deepEqual(enabledMods(), [bundledMod, 'fabric-api-0.119.4+1.21.4.jar']);
+    await page.locator('.toast .button', { hasText: '되돌리기' }).click();
+    await waitForText('.toast', '개를 켰습니다');
+    assert.deepEqual(enabledMods(), enabledBefore.filter((name) => name !== 'bulk-b-1.0.jar'));
+    // 켜기도 한꺼번에 된다.
+    await filterMods('꺼짐');
+    await page.locator('#mods-enable-visible').click();
+    await waitForText('.toast', '모드 1개를 켰습니다');
+    assert.ok(enabledMods().includes('bulk-c-1.0.jar'));
+    await filterMods('전체');
+
+    // ── 내 모드: 다른 버전용 모드와 Fabric 모드가 아닌 파일은 넣되 알려 준다 ──
+    const problemJars = [
+      ['old-game-1.0.jar', 'fabric.mod.json', JSON.stringify({ id: 'old-game', name: '옛 버전 모드', version: '1.0', depends: { minecraft: '~1.20.1' } })],
+      ['forge-only-1.0.jar', 'META-INF/mods.toml', 'modLoader="javafml"'],
+    ].map(([fileName, entry, content]) => {
+      const zip = new AdmZip();
+      zip.addFile(entry, Buffer.from(content));
+      zip.writeZip(path.join(root, fileName));
+      return path.join(root, fileName);
+    });
+    await page.locator('#e2e-files').setInputFiles(problemJars);
+    await page.evaluate(() => {
+      const transfer = new DataTransfer();
+
+      for (const file of document.querySelector('#e2e-files').files) {
+        transfer.items.add(file);
+      }
+
+      document.querySelector('#view-mods').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    });
+    await waitForText('.toast', '이 프로필(1.21.4)에서는 게임이 켜지지 않을 수 있습니다');
+    await waitForText('.toast', 'Fabric 이 읽지 않는 파일');
+    assert.equal(await modRow('old-game-1.0.jar').locator('.chip.warn').innerText(), '1.20.1 용');
+    assert.equal(await modRow('forge-only-1.0.jar').locator('.chip.warn').innerText(), 'Fabric 모드가 아님');
+    assert.equal(await page.locator('#mods-list .chip.warn').count(), 2, '맞는 모드에는 표시가 없다');
+    await modRow('old-game-1.0.jar').scrollIntoViewIfNeeded();
+    await shot('mods-problems');
+    await page.locator('.toast.warn').click();
+
+    for (const fileName of ['bulk-a-1.0.jar', 'bulk-c-1.0.jar', 'old-game-1.0.jar', 'forge-only-1.0.jar']) {
+      fs.rmSync(path.join(modsDir, fileName));
+    }
+
+    await comeBack();
+    await modRow('old-game-1.0.jar').waitFor({ state: 'detached' });
+
+    // ── Ctrl+F 는 검색칸으로 간다 ──
+    await page.keyboard.press('Control+f');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'mods-query');
+    await nav('browse');
+    await page.keyboard.press('Control+f');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'browse-query');
+    await nav('mods');
 
     // ── 내 모드: 가장 작은 창(920×600)에서도 위쪽 버튼 다섯 개가 창 안에 있다 ──
     await toastGone();
@@ -1638,6 +2486,26 @@ async function main() {
 
     assert.ok(header.overflow <= 0, '화면이 가로로 넘치면 안 된다');
     assert.ok(header.title.width >= 320, '버튼에 밀려 제목과 설명이 좁아지면 안 된다');
+    // 새 버전이 없다는 안내는 한 줄이고, 모드는 세 줄 넘게 보인다.
+    const modsAtMinimum = await page.evaluate(() => {
+      const fileInput = document.querySelector('#e2e-files');
+      // 검사가 화면 맨 아래에 붙인 것이라 잴 때는 치운다.
+      fileInput.hidden = true;
+      const content = document.querySelector('.content').getBoundingClientRect();
+      const tools = document.querySelector('#mods-tools');
+      const result = {
+        noticeHeight: document.querySelector('#mods-update-bar .update-bar-text').getBoundingClientRect().height,
+        rows: [...document.querySelectorAll('#mods-list .row')].filter((row) => row.getBoundingClientRect().bottom <= content.bottom).length,
+        queryWidth: document.querySelector('#mods-query').getBoundingClientRect().width,
+        toolsOverflow: tools.scrollWidth - tools.clientWidth,
+      };
+      fileInput.hidden = false;
+      return result;
+    });
+    assert.ok(modsAtMinimum.noticeHeight > 0 && modsAtMinimum.noticeHeight <= 24, `새 버전이 없다는 안내는 한 줄이다 (${modsAtMinimum.noticeHeight}px)`);
+    assert.ok(modsAtMinimum.rows >= 3, `모드가 셋 이상 보여야 한다 (${modsAtMinimum.rows}줄)`);
+    assert.ok(modsAtMinimum.queryWidth >= 140 && modsAtMinimum.toolsOverflow <= 0, '검색칸이 좁아지거나 줄이 넘치면 안 된다');
+    assert.deepEqual(await coveredByToasts('#mods-list .row-actions > *'), [], '알림이 쌓여 있어도 맨 아래까지 내리면 마지막 줄의 버튼을 누를 수 있다');
     // 스크린샷에 제목과 버튼 줄이 다 나오게 맨 위로 올린다.
     await page.locator('#view-mods').evaluate((view) => view.parentElement.scrollTo(0, 0));
     await shot('mods-minimum-window');
@@ -1645,13 +2513,6 @@ async function main() {
 
     // ── 내 모드: 프로필 내보내기 ──
     // 지금 켜 둔 모드는 Modrinth 에 있는 것 둘(Sodium, Lithium)과 어느 사이트에도 없는 직접 만든 모드 하나다.
-    /** mods 폴더에 직접 넣은 것처럼 가짜 모드 jar 를 만든다. */
-    const putModJar = (fileName, metadata) => {
-      const zip = new AdmZip();
-      zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify(metadata)));
-      zip.writeZip(path.join(modsDir, fileName));
-    };
-    const modRow = (fileName) => page.locator('#mods-list .row').filter({ hasText: fileName });
     const profileName = 'E2E 프로필: 테스트';
     const profileFile = path.join(shareDir, 'e2e.cafeteria-profile');
     const exportDialog = page.locator('#profile-export-dialog');
@@ -1856,7 +2717,7 @@ async function main() {
     const longError = page.locator('.toast.error');
     await longError.waitFor({ timeout: 60_000 });
     assert.equal(
-      await longError.textContent(),
+      await longError.locator('.toast-text').textContent(),
       ['모드 묶음의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다:', ...missingMods.slice(0, 9).map((mod) => mod.fileName), '… 외 3개'].join('\n'),
     );
     const longErrorBox = await longError.boundingBox();
@@ -1926,11 +2787,34 @@ async function main() {
     // ── 설정 가져오기 (설정 창 안의 섹션. 왼쪽 목차를 누르면 그 섹션으로 스크롤한다) ──
     // 옮겨 온 options.txt(프로필끼리 설정 가져오기의 원본)를 치운다. 다른 클라이언트의 options.txt 가 건너뛰지 않고 복사되게 한다.
     fs.rmSync(path.join(profileDir, 'options.txt'));
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = ipcMain._invokeHandlers;
+      const find = handlers.get('import:find');
+      globalThis.e2eImportFinds = 0;
+      handlers.set('import:find', (...args) => {
+        globalThis.e2eImportFinds += 1;
+        return find(...args);
+      });
+    });
+    /** 왼쪽 목차에서 그 섹션으로 가서 스크롤이 멈추고 나면, 이 PC 에서 가져올 설정을 지금까지 몇 번 찾았는지. */
+    const findsAfterGoingTo = async (id) => {
+      await settingsWindow.locator(`.settings-toc [data-section="${id}"]`).click();
+      await sectionInView(id);
+      await settingsWindow.waitForTimeout(500);
+      return app.evaluate(() => globalThis.e2eImportFinds);
+    };
     let settingsWindow = await openPage('settings');
     assert.deepEqual(await settingsWindow.locator('.settings-toc .toc-item').allInnerTexts(), ['게임', '런처', '설정 가져오기', '공유', 'CurseForge', '업데이트', '관리']);
-    await settingsWindow.locator('.settings-toc [data-section="settings-import"]').click();
-    await sectionInView('settings-import');
+    assert.equal(await findsAfterGoingTo('settings-game'), 0, '설정 창을 열기만 해서는 PC 의 폴더를 훑지 않는다');
+    assert.equal(await findsAfterGoingTo('settings-curseforge'), 0, '지나쳐 가기만 해도 훑지 않는다');
+    assert.equal(await findsAfterGoingTo('settings-import'), 1, '설정 가져오기가 보이면 찾는다');
     const source = settingsWindow.locator('#import-sources .source').filter({ hasText: '기본 마인크래프트 폴더' });
+    await source.waitFor({ timeout: 30_000 });
+    assert.equal(await findsAfterGoingTo('settings-game'), 1);
+    assert.equal(await findsAfterGoingTo('settings-import'), 1, '같은 창에서 다시 보여도 찾아 둔 것을 쓴다');
+    await settingsWindow.locator('#import-rescan').click();
+    await settingsWindow.waitForTimeout(500);
+    assert.equal(await app.evaluate(() => globalThis.e2eImportFinds), 2, '[다시 찾기] 는 다시 찾는다');
     await source.waitFor({ timeout: 30_000 });
     assert.equal(await source.locator('.source-path').innerText(), minecraftDir);
     assert.deepEqual(await source.locator('.import-item strong').allInnerTexts(), [
@@ -1981,6 +2865,11 @@ async function main() {
     await nav('browse');
     await page.locator('.segment[data-source="curseforge"]').click();
     await waitForText('#browse-results', 'API 키가 필요합니다');
+    const settingsGap = await page.evaluate(() => {
+      const button = document.querySelector('#browse-go-settings');
+      return button.getBoundingClientRect().top - button.previousElementSibling.getBoundingClientRect().bottom;
+    });
+    assert.ok(settingsGap >= 8 && settingsGap <= 14, `[설정으로 이동] 은 글과 떨어져 있다 (${settingsGap}px)`);
     await shot('browse-curseforge-no-key');
     settingsWindow = await openPage('settings', () => page.locator('#browse-go-settings').click());
     await sectionInView('settings-curseforge');
@@ -2034,6 +2923,24 @@ async function main() {
     assert.equal(await settingsWindow.locator('#curseforge-key').inputValue(), '', '저장한 키는 입력칸에 남기지 않는다');
     assert.equal(await settingsWindow.locator('#settings-dirty').isHidden(), true);
     assert.equal(await settingsWindow.locator('#settings-revert').isDisabled(), true, '바꾼 것이 없으면 되돌릴 것도 없다');
+    // 메모리 막대 옆에 이 PC 의 메모리를 적고, 절반을 넘기면 주황색으로 알려 준다. 값은 막지 않는다.
+    assert.equal(await text('#setting-memory-total'), `이 PC 는 ${Math.round(os.totalmem() / 1024 ** 3)}GB`);
+    const memoryWarning = settingsWindow.locator('#setting-memory-warning');
+    await settingsWindow.evaluate(() => {
+      state.info.totalMemoryGb = 16;
+      renderSettingsDraft();
+    });
+    assert.equal(await text('#setting-memory-total'), '이 PC 는 16GB');
+    await setSlider('#setting-memory', '8');
+    assert.equal(await memoryWarning.isHidden(), true, '딱 절반은 괜찮다');
+    await setSlider('#setting-memory', '9');
+    assert.equal(await memoryWarning.innerText(), '게임에 절반 넘게 주면 다른 프로그램이 느려질 수 있습니다.');
+    assert.equal(await text('#setting-memory-value'), '9 GB');
+    await shot('settings-memory-over-half');
+    const settingsSize = await settingsWindow.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await resizeWindow(720, 500, settingsWindow);
+    await shot('settings-memory-over-half-minimum-window');
+    await resizeWindow(...settingsSize, settingsWindow);
     await setSlider('#setting-memory', '12');
     await waitForText('#setting-memory-value', '12 GB');
     await settingsWindow.locator('#settings-dirty').waitFor();
@@ -2095,6 +3002,11 @@ async function main() {
     fs.mkdirSync(settingsFile);
     await settingsWindow.locator('.page:not([hidden]) .page-close').click();
     await waitForText('.toast.error', '설정을 저장하지 못했습니다');
+    assert.equal(
+      await text('.toast.error .toast-text'),
+      '설정을 저장하지 못했습니다.\n다른 프로그램이 설정 파일을 쓰고 있거나 디스크에 쓸 수 없습니다. 잠시 뒤에 다시 시도해 주세요.',
+      'PC 의 경로 없이 한국어로 알린다',
+    );
     assert.equal(settingsWindow.isClosed(), false, '저장하지 못하면 창이 그대로 있다');
     assert.equal((await mainSettings()).memoryGb, 8, '파일에 쓰지 못하면 메인 프로세스도 저장 전 값을 그대로 들고 있다');
     assert.equal(await settingsWindow.locator('#settings-dirty').isVisible(), true, '저장하지 못한 변경 사항이 있다고 보여 준다');
@@ -2193,7 +3105,7 @@ async function main() {
     await page.locator('#settings-restore-dialog').waitFor({ state: 'hidden' });
     assert.deepEqual(readJson(clientSettingsFile), otherClientSettings, '되돌리기를 거절했으니 설정 파일은 그대로여야 한다');
     assert.deepEqual(fs.readdirSync(backupsDir).sort(), backupsBefore, '거절했으면 백업도 늘지 않는다');
-    await page.locator('.toast.error').first().waitFor({ state: 'detached', timeout: 15_000 });
+    await page.locator('.toast.error .toast-close').click();
     fs.rmSync(runningMarker);
     // 뒤의 검사가 누르는 window.confirm 은 다시 Playwright 가 답하게 한다.
     await answerDialogs({ message: null });
@@ -2213,6 +3125,15 @@ async function main() {
     await page.locator('#browse-results .empty', { hasText: /API 키가 올바르지 않거나|서버에 연결하지 못했습니다|서버가 요청을 거부/ }).waitFor({ timeout: 60_000 });
     console.log(`  CurseForge(가짜 키) 응답: ${(await text('#browse-results .empty')).replace(/\s+/g, ' ')}`);
     await shot('browse-curseforge-dummy-key');
+    // 키가 틀렸으면 설정으로 가는 버튼이 있다 (다시 시도해도 되지 않는다).
+    await fakeServers('forbidden');
+    await page.locator('#browse-form button[type="submit"]').click();
+    await waitForText('#browse-results .empty', 'API 키가 올바르지 않거나');
+    assert.deepEqual(await page.locator('#browse-results .button').allInnerTexts(), ['설정으로 이동']);
+    await fakeServers(null);
+    settingsWindow = await openPage('settings', () => page.locator('#browse-go-settings').click());
+    await sectionInView('settings-curseforge');
+    await closePageWindow(settingsWindow, () => settingsWindow.locator('.page:not([hidden]) .page-close').click());
 
     // ── 바꾼 설정이 다음 플레이 때 프로필에 반영된다 ──
     fs.rmSync(launchedMarker);
@@ -2223,6 +3144,31 @@ async function main() {
     assert.match(updated.javaArgs, /^-Xmx6G .* -Dcafeteria\.test=1$/);
     assert.deepEqual(updated.resolution, { width: 1920, height: 1080 });
     assert.equal(updated.created, profile.created);
+
+    // ── 프로필 카드의 [플레이]: 그 프로필을 고르고, 홈으로 가서 시작한다 (이미 고른 프로필이면 바로 시작한다) ──
+    const cardProfile = await makeProfile('카드로 켜기', '1.21.4', 'vanilla');
+
+    for (const id of [cardProfile.id, firstProfile.id, firstProfile.id]) {
+      fs.rmSync(launchedMarker, { force: true });
+      await nav('profiles');
+      await cardOf(id).locator('.profile-play').click();
+      await page.locator('#view-home.active').waitFor();
+      await waitForText('#play-message', '공식 Minecraft 런처를 열었습니다.');
+      assert.equal(readJson(profilesIndex).selected, id);
+      assert.equal(cafeteriaProfile().gameDir, profileFolder(id), '고른 프로필로 켠다');
+
+      for (let i = 0; i < 100 && !fs.existsSync(launchedMarker); i++) {
+        await page.waitForTimeout(50);
+      }
+
+      assert.ok(fs.existsSync(launchedMarker), '공식 런처(가짜)가 실행돼야 한다');
+    }
+
+    const cardProfileDir = profileFolder(cardProfile.id);
+    await takeTrashed();
+    assert.equal((await page.evaluate((id) => window.cafeteria.removeProfile(id), cardProfile.id)).ok, true);
+    assert.deepEqual(await takeTrashed(), [cardProfileDir]);
+    fs.rmSync(cardProfileDir, { recursive: true });
 
     // ── 스킨: 로그인 전. 등록·미리보기·지우기는 되고, 사용·적용은 막혀 있다 ──
     await nav('skins');
@@ -2430,6 +3376,52 @@ async function main() {
     assert.ok(layout.panelScroll <= 1, `오른쪽 칸 자체는 스크롤하지 않는다 (${JSON.stringify(layout)})`);
     assert.ok(layout.capesScroll > 0 && layout.capesHeight >= layout.capeRow / 2, `망토 목록은 보이면서 안에서 스크롤한다 (${JSON.stringify(layout)})`);
     await shot('skins-minimum-window-capes');
+    assert.deepEqual(await coveredByToasts('#skins-apply, .skin-add-card'), [], '알림이 쌓여 있어도 맨 아래까지 내리면 적용 버튼을 누를 수 있다');
+
+    // 고르던 스킨·모델·망토는 다른 탭에 다녀와도 그대로다. 고르던 것이 없으면 계정의 지금 모습을 따라간다 (그사이 밖에서 바꿨을 수 있다).
+    const fakeSkins = (answer) =>
+      app.evaluate(({ ipcMain }, data) => {
+        const handlers = ipcMain._invokeHandlers;
+        globalThis.e2eGetSkins ||= handlers.get('skins:get');
+        handlers.set('skins:get', data ? async () => ({ ok: true, data }) : globalThis.e2eGetSkins);
+      }, answer);
+    const accountWith = (current) => ({
+      loggedIn: true,
+      profileError: null,
+      imported: 0,
+      current,
+      capes: [1, 2].map((number) => ({ id: `e2e-cape-${number}`, alias: `망토 ${number}`, active: number === 1, texture: capePng })),
+      library: ['가', '나'].map((name) => ({ id: `e2e-skin-${name}`, name: `스킨 ${name}`, variant: 'classic', texture: currentPng, current: current.libraryId === `e2e-skin-${name}` })),
+    });
+    const skinChoice = () =>
+      page.evaluate(() => [
+        document.querySelector('#skins-preview-name').textContent,
+        document.querySelector('#skins-variant .segment.active').dataset.variant,
+        document.querySelector('#skins-capes .skin-cape.active .skin-cape-name').textContent,
+        !document.querySelector('#skins-apply').disabled,
+      ]);
+    /** 홈에 다녀와서 스킨 탭이 새 답으로 다시 그려질 때까지 기다린다. */
+    const reopenSkins = async () => {
+      const before = await page.locator('#skins-library .skin-card').first().elementHandle();
+      await nav('home');
+      await nav('skins');
+      await page.waitForFunction((card) => !card.isConnected, before);
+    };
+    await fakeSkins(accountWith({ variant: 'slim', texture: currentPng, libraryId: null }));
+    await reopenSkins();
+    assert.deepEqual(await skinChoice(), ['지금 쓰는 스킨', 'slim', '망토 1', false]);
+    await fakeSkins(accountWith({ variant: 'classic', texture: currentPng, libraryId: 'e2e-skin-가' }));
+    await reopenSkins();
+    assert.deepEqual(await skinChoice(), ['스킨 가', 'classic', '망토 1', false], '고르던 것이 없으면 계정을 따라간다');
+    await skinCard('스킨 나').locator('.skin-card-main').click();
+    await page.locator('#skins-variant [data-variant="slim"]').click();
+    await page.locator('#skins-capes .skin-cape', { hasText: '망토 2' }).click();
+    assert.deepEqual(await skinChoice(), ['스킨 나', 'slim', '망토 2', true]);
+    await reopenSkins();
+    assert.deepEqual(await skinChoice(), ['스킨 나', 'slim', '망토 2', true]);
+    assert.deepEqual(await page.locator('#skins-library .skin-card.selected .skin-card-name').allInnerTexts(), ['스킨 나']);
+    await fakeSkins(null);
+
     // 스킨 탭을 실제 상태(로그인 전)로 되돌린다.
     await page.evaluate(() => loadSkins());
     await page.locator('#skins-login-notice').waitFor();
@@ -2451,7 +3443,7 @@ async function main() {
     await toastGone();
 
     await settingsWindow.locator('#setting-remove-profile').click();
-    await waitForText('.toast.success', 'Cafeteria 프로필을 제거했습니다.');
+    await waitForText('.toast.success', '공식 런처의 Cafeteria 항목을 제거했습니다.');
     assert.equal(cafeteriaProfile(), undefined);
     assert.ok(fs.existsSync(path.join(modsDir, bundledMod)), '게임 폴더는 남아 있어야 한다');
     await toastGone();
@@ -2515,7 +3507,7 @@ async function main() {
     ]);
     assert.equal(readJson(settingsFile).memoryGb, 5, '런처 창을 닫으면 설정 창의 변경 사항도 저장된다');
 
-    // ── 다시 켰더니 고른 프로필의 폴더(profiles 밖)를 찾을 수 없다: 머리글·안내·설치 상태·카드가 그렇다고 말하고 플레이를 거절한다 ──
+    // ── 다시 켰더니 고른 프로필의 폴더(profiles 밖)를 찾을 수 없다: 머리글·안내·설치 상태·카드가 그렇다고 말하고 플레이를 누를 수 없다 ──
     // 이런 프로필은 런처를 켤 때 profiles.json 의 external 항목에서만 생긴다 (켜져 있는 동안 프로필 폴더를 지워서는 생기지 않는다).
     // 그래서 없는 폴더를 가리키는 항목을 넣어 골라 두고 런처를 다시 켠다.
     const goneId = 'p-gone0001';
@@ -2535,21 +3527,27 @@ async function main() {
       assert.equal(await text('#hero-subtitle'), '폴더를 찾을 수 없음');
       assert.equal(await text('#version-label'), '폴더를 찾을 수 없음');
       assert.equal(await text('#profile-picker-name'), 'mc');
-      assert.equal(await text('#home-profile-note'), '이 프로필의 폴더를 찾을 수 없습니다. 폴더가 연결돼 있는지 확인하거나 다른 프로필을 고르세요.');
-      await home.locator('#play-button').click();
-      await waitForText('#play-message', '플레이를 준비하지 못했습니다.');
-      assert.equal(await text('#home-notice'), '이 프로필의 폴더를 읽을 수 없습니다. 폴더가 연결돼 있는지 확인해 주세요.');
+      const goneText = '이 프로필의 폴더를 찾을 수 없습니다. 폴더가 연결돼 있는지 확인하거나 다른 프로필을 고르세요.';
+      assert.equal(await text('#home-profile-note span'), goneText);
+      assert.equal(await home.locator('#play-button').isDisabled(), true, '폴더가 없으면 플레이를 누를 수 없다');
+      assert.equal(await home.locator('#play-button').getAttribute('title'), goneText);
+      const goneRefused = await home.evaluate(() => window.cafeteria.play());
+      assert.deepEqual(
+        [goneRefused.ok, goneRefused.error.code, goneRefused.error.message],
+        [false, 'PROFILE_UNAVAILABLE', '이 프로필의 폴더를 읽을 수 없습니다. 폴더가 연결돼 있는지 확인해 주세요.'],
+        '화면과 따로 메인도 거절한다',
+      );
       await shot('home-profile-folder-missing');
 
-      // 카드: 고르기·편집·폴더 열기·설정 가져오기는 막고, 목록에서 빼기만 된다.
-      await home.locator('.nav-item[data-view="profiles"]').click();
+      // [프로필 보기] 는 프로필 탭으로 간다. 카드: 고르기·편집·폴더 열기·설정 가져오기는 막고, 목록에서 빼기만 된다.
+      await home.locator('#home-show-profiles').click();
       const goneCard = home.locator(`#profiles-list .profile-card[data-profile-id="${goneId}"]`);
       await goneCard.waitFor();
       assert.equal(await goneCard.locator('.profile-card-kind').innerText(), '폴더를 찾을 수 없음');
       assert.equal(await goneCard.locator('.chip', { hasText: '사용 중' }).count(), 1);
       assert.deepEqual(
         await goneCard.locator('.profile-card-actions button').evaluateAll((buttons) => buttons.map((button) => [button.textContent, button.disabled])),
-        [['고르기', true], ['편집', true], ['폴더 열기', true], ['다른 프로필에서 설정 가져오기', true], ['설정 되돌리기', true], ['지우기', false]],
+        [['플레이', true], ['고르기', true], ['편집', true], ['폴더 열기', true], ['다른 프로필에서 설정 가져오기', true], ['설정 되돌리기', true], ['목록에서 빼기', false]],
       );
       await shot('profiles-folder-missing');
       const goneAsked = home.waitForEvent('dialog');
@@ -2565,6 +3563,68 @@ async function main() {
       throw error;
     } finally {
       await again.close().catch(() => {});
+    }
+
+    // ── Windows 에 설치한 런처 (installed.js 가 그렇게 보이게 한다): 창과 첫 화면이 먼저 뜨고, 업데이트 확인과 로그인 갱신은 그 뒤에 한다 ──
+    for (const login of packaged ? [] : ['ok', 'expired']) {
+      const installedDir = path.join(root, `installed-${login}`);
+      const accountFile = path.join(installedDir, 'user-data', 'account.json');
+      fs.mkdirSync(path.dirname(accountFile), { recursive: true });
+      fs.writeFileSync(accountFile, JSON.stringify({ name: 'E2E_Player', uuid: 'e2e', refreshToken: { encrypted: Buffer.from('stored').toString('base64') } }));
+      const installed = await launch({
+        preload: path.join(__dirname, 'installed.js'),
+        env: {
+          CAFETERIA_GAME_DIR: path.join(installedDir, '.cafeteria'),
+          CAFETERIA_DATA_DIR: path.join(installedDir, 'data'),
+          CAFETERIA_USER_DATA: path.join(installedDir, 'user-data'),
+          CAFETERIA_E2E_LOGIN: login,
+        },
+      });
+      const installedPage = await installed.firstWindow();
+      /** 그 일이 일어날 때까지(길어도 20초) 기다렸다가, 지금까지 일어난 일의 이름들을 차례대로 받는다. */
+      const happened = (name) =>
+        installed.evaluate(async (_electron, wanted) => {
+          for (let tries = 0; tries < 400 && !globalThis.e2eLog.includes(wanted); tries += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+
+          return [...globalThis.e2eLog];
+        }, name);
+
+      try {
+        watchWindow(installedPage);
+        ui = installedPage;
+
+        if (login === 'ok') {
+          // 앞의 것이 먼저 일어났는지. 하나라도 일어나지 않았으면 false.
+          const inOrder = (events, ...names) => names.every((name, i) => events.includes(name) && (i === 0 || events.indexOf(names[i - 1]) < events.indexOf(name)));
+          const started = await happened('check');
+          assert.ok(inOrder(started, 'window', 'electron-updater', 'check') && inOrder(started, 'state', 'electron-updater'), `창과 첫 화면이 나온 뒤에 electron-updater 를 읽는다 (${started})`);
+          assert.equal(started.filter((name) => name === 'check').length, 1, '켤 때의 업데이트 확인은 한 번');
+          // 플레이를 누르기 전에 로그인을 갱신해 둔다.
+          const refreshed = await happened('refresh');
+          assert.ok(inOrder(refreshed, 'window', 'refresh'), `창이 뜬 뒤에 로그인을 갱신한다 (${refreshed})`);
+          // 이어진 플레이는 다시 갱신하지 않고, 받을 수 없는(끊김) 모드에서 멈춘다.
+          const played = await installedPage.evaluate(() => window.cafeteria.play());
+          assert.deepEqual([played.ok, played.error.code], [false, 'NETWORK']);
+          assert.equal((await happened('refresh')).filter((name) => name === 'refresh').length, 1, '플레이가 로그인을 다시 갱신하지 않는다');
+          assert.equal(await text('#account-name'), 'E2E_Player');
+        } else {
+          await waitForText('#account-name', '다시 로그인해 주세요');
+          assert.equal(await installedPage.locator('#account-login').isVisible(), true);
+          assert.equal(await installedPage.locator('#account-logout').isHidden(), true);
+          assert.equal(await text('#install-status'), '로그인 필요');
+          assert.equal(fs.existsSync(accountFile), false);
+          await shot('home-login-expired');
+        }
+
+        assert.deepEqual(consoleErrors.filter((message) => !/Failed to load resource/.test(message)), [], '설치한 런처에도 화면 스크립트 오류가 없어야 한다');
+      } catch (error) {
+        await installedPage.screenshot({ path: path.join(outputDir, 'failure.png') }).catch(() => {});
+        throw error;
+      } finally {
+        await installed.close().catch(() => {});
+      }
     }
 
     console.log(`E2E 통과: 스크린샷 ${step}장 → ${outputDir}`);

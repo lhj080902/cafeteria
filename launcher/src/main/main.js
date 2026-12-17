@@ -1,15 +1,16 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, net, safeStorage, screen, shell } = require('electron');
+const { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, net, safeStorage, screen, shell } = require('electron');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { AccountManager } = require('./account');
 const { SETTINGS_EXTENSION, exportFlow, importFlow } = require('./client-settings');
 const { listBackups, restoreBackup } = require('./settings-backups');
 const { EXTERNAL_HOSTS, LOADER_VERSION, OPTIFINE, RELEASES_URL, SUPPORTED_MINECRAFT, USER_AGENT, VERSIONS } = require('./constants');
-const { LauncherError } = require('./errors');
+const { LauncherError, unexpectedMessage, withoutPaths } = require('./errors');
 const { quickStatus } = require('./game-files');
 const { assertGameNotRunning, createGameRunningCheck, profileRunning } = require('./game-running');
 const http = require('./http');
@@ -17,8 +18,9 @@ const importer = require('./importer');
 const { createInFlight } = require('./in-flight');
 const installer = require('./installer');
 const { openLoginWindow } = require('./login-window');
-const { installMod } = require('./mod-installer');
-const { applyModUpdate, checkModUpdates } = require('./mod-updater');
+const { installMod, isBuiltinProject } = require('./mod-installer');
+const { ModMetadataCache } = require('./mod-metadata');
+const { applyModUpdate, checkModUpdates, updatesAfterChange } = require('./mod-updater');
 const { ModManager, baseName } = require('./mods');
 const { isOfficialLauncherRunning, launchOfficialLauncher } = require('./official-launcher');
 const optiFine = require('./optifine');
@@ -27,7 +29,7 @@ const { playDirect, repairDirect } = require('./play-direct');
 const { PROFILE_EXTENSION } = require('./profile');
 const profileFlow = require('./profile-flow');
 const { assertMigrationFinished, migrateIfNeeded, migrationNotices } = require('./profile-migration');
-const { listMovableMods } = require('./profile-mods-import');
+const { hasMovableMods } = require('./profile-mods-import');
 const { availableParts, importSettings, isFresh } = require('./profile-settings-import');
 const { assertAvailable, profileHasCafeteria, profileOrThrow, profileView } = require('./profile-view');
 const { ProfileStore } = require('./profiles');
@@ -52,6 +54,8 @@ const THUMBNAIL_SIZE = { width: 320, height: 180 };
 const DRAG_ICON_WIDTH = 96;
 /** 크게 보기로 보내는 스크린샷 파일의 최대 크기. 이보다 크면 보여 주지 않는다. */
 const MAX_PREVIEW_BYTES = 64 * 1024 * 1024;
+/** 런처 창을 보여 준 뒤 electron-updater 를 읽기까지의 시간. 읽는 동안(0.3~1.5초) 메인이 멈추므로, 창이 뜨자마자 읽으면 첫 화면이 비어 보인다. */
+const UPDATER_DELAY_MS = 1000;
 /** 페이지 창의 처음 크기와 가장 작은 크기. */
 const PAGE_WINDOW_SIZES = {
   screenshots: { width: 960, height: 680, minWidth: 640, minHeight: 440 },
@@ -131,6 +135,8 @@ let game = null;
  */
 let officialLaunched = false;
 let identifyingMods = false;
+/** 모드 jar 에서 읽은 정보. 모든 프로필의 모드 관리자(modManagerFor)가 함께 써서, 목록을 받을 때마다 jar 를 다시 열지 않는다. */
+const modMetadata = new ModMetadataCache();
 /**
  * 마지막으로 확인한 모드 업데이트. 화면에는 이름과 버전만 넘기고, 실제로 받을 주소는 여기 보관한 것만 쓴다.
  * @type {{updates: import('./mod-updater').ModUpdate[], checked: number, unknown: string[], notes: string[], checkedAt: number | null}}
@@ -213,7 +219,19 @@ function cafeteriaProfile() {
 
 /** 그 프로필의 모드 관리자. Cafeteria 모드가 들어가지 않는 프로필이면 Cafeteria 모드 파일을 기본 모드로 치지 않는다. */
 function modManagerFor(profile) {
-  return new ModManager(profile.dir, { cafeteria: profileHasCafeteria(profile) });
+  return new ModManager(profile.dir, {
+    cafeteria: profileHasCafeteria(profile),
+    minecraft: profile.minecraft,
+    metadata: modMetadata,
+    trash: (file) => shell.trashItem(file),
+  });
+}
+
+/** 설정을 받을 프로필의 Cafeteria 가 켜져 있는지. mods 폴더를 읽을 수 없어도 모드 말고 다른 설정은 가져올 수 있게, 그때는 버전과 로더만 본다. */
+function targetHasCafeteria(profile) {
+  return modManagerFor(profile)
+    .cafeteriaActive()
+    .catch(() => profileHasCafeteria(profile));
 }
 
 /** 설치·실행 함수(installer.js, play-direct.js)에 넘기는 프로필. */
@@ -234,22 +252,6 @@ function screenshotsDirFor(profileId) {
 /** 화면이 보낸 요청 객체. 객체가 아니면 빈 객체. */
 function fields(request) {
   return request && typeof request === 'object' ? request : {};
-}
-
-/**
- * 파일을 읽고 쓰는 일을 한다. 파일 시스템 오류의 메시지에는 PC 의 경로가 들어 있으므로, 코드만 남기고 한국어 메시지로 바꾼다
- * (LauncherError 는 그대로 둔다).
- */
-async function withoutPaths(code, message, task) {
-  try {
-    return await task();
-  } catch (error) {
-    if (error instanceof LauncherError) {
-      throw error;
-    }
-
-    throw new LauncherError(code, message, { cause: error.code || error.name });
-  }
 }
 
 /**
@@ -276,6 +278,9 @@ async function screenshotThumbnail(file) {
   return `data:image/jpeg;base64,${image.toJPEG(80).toString('base64')}`;
 }
 
+/** 만든 썸네일은 담아 두고 다시 쓴다 (screenshots.js). */
+const thumbnails = screenshots.createThumbnails(screenshotThumbnail);
+
 /** 처리 중인 요청을 보낸 창. 요청 밖이면 런처 창. */
 function senderWindow() {
   return requestWindow.getStore() || window;
@@ -292,6 +297,18 @@ function send(channel, payload) {
 
 function sendProgress(scope, progress) {
   send('progress', { scope, ...progress });
+
+  // 플레이 준비와 설치 복구는 창을 내려 두어도 보이게 작업 표시줄에도 그린다 (지우는 것은 exclusive).
+  if (scope === 'play' || scope === 'repair') {
+    setTaskbarProgress(progress.fraction);
+  }
+}
+
+/** 작업 표시줄의 런처 버튼에 진행 막대를 그린다 (0~1, -1 이면 지운다). */
+function setTaskbarProgress(fraction) {
+  if (window && !window.isDestroyed()) {
+    window.setProgressBar(fraction);
+  }
 }
 
 /** 지금 쓸 실행 방식. 바로 실행을 지원하지 않는 환경에서는 설정과 상관없이 공식 런처를 쓴다. */
@@ -302,11 +319,11 @@ function launchMode() {
 /** 바로 실행한 게임 프로세스와 그 프로필을 지켜보고, 시작과 종료를 화면에 알린다. */
 function trackGame(child, profile) {
   game = { child, profileId: profile.id, dir: profile.dir };
-  send('game', { running: true, exitCode: null });
+  send('game', { running: true, exitCode: null, profileId: profile.id });
   child.once('exit', (code) => {
     if (game && game.child === child) {
       game = null;
-      send('game', { running: false, exitCode: code });
+      send('game', { running: false, exitCode: code, profileId: profile.id });
       // 런처를 켜 둔 채 게임을 하다 껐으면 이제 한가하다. 받아 둔 런처 업데이트를 설치해도 되는지 다시 판단한다.
       updates.reconsider();
     }
@@ -333,7 +350,7 @@ const profileImport = profileFlow.createProfileImport({
   modManager: () => modManagerFor(moddedProfile()),
   gameDir: () => moddedProfile().dir,
   minecraft: () => moddedProfile().minecraft,
-  cafeteria: () => profileHasCafeteria(moddedProfile()),
+  cafeteria: () => modManagerFor(moddedProfile()).cafeteriaActive(),
   identifyFiles: modrinth.identifyFiles,
   latestVersionsForFiles: modrinth.latestVersionsForFiles,
   resolveFile: modrinth.resolveFile,
@@ -349,15 +366,15 @@ const profileImport = profileFlow.createProfileImport({
  * 다 받은 업데이트는 자동 업데이트가 켜져 있고 런처가 하는 일이 없을 때(처리 중인 요청, 플레이 준비, 로그인, 켜져 있는 게임,
  * 가져오기 창에서 요약을 보고 있는 프로필, 설정 페이지의 저장하지 않은 변경 사항이 없고 이번 실행에서 공식 런처를 띄운 적도 없을 때)
  * 스스로 다시 시작해서 설치한다.
+ * electron-updater 는 읽는 데 오래 걸려서 여기서 읽지 않고 런처 창을 보여 준 뒤에 붙인다 (createWindow).
  */
 function createUpdateManager() {
   const supported = app.isPackaged && process.platform === 'win32';
-  const autoUpdater = supported ? require('electron-updater').autoUpdater : null;
   // NSIS 설치 프로그램은 실행 파일 옆에 언인스톨러를 둔다. 그 파일이 없으면 압축을 풀어서 쓰는 중이다.
   const installed = supported && fs.existsSync(path.join(path.dirname(process.execPath), `Uninstall ${app.getName()}.exe`));
 
   return new UpdateManager({
-    autoUpdater,
+    supported,
     canInstall: installed,
     unsupportedReason: supported
       ? '압축본으로 실행 중이라 자동으로 설치할 수 없습니다. 새 설치 파일을 받아 주세요.'
@@ -430,12 +447,21 @@ function refreshModUpdatesInBackground() {
   }
 }
 
-/** 모드 파일이 바뀌었을 때(삭제, 켜기/끄기, 교체) 보관해 둔 업데이트 목록을 그에 맞춘다. */
+/**
+ * 모드 파일이 바뀌었을 때(삭제, 켜기/끄기, 교체) 보관해 둔 업데이트 목록을 그에 맞추고, 바뀐 것이 있을 때만 화면에 한 번 알린다.
+ *
+ * @param {{from: string, to?: string | null}[]} changes 바뀐 파일과, 이름만 바뀌었으면(켜기/끄기) 새 이름
+ */
+function forgetModUpdates(changes) {
+  const updates = changes.reduce((list, { from, to }) => updatesAfterChange(list, from, to), modUpdates.updates);
+
+  if (updates !== modUpdates.updates) {
+    setModUpdates({ ...modUpdates, updates });
+  }
+}
+
 function forgetModUpdate(fileName, renamedTo = null) {
-  const updates = modUpdates.updates
-    .map((update) => (baseName(update.fileName) === baseName(fileName) ? renamedTo && { ...update, fileName: renamedTo } : update))
-    .filter(Boolean);
-  setModUpdates({ ...modUpdates, updates });
+  forgetModUpdates([{ from: fileName, to: renamedTo }]);
 }
 
 /** 고른 프로필(profile)의 모드 하나를 보관해 둔 업데이트 정보대로 바꾼다. 새로 필요한 모드는 그 프로필의 버전으로 받는다. */
@@ -476,6 +502,27 @@ function identifyModsInBackground(manager) {
     });
 }
 
+/**
+ * 바로 실행에 쓸 로그인을 미리 갱신한다 (런처 창이 뜬 뒤 한 번). 이어서 누른 플레이는 다시 갱신하지 않는다 (account.session).
+ * 로그인이 만료됐으면 계정 줄에 알린다. 그 밖의 실패(인터넷 없음 등)는 플레이할 때 다시 해 보므로 로그(오류 코드)만 남긴다.
+ */
+function refreshLoginInBackground() {
+  if (launchMode() !== 'direct' || !account.publicView().loggedIn) {
+    return;
+  }
+
+  // 갱신하면 저장해 둔 로그인이 바뀐다. 그 사이에 런처가 업데이트하려고 스스로 다시 시작하지 않게 처리 중인 일로 센다.
+  inFlight
+    .run(() => account.session())
+    .catch((error) => {
+      console.error('[account:refresh]', errorCode(error));
+
+      if (error.code === 'LOGIN_EXPIRED') {
+        send('account', account.publicView());
+      }
+    });
+}
+
 function createWindow() {
   window = new BrowserWindow({
     width: 1040,
@@ -502,6 +549,11 @@ function createWindow() {
   window.once('ready-to-show', () => {
     window.show();
     showStartupNotices();
+    refreshLoginInBackground();
+
+    if (updates.supported) {
+      setTimeout(() => updates.attach(require('electron-updater').autoUpdater), UPDATER_DELAY_MS);
+    }
 
     if (settings.get('autoUpdate')) {
       updates.check(false);
@@ -617,7 +669,7 @@ function handle(channel, handler) {
       }
 
       console.error(`[${channel}]`, error);
-      return { ok: false, error: { code: 'UNEXPECTED', message: `예상하지 못한 오류가 발생했습니다: ${error.message}` } };
+      return { ok: false, error: { code: 'UNEXPECTED', message: unexpectedMessage(error) } };
     }
   });
 }
@@ -630,7 +682,7 @@ function handle(channel, handler) {
 async function installStatus(minecraftDir, profile, mode) {
   // 옵티파인 정식판이 없는 버전(26.3, 26.4)의 옵티파인 프로필은 만들어 둘 수 있지만, 정식판이 들어오기 전에는 버전 id 가 없어서 설치할 수 없다.
   if (!profile || profile.unavailable || (profile.loader === 'optifine' && !hasOptiFine(profile.minecraft))) {
-    return { officialLauncherFound: (await installer.findProfileFiles(minecraftDir)).length > 0, installed: false, modInstalled: false };
+    return { officialLauncherFound: (await installer.findProfileFiles(minecraftDir)).length > 0, installed: false, modInstalled: false, modDisabled: false };
   }
 
   const status = await installer.checkStatus({ minecraftDir, dataDir: paths.dataDir(), profile: launchProfile(profile), resourcesDir });
@@ -675,12 +727,14 @@ async function currentState() {
     settings: settings.publicView(),
     update: updates.state,
     releasesUrl: RELEASES_URL,
-    account: account.publicView(),
     game: { running: Boolean(game) },
     launch: { mode, directSupported },
     profile: profile ? await profileView(profile, { childDir: game ? game.dir : null }) : null,
     profiles: profilesBroken ? [] : await profileViews(),
     versions: VERSION_CHOICES,
+    totalMemoryGb: Math.round(os.totalmem() / 1024 ** 3),
+    // 맨 끝에 읽는다. 위에서 기다리는 사이에 로그인이 만료되면 'account' 알림이 먼저 가는데, 옛 값으로 그것을 덮지 않게 한다.
+    account: account.publicView(),
   };
 }
 
@@ -696,6 +750,7 @@ async function exclusive(task) {
     return await task();
   } finally {
     playing = false;
+    setTaskbarProgress(-1);
   }
 }
 
@@ -791,7 +846,7 @@ function play() {
     // 옛 게임 폴더를 옮기는 일이 끝나지 않았으면 켜지 않는다 (그대로 켜면 게임이 빠진 항목을 옛 폴더에 새로 만들어 데이터가 갈라진다).
     await assertMigrationFinished(store, paths.defaultGameDir(), 'play');
     await assertOptiFineReceived(profile);
-    // 같은 기능이 든 모드(FastPack 등)는 Cafeteria 모드가 들어가는 프로필에서만 꺼 둔다.
+    // 같은 기능이 든 모드(FastPack 등)는 Cafeteria 모드가 들어가는 프로필에서만, 그 모드를 켜 두었을 때만 꺼 둔다 (disableSuperseded).
     const superseded = profileHasCafeteria(profile) ? await disableSupersededMods(profile) : [];
 
     if (launchMode() === 'direct') {
@@ -1008,10 +1063,22 @@ function registerHandlers() {
   });
 
   handle('mods:setEnabled', async (fileName, enabled) => {
-    const renamed = await modManagerFor(moddedProfile()).setEnabled(fileName, Boolean(enabled));
+    const profile = moddedProfile();
+    const renamed = await modManagerFor(profile).setEnabled(fileName, Boolean(enabled), { isGameRunning: () => isProfileRunning(profile) });
     forgetModUpdate(fileName, renamed);
     return renamed;
   });
+
+  handle('mods:setEnabledMany', async (fileNames, enabled) => {
+    if (!Array.isArray(fileNames)) {
+      throw new LauncherError('BAD_REQUEST', '바꿀 모드 목록이 올바르지 않습니다.');
+    }
+
+    const result = await modManagerFor(moddedProfile()).setEnabledMany(fileNames, Boolean(enabled));
+    forgetModUpdates(result.changed);
+    return result;
+  });
+
   handle('mods:remove', async (fileName) => {
     await modManagerFor(assertAvailable(selectedProfile())).remove(fileName);
     forgetModUpdate(fileName);
@@ -1023,22 +1090,27 @@ function registerHandlers() {
   handle('mods:updateAll', () =>
     exclusive(async () => {
       const profile = moddedProfile();
+      const updates = [...modUpdates.updates];
       const updated = [];
       const failed = [];
+      const installed = [];
       const warnings = [];
 
       // 하나가 실패해도 나머지는 계속 진행하고, 무엇이 실패했는지 알려 준다.
-      for (const update of [...modUpdates.updates]) {
+      for (const [index, update] of updates.entries()) {
+        sendProgress('update-all', { message: `${index + 1}/${updates.length} 업데이트 중`, fraction: index / updates.length });
+
         try {
           const result = await updateOneMod(profile, update.fileName);
           updated.push(`${result.name} ${result.version}`.trim());
+          installed.push(...result.installed);
           warnings.push(...result.warnings);
         } catch (error) {
           failed.push(`${update.name}: ${error.message}`);
         }
       }
 
-      return { updated, failed, warnings };
+      return { updated, failed, installed, warnings };
     }),
   );
 
@@ -1062,9 +1134,12 @@ function registerHandlers() {
     return {
       total: result.total,
       pageSize: SEARCH_PAGE_SIZE,
-      items: result.items.map((item) => ({ ...item, installed: installed.has(item.id) })),
+      items: result.items.map((item) => ({ ...item, installed: installed.has(item.id), builtin: isBuiltinProject(source, item.id) })),
     };
   });
+
+  // 찾은 목록의 [설치] 를 다시 맞출 때: 고른 프로필에 설치한 그 사이트의 프로젝트 번호들.
+  handle('browse:installed', async (source) => [...(await modManagerFor(moddedProfile()).installedProjects(source))]);
 
   handle('browse:install', (source, projectId) => {
     const profile = moddedProfile();
@@ -1084,20 +1159,19 @@ function registerHandlers() {
   });
 
   // 스크린샷 창의 홈: 프로필마다 스크린샷 장 수와 가장 최근 1장의 썸네일 (프로필 순서).
-  handle('screenshots:folders', () => screenshots.listFolders(readyStore().list(), screenshotThumbnail));
+  handle('screenshots:folders', () => screenshots.listFolders(readyStore().list(), thumbnails));
 
   // 스크린샷: 화면은 프로필 id 와 파일 이름만 보낸다. 여기서 id 로 프로필을 찾고(지운 프로필이면 NO_PROFILE) 이름을 검사한 뒤에만
-  // 읽거나 끌어 준다 (screenshots.js 의 resolveScreenshot).
+  // 읽거나 끌어 준다 (screenshots.js 의 resolveScreenshot). 썸네일은 만드는 데 시간이 걸려서 목록에 넣지 않고 칸마다 따로 준다.
   handle('screenshots:list', async (request) => {
     const { profileId, offset, order } = fields(request);
     const { total, items } = await screenshots.listScreenshots(screenshotsDirFor(profileId), { offset, order: order === 'oldest' ? 'oldest' : 'newest' });
-    const shown = [];
+    return { total, pageSize: screenshots.SCREENSHOT_PAGE_SIZE, items: items.map(({ name, size, modified }) => ({ name, size, modified })) };
+  });
 
-    for (const { name, file, size, modified } of items) {
-      shown.push({ name, size, modified, thumbnail: await screenshotThumbnail(file) });
-    }
-
-    return { total, pageSize: screenshots.SCREENSHOT_PAGE_SIZE, items: shown };
+  handle('screenshots:thumbnail', (request) => {
+    const { profileId, name } = fields(request);
+    return thumbnails(screenshots.resolveScreenshot(screenshotsDirFor(profileId), name));
   });
 
   handle('screenshots:view', async (request) => {
@@ -1106,12 +1180,29 @@ function registerHandlers() {
     return screenshots.readPreview(file, MAX_PREVIEW_BYTES);
   });
 
+  // 그림을 클립보드에 넣는다 (메신저에 붙여 넣을 수 있게).
+  handle('screenshots:copy', async (request) => {
+    const { profileId, name } = fields(request);
+    const image = nativeImage.createFromPath(screenshots.resolveScreenshot(screenshotsDirFor(profileId), name));
+
+    if (image.isEmpty()) {
+      throw new LauncherError('SCREENSHOT_READ_FAILED', '스크린샷을 읽지 못했습니다.');
+    }
+
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([image.toPNG()], { type: 'image/png' }) })]);
+  });
+
   // 스크린샷 지우기: 바로 지우지 않고 휴지통으로 옮긴다 (실수로 지워도 되살릴 수 있게). 이름 검사는 다른 요청과 같다.
   handle('screenshots:delete', async (request) => {
     const { profileId, name } = fields(request);
     const file = screenshots.resolveScreenshot(screenshotsDirFor(profileId), name);
 
     await withoutPaths('SCREENSHOT_TRASH_FAILED', '스크린샷을 휴지통으로 옮기지 못했습니다.', () => shell.trashItem(file));
+  });
+
+  handle('screenshots:deleteMany', (request) => {
+    const { profileId, names } = fields(request);
+    return screenshots.deleteScreenshots(screenshotsDirFor(profileId), names, (file) => shell.trashItem(file));
   });
 
   // profileId 가 null 이면(스크린샷 창의 홈) 프로필 폴더들이 든 profiles 폴더를 연다.
@@ -1203,7 +1294,7 @@ function registerHandlers() {
 
   // 모드 묶음(.cafeteria-profile) 내보내기·가져오기. 순서와 검사는 profile-flow.js 에 있다. 여기서는 대화상자를 대고, 적용한 뒤 화면에 알린다.
   // 고른 프로필의 모드와 버전을 쓴다. 바닐라 프로필이면 대화상자를 띄우기 전에 거절한다 (moddedProfile).
-  handle('profile:export', (name, includeSettings) => {
+  handle('profile:export', async (name, includeSettings) => {
     const profile = moddedProfile();
 
     return profileFlow.exportFlow({
@@ -1215,7 +1306,7 @@ function registerHandlers() {
       appVersion: app.getVersion(),
       identifyFiles: modrinth.identifyFiles,
       minecraft: profile.minecraft,
-      cafeteria: profileHasCafeteria(profile),
+      cafeteria: await modManagerFor(profile).cafeteriaActive(),
       chooseFile: async (suggestedName) => {
         const result = await dialog.showSaveDialog(senderWindow(), {
           title: '모드 묶음 내보내기',
@@ -1448,6 +1539,7 @@ function registerHandlers() {
   handle('profiles:settingsSources', async (targetId) => {
     const target = assertAvailable(requestedProfile(targetId));
     const sources = [];
+    const withCafeteria = await targetHasCafeteria(target);
     // 받는 쪽이 새 프로필인지는 창을 열 때 다시 본다 (화면의 프로필 목록은 그동안 달라졌을 수 있다). 새 프로필일 때만 보내는 쪽을 미리 고른다.
     const targetFresh = await isFresh(target.dir);
 
@@ -1459,7 +1551,7 @@ function registerHandlers() {
         parts.mods = false;
         if (profile.loader === 'fabric' && target.loader === 'fabric') {
           try {
-            parts.mods = (await listMovableMods(modManagerFor(profile), { targetHasCafeteria: profileHasCafeteria(target) })).length > 0;
+            parts.mods = await hasMovableMods(modManagerFor(profile), { targetHasCafeteria: withCafeteria });
           } catch {
             // 이 원본만 모드 항목을 끈다.
           }
@@ -1485,7 +1577,7 @@ function registerHandlers() {
         mods: {
           sourceManager: modManagerFor(source),
           targetManager: modManagerFor(target),
-          targetHasCafeteria: profileHasCafeteria(target),
+          targetHasCafeteria: await targetHasCafeteria(target),
           modrinth,
           download: http.download,
           onProgress: (progress) => sendProgress('settings-import', progress),
@@ -1541,9 +1633,12 @@ function registerHandlers() {
       properties: ['openFile'],
     });
 
-    return result.canceled || result.filePaths.length === 0
-      ? { canceled: true }
-      : optiFine.importInstaller({ dataDir: paths.dataDir(), file: result.filePaths[0] });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { canceled: true };
+    }
+
+    sendProgress('optifine', { message: '파일을 확인하는 중...', fraction: 0 });
+    return optiFine.importInstaller({ dataDir: paths.dataDir(), file: result.filePaths[0] });
   });
 
   // 창 버튼은 요청을 보낸 창을 다룬다 (런처 창 또는 페이지 창).

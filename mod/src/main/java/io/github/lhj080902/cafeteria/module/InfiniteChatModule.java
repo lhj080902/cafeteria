@@ -12,8 +12,11 @@ public class InfiniteChatModule extends Module {
 		super("infinite_chat", true);
 	}
 
-	/** 채팅창이 보관할 최대 줄 수. 모듈이 꺼져 있으면 바닐라 값(100)을 그대로 쓴다. */
+	/**
+	 * 채팅창이 보관할 최대 줄 수. 모듈이 꺼져 있으면 바닐라 값(100)을 그대로 쓴다.
+	 * 전체 스위치는 보지 않는다. 보면 잠깐만 꺼도 다음 채팅 한 줄에 지난 채팅이 100줄만 남고 지워진다.
+	 */
 	public int limit(int vanilla) {
-		return isEnabled() ? Math.max(vanilla, LIMIT) : vanilla;
+		return isSwitchedOn() ? Math.max(vanilla, LIMIT) : vanilla;
 	}
 }

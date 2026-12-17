@@ -50,6 +50,8 @@ public class ChatSearchModule extends Module {
 	private static final int HIGHLIGHT = 0xFFFF55;
 	/** 기본 자리의 가장 왼쪽 (채팅창이 검색칸보다 좁을 때의 왼쪽 여백). */
 	private static final int DEFAULT_X = 2;
+	/** 검색칸에 글자를 치다가 이만큼(틱) 멈추면 찾는다. 글자마다 찾으면 채팅이 많이 쌓였을 때 칠 때마다 멈칫한다. */
+	private static final int TYPING_PAUSE = 3;
 
 	/** 검색 기록의 한 줄: 채팅창에 들어간 메시지와, 찾을 때 쓰는 본문 글자. */
 	private record Entry(GuiMessage message, String text) {
@@ -61,6 +63,10 @@ public class ChatSearchModule extends Module {
 	/** 글자마다 소문자로 바꾼 검색어. */
 	private String folded = "";
 	private int matchCount;
+	/** 검색칸에 쳤지만 아직 찾지 않은 검색어. 없으면 null. */
+	private String typed;
+	/** typed 를 찾기까지 남은 틱. */
+	private int typedPause;
 	/** 검색칸 자리: 화면에서 남는 공간에 대한 비율 (0~1). 옮긴 적이 없으면 NaN 이고 기본 자리에 둔다. */
 	private double anchorX = Double.NaN;
 	private double anchorY = Double.NaN;
@@ -130,6 +136,7 @@ public class ChatSearchModule extends Module {
 	 * 검색을 시작할 때 남겨 둔 표시 줄을 되돌리므로, 검색을 풀 때 채팅 기록 전체를 다시 줄바꿈하지 않는다 (ChatComponentMixin).
 	 */
 	public void setQuery(ChatComponent chat, String query) {
+		typed = null;
 		String next = isEnabled() ? query : "";
 
 		if (next.equals(this.query)) {
@@ -151,6 +158,31 @@ public class ChatSearchModule extends Module {
 		}
 
 		view.cafeteria$showSearchResults();
+	}
+
+	/** 검색칸의 글자가 바뀌었다. 치다가 멈추면 찾고(tick), 다 지우면 바로 푼다. */
+	private void type(ChatComponent chat, String value) {
+		if (value.isEmpty()) {
+			setQuery(chat, "");
+			return;
+		}
+
+		typed = value;
+		typedPause = TYPING_PAUSE;
+	}
+
+	/** 쳐 둔 검색어가 있으면 지금 찾는다. */
+	private void searchTyped(ChatComponent chat) {
+		if (typed != null) {
+			setQuery(chat, typed);
+		}
+	}
+
+	@Override
+	public void tick(Minecraft minecraft) {
+		if (typed != null && --typedPause <= 0) {
+			searchTyped(minecraft.gui.hud.getChat());
+		}
 	}
 
 	public String query() {
@@ -235,10 +267,10 @@ public class ChatSearchModule extends Module {
 		}
 
 		ChatComponent chat = minecraft.gui.hud.getChat();
-		// 창 크기가 바뀌면 바닐라가 위젯을 모두 지우고 다시 만들므로, 그때마다 새 검색칸을 지금 검색어로 붙인다.
+		// 창 크기가 바뀌면 바닐라가 위젯을 모두 지우고 다시 만들므로, 그때마다 새 검색칸을 지금 검색어(아직 찾지 않았으면 쳐 둔 글자)로 붙인다.
 		// 바닐라와 같은 방법으로 위젯 목록의 맨 뒤에 더해서, 바닐라 위젯(채팅 입력칸)의 순서는 그대로 둔다.
 		ChatSearchBar bar = ((ScreenInvoker) screen).cafeteria$addRenderableWidget(
-			new ChatSearchBar(minecraft, screen.width, screen.height, query, value -> setQuery(chat, value)));
+			new ChatSearchBar(minecraft, screen.width, screen.height, typed == null ? query : typed, value -> type(chat, value)));
 		attachedBar = bar;
 		// 바닐라 입력칸은 초점을 놓지 않게 돼 있다. 검색칸에 초점이 있을 때 입력칸의 커서가 같이 깜빡이지 않게 놓을 수 있게 한다.
 		input.setCanLoseFocus(true);
@@ -249,7 +281,18 @@ public class ChatSearchModule extends Module {
 		}
 
 		// 검색칸에서는 Enter·↑·↓·Tab 을 막는다. 바닐라는 이 키를 초점과 상관없이 채팅 입력칸에 쓴다 (보내기, 보낸 기록 넘기기, 초점 옮기기).
-		ScreenKeyboardEvents.allowKeyPress(screen).register((current, event) -> current.getFocused() != bar || !blocked(event.key()));
+		// Enter 는 글자를 치다 멈추기를 기다리지 않고 바로 찾게 한다.
+		ScreenKeyboardEvents.allowKeyPress(screen).register((current, event) -> {
+			if (current.getFocused() != bar || !blocked(event.key())) {
+				return true;
+			}
+
+			if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
+				searchTyped(chat);
+			}
+
+			return false;
+		});
 		// 클릭은 ChatScreenMixin 이 바닐라보다 먼저 click 에 묻는다 (Fabric 의 화면 클릭 이벤트에는 두 번 누르기 여부가 없다).
 		// 채팅을 닫으면 검색을 지우고 채팅창을 원래대로.
 		ScreenEvents.remove(screen).register(current -> {

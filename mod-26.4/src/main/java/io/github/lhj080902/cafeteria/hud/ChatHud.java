@@ -4,6 +4,7 @@ import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -96,16 +97,23 @@ public class ChatHud extends HudElement {
 		graphics.pose().popMatrix();
 	}
 
-	/** 배율이 바뀌면 채팅 줄바꿈을 다시 한다. 꼭짓점을 끄는 동안에는 값이 계속 바뀌므로 놓은 뒤에 한 번만 한다. */
+	/**
+	 * 배율이 바뀌면 채팅 줄바꿈을 다시 한다. 마우스로 끄는 동안(설정의 크기 슬라이더, 배치 화면의 꼭짓점)에는 값이 계속 바뀌므로 놓은 뒤에 한 번만 한다
+	 * (무한 채팅이 만 개쯤 쌓이면 한 번에 0.1초가 걸린다).
+	 */
 	@Override
 	public void tick(Minecraft minecraft) {
 		double factor = factor();
 
-		if (factor == applied || minecraft.gui.screen() instanceof HudEditScreen screen && screen.isResizing()) {
+		if (factor == applied || dragging(minecraft.gui.screen())) {
 			return;
 		}
 
 		applied = factor;
 		minecraft.gui.hud.getChat().rescaleChat();
+	}
+
+	private static boolean dragging(Screen screen) {
+		return screen != null && (screen.isDragging() || screen instanceof HudEditScreen editor && editor.isResizing());
 	}
 }

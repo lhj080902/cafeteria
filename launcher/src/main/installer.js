@@ -13,6 +13,7 @@ const { LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const { ensureGameFiles } = require('./game-files');
 const http = require('./http');
+const { ModManager } = require('./mods');
 const optiFine = require('./optifine');
 const { keepBeforeVanilla, restoreBeforeFabric } = require('./options-file');
 const { fabricProfileUrl, hasCafeteria, pinsFor, versionId } = require('./versions');
@@ -83,10 +84,14 @@ async function checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps 
   // 모드 설치 여부는 Cafeteria 가 있는 Fabric 프로필에서만 뜻이 있다. 옵티파인은 받아 둔 옵티파인 파일이 표와 맞는지를 담는다
   // (바로 실행도 이 값을 본다). 나머지는 true.
   let modInstalled = true;
+  let modDisabled = false;
 
   if (profile.loader === 'fabric' && hasCafeteria(profile.minecraft)) {
     const bundled = await findBundledMod(resourcesDir, profile.minecraft).catch(() => null);
-    modInstalled = bundled ? await exists(path.join(profile.dir, 'mods', path.basename(bundled))) : false;
+    // mods 폴더를 읽을 수 없으면 설치 전으로 본다. 여기서 던지면 런처의 상태가 통째로 오지 않아 다른 프로필을 고를 수도 없다.
+    modDisabled = (await new ModManager(profile.dir).cafeteriaState().catch(() => 'missing')) === 'off';
+    // 꺼 둔 모드는 예전 버전이어도 설치된 것으로 본다. 게임이 읽지 않는 파일이라 새 버전은 다음 플레이에 꺼진 채 들어가면 된다.
+    modInstalled = bundled ? modDisabled || (await exists(path.join(profile.dir, 'mods', path.basename(bundled)))) : false;
   } else if (profile.loader === 'optifine') {
     modInstalled = await optiFineReceived(dataDir, profile.minecraft);
   }
@@ -98,6 +103,7 @@ async function checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps 
     officialLauncherFound: profileFiles.length > 0,
     installed: profileInstalled && modInstalled && versionReady,
     modInstalled,
+    modDisabled,
   };
 }
 
@@ -150,7 +156,7 @@ async function ensureInstalled({ minecraftDir, dataDir, profile, resourcesDir, l
     await installOptiFine({ minecraftDir, dataDir, profile, id, repair, onProgress, deps: { ...DEFAULT_DEPS, ...deps } });
   }
 
-  onProgress({ message: '공식 런처에 Cafeteria 프로필을 등록하는 중...', fraction: 0.9 });
+  onProgress({ message: '공식 런처에 Cafeteria 항목을 등록하는 중...', fraction: 0.9 });
   const icon = await profileIcon(resourcesDir);
 
   for (const file of profileFiles) {
@@ -293,16 +299,19 @@ async function installBundledMod({ gameDir, resourcesDir, minecraft }) {
   const bundled = hasCafeteria(minecraft) ? await findBundledMod(resourcesDir, minecraft) : null;
   const modsDir = path.join(gameDir, 'mods');
   await fsp.mkdir(modsDir, { recursive: true });
+  // 내 모드에서 꺼 두었으면 새 버전도 꺼진 채 넣는다.
+  const off = (await new ModManager(gameDir).cafeteriaState()) === 'off';
+  const target = bundled ? `${path.basename(bundled)}${off ? '.disabled' : ''}` : null;
 
   // 예전 버전의 Cafeteria 모드(켜진 것, 꺼진 것 모두)는 지워서 한 벌만 남긴다.
   for (const name of await fsp.readdir(modsDir)) {
-    if (name.startsWith(CAFETERIA_MOD_FILE_PREFIX) && (!bundled || name !== path.basename(bundled)) && /\.jar(\.disabled)?$/i.test(name)) {
+    if (name.startsWith(CAFETERIA_MOD_FILE_PREFIX) && name !== target && /\.jar(\.disabled)?$/i.test(name)) {
       await fsp.rm(path.join(modsDir, name), { force: true });
     }
   }
 
-  if (bundled) {
-    await fsp.copyFile(bundled, path.join(modsDir, path.basename(bundled)));
+  if (target) {
+    await fsp.copyFile(bundled, path.join(modsDir, target));
   }
 }
 
@@ -387,7 +396,7 @@ async function readProfiles(file) {
   if (!json || typeof json !== 'object' || Array.isArray(json)) {
     throw new LauncherError(
       'BAD_PROFILES',
-      '공식 런처의 프로필 파일을 읽을 수 없습니다. 공식 런처를 한 번 실행했다가 종료한 뒤 다시 시도해 주세요.',
+      '공식 런처의 설정 파일을 읽을 수 없습니다. 공식 런처를 한 번 실행했다가 종료한 뒤 다시 시도해 주세요.',
       { file },
     );
   }

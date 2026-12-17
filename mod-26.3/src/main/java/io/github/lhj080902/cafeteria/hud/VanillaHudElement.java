@@ -46,7 +46,7 @@ public abstract class VanillaHudElement extends HudElement {
 	 * @return 변환을 걸었으면 true. 이때는 부른 쪽이 바닐라 그리기가 끝난 뒤(예외로 끝나도) popPose 를 해야 한다.
 	 */
 	public final boolean begin(GuiGraphicsExtractor graphics, Supplier<int[]> box) {
-		if (!isEnabled()) {
+		if (!isSwitchedOn()) {
 			return false;
 		}
 
@@ -56,7 +56,8 @@ public abstract class VanillaHudElement extends HudElement {
 		liveScreenHeight = graphics.guiHeight();
 		liveFrame = HudRenderer.frame();
 
-		if (untouched()) {
+		// 전체 스위치가 꺼져 있으면 바닐라 그대로 둔다. 내용은 적어 둬서 배치 화면이 실제 내용 위에 예시를 겹쳐 그리지 않게 한다 (isLive).
+		if (!isEnabled() || untouched()) {
 			return false;
 		}
 
@@ -84,9 +85,12 @@ public abstract class VanillaHudElement extends HudElement {
 		return live;
 	}
 
-	/** 바닐라가 지금 이 내용을 화면에 그리고 있는지 (이번 프레임이나 바로 앞 프레임에 그렸는지). */
+	/**
+	 * 바닐라가 지금 이 내용을 이 요소의 자리에 그리고 있는지 (이번 프레임이나 바로 앞 프레임에 그렸는지).
+	 * 전체 스위치가 꺼져 있으면 바닐라 자리에 그리므로, 손대지 않은 요소만 그렇다.
+	 */
 	public final boolean isLive(Minecraft minecraft) {
-		return liveSource != null && minecraft.level != null && !minecraft.gui.hud.isHidden() && liveFrame >= HudRenderer.frame() - 1;
+		return liveSource != null && (isEnabled() || untouched()) && minecraft.level != null && !minecraft.gui.hud.isHidden() && liveFrame >= HudRenderer.frame() - 1;
 	}
 
 	/** 바닐라가 더는 그리지 않는 내용(사라진 타이틀, 나간 월드의 스코어보드)을 붙잡고 있지 않는다. */

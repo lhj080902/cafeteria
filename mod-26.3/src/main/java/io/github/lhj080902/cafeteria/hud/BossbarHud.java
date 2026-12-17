@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -17,8 +18,16 @@ public class BossbarHud extends VanillaHudElement {
 	private static final int SPACING = 19;
 	private static final int NAME_HEIGHT = 9;
 
+	/** 켜면 바닐라가 보스바를 그리지 않는다 (BossHealthOverlayMixin). */
+	public final BooleanSetting hidden = add(new BooleanSetting("hidden", false));
+
 	public BossbarHud() {
 		super("bossbar");
+	}
+
+	@Override
+	public boolean isHidden() {
+		return isSwitchedOn() && hidden.get();
 	}
 
 	/** 믹스인이 바닐라가 보스바를 그리기 직전에 부른다. 돌려주는 값의 뜻은 {@link VanillaHudElement#begin} 과 같다. */

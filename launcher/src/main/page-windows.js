@@ -12,7 +12,17 @@ const PAGES = ['screenshots', 'patchnotes', 'settings'];
 
 /** 페이지 창마다 받는 요청 (preload.js 의 invoke·send 채널). */
 const PAGE_CHANNELS = {
-  screenshots: ['screenshots:folders', 'screenshots:list', 'screenshots:view', 'screenshots:delete', 'screenshots:openFolder', 'screenshots:drag'],
+  screenshots: [
+    'screenshots:folders',
+    'screenshots:list',
+    'screenshots:thumbnail',
+    'screenshots:view',
+    'screenshots:copy',
+    'screenshots:delete',
+    'screenshots:deleteMany',
+    'screenshots:openFolder',
+    'screenshots:drag',
+  ],
   patchnotes: ['app:patchNotes'],
   settings: [
     'state:get',

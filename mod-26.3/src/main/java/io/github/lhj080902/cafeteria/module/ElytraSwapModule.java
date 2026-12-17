@@ -57,6 +57,11 @@ public class ElytraSwapModule extends Module {
 		return CafeteriaClient.elytraSwapKey;
 	}
 
+	@Override
+	public boolean needsKey() {
+		return true;
+	}
+
 	/** 마지막으로 처리한 누름의 결과. 처리한 적이 없으면 null. 동작 조건에 맞지 않아 버린 누름은 바꾸지 않는다. */
 	public Result lastResult() {
 		return lastResult;

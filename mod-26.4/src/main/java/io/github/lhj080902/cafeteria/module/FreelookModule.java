@@ -38,6 +38,11 @@ public class FreelookModule extends Module {
 		return CafeteriaClient.freelookKey;
 	}
 
+	@Override
+	public boolean needsKey() {
+		return true;
+	}
+
 	public boolean isActive() {
 		return active;
 	}

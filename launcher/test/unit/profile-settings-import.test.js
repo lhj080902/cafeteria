@@ -40,7 +40,7 @@ test('상수', () => {
   assert.deepEqual(DEFAULT_PARTS, { cafeteria: true, keys: true, options: true, servers: false, mods: true });
 });
 
-test('네 묶음을 모두 고르면 cafeteria.json·servers.dat 는 같은 내용, options.txt 는 합쳐진다', async (t) => {
+test('네 묶음을 모두 고르면 Cafeteria 설정·servers.dat 는 같은 내용, options.txt 는 합쳐진다', async (t) => {
   const { src, dst, source, target } = setup(t);
   const servers = Buffer.from([0, 255, 1, 128, 10, 13]);
   put(src, 'config/cafeteria.json', '{"a":1}');
@@ -50,12 +50,29 @@ test('네 묶음을 모두 고르면 cafeteria.json·servers.dat 는 같은 내�
 
   const result = await importSettings({ source, target, parts: ALL, isTargetRunning: never });
   assert.deepEqual(result, { copied: ['cafeteria', 'keys', 'options', 'servers'] });
-  assert.equal(read(dst, 'config/cafeteria.json').toString(), '{"a":1}');
+  assert.deepEqual(JSON.parse(read(dst, 'config/cafeteria.json').toString()), { a: 1, hinted: false });
   assert.deepEqual(read(dst, 'servers.dat'), servers);
   assert.equal(
     read(dst, 'options.txt').toString(),
     'version:4300\nkey_key.attack:key.mouse.right\nguiScale:3\nresourcePacks:["dst"]\nonlyHere:1\n',
   );
+});
+
+test('다른 프로필의 Cafeteria 설정을 가져와도 받는 쪽 전체 스위치는 그대로다', async (t) => {
+  const modules = { zoom: { enabled: true } };
+  const cases = [
+    { from: { enabled: false, modules }, mine: { enabled: true, modules: {} }, after: { enabled: true, modules } },
+    { from: { enabled: false, hinted: true, modules }, mine: null, after: { modules, hinted: false } },
+    { from: { modules }, mine: { enabled: false, modules: {} }, after: { enabled: false, modules } },
+  ];
+
+  for (const { from, mine, after } of cases) {
+    const { src, dst, source, target } = setup(t);
+    put(src, 'config/cafeteria.json', JSON.stringify(from));
+    if (mine) put(dst, 'config/cafeteria.json', JSON.stringify(mine));
+    await importSettings({ source, target, parts: { cafeteria: true }, isTargetRunning: never });
+    assert.deepEqual(JSON.parse(read(dst, 'config/cafeteria.json').toString()), after, JSON.stringify({ from, mine }));
+  }
 });
 
 test('조작키만 고르면 받는 쪽 options.txt 의 key_ 줄만 바뀐다', async (t) => {
@@ -299,6 +316,14 @@ test('모드만 고르면 같은 버전 모드가 복사되고 copied 에 mods',
   assert.deepEqual(modsOf(dst), ['a.jar']);
   assert.equal(sha1Of(path.join(dst, 'mods', 'a.jar')), sha1Of(path.join(src, 'mods', 'a.jar')));
   assert.deepEqual(tempLeft(dst), []);
+});
+
+test('모드를 가져올 때 보내는 쪽 jar 는 한 번만 해시한다', async (t) => {
+  const { source, target, mods, put } = modsSetup(t);
+  const jar = put('a.jar', 'a');
+  const read = t.mock.method(fs, 'createReadStream');
+  await importSettings({ source, target, parts: { mods: true }, isTargetRunning: never, mods });
+  assert.equal(read.mock.calls.filter((call) => call.arguments[0] === jar).length, 1);
 });
 
 test('설정과 모드를 함께: 다른 버전 모드를 받고 notice 에 사용자 문구', async (t) => {

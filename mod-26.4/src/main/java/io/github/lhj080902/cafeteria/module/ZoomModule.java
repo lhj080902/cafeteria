@@ -47,6 +47,11 @@ public class ZoomModule extends Module {
 		return CafeteriaClient.zoomKey;
 	}
 
+	@Override
+	public boolean needsKey() {
+		return true;
+	}
+
 	public boolean isZooming() {
 		return zooming;
 	}

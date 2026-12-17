@@ -5,7 +5,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.gui.MacroScreen;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.InputQuirks;
@@ -74,7 +76,11 @@ public class MacroModule extends Module {
 				name.append("Alt + ");
 			}
 
-			return name.append((mouse ? InputConstants.Type.MOUSE : InputConstants.Type.KEYBOARD).getOrCreate(key).getDisplayName());
+			return name.append(inputKey().getDisplayName());
+		}
+
+		private InputConstants.Key inputKey() {
+			return (mouse ? InputConstants.Type.MOUSE : InputConstants.Type.KEYBOARD).getOrCreate(key);
 		}
 	}
 
@@ -129,6 +135,31 @@ public class MacroModule extends Module {
 
 	public List<Macro> macros() {
 		return macros;
+	}
+
+	/** 이 매크로와 함께 눌리는 것들의 이름: 키와 조합이 같은 다른 매크로, 그리고 조합 없이 쓴 키라면 같은 키를 쓰는 조작 설정의 키. */
+	public List<Component> conflictsOf(Macro macro) {
+		List<Component> others = new ArrayList<>();
+
+		if (macro.key == InputConstants.UNKNOWN.getValue()) {
+			return others;
+		}
+
+		for (Macro other : macros) {
+			if (other != macro && other.key == macro.key && other.mouse == macro.mouse && other.modifiers == macro.modifiers) {
+				others.add(Component.translatable("cafeteria.macro.other", other.text));
+			}
+		}
+
+		if (macro.modifiers == 0) {
+			for (KeyMapping mapping : Minecraft.getInstance().options.keyMappings) {
+				if (KeyMappingHelper.getBoundKeyOf(mapping).equals(macro.inputKey()) && !KeyState.isDebugCombo(mapping)) {
+					others.add(Component.translatable(mapping.getName()));
+				}
+			}
+		}
+
+		return others;
 	}
 
 	@Override
