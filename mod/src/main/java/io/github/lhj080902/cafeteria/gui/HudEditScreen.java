@@ -184,7 +184,7 @@ public class HudEditScreen extends Screen {
 		settingsButton.visible = !busy;
 		doneButton.visible = !busy;
 		renderHint(graphics);
-		selection.removeIf(element -> !element.isEnabled());
+		selection.removeIf(element -> !element.isSwitchedOn());
 		List<HudElement> elements = enabledElements();
 
 		// 버튼 밖에 잡을 곳이 남는 요소는 버튼 아래에, 남지 않는 요소는 버튼 위에 그린다. 누를 때의 차례와 같다 (elementAt).
@@ -315,12 +315,12 @@ public class HudEditScreen extends Screen {
 		// 채팅 검색칸은 GUI 높이 240 안팎에서 기본 자리가 보스바 예시와 겹치는데, 옮기려고 찾는 쪽은 검색칸이라 보스바 위에 둔다.
 		// 나머지(FPS 같은 작은 요소)보다는 아래에 둔다. 넓은 검색칸이 위에 있으면 그 밑에 들어간 작은 요소를 잡을 수 없지만, 반대면 둘 다 잡힌다.
 		for (int layer = 0; layer < 3; layer++) {
-			if (layer == 2 && Modules.CHAT_SEARCH_BAR.isEnabled()) {
+			if (layer == 2 && Modules.CHAT_SEARCH_BAR.isSwitchedOn()) {
 				elements.add(Modules.CHAT_SEARCH_BAR);
 			}
 
 			for (HudElement element : Modules.HUD) {
-				if (element.isEnabled() && layer(element) == layer) {
+				if (element.isSwitchedOn() && layer(element) == layer) {
 					elements.add(element);
 				}
 			}

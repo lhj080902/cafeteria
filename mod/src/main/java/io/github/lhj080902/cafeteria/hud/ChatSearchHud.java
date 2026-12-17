@@ -23,8 +23,8 @@ public class ChatSearchHud extends HudElement {
 	}
 
 	@Override
-	public boolean isEnabled() {
-		return Modules.CHAT_SEARCH.isEnabled();
+	public boolean isSwitchedOn() {
+		return Modules.CHAT_SEARCH.isSwitchedOn();
 	}
 
 	@Override

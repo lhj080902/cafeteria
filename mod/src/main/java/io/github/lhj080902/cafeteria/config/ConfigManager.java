@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.Module;
 import net.fabricmc.loader.api.FabricLoader;
@@ -16,7 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
-/** 모듈 켜짐 상태와 설정을 config/cafeteria.json 에 저장하고 불러온다. */
+/** 전체 스위치(맨 위의 "enabled")와 모듈 켜짐 상태·설정("modules")을 config/cafeteria.json 에 저장하고 불러온다. */
 public final class ConfigManager {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	/** load() 를 한 번이라도 시작했는지. load 와 ensureLoaded 가 잡는 잠금(이 클래스) 안에서만 읽고 쓴다. */
@@ -56,7 +57,13 @@ public final class ConfigManager {
 
 		try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
 			JsonObject root = GSON.fromJson(reader, JsonObject.class);
-			JsonElement modules = root == null ? null : root.get("modules");
+
+			if (root == null) {
+				return;
+			}
+
+			MasterSwitch.read(root.get("enabled"));
+			JsonElement modules = root.get("modules");
 
 			if (modules == null || !modules.isJsonObject()) {
 				return;
@@ -84,6 +91,7 @@ public final class ConfigManager {
 		}
 
 		JsonObject root = new JsonObject();
+		root.addProperty("enabled", MasterSwitch.isOn());
 		root.add("modules", modules);
 
 		try {

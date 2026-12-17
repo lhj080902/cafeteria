@@ -108,11 +108,11 @@ public abstract class GuiMixin {
 	/**
 	 * 무한 채팅: 서버(또는 싱글플레이 월드)에서 나갈 때 바닐라는 채팅과 보낸 채팅 기록을 모두 지운다.
 	 * 무한 채팅이 켜져 있으면 지우지 않고 구분선 한 줄만 남겨, 게임을 끌 때까지 지난 채팅을 올려 볼 수 있게 한다.
-	 * 나간 서버에서 아직 화면에 올리지 않은 채팅(채팅 지연 설정)은 버린다.
+	 * 나간 서버에서 아직 화면에 올리지 않은 채팅(채팅 지연 설정)은 버린다. 보관 한도처럼 전체 스위치는 보지 않는다 (InfiniteChatModule.limit).
 	 */
 	@WrapOperation(method = "onDisconnected", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;clearMessages(Z)V"), require = 0)
 	private void cafeteria$keepChat(ChatComponent chat, boolean clearSent, Operation<Void> original) {
-		if (!Modules.INFINITE_CHAT.isEnabled()) {
+		if (!Modules.INFINITE_CHAT.isSwitchedOn()) {
 			original.call(chat, clearSent);
 			return;
 		}

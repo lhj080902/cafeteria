@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.module;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.module.setting.Setting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -45,7 +46,13 @@ public abstract class Module {
 		return Collections.unmodifiableList(settings);
 	}
 
+	/** 지금 동작하는지: 켜 두었고 전체 스위치(MasterSwitch)도 켜져 있다. 기능을 할지 말지는 이것을 본다. */
 	public boolean isEnabled() {
+		return isSwitchedOn() && MasterSwitch.isOn();
+	}
+
+	/** 사용자가 켜 두었는지 (저장되는 값). 전체 스위치와 상관없다. 켜짐을 보여 주고 바꾸는 화면은 이것을 본다. */
+	public boolean isSwitchedOn() {
 		return enabled;
 	}
 

@@ -3,6 +3,7 @@ package io.github.lhj080902.cafeteria.test;
 import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.RunningMarker;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
@@ -222,6 +223,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testBossbarPlacement(context, server);
 			testChatScale(context, input);
 			testFullbright(context, input, server);
+			testMasterSwitch(context);
+			testMasterSwitchKeys(context, input);
+			testMasterSwitchFile(context);
 			testLowFire(context, server);
 			testNoFog(context, input, server, world.getClientWorld());
 			testInventoryHud(context, server);
@@ -7264,6 +7268,241 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		check(!Modules.FULLBRIGHT.isEnabled(), "채팅 입력 중에 누른 키로 풀브라이트가 켜졌습니다");
 		server.runCommand("time set noon");
+	}
+
+	/**
+	 * 전체 스위치를 끄면 모든 모듈이 꺼진 것처럼 동작하고, 모듈마다 저장된 켜짐 값과 설정은 그대로다. 다시 켜면 끄기 전과 같다.
+	 * 채팅 검색 중이었으면 검색이 풀린다. 무한 채팅의 보관 한도만은 그대로라서, 꺼 둔 동안 채팅이 와도 지난 채팅이 100개로 잘리지 않는다.
+	 */
+	private static void testMasterSwitch(ClientGameTestContext context) {
+		check(MasterSwitch.isOn(), "전체 스위치는 기본으로 켜져 있어야 합니다");
+		Map<String, JsonObject> saved = context.computeOnClient(minecraft -> {
+			Map<String, JsonObject> values = new java.util.HashMap<>();
+			Modules.ALL.forEach(module -> values.put(module.id(), module.toJson()));
+			return values;
+		});
+		context.runOnClient(minecraft -> {
+			ChatComponent chat = minecraft.gui.getChat();
+			chat.clearMessages(false);
+
+			for (int i = 1; i <= 150; i++) {
+				chat.addMessage(Component.literal("전체 스위치 채움 " + i));
+			}
+
+			chat.addMessage(Component.literal("전체 스위치 찾을 줄"));
+			Modules.CHAT_SEARCH.setQuery(chat, "찾을 줄");
+		});
+		check(Modules.CHAT_SEARCH.filtering() && chatLineTexts(context).size() == 1, "채팅 검색이 맞는 줄만 보여 주지 않습니다: " + chatLineTexts(context).size() + "줄");
+
+		// 같은 틱에 찍은 세 장: 켰을 때, 껐을 때, F1 로 HUD 를 모두 숨겼을 때.
+		int[] fps = elementBox(context, Modules.FPS);
+		BufferedImage on = readImage(context.takeScreenshot("master-switch-on"));
+		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
+		BufferedImage off = readImage(context.takeScreenshot("master-switch-off"));
+		context.runOnClient(minecraft -> minecraft.options.hideGui = true);
+		BufferedImage hidden = readImage(context.takeScreenshot("master-switch-hud-hidden"));
+		context.runOnClient(minecraft -> minecraft.options.hideGui = false);
+		int drawn = differentPixels(context, on, hidden, fps);
+		int left = differentPixels(context, off, hidden, fps);
+		check(drawn > 50 && left == 0, "전체 스위치를 껐는데 FPS 표시가 화면에 남았습니다: 켰을 때 " + drawn + "픽셀, 껐을 때 " + left + "픽셀");
+		context.waitTicks(3);
+
+		List<String> working = Modules.ALL.stream().filter(Module::isEnabled).map(Module::id).toList();
+		check(working.isEmpty(), "전체 스위치를 껐는데 동작하는 모듈이 있습니다: " + working);
+		check(!FastPack.active(), "전체 스위치를 껐는데 FastPack 이 동작합니다");
+
+		for (Module module : Modules.ALL) {
+			check(module.toJson().equals(saved.get(module.id())), "전체 스위치를 껐더니 " + module.id() + " 의 저장 값이 바뀌었습니다: " + saved.get(module.id()) + " → " + module.toJson());
+			check(module.isSwitchedOn() == saved.get(module.id()).get("enabled").getAsBoolean(), module.id() + " 의 켜짐 값이 저장 값과 다릅니다");
+		}
+
+		check(!Modules.CHAT_SEARCH_BAR.isEnabled() && Modules.CHAT_SEARCH_BAR.isSwitchedOn(), "채팅 검색칸 자리의 켜짐이 채팅 검색 모듈과 다릅니다");
+		check(!Modules.CHAT_SEARCH.filtering() && Modules.CHAT_SEARCH.query().isEmpty(), "전체 스위치를 껐는데 채팅 검색이 풀리지 않았습니다: " + Modules.CHAT_SEARCH.query());
+		check(chatLineTexts(context).size() == 151, "검색을 푼 채팅창의 줄 수가 다릅니다 (기대 151): " + chatLineTexts(context).size());
+		context.runOnClient(minecraft -> minecraft.gui.getChat().addMessage(Component.literal("전체 스위치를 끈 뒤의 줄")));
+		List<String> kept = chatMessages(context);
+		check(kept.size() == 152 && chatLineTexts(context).size() == 152, "꺼 둔 동안 채팅이 왔더니 지난 채팅이 잘렸습니다: 기록 " + kept.size() + "개, 줄 " + chatLineTexts(context).size() + "개");
+		check(kept.get(0).equals("전체 스위치를 끈 뒤의 줄"), "전체 스위치를 껐는데 채팅 시간이 붙었습니다: " + kept.get(0));
+
+		// 꺼 둔 동안에도 모듈마다의 스위치는 저장된 값을 바꾼다. 동작은 전체 스위치를 켤 때 따라간다.
+		context.runOnClient(minecraft -> Modules.FPS.toggle());
+		check(!Modules.FPS.isSwitchedOn() && !Modules.FPS.isEnabled(), "꺼 둔 동안 FPS 의 저장된 켜짐 값을 끄지 못했습니다");
+		context.runOnClient(minecraft -> Modules.FPS.toggle());
+		check(Modules.FPS.isSwitchedOn() && !Modules.FPS.isEnabled(), "꺼 둔 동안 FPS 를 켰더니 저장된 값이 바뀌지 않았거나 바로 동작합니다");
+
+		context.runOnClient(minecraft -> {
+			MasterSwitch.set(minecraft, true);
+			minecraft.gui.getChat().clearMessages(false);
+		});
+
+		for (Module module : Modules.ALL) {
+			check(module.isEnabled() == module.isSwitchedOn() && module.toJson().equals(saved.get(module.id())), "전체 스위치를 다시 켰는데 " + module.id() + " 가 끄기 전과 다릅니다");
+		}
+
+		context.waitTicks(3);
+	}
+
+	/**
+	 * 전체 스위치를 꺼 둔 동안 모듈의 키는 일하지 않고, 누를 때마다 핫바 위에 꺼져 있다고 한 번 알린다. 메뉴 키는 그대로 듣고 화면들은 저장된 켜짐 값을 보여 준다.
+	 * 키를 누르고 있는 채로 켜면 줌과 프리룩은 그 키를 뗄 때까지 걸리지 않는다.
+	 */
+	private static void testMasterSwitchKeys(ClientGameTestContext context, TestInput input) {
+		String notice = "cafeteria.message.master_off";
+		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
+		context.waitTicks(2);
+		boolean fullbright = Modules.FULLBRIGHT.isSwitchedOn();
+		clearOverlayMessage(context);
+		input.pressKey(CafeteriaClient.fullbrightKey);
+		context.waitTicks(2);
+		check(Modules.FULLBRIGHT.isSwitchedOn() == fullbright, "꺼 둔 동안 풀브라이트 키가 저장된 켜짐 값을 바꿨습니다");
+		check(overlayShows(context, notice), "꺼 둔 동안 풀브라이트 키를 눌렀는데 꺼져 있다는 안내가 나오지 않았습니다");
+
+		// 화면을 여는 키는 화면을 열지 않는다. (같은 키를 쓰는 다른 모드의 화면이 열릴 수 있으므로 우리 화면인지만 본다.)
+		for (KeyMapping key : List.of(CafeteriaClient.chatSearchKey, CafeteriaClient.macroKey)) {
+			clearOverlayMessage(context);
+			input.pressKey(key);
+			context.waitTicks(2);
+			check(context.computeOnClient(minecraft -> !(minecraft.screen instanceof ChatScreen) && !(minecraft.screen instanceof MacroScreen)), "꺼 둔 동안 " + key.getName() + " 키가 화면을 열었습니다");
+			check(overlayShows(context, notice), "꺼 둔 동안 " + key.getName() + " 키를 눌렀는데 안내가 나오지 않았습니다");
+			context.setScreen(() -> null);
+		}
+
+		// 누르고 있는 키: 안내는 누른 순간에 한 번뿐이고 줌과 프리룩은 걸리지 않는다.
+		clearOverlayMessage(context);
+		input.holdKey(CafeteriaClient.zoomKey);
+		input.holdKey(CafeteriaClient.freelookKey);
+		context.waitTicks(5);
+		check(overlayShows(context, notice), "꺼 둔 동안 줌 키를 눌렀는데 안내가 나오지 않았습니다");
+		clearOverlayMessage(context);
+		context.waitTicks(10);
+		check(!overlayShows(context, notice), "키를 누르고 있는 동안 안내가 되풀이됐습니다");
+		check(near(zoomFactor(context), 1.0) && !Modules.FREELOOK.isActive() && cameraType(context) == CameraType.FIRST_PERSON,
+			"꺼 둔 동안 줌이나 프리룩이 걸렸습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
+
+		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, true));
+		context.waitTicks(10);
+		check(near(zoomFactor(context), 1.0) && !Modules.FREELOOK.isActive(),
+			"전체 스위치를 켜는 순간 누르고 있던 키가 걸렸습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
+		input.releaseKey(CafeteriaClient.zoomKey);
+		input.releaseKey(CafeteriaClient.freelookKey);
+		context.waitTicks(3);
+		input.holdKey(CafeteriaClient.zoomKey);
+		input.holdKey(CafeteriaClient.freelookKey);
+		context.waitTicks(20);
+		check(near(zoomFactor(context), Modules.ZOOM.factor.get()) && Modules.FREELOOK.isActive(),
+			"켠 뒤에 떼었다 다시 눌렀는데 줌이나 프리룩이 걸리지 않았습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
+
+		// 걸려 있던 줌과 프리룩은 전체 스위치를 끄면 키를 떼지 않아도 풀린다.
+		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
+		context.waitTicks(20);
+		check(near(zoomFactor(context), 1.0) && !Modules.FREELOOK.isActive() && cameraType(context) == CameraType.FIRST_PERSON,
+			"전체 스위치를 껐는데 걸려 있던 줌이나 프리룩이 풀리지 않았습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
+		input.releaseKey(CafeteriaClient.zoomKey);
+		input.releaseKey(CafeteriaClient.freelookKey);
+		context.waitTicks(3);
+
+		// 따로 꺼 둔 모듈의 키는 전체 스위치를 켜도 일하지 않으므로 안내도 나오지 않는다.
+		context.runOnClient(minecraft -> Modules.ZOOM.setEnabled(false));
+		clearOverlayMessage(context);
+		input.pressKey(CafeteriaClient.zoomKey);
+		context.waitTicks(2);
+		check(!overlayShows(context, notice), "따로 꺼 둔 줌의 키를 눌렀는데 전체 스위치 안내가 나왔습니다");
+		context.runOnClient(minecraft -> Modules.ZOOM.setEnabled(true));
+
+		input.pressKey(CafeteriaClient.menuKey);
+		context.waitForScreen(HudEditScreen.class);
+		int[] fps = elementBox(context, Modules.FPS);
+		clickAt(context, fps[0] + 2, fps[1] + 2);
+		check(selection(context).contains(Modules.FPS), "꺼 둔 동안 배치 화면에 켜 두었던 FPS 가 없습니다: " + names(selection(context)));
+		context.takeScreenshot("master-off-layout");
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.FPS));
+		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).enabledButton().getValue()), "꺼 둔 동안 세부 화면의 [사용] 이 저장된 값(켜짐)이 아닙니다");
+		int[] card = openMenuAt(context, Modules.FREELOOK);
+		int[] switchColor = colorAt(context, readImage(context.takeScreenshot("master-off-menu")), card[2] - 8, card[1] + 12);
+		check(switchColor[0] > 200 && switchColor[2] < 130, "꺼 둔 동안 켜 두었던 카드의 스위치가 꺼진 모양입니다: " + Arrays.toString(switchColor));
+		context.setScreen(() -> null);
+		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, true));
+		clearOverlayMessage(context);
+		context.waitTicks(2);
+	}
+
+	/**
+	 * 전체 스위치의 값은 설정 파일 맨 위의 "enabled" 에 남고 "modules" 는 건드리지 않는다. 다시 읽으면(게임을 껐다 켜면) 그대로다.
+	 * 값이 없거나(2.3.1 까지의 파일) 참·거짓이 아니면 켜짐으로 읽는다.
+	 */
+	private static void testMasterSwitchFile(ClientGameTestContext context) {
+		Path file = FabricLoader.getInstance().getConfigDir().resolve("cafeteria.json");
+
+		try {
+			context.runOnClient(minecraft -> ConfigManager.save());
+			String original = Files.readString(file, StandardCharsets.UTF_8);
+			JsonObject on = com.google.gson.JsonParser.parseString(original).getAsJsonObject();
+			context.runOnClient(minecraft -> {
+				MasterSwitch.set(minecraft, false);
+				ConfigManager.save();
+			});
+			JsonObject off = com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+			check(on.has("enabled") && on.get("enabled").getAsBoolean() && !off.get("enabled").getAsBoolean(), "설정 파일 맨 위의 enabled 가 전체 스위치와 다릅니다: " + on.get("enabled") + ", " + off.get("enabled"));
+			check(on.get("modules").equals(off.get("modules")), "전체 스위치를 끄고 저장했더니 모듈마다의 값이 바뀌었습니다");
+
+			context.runOnClient(minecraft -> {
+				MasterSwitch.set(minecraft, true);
+				ConfigManager.load();
+			});
+			check(!MasterSwitch.isOn() && Modules.FPS.isSwitchedOn() && !Modules.FPS.isEnabled(), "끈 채로 저장한 설정을 다시 읽었는데 전체 스위치가 꺼져 있지 않습니다");
+
+			for (String value : new String[] {null, "\"아무거나\"", "0", "null", "{}"}) {
+				JsonObject root = on.deepCopy();
+				root.remove("enabled");
+				String text = value == null ? root.toString() : "{\"enabled\":" + value + "," + root.toString().substring(1);
+				Files.writeString(file, text, StandardCharsets.UTF_8);
+				context.runOnClient(minecraft -> {
+					MasterSwitch.set(minecraft, false);
+					ConfigManager.load();
+				});
+				check(MasterSwitch.isOn(), "enabled 가 " + value + " 인 설정 파일을 읽었더니 전체 스위치가 꺼져 있습니다");
+			}
+
+			// 모듈 값이 없는 파일에서도 전체 스위치는 읽는다.
+			Files.writeString(file, "{\"enabled\":false}", StandardCharsets.UTF_8);
+			context.runOnClient(minecraft -> ConfigManager.load());
+			check(!MasterSwitch.isOn(), "modules 가 없는 설정 파일에서 전체 스위치를 읽지 못했습니다");
+
+			Files.writeString(file, original, StandardCharsets.UTF_8);
+			context.runOnClient(minecraft -> ConfigManager.load());
+			check(MasterSwitch.isOn() && Modules.FPS.isEnabled(), "처음 설정 파일로 되돌렸는데 전체 스위치가 켜져 있지 않습니다");
+		} catch (java.io.IOException e) {
+			throw new AssertionError("설정 파일을 다룰 수 없습니다: " + file, e);
+		}
+	}
+
+	/**
+	 * 핫바 위 알림이 번역 키 key 의 글인지. 알림 글자는 Gui 의 비공개 필드이고 배포 환경에서는 이름이 바뀌므로,
+	 * Component 형식의 필드(알림, 제목, 부제목) 가운데 그 글과 같은 것이 있는지 본다.
+	 */
+	private static boolean overlayShows(ClientGameTestContext context, String key) {
+		return context.computeOnClient(minecraft -> {
+			for (Field field : Gui.class.getDeclaredFields()) {
+				if (field.getType() == Component.class && !java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+					try {
+						field.setAccessible(true);
+
+						if (Component.translatable(key).equals(field.get(minecraft.gui))) {
+							return true;
+						}
+					} catch (IllegalAccessException e) {
+						throw new AssertionError("핫바 위 알림을 읽을 수 없습니다", e);
+					}
+				}
+			}
+
+			return false;
+		});
+	}
+
+	/** 핫바 위 알림을 비운다. 다음 알림이 새로 뜬 것인지 볼 수 있게. */
+	private static void clearOverlayMessage(ClientGameTestContext context) {
+		context.runOnClient(minecraft -> minecraft.gui.setOverlayMessage(Component.empty(), false));
 	}
 
 	/** 낮은 화염: 불이 붙은 상태에서 켜기 전/후 화면을 남긴다. */

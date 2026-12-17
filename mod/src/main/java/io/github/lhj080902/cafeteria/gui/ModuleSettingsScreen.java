@@ -127,7 +127,7 @@ public class ModuleSettingsScreen extends Screen {
 
 		int buttonY = Math.min(height - 26, y + 12);
 		// 아래 줄: [사용: 켜짐/꺼짐] [기본값으로] [완료]. 설정 화면 안에서도 모듈을 켜고 끌 수 있다.
-		enabledButton = addRenderableWidget(CycleButton.onOffBuilder(module.isEnabled())
+		enabledButton = addRenderableWidget(CycleButton.onOffBuilder(module.isSwitchedOn())
 			.create(width / 2 - 150 - GAP, buttonY, 100, 20, Component.translatable("cafeteria.screen.module_enabled"), (button, value) -> {
 				module.setEnabled(value);
 				ConfigManager.save();

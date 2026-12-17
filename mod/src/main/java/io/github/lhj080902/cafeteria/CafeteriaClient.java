@@ -80,6 +80,9 @@ public class CafeteriaClient implements ClientModInitializer {
 		KeyState.track(hitboxKey);
 		KeyState.track(chatSearchKey);
 		KeyState.track(elytraSwapKey);
+		// 줌과 핫바 빠른 변경은 누르고 있는지만 보지만, 전체 스위치를 꺼 둔 동안의 안내(MasterSwitch)를 위해 누름도 센다.
+		KeyState.track(zoomKey);
+		KeyState.track(hotbarCycleKey);
 		ConfigManager.load();
 		ClientTickEvents.END_CLIENT_TICK.register(CafeteriaClient::tick);
 		AttackEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
@@ -153,6 +156,9 @@ public class CafeteriaClient implements ClientModInitializer {
 				minecraft.setScreen(new HudEditScreen(null));
 			}
 		}
+
+		// 전체 스위치가 꺼져 있으면 여기서 모듈 키의 누름을 모두 버린다. 아래는 켜져 있을 때만 할 일이 남는다.
+		MasterSwitch.tick(minecraft);
 
 		while (KeyState.consumeClick(macroKey)) {
 			if (minecraft.screen == null && Modules.MACRO.isEnabled()) {

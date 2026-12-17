@@ -6,8 +6,10 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Cafeteria 키가 눌렸는지를 바닐라 키 설정과 따로 확인한다.
@@ -20,20 +22,38 @@ import java.util.Map;
 public final class KeyState {
 	/** 한 번 누름을 세는 키 설정 → 아직 처리하지 않은 누름 횟수 */
 	private static final Map<KeyMapping, Integer> CLICKS = new IdentityHashMap<>();
+	/** 눌려 있지만 뗄 때까지 눌린 것으로 보지 않는 키 설정 (ignoreUntilReleased). */
+	private static final Set<KeyMapping> IGNORED = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	private KeyState() {
 	}
 
 	/** 게임 화면(GUI가 열려 있지 않은 상태)에서 이 키 설정에 연결된 키가 눌려 있으면 true. */
 	public static boolean isHeld(KeyMapping mapping) {
-		Minecraft minecraft = Minecraft.getInstance();
-
 		if (mapping == null || !canReadKeys()) {
 			return false;
 		}
 
+		boolean down = isDown(mapping);
+
+		if (!down) {
+			IGNORED.remove(mapping);
+		}
+
+		return down && !IGNORED.contains(mapping);
+	}
+
+	/** 지금 눌려 있는 키를 뗄 때까지 눌린 것으로 보지 않는다 (isHeld). 전체 스위치를 켜는 순간 누르고 있던 줌이 걸리지 않게 한다. */
+	public static void ignoreUntilReleased(KeyMapping mapping) {
+		if (isDown(mapping)) {
+			IGNORED.add(mapping);
+		}
+	}
+
+	/** 열린 화면과 상관없이 이 키 설정에 연결된 키가 지금 눌려 있는지. */
+	private static boolean isDown(KeyMapping mapping) {
 		InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
-		long window = minecraft.getWindow().getWindow();
+		long window = Minecraft.getInstance().getWindow().getWindow();
 
 		if (key.getValue() < 0) {
 			return false;
@@ -64,7 +84,7 @@ public final class KeyState {
 	public static boolean overlapAllowed(KeyMapping first, KeyMapping second) {
 		boolean pair = first == CafeteriaClient.freelookKey && second == CafeteriaClient.hotbarCycleKey
 			|| first == CafeteriaClient.hotbarCycleKey && second == CafeteriaClient.freelookKey;
-		return pair && !(Modules.FREELOOK.isEnabled() && Modules.HOTBAR_CYCLE.isEnabled());
+		return pair && !(Modules.FREELOOK.isSwitchedOn() && Modules.HOTBAR_CYCLE.isSwitchedOn());
 	}
 
 	/** 이 키 설정의 "한 번 누름"을 세기 시작한다. */

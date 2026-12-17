@@ -376,7 +376,7 @@ public class CafeteriaScreen extends Screen {
 		graphics.fill(x, y, x + cardWidth, y + CARD_HEIGHT, hovered ? 0xFF3A3A3A : 0xFF2A2A2A);
 		boolean locked = module.isLocked();
 		// 잠긴 모듈은 저장된 켜짐 값과 상관없이 꺼진 모양으로 그린다.
-		boolean on = module.isEnabled() && !locked;
+		boolean on = module.isSwitchedOn() && !locked;
 
 		if (on) {
 			graphics.fill(x, y, x + 2, y + CARD_HEIGHT, ACCENT);

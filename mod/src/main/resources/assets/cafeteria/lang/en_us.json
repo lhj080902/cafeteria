@@ -75,6 +75,7 @@
 	"key.cafeteria.hitbox": "Toggle Hitboxes",
 	"cafeteria.message.hitbox_on": "Hitboxes: ON",
 	"cafeteria.message.hitbox_off": "Hitboxes: OFF",
+	"cafeteria.message.master_off": "Cafeteria is turned off",
 	"cafeteria.screen.section.features": "Features",
 	"cafeteria.screen.section.hud": "HUD",
 	"cafeteria.hud_edit.hint2": "Corner drag / wheel: scale · Arrow keys: nudge · Right click: settings",
