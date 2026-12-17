@@ -176,14 +176,17 @@ async function main() {
 
   // CAFETERIA_E2E_EXECUTABLE 을 주면 빌드된(패키징된) 런처 실행 파일을 대상으로 같은 검사를 한다.
   const packaged = process.env.CAFETERIA_E2E_EXECUTABLE;
-  /** 런처를 켠다. 맨 끝에서 한 번 더 켠다 (고른 프로필의 폴더를 찾을 수 없을 때). */
-  const launch = () =>
+  /**
+   * 런처를 켠다. 맨 끝에서 몇 번 더 켠다 (고른 프로필의 폴더를 찾을 수 없을 때, Windows 에 설치한 런처일 때).
+   * env 는 바꿀 환경 변수, preload 는 런처보다 먼저 읽을 파일 (installed.js).
+   */
+  const launch = ({ env = {}, preload = null } = {}) =>
     electron.launch({
       // 기본은 런처 폴더에 설치된 Electron 으로 소스를 바로 실행한다 (require('electron') 은 실행 파일 경로를 돌려준다).
       executablePath: packaged || require('electron'),
       cwd: launcherDir,
       // --no-sandbox 는 컨테이너에서 root 로 돌릴 때만 필요한 옵션. 일반 PC에서는 없어도 된다.
-      args: [...(process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : []), ...(packaged ? [] : ['.'])],
+      args: [...(process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : []), ...(preload ? ['-r', preload] : []), ...(packaged ? [] : ['.'])],
       // CAFETERIA_DATA_DIR 은 바로 실행(Windows)에서만 쓰이지만, 어디서 돌려도 진짜 게임 폴더를 보지 않게 같이 임시 폴더로 돌린다.
       env: {
         ...process.env,
@@ -191,6 +194,7 @@ async function main() {
         CAFETERIA_GAME_DIR: gameDir,
         CAFETERIA_DATA_DIR: path.join(root, 'data'),
         CAFETERIA_USER_DATA: userDataDir,
+        ...env,
       },
     });
   const app = await launch();
@@ -2764,11 +2768,34 @@ async function main() {
     // ── 설정 가져오기 (설정 창 안의 섹션. 왼쪽 목차를 누르면 그 섹션으로 스크롤한다) ──
     // 옮겨 온 options.txt(프로필끼리 설정 가져오기의 원본)를 치운다. 다른 클라이언트의 options.txt 가 건너뛰지 않고 복사되게 한다.
     fs.rmSync(path.join(profileDir, 'options.txt'));
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = ipcMain._invokeHandlers;
+      const find = handlers.get('import:find');
+      globalThis.e2eImportFinds = 0;
+      handlers.set('import:find', (...args) => {
+        globalThis.e2eImportFinds += 1;
+        return find(...args);
+      });
+    });
+    /** 왼쪽 목차에서 그 섹션으로 가서 스크롤이 멈추고 나면, 이 PC 에서 가져올 설정을 지금까지 몇 번 찾았는지. */
+    const findsAfterGoingTo = async (id) => {
+      await settingsWindow.locator(`.settings-toc [data-section="${id}"]`).click();
+      await sectionInView(id);
+      await settingsWindow.waitForTimeout(500);
+      return app.evaluate(() => globalThis.e2eImportFinds);
+    };
     let settingsWindow = await openPage('settings');
     assert.deepEqual(await settingsWindow.locator('.settings-toc .toc-item').allInnerTexts(), ['게임', '런처', '설정 가져오기', '공유', 'CurseForge', '업데이트', '관리']);
-    await settingsWindow.locator('.settings-toc [data-section="settings-import"]').click();
-    await sectionInView('settings-import');
+    assert.equal(await findsAfterGoingTo('settings-game'), 0, '설정 창을 열기만 해서는 PC 의 폴더를 훑지 않는다');
+    assert.equal(await findsAfterGoingTo('settings-curseforge'), 0, '지나쳐 가기만 해도 훑지 않는다');
+    assert.equal(await findsAfterGoingTo('settings-import'), 1, '설정 가져오기가 보이면 찾는다');
     const source = settingsWindow.locator('#import-sources .source').filter({ hasText: '기본 마인크래프트 폴더' });
+    await source.waitFor({ timeout: 30_000 });
+    assert.equal(await findsAfterGoingTo('settings-game'), 1);
+    assert.equal(await findsAfterGoingTo('settings-import'), 1, '같은 창에서 다시 보여도 찾아 둔 것을 쓴다');
+    await settingsWindow.locator('#import-rescan').click();
+    await settingsWindow.waitForTimeout(500);
+    assert.equal(await app.evaluate(() => globalThis.e2eImportFinds), 2, '[다시 찾기] 는 다시 찾는다');
     await source.waitFor({ timeout: 30_000 });
     assert.equal(await source.locator('.source-path').innerText(), minecraftDir);
     assert.deepEqual(await source.locator('.import-item strong').allInnerTexts(), [
@@ -2877,6 +2904,24 @@ async function main() {
     assert.equal(await settingsWindow.locator('#curseforge-key').inputValue(), '', '저장한 키는 입력칸에 남기지 않는다');
     assert.equal(await settingsWindow.locator('#settings-dirty').isHidden(), true);
     assert.equal(await settingsWindow.locator('#settings-revert').isDisabled(), true, '바꾼 것이 없으면 되돌릴 것도 없다');
+    // 메모리 막대 옆에 이 PC 의 메모리를 적고, 절반을 넘기면 주황색으로 알려 준다. 값은 막지 않는다.
+    assert.equal(await text('#setting-memory-total'), `이 PC 는 ${Math.round(os.totalmem() / 1024 ** 3)}GB`);
+    const memoryWarning = settingsWindow.locator('#setting-memory-warning');
+    await settingsWindow.evaluate(() => {
+      state.info.totalMemoryGb = 16;
+      renderSettingsDraft();
+    });
+    assert.equal(await text('#setting-memory-total'), '이 PC 는 16GB');
+    await setSlider('#setting-memory', '8');
+    assert.equal(await memoryWarning.isHidden(), true, '딱 절반은 괜찮다');
+    await setSlider('#setting-memory', '9');
+    assert.equal(await memoryWarning.innerText(), '게임에 절반 넘게 주면 다른 프로그램이 느려질 수 있습니다.');
+    assert.equal(await text('#setting-memory-value'), '9 GB');
+    await shot('settings-memory-over-half');
+    const settingsSize = await settingsWindow.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await resizeWindow(720, 500, settingsWindow);
+    await shot('settings-memory-over-half-minimum-window');
+    await resizeWindow(...settingsSize, settingsWindow);
     await setSlider('#setting-memory', '12');
     await waitForText('#setting-memory-value', '12 GB');
     await settingsWindow.locator('#settings-dirty').waitFor();
@@ -3499,6 +3544,68 @@ async function main() {
       throw error;
     } finally {
       await again.close().catch(() => {});
+    }
+
+    // ── Windows 에 설치한 런처 (installed.js 가 그렇게 보이게 한다): 창과 첫 화면이 먼저 뜨고, 업데이트 확인과 로그인 갱신은 그 뒤에 한다 ──
+    for (const login of packaged ? [] : ['ok', 'expired']) {
+      const installedDir = path.join(root, `installed-${login}`);
+      const accountFile = path.join(installedDir, 'user-data', 'account.json');
+      fs.mkdirSync(path.dirname(accountFile), { recursive: true });
+      fs.writeFileSync(accountFile, JSON.stringify({ name: 'E2E_Player', uuid: 'e2e', refreshToken: { encrypted: Buffer.from('stored').toString('base64') } }));
+      const installed = await launch({
+        preload: path.join(__dirname, 'installed.js'),
+        env: {
+          CAFETERIA_GAME_DIR: path.join(installedDir, '.cafeteria'),
+          CAFETERIA_DATA_DIR: path.join(installedDir, 'data'),
+          CAFETERIA_USER_DATA: path.join(installedDir, 'user-data'),
+          CAFETERIA_E2E_LOGIN: login,
+        },
+      });
+      const installedPage = await installed.firstWindow();
+      /** 그 일이 일어날 때까지(길어도 20초) 기다렸다가, 지금까지 일어난 일의 이름들을 차례대로 받는다. */
+      const happened = (name) =>
+        installed.evaluate(async (_electron, wanted) => {
+          for (let tries = 0; tries < 400 && !globalThis.e2eLog.includes(wanted); tries += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+
+          return [...globalThis.e2eLog];
+        }, name);
+
+      try {
+        watchWindow(installedPage);
+        ui = installedPage;
+
+        if (login === 'ok') {
+          // 앞의 것이 먼저 일어났는지. 하나라도 일어나지 않았으면 false.
+          const inOrder = (events, ...names) => names.every((name, i) => events.includes(name) && (i === 0 || events.indexOf(names[i - 1]) < events.indexOf(name)));
+          const started = await happened('check');
+          assert.ok(inOrder(started, 'window', 'electron-updater', 'check') && inOrder(started, 'state', 'electron-updater'), `창과 첫 화면이 나온 뒤에 electron-updater 를 읽는다 (${started})`);
+          assert.equal(started.filter((name) => name === 'check').length, 1, '켤 때의 업데이트 확인은 한 번');
+          // 플레이를 누르기 전에 로그인을 갱신해 둔다.
+          const refreshed = await happened('refresh');
+          assert.ok(inOrder(refreshed, 'window', 'refresh'), `창이 뜬 뒤에 로그인을 갱신한다 (${refreshed})`);
+          // 이어진 플레이는 다시 갱신하지 않고, 받을 수 없는(끊김) 모드에서 멈춘다.
+          const played = await installedPage.evaluate(() => window.cafeteria.play());
+          assert.deepEqual([played.ok, played.error.code], [false, 'NETWORK']);
+          assert.equal((await happened('refresh')).filter((name) => name === 'refresh').length, 1, '플레이가 로그인을 다시 갱신하지 않는다');
+          assert.equal(await text('#account-name'), 'E2E_Player');
+        } else {
+          await waitForText('#account-name', '다시 로그인해 주세요');
+          assert.equal(await installedPage.locator('#account-login').isVisible(), true);
+          assert.equal(await installedPage.locator('#account-logout').isHidden(), true);
+          assert.equal(await text('#install-status'), '로그인 필요');
+          assert.equal(fs.existsSync(accountFile), false);
+          await shot('home-login-expired');
+        }
+
+        assert.deepEqual(consoleErrors.filter((message) => !/Failed to load resource/.test(message)), [], '설치한 런처에도 화면 스크립트 오류가 없어야 한다');
+      } catch (error) {
+        await installedPage.screenshot({ path: path.join(outputDir, 'failure.png') }).catch(() => {});
+        throw error;
+      } finally {
+        await installed.close().catch(() => {});
+      }
     }
 
     console.log(`E2E 통과: 스크린샷 ${step}장 → ${outputDir}`);

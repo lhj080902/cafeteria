@@ -358,14 +358,16 @@
               </div>
             </div>
 
-            <div class="setting">
+            <div class="setting memory">
               <div class="setting-text">
                 <strong>메모리 (RAM)</strong>
                 <span class="muted">게임에 줄 최대 메모리. PvP만 한다면 4GB면 충분합니다.</span>
+                <span id="setting-memory-warning" class="setting-blocked" hidden>게임에 절반 넘게 주면 다른 프로그램이 느려질 수 있습니다.</span>
               </div>
               <div class="setting-control">
                 <input id="setting-memory" type="range" min="2" max="16" step="1" aria-label="메모리">
                 <output id="setting-memory-value">4 GB</output>
+                <span id="setting-memory-total" class="muted"></span>
               </div>
             </div>
 

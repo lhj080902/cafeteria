@@ -337,7 +337,8 @@ function renderState() {
   const { account } = info;
   // 바로 실행이 아니어도 로그인해 있으면 보인다 (스킨 탭에서 로그인할 수 있고, 로그아웃은 여기서만 한다).
   $('#account-row').hidden = !direct && !account.loggedIn;
-  $('#account-name').textContent = account.loggedIn ? account.name : '로그인하지 않음';
+  const loggedOut = account.expired ? '다시 로그인해 주세요' : '로그인하지 않음';
+  $('#account-name').textContent = account.loggedIn ? account.name : loggedOut;
   $('#account-login').hidden = account.loggedIn;
   $('#account-logout').hidden = !account.loggedIn;
 
@@ -426,6 +427,28 @@ async function runUpdateAction() {
 }
 
 /* ── 설정 가져오기 ─────────────────────────────── */
+
+/**
+ * 설정 가져오기 항목이 보이면 이 PC 에서 가져올 설정을 찾는다 (PC 의 폴더를 훑는 일이라 설정 창을 열 때마다 하지 않는다).
+ * 지나가는 동안 찾으면 목록이 길어지면서 가려던 자리가 밀리므로 스크롤이 멈춘 뒤에 본다. 한 번 찾으면 [다시 찾기] 를 누를 때까지 그 결과를 쓴다.
+ */
+function loadImportSourcesOnceShown() {
+  const scroller = $('#settings-scroll');
+  const watching = new AbortController();
+  const look = () => {
+    const view = scroller.getBoundingClientRect();
+    const section = $('#settings-import').getBoundingClientRect();
+
+    if (section.top < view.bottom && section.bottom > view.top) {
+      watching.abort();
+      loadImportSources();
+    }
+  };
+
+  scroller.addEventListener('scrollend', look, { signal: watching.signal });
+  window.addEventListener('resize', look, { signal: watching.signal });
+  look();
+}
 
 async function loadImportSources() {
   const list = $('#import-sources');
@@ -3260,7 +3283,8 @@ function renderSettingsDraft() {
 
   $('#setting-launch-mode-note').hidden = info.launch.directSupported;
   $('#setting-memory').value = String(draft.memoryGb);
-  $('#setting-memory-value').textContent = `${draft.memoryGb} GB`;
+  $('#setting-memory-total').textContent = `이 PC 는 ${info.totalMemoryGb}GB`;
+  renderMemory();
   $('#setting-resolution-enabled').checked = draft.resolutionEnabled;
   $('#setting-resolution-width').value = String(draft.resolutionWidth);
   $('#setting-resolution-height').value = String(draft.resolutionHeight);
@@ -3275,6 +3299,13 @@ function renderSettingsDraft() {
   renderSettingsLocks();
   renderCurseforgeState();
   renderSettingsDirty();
+}
+
+/** 초안의 메모리 값과, 이 PC 메모리의 절반을 넘기면 그 안내. 값을 막지는 않는다. */
+function renderMemory() {
+  const { memoryGb } = state.settingsPage.draft;
+  $('#setting-memory-value').textContent = `${memoryGb} GB`;
+  $('#setting-memory-warning').hidden = memoryGb <= state.info.totalMemoryGb / 2;
 }
 
 /** 고른 프로필에 일하는 항목(다른 클라이언트 설정 가져오기, Cafeteria 설정 공유, 설치 복구, 로그 폴더) 옆에 그 프로필을 적는다. */
@@ -4135,6 +4166,14 @@ function bindEvents() {
 
   api.onProgress(showProgress);
   api.onUpdateState(renderUpdate);
+  api.onAccount((account) => {
+    // 첫 상태를 받기 전이면 곧 올 그 상태에 들어 있다.
+    if (state.info) {
+      state.info.account = account;
+      renderState();
+      skinsAccountChanged();
+    }
+  });
   api.onModsUpdated(() => {
     if ($('#view-mods').classList.contains('active')) {
       refreshMods();
@@ -4345,8 +4384,8 @@ function bindSettingsEvents() {
   }
 
   $('#setting-memory').addEventListener('input', (event) => {
-    $('#setting-memory-value').textContent = `${event.target.value} GB`;
     setDraft('memoryGb', Number(event.target.value));
+    renderMemory();
   });
   $('#setting-resolution-enabled').addEventListener('change', (event) => {
     setDraft('resolutionEnabled', event.target.checked);
@@ -4577,9 +4616,9 @@ async function startPageWindow() {
 
     startSettingsDraft();
     lockSettingsPage(false);
-    loadImportSources();
     const section = new URLSearchParams(location.search).get('section');
     scrollSettingsTo(section && document.getElementById(section) ? section : null, false);
+    loadImportSourcesOnceShown();
   }
 }
 

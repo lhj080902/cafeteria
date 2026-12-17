@@ -30,11 +30,53 @@ function fakeAutoUpdater(script = []) {
   return updater;
 }
 
-function manager(autoUpdater, canInstall = true) {
+/** electron-updater 를 아직 붙이지 않은 관리자 (런처 창이 막 떴을 때). */
+function unattached({ supported = true, canInstall = true } = {}) {
   const states = [];
-  const updates = new UpdateManager({ autoUpdater, canInstall, unsupportedReason: '지원하지 않는 실행 방식입니다.', onChange: (state) => states.push(state) });
+  const updates = new UpdateManager({ supported, canInstall, unsupportedReason: '지원하지 않는 실행 방식입니다.', onChange: (state) => states.push(state) });
   return { updates, states };
 }
+
+/** electron-updater 를 붙인 관리자. null 이면 지원하지 않는 환경이라 붙일 것이 없다. */
+function manager(autoUpdater, canInstall = true) {
+  const { updates, states } = unattached({ supported: autoUpdater !== null, canInstall });
+
+  if (autoUpdater) {
+    updates.attach(autoUpdater);
+  }
+
+  return { updates, states };
+}
+
+test('electron-updater 를 붙이기 전의 확인은 기다렸다가, 붙인 뒤에 한 번만 나간다', async () => {
+  const updater = fakeAutoUpdater([['error', new Error('연결 안 됨')]]);
+  const { updates, states } = unattached();
+  const checks = [updates.check(false), updates.check(true)];
+  // 아직 받아 둔 것이 없으므로 설치를 묻거나 다시 판단해도 아무 일도 없다 (던지지 않는다).
+  assert.equal(updates.install(), false);
+  updates.reconsider();
+  await sleep(5);
+  assert.deepEqual(states, []);
+  assert.deepEqual(updates.state, { status: 'idle', canInstall: true });
+
+  updates.attach(updater);
+  // 직접 누른 확인이 섞여 있었으면 실패를 알려 준다.
+  assert.deepEqual((await Promise.all(checks)).map((state) => state.status), ['error', 'error']);
+  assert.equal(updater.checks, 1);
+
+  await updates.check(false);
+  assert.equal(updater.checks, 2, '붙인 뒤의 확인은 바로 나간다');
+  assert.equal(updates.state.status, 'idle');
+});
+
+test('붙이기만 하고 확인을 청하지 않았으면 확인하지 않는다', async () => {
+  const updater = fakeAutoUpdater();
+  const { updates } = unattached();
+  updates.attach(updater);
+  await sleep(5);
+  assert.equal(updater.checks, 0);
+  assert.equal(updater.autoDownload, true);
+});
 
 test('지원하지 않는 환경에서는 아무것도 하지 않고 이유를 알려 준다', async () => {
   const { updates, states } = manager(null);
@@ -138,7 +180,7 @@ function autoManager(overrides = {}) {
   const cleared = [];
   const logs = [];
   const updates = new UpdateManager({
-    autoUpdater: updater,
+    supported: true,
     canInstall: world.canInstall,
     unsupportedReason: '지원하지 않는 실행 방식입니다.',
     onChange: (state) => states.push(state),
@@ -170,6 +212,7 @@ function autoManager(overrides = {}) {
     },
     log: (...args) => logs.push(args),
   });
+  updates.attach(updater);
   return { updater, updates, world, states, timers, cleared, logs };
 }
 
@@ -218,13 +261,14 @@ test('한가하면 3초 뒤 스스로 설치한다', () => {
 test('타이머를 따로 주지 않으면 실제 타이머로 기다렸다가 설치한다', async () => {
   const updater = fakeAutoUpdater();
   const updates = new UpdateManager({
-    autoUpdater: updater,
+    supported: true,
     canInstall: true,
     unsupportedReason: '지원하지 않는 실행 방식입니다.',
     onChange: () => {},
     autoInstall: () => true,
     delayMs: 5,
   });
+  updates.attach(updater);
 
   updater.emit('update-downloaded', { version: '9.9.9' });
   assert.equal(updates.state.status, 'installing');

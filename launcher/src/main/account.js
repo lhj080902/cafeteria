@@ -22,6 +22,8 @@ class AccountManager {
     this.auth = auth;
     this.now = now;
     this.account = null;
+    /** 저장해 둔 로그인이 만료돼서 지웠는지. 다시 로그인하거나 스스로 로그아웃하면 풀린다. */
+    this.expired = false;
     this.minecraft = null;
     this.pending = null;
     /** 로그아웃·다시 로그인할 때마다 올라간다. 진행 중이던 갱신이 그 사이 바뀐 계정을 덮어쓰지 않게 하는 용도. */
@@ -43,7 +45,7 @@ class AccountManager {
 
   /** 화면에 넘겨도 되는 값만. */
   publicView() {
-    return { loggedIn: Boolean(this.account), name: this.account ? this.account.name : '' };
+    return { loggedIn: Boolean(this.account), name: this.account ? this.account.name : '', ...(this.expired && { expired: true }) };
   }
 
   async completeLogin(code) {
@@ -100,7 +102,7 @@ class AccountManager {
       }
 
       if (error && error.code === 'LOGIN_EXPIRED') {
-        await this.clear();
+        await this.clear({ expired: true });
       }
 
       throw error;
@@ -109,6 +111,7 @@ class AccountManager {
 
   async store(refreshToken, minecraft) {
     this.account = { name: minecraft.name, uuid: minecraft.uuid, refreshToken };
+    this.expired = false;
     this.minecraft = {
       accessToken: minecraft.accessToken,
       expiresAt: minecraft.expiresAt,
@@ -124,9 +127,10 @@ class AccountManager {
     }
   }
 
-  async clear() {
+  async clear({ expired = false } = {}) {
     this.generation += 1;
     this.account = null;
+    this.expired = expired;
     this.minecraft = null;
     await fsp.rm(this.file, { force: true });
   }

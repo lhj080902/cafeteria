@@ -4,6 +4,7 @@ const { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeIma
 const { AsyncLocalStorage } = require('node:async_hooks');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { AccountManager } = require('./account');
 const { SETTINGS_EXTENSION, exportFlow, importFlow } = require('./client-settings');
@@ -53,6 +54,8 @@ const THUMBNAIL_SIZE = { width: 320, height: 180 };
 const DRAG_ICON_WIDTH = 96;
 /** 크게 보기로 보내는 스크린샷 파일의 최대 크기. 이보다 크면 보여 주지 않는다. */
 const MAX_PREVIEW_BYTES = 64 * 1024 * 1024;
+/** 런처 창을 보여 준 뒤 electron-updater 를 읽기까지의 시간. 읽는 동안(0.3~1.5초) 메인이 멈추므로, 창이 뜨자마자 읽으면 첫 화면이 비어 보인다. */
+const UPDATER_DELAY_MS = 1000;
 /** 페이지 창의 처음 크기와 가장 작은 크기. */
 const PAGE_WINDOW_SIZES = {
   screenshots: { width: 960, height: 680, minWidth: 640, minHeight: 440 },
@@ -356,15 +359,15 @@ const profileImport = profileFlow.createProfileImport({
  * 다 받은 업데이트는 자동 업데이트가 켜져 있고 런처가 하는 일이 없을 때(처리 중인 요청, 플레이 준비, 로그인, 켜져 있는 게임,
  * 가져오기 창에서 요약을 보고 있는 프로필, 설정 페이지의 저장하지 않은 변경 사항이 없고 이번 실행에서 공식 런처를 띄운 적도 없을 때)
  * 스스로 다시 시작해서 설치한다.
+ * electron-updater 는 읽는 데 오래 걸려서 여기서 읽지 않고 런처 창을 보여 준 뒤에 붙인다 (createWindow).
  */
 function createUpdateManager() {
   const supported = app.isPackaged && process.platform === 'win32';
-  const autoUpdater = supported ? require('electron-updater').autoUpdater : null;
   // NSIS 설치 프로그램은 실행 파일 옆에 언인스톨러를 둔다. 그 파일이 없으면 압축을 풀어서 쓰는 중이다.
   const installed = supported && fs.existsSync(path.join(path.dirname(process.execPath), `Uninstall ${app.getName()}.exe`));
 
   return new UpdateManager({
-    autoUpdater,
+    supported,
     canInstall: installed,
     unsupportedReason: supported
       ? '압축본으로 실행 중이라 자동으로 설치할 수 없습니다. 새 설치 파일을 받아 주세요.'
@@ -492,6 +495,27 @@ function identifyModsInBackground(manager) {
     });
 }
 
+/**
+ * 바로 실행에 쓸 로그인을 미리 갱신한다 (런처 창이 뜬 뒤 한 번). 이어서 누른 플레이는 다시 갱신하지 않는다 (account.session).
+ * 로그인이 만료됐으면 계정 줄에 알린다. 그 밖의 실패(인터넷 없음 등)는 플레이할 때 다시 해 보므로 로그(오류 코드)만 남긴다.
+ */
+function refreshLoginInBackground() {
+  if (launchMode() !== 'direct' || !account.publicView().loggedIn) {
+    return;
+  }
+
+  // 갱신하면 저장해 둔 로그인이 바뀐다. 그 사이에 런처가 업데이트하려고 스스로 다시 시작하지 않게 처리 중인 일로 센다.
+  inFlight
+    .run(() => account.session())
+    .catch((error) => {
+      console.error('[account:refresh]', errorCode(error));
+
+      if (error.code === 'LOGIN_EXPIRED') {
+        send('account', account.publicView());
+      }
+    });
+}
+
 function createWindow() {
   window = new BrowserWindow({
     width: 1040,
@@ -518,6 +542,11 @@ function createWindow() {
   window.once('ready-to-show', () => {
     window.show();
     showStartupNotices();
+    refreshLoginInBackground();
+
+    if (updates.supported) {
+      setTimeout(() => updates.attach(require('electron-updater').autoUpdater), UPDATER_DELAY_MS);
+    }
 
     if (settings.get('autoUpdate')) {
       updates.check(false);
@@ -691,12 +720,14 @@ async function currentState() {
     settings: settings.publicView(),
     update: updates.state,
     releasesUrl: RELEASES_URL,
-    account: account.publicView(),
     game: { running: Boolean(game) },
     launch: { mode, directSupported },
     profile: profile ? await profileView(profile, { childDir: game ? game.dir : null }) : null,
     profiles: profilesBroken ? [] : await profileViews(),
     versions: VERSION_CHOICES,
+    totalMemoryGb: Math.round(os.totalmem() / 1024 ** 3),
+    // 맨 끝에 읽는다. 위에서 기다리는 사이에 로그인이 만료되면 'account' 알림이 먼저 가는데, 옛 값으로 그것을 덮지 않게 한다.
+    account: account.publicView(),
   };
 }
 
