@@ -17,11 +17,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
-/** 전체 스위치(맨 위의 "enabled")와 모듈 켜짐 상태·설정("modules")을 config/cafeteria.json 에 저장하고 불러온다. */
+/** 전체 스위치(맨 위의 "enabled"), 메뉴 키를 알렸는지("hinted"), 모듈 켜짐 상태·설정("modules")을 config/cafeteria.json 에 저장하고 불러온다. */
 public final class ConfigManager {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	/** load() 를 한 번이라도 시작했는지. load 와 ensureLoaded 가 잡는 잠금(이 클래스) 안에서만 읽고 쓴다. */
 	private static boolean loaded;
+	/** 메뉴 키를 이미 알렸는지 (CafeteriaClient.tick). 설정 파일이 있던 사람은 이미 쓰던 사람이므로 알린 것으로 본다. */
+	private static volatile boolean hinted = true;
 
 	private ConfigManager() {
 	}
@@ -50,8 +52,9 @@ public final class ConfigManager {
 		// 먼저 표시해 둔다. 읽는 도중에 같은 스레드가 ensureLoaded 를 불러도 다시 읽지 않게.
 		loaded = true;
 		Path file = file();
+		hinted = Files.isRegularFile(file);
 
-		if (!Files.isRegularFile(file)) {
+		if (!hinted) {
 			return;
 		}
 
@@ -62,7 +65,8 @@ public final class ConfigManager {
 				return;
 			}
 
-			MasterSwitch.read(root.get("enabled"));
+			MasterSwitch.read(flag(root, "enabled"));
+			hinted = flag(root, "hinted");
 			JsonElement modules = root.get("modules");
 
 			if (modules == null || !modules.isJsonObject()) {
@@ -82,6 +86,22 @@ public final class ConfigManager {
 		}
 	}
 
+	/** 맨 위의 참·거짓 값. 없거나(그 값이 생기기 전의 설정 파일) 참·거짓이 아니면 참으로 본다. */
+	private static boolean flag(JsonObject root, String name) {
+		JsonElement value = root.get(name);
+		return value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean() || value.getAsBoolean();
+	}
+
+	public static boolean hinted() {
+		return hinted;
+	}
+
+	/** 메뉴 키를 알렸다고 적어 둔다. */
+	public static void markHinted() {
+		hinted = true;
+		save();
+	}
+
 	public static void save() {
 		Path file = file();
 		JsonObject modules = new JsonObject();
@@ -92,6 +112,7 @@ public final class ConfigManager {
 
 		JsonObject root = new JsonObject();
 		root.addProperty("enabled", MasterSwitch.isOn());
+		root.addProperty("hinted", hinted);
 		root.add("modules", modules);
 
 		try {

@@ -1,6 +1,5 @@
 package io.github.lhj080902.cafeteria;
 
-import com.google.gson.JsonElement;
 import io.github.lhj080902.cafeteria.module.Module;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -45,9 +44,9 @@ public final class MasterSwitch {
 		on = value;
 	}
 
-	/** 저장된 값을 읽는다. 없거나(2.3.1 까지의 설정 파일) 참·거짓이 아니면 켜짐으로 본다. */
-	public static void read(JsonElement value) {
-		on = value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean() || value.getAsBoolean();
+	/** 설정 파일에서 읽은 값으로 둔다 (ConfigManager.load). */
+	public static void read(boolean value) {
+		on = value;
 	}
 
 	/**

@@ -24,8 +24,9 @@ public class ArmorHud extends HudElement {
 	public final BooleanSetting background = add(new BooleanSetting("background", false));
 	public final ColorSetting textColor = add(new ColorSetting("text_color", 0xFFFFFFFF));
 
+	/** 2.3.1 까지의 기본 자리(오른쪽 가운데)는 서버의 점수판을 덮었다. */
 	public ArmorHud(double anchorX, double anchorY) {
-		super("armor", true, anchorX, anchorY);
+		super("armor", true, anchorX, anchorY, 0.995, 0.36);
 	}
 
 	private List<ItemStack> items(Minecraft minecraft) {

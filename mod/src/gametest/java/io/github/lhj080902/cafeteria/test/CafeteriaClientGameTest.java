@@ -19,6 +19,7 @@ import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import io.github.lhj080902.cafeteria.gui.ModuleSettingsScreen;
 import io.github.lhj080902.cafeteria.gui.PanelScreen;
+import io.github.lhj080902.cafeteria.gui.PauseButtons;
 import io.github.lhj080902.cafeteria.hud.ClickTracker;
 import io.github.lhj080902.cafeteria.hud.CombatTracker;
 import io.github.lhj080902.cafeteria.hud.HudElement;
@@ -194,6 +195,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			// 바닐라는 마우스를 잡은 직후의 첫 이동을 무시하므로, 실제 검사 전에 한 번 움직여 둔다.
 			input.moveCursor(1.0, 0.0);
 			context.waitTicks(2);
+			// 설정 파일 없이 켠 게임(CI)이면 메뉴 키 안내가 핫바 위에 떠 있다 (testFirstHint). 화면을 재는 검사에 걸리지 않게 지운다.
+			clearOverlayMessage(context);
 
 			// 채팅 애니메이션과 백그라운드 절약은 기본으로 켜져 있지만, 채팅 픽셀을 재는 검사와 창이 포커스를 받지 못하는
 			// 테스트 환경(xvfb)의 FPS 를 흔들지 않도록 다른 검사 동안에는 끈다. 각자의 검사(아래)에서 켜고 확인한다.
@@ -263,9 +266,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testMasterSwitch(context);
 			testMasterSwitchKeys(context, input);
 			testMasterSwitchFile(context);
+			testFirstHint(context);
 			testLowFire(context, server);
 			testNoFog(context, input, server, world.getClientWorld());
 			testInventoryHud(context, server);
+			testArmorDefaultPlace(context, input, server);
 			testContainerPreview(context, input, server);
 			testHealthBar(context, input, server);
 
@@ -348,6 +353,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testClock(context);
 			testKeepSprint(context);
 			testServerList(context);
+			testPauseButtons(context, input);
 			testSaturationEstimate();
 			testHitboxKey(context, input);
 			testCoordinatesWidth(context);
@@ -5051,43 +5057,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 게임 중 서버 목록: Esc 메뉴의 연결 끊기 옆에 "서버 목록" 버튼이 있고, 누르면 Esc 메뉴로 돌아오는 서버 목록이 열린다.
+	 * 게임 중 서버 목록: Esc 메뉴에 "서버 목록" 버튼이 있고 (자리는 testPauseButtons), 누르면 Esc 메뉴로 돌아오는 서버 목록이 열린다.
 	 * 고른 서버로 바꿔 접속하는 믹스인이 붙었는지도 본다 (실제로 접속하면 테스트 월드에서 나가므로 접속은 하지 않는다).
 	 */
 	private static void testServerList(ClientGameTestContext context) {
 		check(Modules.SERVER_LIST.isEnabled(), "게임 중 서버 목록은 기본으로 켜져 있어야 합니다");
-		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
-		context.waitTicks(2);
-		int[] layout = context.computeOnClient(minecraft -> {
-			int[] result = {-1, -1, -1, -1};
-
-			for (var child : minecraft.screen.children()) {
-				if (child instanceof net.minecraft.client.gui.components.Button button
-					&& button.getMessage().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents contents) {
-					if (contents.getKey().equals("cafeteria.server_list.button")) {
-						result[0] = button.getX();
-						result[1] = button.getY();
-					} else if (contents.getKey().equals("menu.returnToMenu") || contents.getKey().equals("menu.disconnect")) {
-						result[2] = button.getWidth();
-						result[3] = button.getY();
-					}
-				}
-			}
-
-			return result;
-		});
-		context.takeScreenshot("pause-server-list");
-		// Mod Menu 가 없으면 "모드" 버튼이 없어서 왼쪽 위에 둔다. 연결 끊기 버튼은 건드리지 않는다.
-		check(layout[0] == 6 && layout[1] == 6 && layout[2] == 204, "Mod Menu 가 없을 때 서버 목록 버튼 자리가 다릅니다: " + Arrays.toString(layout));
-		// Mod Menu 의 "모드" 버튼(글자 modmenu.title + 모드 수)이 있으면 반으로 줄이고 그 오른쪽에 둔다.
-		int[] split = context.computeOnClient(minecraft -> {
-			var mods = net.minecraft.client.gui.components.Button.builder(Component.translatable("modmenu.title").append(" (42)"), button -> {}).bounds(100, 80, 204, 20).build();
-			java.util.List<net.minecraft.client.gui.components.AbstractWidget> buttons = new java.util.ArrayList<>(java.util.List.of(mods));
-			Modules.SERVER_LIST.addPauseButton(minecraft, (net.minecraft.client.gui.screens.PauseScreen) minecraft.screen, buttons);
-			var list = buttons.get(buttons.size() - 1);
-			return new int[] {buttons.size(), mods.getWidth(), list.getX(), list.getY(), list.getWidth()};
-		});
-		check(Arrays.equals(split, new int[] {2, 100, 204, 80, 100}), "서버 목록 버튼이 모드 버튼을 반으로 나눈 자리에 없습니다: " + Arrays.toString(split));
+		openPauseMenu(context);
 		context.clickScreenButton("cafeteria.server_list.button");
 		context.waitForScreen(net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen.class);
 		context.takeScreenshot("pause-server-list-open");
@@ -5095,9 +5070,136 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			.anyMatch(method -> method.getName().contains("cafeteria$switchServer"));
 		check(mixed, "서버 목록에서 바꿔 접속하는 믹스인이 붙지 않았습니다");
 		context.clickScreenButton("gui.back");
-		context.waitForScreen(net.minecraft.client.gui.screens.PauseScreen.class);
+		context.waitForScreen(PauseScreen.class);
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
+	}
+
+	/**
+	 * Esc 메뉴의 [Cafeteria]: 메뉴 키를 몰라도 배치 화면으로 들어가는 길이고, 닫으면 Esc 메뉴로 돌아온다. 전체 스위치를 꺼도 있다.
+	 * [서버 목록]과 한 줄로 바닐라 버튼 묶음 바로 아래에 (바닐라의 두 칸에 맞춰) 있어서 다른 버튼이나 왼쪽 위의 HUD 를 덮지 않는다.
+	 */
+	private static void testPauseButtons(ClientGameTestContext context, TestInput input) {
+		String servers = "cafeteria.server_list.button";
+		String cafeteria = "cafeteria.pause.button";
+		HudElement[] corner = {Modules.FPS, Modules.CPS, Modules.PING};
+		context.runOnClient(minecraft -> {
+			for (HudElement element : corner) {
+				element.resetPosition();
+				element.scale.reset();
+			}
+		});
+
+		for (int[] size : new int[][] {{427, 240}, {320, 240}, {480, 270}, {640, 360}, {320, 180}}) {
+			withGuiSize(context, input, size[0], size[1], () -> {
+				openPauseMenu(context);
+				context.takeScreenshot("pause-buttons-" + size[0] + "x" + size[1]);
+				int[] left = buttonBox(context, servers);
+				int[] right = buttonBox(context, cafeteria);
+				int quit = buttonBox(context, "menu.returnToMenu")[1];
+				// 아주 낮은 창(320x180)에는 묶음 아래에 자리가 없어서 제목 위로 간다.
+				int y = size[1] >= 240 ? quit + 24 : 6;
+				String where = "GUI " + size[0] + "x" + size[1] + " 의 Esc 메뉴: 서버 목록 " + Arrays.toString(left) + ", Cafeteria " + Arrays.toString(right) + ", 저장하고 나가기의 위 끝 " + quit;
+				check(Arrays.equals(left, new int[] {size[0] / 2 - 102, y, 98, 20}) && Arrays.equals(right, new int[] {size[0] / 2 + 4, y, 98, 20}) && y + 20 <= size[1], where);
+				context.computeOnClient(CafeteriaClientGameTest::visibleWidgets).forEach((name, box) -> {
+					if (!Arrays.equals(box, left) && !Arrays.equals(box, right)) {
+						check(!overlaps(box, left) && !overlaps(box, right), where + " 이(가) 다른 버튼과 겹칩니다: " + name + " " + Arrays.toString(box));
+					}
+				});
+
+				for (HudElement element : corner) {
+					int[] box = elementBox(context, element);
+					check(!overlaps(box, left) && !overlaps(box, right), where + " 이(가) 왼쪽 위 HUD 를 덮습니다: " + element.id() + " " + Arrays.toString(box));
+				}
+			});
+		}
+
+		// 누르면 배치 화면이 열리고, [완료]로도 Esc 로도 Esc 메뉴로 돌아온다.
+		for (boolean escape : new boolean[] {false, true}) {
+			openPauseMenu(context);
+			int[] box = buttonBox(context, cafeteria);
+			clickAt(context, box[0] + box[2] / 2.0, box[1] + box[3] / 2.0);
+			check(onScreen(context, HudEditScreen.class), "Esc 메뉴의 Cafeteria 버튼을 눌렀는데 배치 화면이 열리지 않았습니다");
+
+			if (escape) {
+				input.pressKey(GLFW.GLFW_KEY_ESCAPE);
+			} else {
+				context.clickScreenButton("gui.done");
+			}
+
+			context.waitTick();
+			check(onScreen(context, PauseScreen.class) && hasButton(context, cafeteria), "Esc 메뉴에서 연 배치 화면을 닫았는데 Esc 메뉴로 돌아오지 않았습니다 (" + (escape ? "Esc" : "완료") + ")");
+		}
+
+		// 서버 목록이 꺼져 있으면(전체 스위치를 꺼도 그렇다) [Cafeteria] 만 줄을 다 쓴다.
+		int width = guiSize(context)[0];
+
+		for (boolean master : new boolean[] {false, true}) {
+			context.runOnClient(minecraft -> {
+				Modules.SERVER_LIST.setEnabled(!master);
+				MasterSwitch.set(minecraft, master);
+			});
+			openPauseMenu(context);
+			boolean listed = hasButton(context, servers);
+			int[] alone = buttonBox(context, cafeteria);
+			int quit = buttonBox(context, "menu.returnToMenu")[1];
+			context.runOnClient(minecraft -> {
+				Modules.SERVER_LIST.setEnabled(true);
+				MasterSwitch.set(minecraft, true);
+			});
+			check(!listed && Arrays.equals(alone, new int[] {width / 2 - 102, quit + 24, 204, 20}),
+				(master ? "서버 목록을" : "전체 스위치를") + " 껐을 때의 Esc 메뉴가 다릅니다: 서버 목록 " + listed + ", Cafeteria " + Arrays.toString(alone) + ", 저장하고 나가기의 위 끝 " + quit);
+		}
+
+		// 버튼 없이 멈추기만 하는 화면(F3+Esc)에는 넣지 않는다.
+		context.setScreen(() -> new PauseScreen(false));
+		context.waitTicks(2);
+		check(!hasButton(context, servers) && !hasButton(context, cafeteria), "F3+Esc 로 멈춘 화면에 버튼이 있습니다");
+
+		// Mod Menu 의 "모드" 버튼(글자 modmenu.title + 모드 수)이 있으면 그것을 반으로 줄인 오른쪽이 서버 목록이고, [Cafeteria] 는 묶음 아래 한 줄이다.
+		// 화면 구석에 있는 다른 모드의 버튼은 줄을 밀지 않고, 묶음 바로 아래에 있으면 그 아래로 간다.
+		openPauseMenu(context);
+		int center = width / 2 - 102;
+		int[] mods = {center, 80, 204, 20};
+		int[] quit = {center, 128, 204, 20};
+		checkPauseRow(context, "Mod Menu", List.of(mods, quit, new int[] {2, 200, 60, 20}), new int[] {center, 80, 100, 20}, new int[] {center + 104, 80, 100, 20}, new int[] {center, 152, 204, 20});
+		checkPauseRow(context, "Mod Menu 와 아래의 다른 버튼", List.of(mods, quit, new int[] {center, 152, 204, 20}), new int[] {center, 80, 100, 20}, new int[] {center + 104, 80, 100, 20}, new int[] {center, 176, 204, 20});
+		// "모드" 버튼이 그림만 있는 작은 버튼이면 나누지 않는다.
+		int[] icon = {center + 208, 80, 20, 20};
+		checkPauseRow(context, "작은 Mod Menu 버튼", List.of(icon, quit), icon, new int[] {center, 152, 98, 20}, new int[] {center + 106, 152, 98, 20});
+		context.setScreen(() -> null);
+		context.waitFor(minecraft -> minecraft.screen == null);
+	}
+
+	/** Esc 메뉴에 이 자리의 버튼들(첫째는 Mod Menu 의 "모드")만 있을 때, "모드" 버튼과 새로 붙는 [서버 목록]·[Cafeteria] 의 자리를 본다. */
+	private static void checkPauseRow(ClientGameTestContext context, String what, List<int[]> given, int[]... expected) {
+		int[][] boxes = context.computeOnClient(minecraft -> {
+			List<AbstractWidget> buttons = new ArrayList<>();
+
+			for (int[] box : given) {
+				Component text = buttons.isEmpty() ? Component.translatable("modmenu.title").append(" (42)") : Component.literal("버튼 " + buttons.size());
+				buttons.add(net.minecraft.client.gui.components.Button.builder(text, button -> {}).bounds(box[0], box[1], box[2], box[3]).build());
+			}
+
+			PauseButtons.add(minecraft, (PauseScreen) minecraft.screen, buttons);
+			List<AbstractWidget> shown = new ArrayList<>(List.of(buttons.get(0)));
+			shown.addAll(buttons.subList(given.size(), buttons.size()));
+			return shown.stream().map(widget -> new int[] {widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight()}).toArray(int[][]::new);
+		});
+		check(Arrays.deepEquals(boxes, expected), what + " 이(가) 있을 때의 버튼 자리가 다릅니다: " + Arrays.deepToString(boxes) + " (기대 " + Arrays.deepToString(expected) + ")");
+	}
+
+	private static void openPauseMenu(ClientGameTestContext context) {
+		context.setScreen(() -> new PauseScreen(true));
+		context.waitTicks(2);
+	}
+
+	/** 열린 화면에 글자가 그 번역 키인 버튼이 있는지. */
+	private static boolean hasButton(ClientGameTestContext context, String translationKey) {
+		return context.computeOnClient(minecraft -> {
+			String text = Component.translatable(translationKey).getString();
+			return minecraft.screen.children().stream().anyMatch(child -> child instanceof AbstractButton button && button.getMessage().getString().equals(text));
+		});
 	}
 
 	/** 좌표 HUD 는 지금 좌표 글자에 딱 맞는 폭이다 (양옆 여백 3픽셀씩). */
@@ -7982,17 +8084,95 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 핫바 위 알림이 번역 키 key 의 글인지. 알림 글자는 Gui 의 비공개 필드이고 배포 환경에서는 이름이 바뀌므로,
+	 * 처음 쓰는 사람(설정 파일이 없던 사람)에게는 월드에 들어와 화면이 걷혔을 때 한 번만 핫바 위에 메뉴 키를 알린다.
+	 * 이미 쓰던 사람(설정 파일이 있던 사람)에게는 알리지 않는다. 알렸는지는 설정 파일 맨 위의 "hinted" 에 남는다.
+	 */
+	private static void testFirstHint(ClientGameTestContext context) {
+		Path file = FabricLoader.getInstance().getConfigDir().resolve("cafeteria.json");
+		InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(CafeteriaClient.menuKey);
+
+		try {
+			// 설정 파일 없이 켠 게임(CI)에서는 이 월드에 들어올 때 이미 알렸다. 이미 쓰던 폴더에서 켠 게임이어도 알린 것으로 적힌다.
+			context.runOnClient(minecraft -> ConfigManager.save());
+			String original = Files.readString(file, StandardCharsets.UTF_8);
+			JsonObject root = com.google.gson.JsonParser.parseString(original).getAsJsonObject();
+			check(hinted(file), "월드에 들어왔는데 메뉴 키를 알린 것으로 적히지 않았습니다: " + root.get("hinted"));
+			Component hint = context.computeOnClient(minecraft -> Component.translatable("cafeteria.message.menu_hint", CafeteriaClient.menuKey.getTranslatedKeyMessage()));
+
+			// 1) 설정 파일이 없던 사람. 화면이 열려 있는 동안에는 기다렸다가, 닫히면 알리고 적어 둔다.
+			Files.delete(file);
+			context.setScreen(() -> new ChatScreen(""));
+			clearOverlayMessage(context);
+			context.runOnClient(minecraft -> ConfigManager.load());
+			context.waitTicks(3);
+			check(!overlayShows(context, hint) && !Files.exists(file), "화면이 열려 있는데 메뉴 키를 알렸습니다");
+			context.setScreen(() -> null);
+			context.waitTicks(2);
+			check(overlayShows(context, hint), "처음 쓰는 사람이 월드에 들어왔는데 메뉴 키를 알리지 않았습니다");
+			context.takeScreenshot("first-hint");
+			check(hinted(file), "메뉴 키를 알렸는데 설정 파일에 적히지 않았습니다");
+
+			// 2) 두 번째부터는 나오지 않는다: 같은 게임에서도, 게임을 껐다 켜도(설정을 다시 읽어도).
+			clearOverlayMessage(context);
+			context.waitTicks(3);
+			check(!overlayShows(context, hint), "메뉴 키를 두 번 알렸습니다");
+			check(!hintShownAfter(context, file, Files.readString(file, StandardCharsets.UTF_8), hint), "게임을 껐다 켰더니 메뉴 키를 다시 알렸습니다");
+
+			// 3) 2.3.1 까지의 설정 파일에는 hinted 가 없다: 이미 쓰던 사람이다. 월드에 들어가지 않고 껐으면 false 로 남아 있어서 다음에 알린다.
+			root.remove("hinted");
+			check(!hintShownAfter(context, file, root.toString(), hint), "이미 쓰던 사람에게 메뉴 키를 알렸습니다");
+			root.addProperty("hinted", false);
+			check(hintShownAfter(context, file, root.toString(), hint) && hinted(file), "월드에 들어가 본 적이 없는 사람에게 메뉴 키를 알리지 않았습니다");
+
+			// 4) 키를 바꿨으면 그 키를, 키를 비웠으면 아무것도 알리지 않는다.
+			context.runOnClient(minecraft -> CafeteriaClient.menuKey.setKey(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_F9)));
+			Component changed = context.computeOnClient(minecraft -> Component.translatable("cafeteria.message.menu_hint", CafeteriaClient.menuKey.getTranslatedKeyMessage()));
+			check(!changed.equals(hint) && hintShownAfter(context, file, root.toString(), changed), "바꾼 메뉴 키를 알리지 않았습니다");
+			context.runOnClient(minecraft -> CafeteriaClient.menuKey.setKey(InputConstants.UNKNOWN));
+			Component none = context.computeOnClient(minecraft -> Component.translatable("cafeteria.message.menu_hint", CafeteriaClient.menuKey.getTranslatedKeyMessage()));
+			check(!hintShownAfter(context, file, root.toString(), none), "메뉴 키가 없는데 안내가 나왔습니다");
+
+			Files.writeString(file, original, StandardCharsets.UTF_8);
+			context.runOnClient(minecraft -> ConfigManager.load());
+		} catch (java.io.IOException e) {
+			throw new AssertionError("설정 파일을 다룰 수 없습니다: " + file, e);
+		} finally {
+			context.runOnClient(minecraft -> CafeteriaClient.menuKey.setKey(key));
+		}
+
+		clearOverlayMessage(context);
+	}
+
+	private static boolean hinted(Path file) throws java.io.IOException {
+		com.google.gson.JsonElement value = com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject().get("hinted");
+		return value != null && value.getAsBoolean();
+	}
+
+	/** 설정 파일이 이 내용일 때 게임을 켜고 월드에 들어가면 그 안내가 나오는지. */
+	private static boolean hintShownAfter(ClientGameTestContext context, Path file, String config, Component hint) throws java.io.IOException {
+		Files.writeString(file, config, StandardCharsets.UTF_8);
+		clearOverlayMessage(context);
+		context.runOnClient(minecraft -> ConfigManager.load());
+		context.waitTicks(3);
+		return overlayShows(context, hint);
+	}
+
+	private static boolean overlayShows(ClientGameTestContext context, String key) {
+		return overlayShows(context, Component.translatable(key));
+	}
+
+	/**
+	 * 핫바 위 알림이 이 글인지. 알림 글자는 Gui 의 비공개 필드이고 배포 환경에서는 이름이 바뀌므로,
 	 * Component 형식의 필드(알림, 제목, 부제목) 가운데 그 글과 같은 것이 있는지 본다.
 	 */
-	private static boolean overlayShows(ClientGameTestContext context, String key) {
+	private static boolean overlayShows(ClientGameTestContext context, Component message) {
 		return context.computeOnClient(minecraft -> {
 			for (Field field : Gui.class.getDeclaredFields()) {
 				if (field.getType() == Component.class && !java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
 					try {
 						field.setAccessible(true);
 
-						if (Component.translatable(key).equals(field.get(minecraft.gui))) {
+						if (message.equals(field.get(minecraft.gui))) {
 							return true;
 						}
 					} catch (IllegalAccessException e) {
@@ -8369,6 +8549,83 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 그 오른쪽 끝이 오른쪽 위에 있는 인벤토리 HUD 의 왼쪽 끝과 겹친다. 이 검사의 화면(427x240)에서는 40x14 이고, 다른 크기로 겹치면 실패한다.
 		overlaps.remove("bossbar 40x14");
 		check(overlaps.isEmpty(), "기본 위치의 인벤토리 HUD 가 기본으로 켜져 있는 요소와 겹칩니다 (요소와 겹친 크기): " + overlaps + " / 인벤토리 HUD 상자 " + Arrays.toString(inventory));
+	}
+
+	/**
+	 * 갑옷 HUD 의 기본 자리는 핫바와 키스트로크 사이다: 갑옷 넷과 손에 든 것이 모두 있어도 서버의 10줄 점수판, 핫바, 키스트로크와 겹치지 않는다.
+	 * GUI 폭 320 에는 빈 곳이 없어서 화면 안에만 있으면 된다.
+	 * 옮긴 적이 없는 사람의 설정 파일에는 옛 기본값(0.995, 0.36)이 적혀 있다. 그것만 새 자리로 읽고 옮긴 자리는 그대로 둔다.
+	 */
+	private static void testArmorDefaultPlace(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		String[] slots = {"armor.head with minecraft:diamond_helmet", "armor.chest with minecraft:diamond_chestplate", "armor.legs with minecraft:diamond_leggings", "armor.feet with minecraft:diamond_boots", "weapon.mainhand with minecraft:netherite_sword"};
+
+		for (String slot : slots) {
+			server.runCommand("item replace entity @a " + slot);
+		}
+
+		server.runCommand("scoreboard objectives add armorplace dummy {\"text\":\"Sidebar With A Long Title\"}");
+		server.runCommand("scoreboard objectives setdisplay sidebar armorplace");
+
+		for (int i = 1; i <= 10; i++) {
+			server.runCommand("scoreboard players set PlayerName" + i + " armorplace " + i);
+		}
+
+		context.runOnClient(minecraft -> {
+			for (HudElement element : List.of(Modules.ARMOR, Modules.KEYSTROKES, Modules.SCOREBOARD)) {
+				element.setEnabled(true);
+				element.resetPosition();
+				element.scale.reset();
+			}
+		});
+		context.waitTicks(10);
+
+		for (int[] size : new int[][] {{427, 240}, {480, 270}, {640, 360}, {960, 540}, {320, 240}}) {
+			withGuiSize(context, input, size[0], size[1], () -> {
+				context.waitTicks(2);
+				int[] armor = elementBox(context, Modules.ARMOR);
+				int[] scoreboard = elementBox(context, Modules.SCOREBOARD);
+				int[] keystrokes = elementBox(context, Modules.KEYSTROKES);
+				int[] hotbar = {size[0] / 2 - 91, size[1] - 39, 182, 39};
+				String where = "GUI " + size[0] + "x" + size[1] + " 의 갑옷 HUD " + Arrays.toString(armor);
+				context.takeScreenshot("armor-default-" + size[0] + "x" + size[1]);
+				check(armor[3] == 84 && context.computeOnClient(Modules.SCOREBOARD::isLive) && scoreboard[3] == 100, "갑옷 다섯 줄이나 점수판 열 줄이 보이지 않아 이 검사가 뜻이 없습니다: " + where + ", 점수판 " + Arrays.toString(scoreboard));
+				check(armor[0] >= 0 && armor[1] >= 0 && armor[0] + armor[2] <= size[0] && armor[1] + armor[3] <= size[1], where + " 이(가) 화면 밖으로 나갔습니다");
+
+				if (size[0] > 320) {
+					check(!overlaps(armor, scoreboard), where + " 이(가) 점수판을 덮습니다: " + Arrays.toString(scoreboard));
+					check(!overlaps(armor, hotbar), where + " 이(가) 핫바를 덮습니다: " + Arrays.toString(hotbar));
+					check(!overlaps(armor, keystrokes), where + " 이(가) 키스트로크와 겹칩니다: " + Arrays.toString(keystrokes));
+				}
+			});
+		}
+
+		server.runCommand("scoreboard objectives remove armorplace");
+
+		for (String slot : slots) {
+			server.runCommand("item replace entity @a " + slot.split(" ")[0] + " with minecraft:air");
+		}
+
+		// 저장된 자리 → 읽은 자리
+		checkSavedPlace(context, Modules.ARMOR, 0.995, 0.36, 0.81, 0.995);
+		checkSavedPlace(context, Modules.ARMOR, 0.995, 0.37, 0.995, 0.37);
+		checkSavedPlace(context, Modules.ARMOR, 0.5, 0.36, 0.5, 0.36);
+		checkSavedPlace(context, Modules.KEYSTROKES, 0.995, 0.36, 0.995, 0.36);
+		context.waitTicks(5);
+	}
+
+	/** 설정 파일에 (x, y) 로 저장된 요소를 읽으면 어느 자리가 되는지 본다. 요소는 부르기 전으로 되돌린다. */
+	private static void checkSavedPlace(ClientGameTestContext context, HudElement element, double x, double y, double expectedX, double expectedY) {
+		double[] read = context.computeOnClient(minecraft -> {
+			JsonObject before = element.toJson();
+			JsonObject saved = before.deepCopy();
+			saved.addProperty("x", x);
+			saved.addProperty("y", y);
+			element.fromJson(com.google.gson.JsonParser.parseString(saved.toString()).getAsJsonObject());
+			JsonObject after = element.toJson();
+			element.fromJson(before);
+			return new double[] {after.get("x").getAsDouble(), after.get("y").getAsDouble()};
+		});
+		check(exactly(read[0], expectedX) && exactly(read[1], expectedY), "저장된 자리 " + x + ", " + y + " 의 " + element.id() + " 을(를) 읽은 자리가 다릅니다: " + Arrays.toString(read) + " (기대 " + expectedX + ", " + expectedY + ")");
 	}
 
 	/** 인벤토리 HUD 의 상자가 기본으로 켜져 있는 다른 요소의 상자와 겹친 곳들. "요소 id 너비x높이" (GUI 좌표). */
@@ -9849,6 +10106,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 창 크기를 바꿔 GUI 를 width x height 로 만들고 test 를 돌린 뒤 되돌린다. 640x480 보다 작은 창은 GUI 배율이 1 이라 창 크기가 곧 GUI 크기다. */
 	private static void withGuiSize(ClientGameTestContext context, TestInput input, int width, int height, Runnable test) {
 		int[] window = context.computeOnClient(minecraft -> new int[] {minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight()});
+		int scale = context.computeOnClient(minecraft -> minecraft.options.guiScale().get());
+		context.runOnClient(minecraft -> minecraft.options.guiScale().set(1));
 		input.resizeWindow(width, height);
 		context.waitTicks(2);
 
@@ -9857,7 +10116,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			check(gui[0] == width && gui[1] == height, "GUI 크기를 " + width + "x" + height + " 로 바꾸지 못했습니다: " + Arrays.toString(gui));
 			test.run();
 		} finally {
+			// 창을 먼저 되돌린다. 작은 창에서는 배율이 그 창의 최댓값으로 깎인다.
 			input.resizeWindow(window[0], window[1]);
+			context.waitTicks(2);
+			context.runOnClient(minecraft -> {
+				minecraft.options.guiScale().set(scale);
+				minecraft.resizeDisplay();
+			});
 			context.waitTicks(2);
 		}
 	}

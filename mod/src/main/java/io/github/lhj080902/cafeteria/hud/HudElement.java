@@ -21,13 +21,25 @@ public abstract class HudElement extends Module {
 
 	private final double defaultAnchorX;
 	private final double defaultAnchorY;
+	private final double oldAnchorX;
+	private final double oldAnchorY;
 	private double anchorX;
 	private double anchorY;
 
 	protected HudElement(String id, boolean defaultEnabled, double anchorX, double anchorY) {
+		this(id, defaultEnabled, anchorX, anchorY, Double.NaN, Double.NaN);
+	}
+
+	/**
+	 * 기본 자리가 바뀐 요소. 설정 파일에는 옮기지 않은 요소의 자리도 적혀 있어서,
+	 * 예전 기본 자리(oldAnchorX, oldAnchorY)와 똑같이 저장돼 있으면 옮긴 적이 없는 것으로 보고 새 기본 자리로 읽는다.
+	 */
+	protected HudElement(String id, boolean defaultEnabled, double anchorX, double anchorY, double oldAnchorX, double oldAnchorY) {
 		super(id, defaultEnabled);
 		this.defaultAnchorX = anchorX;
 		this.defaultAnchorY = anchorY;
+		this.oldAnchorX = oldAnchorX;
+		this.oldAnchorY = oldAnchorY;
 		this.anchorX = anchorX;
 		this.anchorY = anchorY;
 	}
@@ -163,6 +175,10 @@ public abstract class HudElement extends Module {
 		super.fromJson(json);
 		anchorX = readAnchor(json.get("x"), defaultAnchorX);
 		anchorY = readAnchor(json.get("y"), defaultAnchorY);
+
+		if (anchorX == oldAnchorX && anchorY == oldAnchorY) {
+			resetPosition();
+		}
 	}
 
 	private static double readAnchor(JsonElement json, double fallback) {
