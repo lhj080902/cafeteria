@@ -110,12 +110,12 @@ jobs:
             mod/gradle.properties
             mod/gradle/wrapper/gradle-wrapper.properties
 
-      # xclip 은 스크린샷 복사 검사가 게임 밖에서 클립보드를 읽어 볼 때 쓴다.
+      # xclip 은 스크린샷 복사 검사가 게임 밖에서 클립보드를 읽어 볼 때 쓴다. fonts-dejavu-core 는 리소스팩 읽기 검사(PackLoadingTest)의 팩에 넣을 TTF 글꼴이다.
       - name: 가상 화면과 그래픽 라이브러리 설치
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            xvfb xauth xclip libgl1-mesa-dri libglx-mesa0 \
+            xvfb xauth xclip fonts-dejavu-core libgl1-mesa-dri libglx-mesa0 \
             libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1
 
       # 받은 파일은 고정해 둔 sha512 와 같을 때만 쓴다 (Modrinth 에 올라온 1.21.4 Fabric 용 파일).
@@ -159,6 +159,7 @@ jobs:
       - name: 모든 검사가 실제로 돌았는지 확인
         run: |
           grep -q "CAFETERIA GAMETEST: 모든 검사를 통과했습니다" gametest-output.log
+          grep -q "CAFETERIA GAMETEST: 리소스팩 읽기 검사를 통과했습니다" gametest-output.log
 
       # 모드 파일이 빠진 채로 돌았는데 통과로 끝나는 일을 막는다 (Fabric Loader 가 올린 모드 목록을 본다).
       - name: 함께 돌린 모드가 실제로 올라갔는지 확인
