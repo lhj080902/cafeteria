@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
 import java.util.UUID;
 
@@ -26,6 +27,10 @@ public final class FastPackState {
 	 * 게임을 켤 때 이 파일이 남아 있으면 지난번에 미리 불러오다가 게임이 끝까지 켜지지 못한 것이므로, 같은 팩을 또 불러와 똑같이 죽는 일이 없게 기록을 버린다.
 	 */
 	private static final String MARKER_FILE = "cafeteria-fastpack-loading";
+	/** 마지막 서버 팩을 적용하는 데 걸린 시간(초) 하나를 적는 파일. 기록 파일은 독립 FastPack 모드와 함께 쓰는 형식이라 거기에 더하지 않는다. */
+	private static final String SECONDS_FILE = "cafeteria-fastpack-seconds";
+	/** 적용에 이보다 오래 걸린 팩은 미리 불러오지 않는다. 미리 불러오면 그 서버에 가지 않는 날에도 게임이 그만큼 늦게 켜진다. */
+	private static final double PRELOAD_LIMIT_SECONDS = 20.0;
 
 	public record Entry(UUID id, Path path) {
 	}
@@ -41,7 +46,7 @@ public final class FastPackState {
 	}
 
 	/** 게임이 받은 서버 팩을 두는 곳 (게임 폴더의 downloads). 기록에 적힌 경로는 이 아래여야 한다. */
-	private static Path downloadsDir() {
+	public static Path downloadsDir() {
 		return FabricLoader.getInstance().getGameDir().resolve("downloads").toAbsolutePath().normalize();
 	}
 
@@ -53,6 +58,7 @@ public final class FastPackState {
 	/**
 	 * 미리 불러올 마지막 서버 팩을 읽는다. 돌려줄 것이 있으면 표지를 만든 뒤 돌려준다.
 	 * 표지가 이미 있으면(지난번에 미리 불러오다 게임이 끝까지 켜지지 못했다) 기록과 표지를 지우고 null 을 돌려준다.
+	 * 적용에 오래 걸린 팩이거나 얼마나 걸렸는지 모르면 기록은 그대로 두고 null 을 돌려준다.
 	 */
 	public static Saved load(Path dir) {
 		Path marker = dir.resolve(MARKER_FILE);
@@ -67,6 +73,14 @@ public final class FastPackState {
 		Saved saved = read(dir.resolve(STATE_FILE));
 
 		if (saved == null) {
+			return null;
+		}
+
+		double seconds = readSeconds(dir);
+
+		// 시간을 모르면(NaN) 견줌이 거짓이 된다.
+		if (!(seconds >= 0.0 && seconds <= PRELOAD_LIMIT_SECONDS)) {
+			FastPack.log("지난번 서버 리소스팩을 미리 불러오지 않습니다 (적용에 걸린 시간 " + seconds + "초, " + PRELOAD_LIMIT_SECONDS + "초까지만 미리 불러옵니다)");
 			return null;
 		}
 
@@ -163,6 +177,30 @@ public final class FastPackState {
 			}
 		} catch (IOException e) {
 			FastPack.log("마지막 서버 팩 기록을 쓰지 못했습니다: " + e);
+		}
+	}
+
+	/** 마지막 서버 팩을 적용하는 데 걸린 시간을 적어 둔다. "게임을 다시 켜도 유지"가 동작하지 않으면 아무것도 하지 않는다. */
+	public static void saveSeconds(double seconds) {
+		if (FastPack.restart()) {
+			saveSeconds(configDir(), seconds);
+		}
+	}
+
+	public static void saveSeconds(Path dir, double seconds) {
+		try {
+			Files.writeString(dir.resolve(SECONDS_FILE), String.format(Locale.ROOT, "%.1f", seconds));
+		} catch (IOException e) {
+			FastPack.log("서버 리소스팩을 적용하는 데 걸린 시간을 적지 못했습니다: " + e);
+		}
+	}
+
+	/** 적어 둔 시간. 없거나 읽을 수 없으면 NaN. */
+	private static double readSeconds(Path dir) {
+		try {
+			return Double.parseDouble(Files.readString(dir.resolve(SECONDS_FILE)));
+		} catch (IOException | NumberFormatException e) {
+			return Double.NaN;
 		}
 	}
 

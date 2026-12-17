@@ -4,7 +4,9 @@ import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.fastpack.FastPackServer;
 import io.github.lhj080902.cafeteria.fastpack.FastPackState;
 import io.github.lhj080902.cafeteria.fastpack.PackKeeper;
+import io.github.lhj080902.cafeteria.pack.PackLoading;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.resources.server.DownloadedPackSource;
 import net.minecraft.client.resources.server.PackReloadConfig;
@@ -22,10 +24,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.regex.Pattern;
 
 /**
  * FastPack: 재접속할 때(그리고 게임을 다시 켠 뒤에도) 같은 서버 리소스팩을 다시 적용하지 않는다.
@@ -34,8 +39,10 @@ import java.util.concurrent.CompletableFuture;
  * 모든 적용은 startReload 를 거치므로 여기서:
  * <ul>
  *   <li>나가면서 팩을 내리는 적용: 건너뛰고 팩을 그대로 둔다 ("남겨 둔 팩").</li>
- *   <li>들어와서 이미 적용돼 있는 것과 똑같은 팩(같은 파일들)을 올리는 적용: 건너뛴다.</li>
- *   <li>다른 팩, 다른 서버, 싱글 월드: 바닐라처럼 다시 적용한다 (남겨 둔 팩은 정리).</li>
+ *   <li>들어와서 이미 적용돼 있는 것과 똑같은 팩(같은 파일들)을 올리는 적용: 건너뛴다. 다른 서버여도 마찬가지다.</li>
+ *   <li>다른 팩, 싱글 월드: 바닐라처럼 다시 적용한다 (남겨 둔 팩은 정리).</li>
+ *   <li>다른 서버: 그 서버가 보낸 팩을 올릴 때 남겨 둔 팩도 함께 정리한다. 팩을 보내지 않는 서버면 월드에 들어온 뒤에 정리한다.
+ *       들어가는 동안 미리 내리면 다시 읽기가 두 번(내리기, 올리기)이 된다.</li>
  *   <li>서버 리소스팩을 받지 않기로 한 서버(서버 목록의 "사용 안 함", 받겠느냐는 물음에 "아니요"): 남겨 둔 팩을 정리한다.</li>
  *   <li>게임을 다시 켤 때: 마지막으로 적용했던 서버 팩을 처음 리소스 읽기에 같이 넣어 둔다.</li>
  * </ul>
@@ -53,11 +60,20 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	@Final
 	Minecraft minecraft;
 	@Shadow
+	@Final
+	ServerPackManager manager;
+	@Shadow
 	private RepositorySource packSource;
 	@Shadow
 	private PackReloadConfig.Callbacks pendingReload;
 
-	/** 월드에 들어와 있는 채로 서버 팩을 거절했을 때 다시 읽기를 미루는 틱 수 (2초). 거절한 사람을 내보내는 서버의 접속 끊김이 그 안에 온다. */
+	/** 받은 팩의 파일 이름: 내용의 sha1. */
+	@Unique
+	private static final Pattern SHA1 = Pattern.compile("[0-9a-f]{40}");
+	/**
+	 * 월드에 들어와 있는 채로 다시 읽기를 미루는 틱 수 (2초).
+	 * 서버 팩을 거절했을 때는 거절한 사람을 내보내는 서버의 접속 끊김이, 다른 서버에 들어왔을 때는 그 서버가 월드에 들어온 사람에게 보내는 팩이 그 안에 온다.
+	 */
 	@Unique
 	private static final int RELOAD_GRACE_TICKS = 40;
 
@@ -82,12 +98,18 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	/** 그 적용이 성공하면 올라간 팩을 "마지막 서버 팩"으로 적어 둘지. */
 	@Unique
 	private boolean cafeteria$saveApplied;
-	/** 남겨 둔 팩을 뺐는데 그것을 반영할 리소스 다시 읽기는 아직 시작하지 않았다 (틱의 끝에서 시작한다: reloadIfDeferred). 게임 스레드에서만 읽고 쓴다. */
+	/**
+	 * 남겨 둔 팩을 내리는 리소스 다시 읽기를 아직 시작하지 않았다 (틱의 끝에서 시작한다: reloadIfDeferred). 게임 스레드에서만 읽고 쓴다.
+	 * 팩을 거절했을 때는 이미 잊은 뒤(kept 거짓)고, 다른 서버에 들어갈 때는 어떤 팩이 올지 아직 몰라서 그대로 남겨 둔 채(kept 참)다.
+	 */
 	@Unique
 	private boolean cafeteria$reloadDeferred;
-	/** 월드에 들어와 있는 채로 거절했을 때, 미뤄 둔 다시 읽기를 시작하기 전에 더 기다릴 틱 수 (cafeteria$reloadIfDeferred). 게임 스레드에서만 읽고 쓴다. */
+	/** 월드에 들어와 있을 때, 미뤄 둔 다시 읽기를 시작하기 전에 더 기다릴 틱 수 (cafeteria$reloadIfDeferred). 게임 스레드에서만 읽고 쓴다. */
 	@Unique
 	private int cafeteria$reloadGraceTicks;
+	/** 팩을 남겨 둔 채 들어가는 다른 서버와의 연결. 게임 스레드에서만 읽고 쓴다. */
+	@Unique
+	private Connection cafeteria$joining;
 
 	@Shadow
 	private static RepositorySource configureSource(List<Pack> packs) {
@@ -102,12 +124,18 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	@Shadow
 	public abstract void onReloadSuccess();
 
+	/**
+	 * 팩 파일들을 견줄 이름. 게임이 받은 팩은 downloads/팩 id/sha1 에 있으므로 sha1 만 본다. 서버(나 프록시의 하위 서버)가 같은 파일을 다른 id 로 보내도 같은 팩이다.
+	 * 그 밖의 파일(월드 폴더의 resources.zip)은 경로를 쓴다.
+	 */
 	@Unique
 	private static List<String> cafeteria$key(List<PackReloadConfig.IdAndPath> packs) {
 		List<String> key = new ArrayList<>(packs.size());
 
 		for (PackReloadConfig.IdAndPath pack : packs) {
-			key.add(pack.path().toAbsolutePath().normalize().toString());
+			Path path = pack.path().toAbsolutePath().normalize();
+			String name = path.getFileName().toString();
+			key.add(path.startsWith(FastPackState.downloadsDir()) && SHA1.matcher(name).matches() ? name : path.toString());
 		}
 
 		return key;
@@ -203,12 +231,17 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		// 2) 이미 적용돼 있는 것과 똑같은 팩: 건너뛴다.
 		if (!want.isEmpty() && Objects.equals(want, cafeteria$loaded)) {
 			cafeteria$kept = false;
+			cafeteria$reloadDeferred = false;
 			FastPack.notice("같은 리소스팩이 이미 적용돼 있어 다시 적용하지 않았습니다", Component.translatable("cafeteria.fastpack.notice.same_pack"));
 			cafeteria$finishWithoutReload(callbacks, ci);
 			return;
 		}
 
 		// 3) 그 밖에는 바닐라대로 다시 적용한다 (남겨 둔 팩도 이걸로 정리된다). 성공하면 "마지막 서버 팩"으로 적어 둔다.
+		if (cafeteria$kept && !Objects.equals(cafeteria$current, cafeteria$keptFor)) {
+			cafeteria$noticeOtherServer();
+		}
+
 		cafeteria$kept = false;
 		cafeteria$loaded = want;
 		cafeteria$applying = true;
@@ -272,6 +305,9 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 				}
 
 				FastPackState.save(new FastPackState.Saved(cafeteria$current, entries));
+				FastPackState.saveSeconds(PackLoading.lastSeconds());
+				String seconds = String.format(Locale.ROOT, "%.1f", PackLoading.lastSeconds());
+				FastPack.notice("서버 리소스팩을 적용했습니다 (" + seconds + "초)", Component.translatable("cafeteria.fastpack.notice.applied", seconds));
 			}
 		} catch (Throwable t) {
 			FastPack.log("마지막 서버 팩을 저장하지 못했습니다: " + t);
@@ -296,6 +332,7 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		cafeteria$kept = false;
 		cafeteria$applying = false;
 		cafeteria$saveApplied = false;
+		cafeteria$reloadDeferred = false;
 		FastPackState.clear();
 	}
 
@@ -309,7 +346,7 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	}
 
 	/**
-	 * 서버에 들어갈 때: 다른 서버거나, 서버 리소스팩을 받지 않기로 해 둔 서버면 남겨 둔 팩을 정리한다.
+	 * 서버에 들어갈 때: 서버 리소스팩을 받지 않기로 해 둔 서버면 남겨 둔 팩을 바로 정리하고, 그 밖의 다른 서버면 정리를 미뤄 둔다 (reloadIfDeferred).
 	 *
 	 * <p>바닐라는 이 메서드를 게임 스레드가 아니라 접속용 스레드("Server Connector")에서 부른다.
 	 * 여기서는 어느 서버인지만 알아내고, 상태를 바꾸거나 리소스를 다시 읽는 일은 게임 스레드로 넘긴다.
@@ -323,12 +360,12 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 
 		String server = FastPackServer.current(connection);
 		boolean declined = status == ServerPackManager.PackPromptStatus.DECLINED;
-		this.minecraft.execute(() -> cafeteria$joinedServer(server, declined));
+		this.minecraft.execute(() -> cafeteria$joinedServer(connection, server, declined));
 	}
 
 	/** declined: 서버 목록에서 이 서버의 "서버 리소스팩"을 사용 안 함으로 해 두었다. */
 	@Unique
-	private void cafeteria$joinedServer(String server, boolean declined) {
+	private void cafeteria$joinedServer(Connection connection, String server, boolean declined) {
 		cafeteria$leaving = false;
 		cafeteria$current = server;
 
@@ -336,15 +373,30 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 			return;
 		}
 
-		if (!Objects.equals(server, cafeteria$keptFor)) {
-			FastPack.notice("다른 서버라서 남겨 둔 리소스팩을 정리했습니다 (" + cafeteria$keptFor + " → " + server + ")",
-				Component.translatable("cafeteria.fastpack.notice.other_server", String.valueOf(cafeteria$keptFor), String.valueOf(server)));
-			cafeteria$dropKept();
-		} else if (declined) {
+		boolean other = !Objects.equals(server, cafeteria$keptFor);
+
+		if (declined) {
 			// 바닐라는 이때 서버가 보내는 팩을 받지 않고 거절했다고만 알린다. 남겨 둔 팩을 그대로 두면 사용자가 끈 팩이 계속 보인다.
 			FastPack.log("서버 리소스팩을 받지 않기로 해 둔 서버라서 남겨 둔 리소스팩을 정리합니다");
+
+			if (other) {
+				cafeteria$noticeOtherServer();
+			}
+
 			cafeteria$dropKept();
+			return;
 		}
+
+		cafeteria$reloadDeferred = other;
+		cafeteria$reloadGraceTicks = RELOAD_GRACE_TICKS;
+		cafeteria$joining = connection;
+	}
+
+	/** 다른 서버에 들어와서 남겨 둔 팩을 정리한다고 알린다. 남겨 둔 서버를 잊기 전에 부른다. */
+	@Unique
+	private void cafeteria$noticeOtherServer() {
+		FastPack.notice("다른 서버라서 남겨 둔 리소스팩을 정리했습니다 (" + cafeteria$keptFor + " → " + cafeteria$current + ")",
+			Component.translatable("cafeteria.fastpack.notice.other_server", String.valueOf(cafeteria$keptFor), String.valueOf(cafeteria$current)));
 	}
 
 	/**
@@ -428,6 +480,7 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		cafeteria$kept = false;
 		cafeteria$keptFor = null;
 		cafeteria$loaded = List.of();
+		cafeteria$reloadDeferred = false;
 		FastPackState.clear();
 		this.packSource = configureSource(List.of());
 	}
@@ -439,6 +492,10 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	@Override
 	public void cafeteria$reloadIfDeferred() {
 		if (FastPack.standalonePresent() || !cafeteria$reloadDeferred) {
+			return;
+		}
+
+		if (cafeteria$kept && cafeteria$stillJoining()) {
 			return;
 		}
 
@@ -455,15 +512,35 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 			return;
 		}
 
-		// 월드에 들어와 있는 채로 거절했으면 잠깐 기다린다. 거절한 사람을 서버(플러그인)가 곧바로 내보내면, 그 접속 끊김 처리가 갓 시작한 다시 읽기의 작업을 버릴 수 있다.
+		// 월드에 들어와 있으면 잠깐 기다린다 (RELOAD_GRACE_TICKS). 거절한 사람을 서버(플러그인)가 곧바로 내보내면, 그 접속 끊김 처리가 갓 시작한 다시 읽기의 작업을 버릴 수 있다.
 		// 그 사이에 접속이 끊기면 기다리지 않고 끊김 처리가 끝난 틱에 바로 시작한다. 월드에 들어가기 전(접속 설정 단계)의 끊김은 작업을 버리지 않으므로 기다리지 않는다.
 		if (listener != null && this.minecraft.player != null && cafeteria$reloadGraceTicks > 0) {
 			cafeteria$reloadGraceTicks--;
 			return;
 		}
 
+		if (cafeteria$kept) {
+			cafeteria$noticeOtherServer();
+			cafeteria$forgetKept();
+		}
+
 		cafeteria$reloadDeferred = false;
 		this.minecraft.reloadResourcePacks();
+	}
+
+	/**
+	 * 팩을 남겨 둔 채 다른 서버에 들어왔을 때, 그 팩을 내리기에는 아직 이른지. 새 서버가 팩을 보내면 그것을 올릴 때 함께 정리되고(maybeSkip), 같은 파일이면 정리할 것도 없다.
+	 * 들어가지 못했거나 벌써 나왔으면 내리지 않기로 한다: 앞 서버의 팩이 그대로 남는다.
+	 */
+	@Unique
+	private boolean cafeteria$stillJoining() {
+		if (!cafeteria$joining.isConnected()) {
+			cafeteria$reloadDeferred = false;
+			return true;
+		}
+
+		// 월드에 들어오기 전이거나, 서버의 팩을 받겠느냐고 묻는 중이거나, 받는 중이다.
+		return this.minecraft.player == null || this.minecraft.screen instanceof ConfirmScreen || !((ServerPackManagerAccessor) this.manager).cafeteria$packs().isEmpty();
 	}
 
 	@Override

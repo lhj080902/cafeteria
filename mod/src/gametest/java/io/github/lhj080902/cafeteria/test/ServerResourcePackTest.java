@@ -95,6 +95,10 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	 * 정해 주지 않으면 서버가 팩 주소에서 id 를 만들면서 켤 때마다 경고를 남기고, 받은 팩의 저장 경로(downloads/팩 id/해시)가 팩 주소에 묶인다.
 	 */
 	private static final String PACK_ID = "5f1c2a7e-3b4d-4c6e-9a8f-0d1e2f3a4b5c";
+	/** 같은 팩 파일을 다른 id 로 보낼 때 쓰는 id. */
+	private static final String OTHER_PACK_ID = "c4b3a2f1-e0d9-4f8a-9e6c-4d3b7e2a1c5f";
+	/** 다른 서버에 들어간 뒤 남겨 둔 팩을 정리하기 전에 기다리는 틱 수 (DownloadedPackSourceMixin 의 RELOAD_GRACE_TICKS). */
+	private static final int RELOAD_GRACE_TICKS = 40;
 	/** 설정에 저장해 둔 팩 목록에 끼워 넣을, 실제로는 없는 팩 이름. 바닐라가 완료에서 리소스를 다시 읽을 상황을 만든다. */
 	private static final String MISSING_PACK = "cafeteria-test-missing-pack";
 	/**
@@ -225,15 +229,12 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			return;
 		}
 
-		// 2) 같은 팩을 쓰는 다른 서버(다른 포트)로 간다.
-		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, true, 1))) {
-			int port = server.computeOnServer(MinecraftServer::getPort);
-
-			if (mode == Mode.BUILT_IN) {
-				// 남겨 둔 팩을 정리하는 다시 읽기와 새 서버의 팩을 올리는 다시 읽기가 따로 돌 수도, 하나로 합쳐질 수도 있어서 "1번 이상"으로 본다.
-				visit(context, port, "다른 서버", reloads, Expected.atLeast(1, true), Expected.exactly(0, true));
-			} else {
-				plainVisit(context, port, "다른 서버", reloads, mode);
+		// 2) 다른 서버(다른 포트)로 간다.
+		if (mode == Mode.BUILT_IN) {
+			otherServersWithFastPack(context, packUrl, packSha1, reloads);
+		} else {
+			try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, true, 1))) {
+				plainVisit(context, server.computeOnServer(MinecraftServer::getPort), "다른 서버", reloads, mode);
 			}
 		}
 
@@ -283,6 +284,134 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 
 		context.waitTicks(5);
 		visit(context, port, "껐다 켜기: 켜고 재접속", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
+	}
+
+	/**
+	 * 내장 FastPack 이 동작 중일 때 다른 서버로 가는 단계. 남겨 둔 팩은 새 서버가 무엇을 보내는지 본 다음에 정리하므로, 어느 경우에도 리소스를 두 번 다시 읽지 않는다.
+	 * 처음 팩을 포트 +0 서버의 것으로 남겨 둔 상태에서 시작하고, 그 상태로 돌아와 끝난다.
+	 */
+	private static void otherServersWithFastPack(ClientGameTestContext context, String packUrl, String packSha1, AtomicInteger reloads) {
+		// 새 서버가 같은 팩 파일을 보내면 다시 읽을 것이 없다.
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, true, 1))) {
+			visit(context, server.computeOnServer(MinecraftServer::getPort), "다른 서버(같은 팩)", reloads, Expected.exactly(0, true), Expected.exactly(0, true));
+		}
+
+		// 서버가 팩 id 만 바꿔서 보내면 파일을 다른 폴더에 새로 받는다. 그래도 내용이 같은 파일이므로 다시 읽지 않는다.
+		Properties otherId = serverProperties(packUrl, packSha1, true, 1);
+		otherId.setProperty("resource-pack-id", OTHER_PACK_ID);
+
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(otherId)) {
+			visit(context, server.computeOnServer(MinecraftServer::getPort), "id 만 다른 같은 팩", reloads, Expected.exactly(0, true), Expected.exactly(0, true));
+		}
+
+		String changedUrl = System.getProperty(CHANGED_URL_PROPERTY);
+		String changedSha1 = System.getProperty(CHANGED_SHA1_PROPERTY, "");
+
+		if (changedUrl != null) {
+			// 새 서버가 다른 팩을 보내면 남겨 둔 팩을 내리는 일과 새 팩을 올리는 일을 한 번에 한다.
+			try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(changedUrl, changedSha1, true, 0))) {
+				int port = server.computeOnServer(MinecraftServer::getPort);
+				step(context, "다른 서버(다른 팩) 접속", reloads, () -> join(context, port), Expected.exactly(1, false));
+				requireChangedPack(context, "다른 서버(다른 팩) 접속", true);
+				step(context, "다른 서버(다른 팩) 나가기", reloads, () -> leave(context), Expected.exactly(0, false));
+				requireChangedPack(context, "다른 서버(다른 팩) 나가기", true);
+			}
+
+			// 다른 서버에 들어가지 못하고 쫓겨나면 아무것도 바뀌지 않는다: 앞 서버의 팩이 그대로 남고, 돌아가면 다시 읽지 않는다.
+			Properties whitelisted = serverProperties(null, null, false, 1);
+			whitelisted.setProperty("white-list", "true");
+
+			try (TestDedicatedServerContext server = context.worldBuilder().createServer(whitelisted)) {
+				int port = server.computeOnServer(MinecraftServer::getPort);
+				step(context, "다른 서버(들어가지 못함)", reloads, () -> {
+					startJoining(context, port, ServerData.ServerPackStatus.ENABLED);
+					waitOrFail(context, "다른 서버(들어가지 못함)", "접속 끊김 화면", minecraft -> minecraft.screen instanceof DisconnectedScreen);
+					context.waitTicks(RELOAD_GRACE_TICKS + 20);
+				}, Expected.exactly(0, false));
+				requireChangedPack(context, "다른 서버(들어가지 못함)", true);
+				requireRecord("다른 서버(들어가지 못함)", true);
+				context.setScreen(TitleScreen::new);
+			}
+
+			try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(changedUrl, changedSha1, true, 0))) {
+				visit(context, server.computeOnServer(MinecraftServer::getPort), "들어가지 못한 뒤 앞 서버", reloads, Expected.exactly(0, false), Expected.exactly(0, false));
+				requireChangedPack(context, "들어가지 못한 뒤 앞 서버", true);
+			}
+
+			otherServerWithoutPack(context, reloads);
+		}
+
+		// 처음 팩을 다시 남겨 둔다.
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, true, 0))) {
+			visit(context, server.computeOnServer(MinecraftServer::getPort), "다른 서버 뒤 처음 팩", reloads, Expected.exactly(changedUrl == null ? 0 : 1, true), Expected.exactly(0, true));
+		}
+
+		if (changedUrl != null) {
+			packPushedInOtherWorld(context, packUrl, packSha1, changedUrl, changedSha1, reloads);
+		}
+	}
+
+	/** 바뀐 팩을 남겨 둔 채 팩을 보내지 않는 서버에 들어간다: 서버가 팩을 보낼 틈을 준 뒤에 남겨 둔 팩을 내린다. */
+	private static void otherServerWithoutPack(ClientGameTestContext context, AtomicInteger reloads) {
+		String name = "다른 서버(팩 없음) 접속";
+
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(null, null, false, 1))) {
+			int port = server.computeOnServer(MinecraftServer::getPort);
+
+			step(context, name, reloads, () -> {
+				startJoining(context, port, ServerData.ServerPackStatus.ENABLED);
+				waitOrFail(context, name, "남겨 둔 팩을 내리는 리소스 다시 읽기의 시작", minecraft -> minecraft.getOverlay() != null);
+				int ticks = context.computeOnClient(minecraft -> minecraft.player == null ? -1 : minecraft.player.tickCount);
+
+				// 월드에 들어온 뒤에 팩을 보내는 서버(플러그인)가 많다. 너무 일찍 내리면 그 팩을 올리느라 또 읽게 된다.
+				if (ticks < RELOAD_GRACE_TICKS - 2) {
+					throw new AssertionError(name + ": 서버가 팩을 보낼 틈을 주지 않고 남겨 둔 팩을 내리기 시작했습니다 (월드에 들어온 지 " + ticks + "틱)");
+				}
+
+				waitUntilJoined(context);
+			}, Expected.exactly(1, false));
+			requireChangedPack(context, name, false);
+			requireRecord(name, false);
+			step(context, "다른 서버(팩 없음) 나가기", reloads, () -> leave(context), Expected.exactly(0, false));
+		}
+	}
+
+	/**
+	 * 처음 팩을 남겨 둔 채 다른 서버에 들어갔는데, 그 서버가 월드에 들어온 뒤에 팩을 보내고 받겠느냐고 묻는다 (플러그인이 팩을 보내는 흔한 방식).
+	 * 물음에 답하는 동안에는 아무리 오래 걸려도 남겨 둔 팩을 내리지 않고, "예"를 누르면 한 번만 다시 읽는다.
+	 */
+	private static void packPushedInOtherWorld(ClientGameTestContext context, String packUrl, String packSha1, String changedUrl, String changedSha1, AtomicInteger reloads) {
+		String name = "다른 서버(월드에서 물음)";
+
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(null, null, false, 1))) {
+			int port = server.computeOnServer(MinecraftServer::getPort);
+
+			step(context, name + " 접속", reloads, () -> {
+				startJoining(context, port, ServerData.ServerPackStatus.PROMPT);
+				waitOrFail(context, name, "월드에 들어옴", minecraft -> minecraft.player != null);
+				server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().forEach(player -> player.connection.send(
+					new ClientboundResourcePackPushPacket(UUID.fromString(PACK_ID), changedUrl, changedSha1, false, Optional.empty()))));
+				waitOrFail(context, name, "서버 리소스팩을 받겠느냐는 물음", minecraft -> minecraft.screen instanceof ConfirmScreen);
+				int before = reloads.get();
+				context.waitTicks(RELOAD_GRACE_TICKS + 20);
+
+				if (reloads.get() != before || context.computeOnClient(minecraft -> minecraft.getOverlay() != null)) {
+					throw new AssertionError(name + ": 서버 리소스팩을 받겠느냐고 묻는 동안에 남겨 둔 팩을 내리느라 리소스를 다시 읽었습니다");
+				}
+
+				context.clickScreenButton("gui.yes");
+				waitOrFail(context, name, "새 팩을 올리는 리소스 다시 읽기의 시작", minecraft -> minecraft.getOverlay() != null);
+				waitUntilJoined(context);
+				context.waitTicks(RELOAD_GRACE_TICKS + 20);
+			}, Expected.exactly(1, false));
+			requireChangedPack(context, name + " 접속", true);
+			step(context, name + " 나가기", reloads, () -> leave(context), Expected.exactly(0, false));
+		}
+
+		// 처음 팩을 다시 남겨 둔다.
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, true, 0))) {
+			visit(context, server.computeOnServer(MinecraftServer::getPort), "월드에서 물은 뒤 처음 팩", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
+		}
 	}
 
 	/**
