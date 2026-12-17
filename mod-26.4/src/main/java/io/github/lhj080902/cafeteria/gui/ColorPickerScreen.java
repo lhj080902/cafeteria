@@ -51,6 +51,9 @@ public class ColorPickerScreen extends PanelScreen {
 	private int pickY;
 	private int square;
 
+	/** 지금 초점을 키보드(Tab, 방향키)로 옮겼는지. 26.4 는 Enter 를 누르는 순간 마지막 입력을 키보드로 바꾸므로 Enter 때 물으면 늘 참이다. */
+	private boolean focusedByKey;
+
 	public ColorPickerScreen(Screen parent, ColorSetting setting) {
 		super(parent, setting.label());
 		this.setting = setting;
@@ -237,9 +240,15 @@ public class ColorPickerScreen extends PanelScreen {
 	}
 
 	@Override
+	public void setFocused(net.minecraft.client.gui.components.events.GuiEventListener listener) {
+		super.setFocused(listener);
+		focusedByKey = minecraft.getLastInputType().isKeyboard();
+	}
+
+	@Override
 	public boolean keyPressed(KeyEvent event) {
 		// Enter 는 [완료]다. 키보드로 다른 버튼까지 간 다음이면 그 버튼을 누른다.
-		if ((event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) && !(getFocused() instanceof Button && minecraft.getLastInputType().isKeyboard())) {
+		if ((event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) && !(getFocused() instanceof Button && focusedByKey)) {
 			if (done.active) {
 				finish();
 			}
