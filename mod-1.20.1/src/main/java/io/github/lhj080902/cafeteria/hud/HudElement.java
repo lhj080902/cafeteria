@@ -14,20 +14,32 @@ import net.minecraft.util.Mth;
  */
 public abstract class HudElement extends Module {
 	/** 크기. 1% 단위 (편집 화면에서 꼭짓점을 끌면 이 단위로 바뀐다). */
-	public final NumberSetting scale = add(new NumberSetting("scale", 1.0, 0.5, 2.0, 0.01, "x"));
+	public final NumberSetting scale = add(new NumberSetting("scale", 1.0, 0.5, 2.0, 0.01, "%"));
 
 	/** HUD 위치 편집 화면이 요소를 그리는 동안 true. 평소에는 비어 있는 요소도 이때는 예시 내용을 보여 준다. */
 	private static boolean editing;
 
 	private final double defaultAnchorX;
 	private final double defaultAnchorY;
+	private final double oldAnchorX;
+	private final double oldAnchorY;
 	private double anchorX;
 	private double anchorY;
 
 	protected HudElement(String id, boolean defaultEnabled, double anchorX, double anchorY) {
+		this(id, defaultEnabled, anchorX, anchorY, Double.NaN, Double.NaN);
+	}
+
+	/**
+	 * 기본 자리가 바뀐 요소. 설정 파일에는 옮기지 않은 요소의 자리도 적혀 있어서,
+	 * 예전 기본 자리(oldAnchorX, oldAnchorY)와 똑같이 저장돼 있으면 옮긴 적이 없는 것으로 보고 새 기본 자리로 읽는다.
+	 */
+	protected HudElement(String id, boolean defaultEnabled, double anchorX, double anchorY, double oldAnchorX, double oldAnchorY) {
 		super(id, defaultEnabled);
 		this.defaultAnchorX = anchorX;
 		this.defaultAnchorY = anchorY;
+		this.oldAnchorX = oldAnchorX;
+		this.oldAnchorY = oldAnchorY;
 		this.anchorX = anchorX;
 		this.anchorY = anchorY;
 	}
@@ -80,6 +92,11 @@ public abstract class HudElement extends Module {
 	/** 편집 화면의 Delete 로 끌 수 있는지. 채팅창과 채팅 검색칸은 끄지 않는다. */
 	public boolean removable() {
 		return movable();
+	}
+
+	/** 켜 두었지만 화면에는 그리지 않는 요소인지 (스코어보드·보스바의 "숨기기"). 편집 화면은 어둡게 보여 준다. */
+	public boolean isHidden() {
+		return false;
 	}
 
 	/** 편집 화면에서 우클릭하면 설정을 여는 모듈. 보통은 이 요소 자신이다. */
@@ -136,12 +153,14 @@ public abstract class HudElement extends Module {
 		anchorY = defaultAnchorY;
 	}
 
+	@SuppressWarnings("deprecation") // drawManaged: 1.20.1 에서 모아 그리는 길은 이것뿐이다 (바닐라도 쓴다).
 	public final void render(GuiGraphics graphics, Minecraft minecraft) {
 		float factor = scale.asFloat();
 		graphics.pose().pushPose();
 		graphics.pose().translate(x(minecraft, graphics.guiWidth()), y(minecraft, graphics.guiHeight()), 0.0F);
 		graphics.pose().scale(factor, factor, 1.0F);
-		draw(graphics, minecraft);
+		// 1.20.1 의 GuiGraphics 는 네모나 글자 하나마다 그리기 호출을 낸다. 요소 하나는 모아 두었다가 그리는 종류가 바뀔 때만 낸다 (1.21.4 처럼).
+		graphics.drawManaged(() -> draw(graphics, minecraft));
 		graphics.pose().popPose();
 	}
 
@@ -158,6 +177,10 @@ public abstract class HudElement extends Module {
 		super.fromJson(json);
 		anchorX = readAnchor(json.get("x"), defaultAnchorX);
 		anchorY = readAnchor(json.get("y"), defaultAnchorY);
+
+		if (anchorX == oldAnchorX && anchorY == oldAnchorY) {
+			resetPosition();
+		}
 	}
 
 	private static double readAnchor(JsonElement json, double fallback) {

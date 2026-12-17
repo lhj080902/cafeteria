@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -19,8 +20,16 @@ public class ScoreboardHud extends VanillaHudElement {
 	private static final int LINE_HEIGHT = 9;
 	private static final int SAMPLE_LINES = 3;
 
+	/** 켜면 바닐라가 스코어보드를 그리지 않는다 (GuiMixin). */
+	public final BooleanSetting hidden = add(new BooleanSetting("hidden", false));
+
 	public ScoreboardHud() {
 		super("scoreboard");
+	}
+
+	@Override
+	public boolean isHidden() {
+		return isEnabled() && hidden.get();
 	}
 
 	/**

@@ -21,10 +21,14 @@ public abstract class BossHealthOverlayMixin {
 
 	/**
 	 * 보스바 위치·크기: 바닐라가 보스바를 그리는 동안만 이동·배율 변환을 건다.
-	 * 옮기지 않았고 100%면 아무것도 걸지 않는다. 다른 모드와 겹쳐 주입에 실패해도 게임은 켜지고 보스바만 바닐라 그대로다.
+	 * 옮기지 않았고 100%면 아무것도 걸지 않는다. 숨기기를 켰으면 그리지 않는다. 다른 모드와 겹쳐 주입에 실패해도 게임은 켜지고 보스바만 바닐라 그대로다.
 	 */
 	@WrapMethod(method = "render", require = 0)
 	private void cafeteria$placeBossbar(GuiGraphics graphics, Operation<Void> original) {
+		if (Modules.BOSSBAR.isHidden()) {
+			return;
+		}
+
 		boolean transformed = !events.isEmpty() && Modules.BOSSBAR.begin(graphics, events.values());
 
 		try {
