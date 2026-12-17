@@ -23,6 +23,7 @@ import io.github.lhj080902.cafeteria.hud.ClickTracker;
 import io.github.lhj080902.cafeteria.hud.CombatTracker;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.hud.InventoryHud;
+import io.github.lhj080902.cafeteria.hud.VanillaHudElement;
 import io.github.lhj080902.cafeteria.module.ContainerPreviewModule;
 import io.github.lhj080902.cafeteria.module.ElytraSwapModule;
 import io.github.lhj080902.cafeteria.module.FastPackModule;
@@ -245,11 +246,18 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHudEditor(context, input);
 			testResetAllConfirm(context);
 			testHudResizeHandles(context);
+			testHudHandleArea(context, input);
+			testHudUndo(context, input);
+			testHudAdd(context, input);
+			testHudHint(context, input);
+			testHudLayers(context, input);
+			testHudHoverName(context, input);
 			testHudBoxSelection(context, input);
 			testHudDeleteKey(context, input);
 			testTitlePlacement(context, server);
 			testScoreboardPlacement(context, server);
 			testBossbarPlacement(context, server);
+			testVanillaHudHide(context, input, server);
 			testChatScale(context, input);
 			testFullbright(context, input, server);
 			testMasterSwitch(context);
@@ -5525,6 +5533,459 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> Modules.FPS.setEnabled(true));
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
+	}
+
+	/** 배치 화면을 열고 HUD 는 고른 요소만 켠다. 채팅 검색칸은 끄고, 마우스는 아무것도 없는 왼쪽 위 구석에 둔다. */
+	private static void openHudEditor(ClientGameTestContext context, TestInput input, HudElement... shown) {
+		context.runOnClient(minecraft -> {
+			for (HudElement element : Modules.HUD) {
+				element.setEnabled(List.of(shown).contains(element));
+			}
+
+			Modules.CHAT_SEARCH.setEnabled(false);
+		});
+		context.setScreen(() -> new HudEditScreen(null));
+		input.setCursorPos(1, 1);
+		context.waitTicks(2);
+	}
+
+	/** 배치 화면을 닫고 HUD 의 켜짐·자리·크기를 기본으로 돌린다. */
+	private static void closeHudEditor(ClientGameTestContext context) {
+		context.setScreen(() -> null);
+		context.runOnClient(minecraft -> {
+			for (HudElement element : Modules.HUD) {
+				element.setEnabled(defaultHudEnabled(element));
+				element.scale.reset();
+				element.resetPosition();
+			}
+
+			Modules.CHAT_SEARCH.setEnabled(true);
+			Modules.CHAT_SEARCH.resetPosition();
+			ConfigManager.save();
+		});
+	}
+
+	private static void place(ClientGameTestContext context, HudElement element, int x, int y) {
+		context.runOnClient(minecraft -> element.setPosition(minecraft, x, y, minecraft.screen.width, minecraft.screen.height));
+	}
+
+	private static void pressWithControl(TestInput input, int key) {
+		input.holdControl();
+		input.pressKey(key);
+		input.releaseControl();
+	}
+
+	/** 배치 화면의 안내 자리에 지금 보이는 글. */
+	private static List<String> hintText(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> ((HudEditScreen) minecraft.screen).hintLines().stream().map(Component::getString).toList());
+	}
+
+	private static String translated(ClientGameTestContext context, String key, Object... args) {
+		return context.computeOnClient(minecraft -> Component.translatable(key, args).getString());
+	}
+
+	private static void checkBox(ClientGameTestContext context, HudElement element, int[] expected, String what) {
+		int[] box = elementBox(context, element);
+		check(Arrays.equals(box, expected), what + ": " + Arrays.toString(box) + " (기대 " + Arrays.toString(expected) + ")");
+	}
+
+	/** 배치 화면의 손잡이는 그려진 네모(5x5)보다 넓게(9x9) 잡힌다. 요소 위에서는 그려진 네모만 잡혀서 작은 요소나 옆의 요소를 옮길 수 있다. */
+	private static void testHudHandleArea(ClientGameTestContext context, TestInput input) {
+		HudElement cps = Modules.CPS;
+		HudElement ping = Modules.PING;
+		openHudEditor(context, input, cps, ping);
+		place(context, cps, 100, 120);
+		place(context, ping, 300, 150);
+		int[] box = elementBox(context, cps);
+		int right = box[0] + box[2];
+		int bottom = box[1] + box[3];
+
+		// 손잡이의 가운데는 (right, bottom) 픽셀이다: 그려진 네모는 right-2 ~ right+2, 잡히는 네모는 right-4 ~ right+4.
+		for (int[] at : new int[][] {{3, 3, 1}, {4, 4, 1}, {5, 5, 0}, {-2, -2, 1}, {-4, -4, 0}}) {
+			boolean resizing = context.computeOnClient(minecraft -> {
+				minecraft.screen.mouseClicked(right + at[0] + 0.5, bottom + at[1] + 0.5, 0);
+				boolean grabbed = ((HudEditScreen) minecraft.screen).isResizing();
+				minecraft.screen.mouseReleased(right + at[0] + 0.5, bottom + at[1] + 0.5, 0);
+				return grabbed;
+			});
+			check(resizing == (at[2] == 1), "오른쪽 아래 꼭짓점에서 (" + at[0] + ", " + at[1] + ") 떨어진 곳을 눌렀는데 크기 조절이 " + (resizing ? "시작됐습니다" : "시작되지 않았습니다"));
+		}
+
+		// 손잡이 둘레에 다른 요소가 있으면 그 요소가 잡힌다 (그 요소의 손잡이가 아닌 위쪽 테두리 가운데를 잡는다).
+		place(context, ping, right - 10, bottom + 3);
+		dragAt(context, right + 4.5, bottom + 4.5, 20, 20);
+		check(exactly(cps.scale.get(), 1.0) && Arrays.equals(position(context, ping), new int[] {right + 10, bottom + 23}), "손잡이 둘레에 있는 다른 요소를 끌었는데 그 요소가 움직이지 않았습니다: "
+			+ Arrays.toString(position(context, ping)) + ", CPS 크기 " + cps.scale.get());
+		closeHudEditor(context);
+	}
+
+	/**
+	 * 배치 화면의 되돌리기: 끌기, 방향키, 휠, 손잡이, R, Delete 가 한 단계씩이고 Ctrl+Z 로 자리·크기·켜짐이 함께 돌아온다.
+	 * Ctrl+Y 나 Ctrl+Shift+Z 로 다시 한다. 새로 바꾸면 다시 하기는 비고, 다른 화면으로 가면 모두 비운다.
+	 */
+	private static void testHudUndo(ClientGameTestContext context, TestInput input) {
+		HudElement cps = Modules.CPS;
+		openHudEditor(context, input, cps);
+		place(context, cps, 100, 120);
+		int[] start = elementBox(context, cps);
+		double x = start[0] + 10;
+		double y = start[1] + 6;
+
+		// 1) 끌기 한 번이 한 단계다. 움직이지 않고 눌렀다 뗀 것은 단계가 아니다.
+		dragAt(context, x, y, 40, 30);
+		int[] dragged = elementBox(context, cps);
+		check(dragged[0] == start[0] + 40 && dragged[1] == start[1] + 30, "CPS 가 끈 만큼 움직이지 않았습니다 (이 검사의 전제): " + Arrays.toString(dragged));
+		clickAt(context, x + 40, y + 30);
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		checkBox(context, cps, start, "끌고 나서 Ctrl+Z 를 눌렀는데 돌아오지 않았습니다");
+		pressWithControl(input, GLFW.GLFW_KEY_Y);
+		checkBox(context, cps, dragged, "되돌린 끌기를 Ctrl+Y 로 다시 하지 못했습니다");
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		input.holdShift();
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		input.releaseShift();
+		checkBox(context, cps, dragged, "되돌린 끌기를 Ctrl+Shift+Z 로 다시 하지 못했습니다");
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+
+		// 2) 방향키를 이어 누른 것은 한 단계, 쉬었다 누른 것은 다른 단계다. 되돌린 뒤 새로 바꾸면 다시 하기는 비어 있다.
+		for (int i = 0; i < 3; i++) {
+			input.pressKey(GLFW.GLFW_KEY_RIGHT);
+		}
+
+		int[] right = {start[0] + 3, start[1], start[2], start[3]};
+		pressWithControl(input, GLFW.GLFW_KEY_Y);
+		checkBox(context, cps, right, "되돌린 뒤 방향키로 새로 옮겼는데 Ctrl+Y 가 예전 끌기를 다시 했습니다");
+		context.waitTicks(20);
+		input.pressKey(GLFW.GLFW_KEY_DOWN);
+		input.pressKey(GLFW.GLFW_KEY_DOWN);
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		checkBox(context, cps, right, "쉬었다 누른 방향키 두 번이 한 단계로 되돌아오지 않았습니다");
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		checkBox(context, cps, start, "이어 누른 방향키 세 번이 한 단계로 되돌아오지 않았습니다");
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		checkBox(context, cps, start, "되돌릴 것이 없는데 Ctrl+Z 가 무언가를 바꿨습니다");
+
+		// 3) 이어 굴린 휠, 손잡이 끌기.
+		context.runOnClient(minecraft -> {
+			minecraft.screen.mouseScrolled(x, y, 0, 1);
+			minecraft.screen.mouseScrolled(x, y, 0, 1);
+		});
+		check(near(cps.scale.get(), 1.2), "휠로 크기가 바뀌지 않았습니다 (이 검사의 전제): " + cps.scale.get());
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		checkBox(context, cps, start, "휠로 바꾼 크기가 한 번에 돌아오지 않았습니다");
+		dragAt(context, start[0] + start[2], start[1] + start[3], 20, 20);
+		check(cps.scale.get() > 1.2, "손잡이로 크기가 바뀌지 않았습니다 (이 검사의 전제): " + cps.scale.get());
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		checkBox(context, cps, start, "손잡이로 바꾼 크기가 돌아오지 않았습니다");
+
+		// 4) R 과 Delete 는 무엇을 했는지와 되돌리는 법을 3초 동안 보여 준다.
+		clickAt(context, x, y);
+		input.pressKey(GLFW.GLFW_KEY_R);
+		check(!Arrays.equals(elementBox(context, cps), start), "R 로 기본 자리에 가지 않았습니다 (이 검사의 전제)");
+		check(hintText(context).equals(List.of(translated(context, "cafeteria.hud_edit.position_reset"))), "R 을 누른 뒤의 안내가 다릅니다: " + hintText(context));
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		checkBox(context, cps, start, "R 을 되돌리지 못했습니다");
+		check(!hintText(context).contains(translated(context, "cafeteria.hud_edit.position_reset")), "되돌렸는데 R 의 안내가 남아 있습니다");
+		input.pressKey(GLFW.GLFW_KEY_DELETE);
+		check(!cps.isEnabled(), "되돌린 요소가 선택돼 있지 않아서 Delete 로 꺼지지 않았습니다");
+		String removed = context.computeOnClient(minecraft -> Component.translatable("cafeteria.hud_edit.removed", cps.name()).getString());
+		check(removed.contains(context.computeOnClient(minecraft -> cps.name().getString())) && hintText(context).equals(List.of(removed)), "Delete 를 누른 뒤의 안내가 다릅니다: " + hintText(context));
+		context.takeScreenshot("hud-edit-removed-notice");
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		check(cps.isEnabled() && selection(context).equals(Set.of(cps)), "Delete 를 되돌렸는데 CPS 가 켜지고 선택되지 않았습니다: 켜짐 " + cps.isEnabled() + ", 선택 " + names(selection(context)));
+		checkBox(context, cps, start, "Delete 를 되돌린 자리가 다릅니다");
+		pressWithControl(input, GLFW.GLFW_KEY_Y);
+		check(!cps.isEnabled(), "Ctrl+Y 로 다시 껐는데 CPS 가 켜져 있습니다");
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		input.pressKey(GLFW.GLFW_KEY_DELETE);
+		context.waitTicks(61);
+		check(!hintText(context).equals(List.of(removed)), "Delete 의 안내가 3초 뒤에도 남아 있습니다");
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+
+		// 5) 끄는 도중에는 듣지 않는다.
+		context.runOnClient(minecraft -> {
+			minecraft.screen.mouseClicked(x, y, 0);
+			minecraft.screen.mouseDragged(x + 15, y, 0, 15, 0);
+		});
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		checkBox(context, cps, new int[] {start[0] + 15, start[1], start[2], start[3]}, "끄는 도중에 Ctrl+Z 가 요소를 움직였습니다");
+		context.runOnClient(minecraft -> minecraft.screen.mouseReleased(x + 15, y, 0));
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		checkBox(context, cps, start, "놓은 뒤의 Ctrl+Z 로 끌기가 돌아오지 않았습니다");
+
+		// 6) 50단계까지 기억한다.
+		for (int i = 0; i < 52; i++) {
+			dragAt(context, x + i, y, 1, 0);
+		}
+
+		for (int i = 0; i < 52; i++) {
+			pressWithControl(input, GLFW.GLFW_KEY_Z);
+		}
+
+		checkBox(context, cps, new int[] {start[0] + 2, start[1], start[2], start[3]}, "52번 끌고 되돌렸을 때 50단계만 돌아와야 합니다");
+
+		// 7) 세부 설정에 다녀오거나 화면을 닫으면 비어 있다 (거기서 바꾼 설정까지 되돌리지 않게).
+		place(context, cps, start[0], start[1]);
+		dragAt(context, x, y, 40, 30);
+		context.runOnClient(minecraft -> minecraft.screen.mouseClicked(x + 40, y + 30, 1));
+		context.waitForScreen(ModuleSettingsScreen.class);
+		context.clickScreenButton("gui.done");
+		context.waitForScreen(HudEditScreen.class);
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		checkBox(context, cps, dragged, "세부 설정에 다녀온 뒤 Ctrl+Z 가 그전의 끌기를 되돌렸습니다");
+
+		// 8) 자리를 채팅 검색 모듈이 갖고 있는 채팅 검색칸도 되돌아온다.
+		context.runOnClient(minecraft -> {
+			Modules.CHAT_SEARCH.setEnabled(true);
+			Modules.CHAT_SEARCH.resetPosition();
+		});
+		int[] home = chatSearchPosition(context);
+		dragAt(context, home[0] + 60, home[1] + 6, 30, 20);
+		check(!Arrays.equals(chatSearchPosition(context), home), "채팅 검색칸이 끌리지 않았습니다 (이 검사의 전제)");
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		check(Arrays.equals(chatSearchPosition(context), home), "채팅 검색칸을 끈 것이 돌아오지 않았습니다: " + Arrays.toString(chatSearchPosition(context)) + " (기대 " + Arrays.toString(home) + ")");
+		closeHudEditor(context);
+	}
+
+	/** 열린 화면에서 보이는 위젯의 글자들. */
+	private static List<String> shownWidgets(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> minecraft.screen.children().stream()
+			.filter(child -> child instanceof AbstractWidget widget && widget.visible).map(child -> ((AbstractWidget) child).getMessage().getString()).toList());
+	}
+
+	/** 배치 화면의 [+ 추가]: 꺼진 HUD 의 이름이 나오고, 고르면 켜져서 화면 가운데에 선택된 채 놓인다. 모두 켜져 있으면 버튼이 없다. */
+	private static void testHudAdd(ClientGameTestContext context, TestInput input) {
+		HudElement clock = Modules.CLOCK;
+		HudElement scoreboard = Modules.SCOREBOARD;
+		openHudEditor(context, input, Modules.HUD.stream().filter(element -> element != clock && element != scoreboard).toArray(HudElement[]::new));
+		Set<String> buttons = Set.of(translated(context, "cafeteria.hud_edit.add"), translated(context, "cafeteria.hud_edit.settings"), translated(context, "gui.done"));
+		check(Set.copyOf(shownWidgets(context)).equals(buttons), "꺼진 HUD 가 있는데 배치 화면의 버튼이 다릅니다: " + shownWidgets(context));
+
+		// 1) 누르면 꺼진 것들의 이름만 나온다. Esc 나 다른 곳을 누르면 목록만 닫힌다.
+		List<String> off = context.computeOnClient(minecraft -> List.of(clock.name().getString(), scoreboard.name().getString()));
+		context.clickScreenButton("cafeteria.hud_edit.add");
+		context.waitTicks(2);
+		context.takeScreenshot("hud-edit-add");
+		check(shownWidgets(context).size() == 5 && shownWidgets(context).containsAll(off), "[+ 추가]를 눌렀는데 꺼진 HUD 의 이름이 나오지 않습니다: " + shownWidgets(context));
+		input.pressKey(GLFW.GLFW_KEY_ESCAPE);
+		check(onScreen(context, HudEditScreen.class) && shownWidgets(context).size() == 3, "목록이 펼쳐져 있을 때 Esc 는 목록만 닫아야 합니다");
+		context.clickScreenButton("cafeteria.hud_edit.add");
+		int[] cps = elementBox(context, Modules.CPS);
+		clickAt(context, cps[0] + 10, cps[1] + 6);
+		check(shownWidgets(context).size() == 3 && selection(context).isEmpty(), "목록 밖을 누르면 목록만 닫혀야 합니다: " + shownWidgets(context) + ", 선택 " + names(selection(context)));
+
+		// 2) 고르면 켜지고, 화면 가운데에 선택된 채 놓인다. 되돌리기 한 단계다.
+		context.clickScreenButton("cafeteria.hud_edit.add");
+		context.clickScreenButton("cafeteria.module.clock");
+		context.waitTicks(2);
+		check(clock.isEnabled() && selection(context).equals(Set.of(clock)) && shownWidgets(context).size() == 3, "시계를 골랐는데 켜지고 선택되지 않았습니다: 켜짐 " + clock.isEnabled() + ", 선택 "
+			+ names(selection(context)) + ", 버튼 " + shownWidgets(context));
+		int[] gui = guiSize(context);
+		int[] box = elementBox(context, clock);
+		check(Math.abs(box[0] + box[2] / 2.0 - gui[0] / 2.0) <= 1 && Math.abs(box[1] + box[3] / 2.0 - gui[1] / 2.0) <= 1, "추가한 시계가 화면 가운데에 있지 않습니다: " + Arrays.toString(box));
+		pressWithControl(input, GLFW.GLFW_KEY_Z);
+		check(!clock.isEnabled(), "추가한 것을 되돌렸는데 시계가 켜져 있습니다");
+		pressWithControl(input, GLFW.GLFW_KEY_Y);
+		check(clock.isEnabled(), "추가한 것을 다시 했는데 시계가 꺼져 있습니다");
+
+		// 3) 바닐라가 그리는 요소는 가운데가 아니라 바닐라 자리에 켠다. 모두 켜면 버튼이 없어지고, 하나를 끄면 다시 나온다.
+		context.clickScreenButton("cafeteria.hud_edit.add");
+		context.clickScreenButton("cafeteria.module.scoreboard");
+		context.waitTicks(2);
+		check(scoreboard.isEnabled() && !Modules.SCOREBOARD.isMoved() && selection(context).equals(Set.of(scoreboard)), "스코어보드를 추가했는데 바닐라 자리에 켜지지 않았습니다");
+		check(shownWidgets(context).size() == 2, "HUD 가 모두 켜져 있는데 [+ 추가] 버튼이 있습니다: " + shownWidgets(context));
+		input.pressKey(GLFW.GLFW_KEY_DELETE);
+		context.waitTicks(2);
+		check(shownWidgets(context).size() == 3, "HUD 하나를 껐는데 [+ 추가] 버튼이 나오지 않습니다: " + shownWidgets(context));
+
+		// 4) 모두 꺼져 있어도 목록이 화면 안에 들어간다.
+		for (int[] size : new int[][] {{640, 360}, {427, 240}, {320, 240}, {320, 180}}) {
+			withGuiSize(context, input, size[0], size[1], () -> {
+				openHudEditor(context, input);
+				context.clickScreenButton("cafeteria.hud_edit.add");
+				context.waitTicks(2);
+				context.takeScreenshot("hud-edit-add-all-" + size[0] + "x" + size[1]);
+				List<Map.Entry<String, int[]>> boxes = List.copyOf(context.computeOnClient(CafeteriaClientGameTest::visibleWidgets).entrySet());
+				check(boxes.size() == 3 + Modules.HUD.size(), "GUI " + size[0] + "x" + size[1] + ": 꺼진 HUD 가 목록에 모두 나오지 않았습니다: " + boxes.size());
+
+				for (int i = 0; i < boxes.size(); i++) {
+					int[] at = boxes.get(i).getValue();
+					check(at[0] >= 0 && at[1] >= 0 && at[0] + at[2] <= size[0] && at[1] + at[3] <= size[1], "GUI " + size[0] + "x" + size[1] + ": \"" + boxes.get(i).getKey() + "\" 이(가) 화면 밖에 있습니다 " + Arrays.toString(at));
+
+					for (int j = 0; j < i; j++) {
+						check(!overlaps(at, boxes.get(j).getValue()), "GUI " + size[0] + "x" + size[1] + ": \"" + boxes.get(i).getKey() + "\" 와 \"" + boxes.get(j).getKey() + "\" 이(가) 겹칩니다");
+					}
+				}
+			});
+		}
+
+		closeHudEditor(context);
+	}
+
+	/** 배치 화면의 안내는 5초 뒤 한 줄로 접히고 H 로 펴고 접는다. 그래도 버튼은 움직이지 않는다. 안내 글은 두 언어 모두 320 폭에 들어간다. */
+	private static void testHudHint(ClientGameTestContext context, TestInput input) {
+		openHudEditor(context, input, Modules.CPS);
+		int[] button = buttonBox(context, "cafeteria.hud_edit.settings");
+		check(hintText(context).size() == 3, "배치 화면을 열었는데 안내가 세 줄이 아닙니다: " + hintText(context));
+		context.takeScreenshot("hud-edit-hint");
+		context.waitTicks(100);
+		List<String> folded = List.of(translated(context, "cafeteria.hud_edit.hint_folded"));
+		check(hintText(context).equals(folded), "5초 뒤에도 안내가 접히지 않았습니다: " + hintText(context));
+		context.takeScreenshot("hud-edit-hint-folded");
+		input.pressKey(GLFW.GLFW_KEY_H);
+		context.waitTicks(110);
+		check(hintText(context).size() == 3, "H 로 편 안내가 저절로 접혔습니다: " + hintText(context));
+		check(Arrays.equals(buttonBox(context, "cafeteria.hud_edit.settings"), button), "안내를 접고 폈더니 버튼이 움직였습니다");
+		input.pressKey(GLFW.GLFW_KEY_H);
+		check(hintText(context).equals(folded), "H 로 안내가 접히지 않았습니다: " + hintText(context));
+
+		for (String language : new String[] {"ko_kr", "en_us"}) {
+			JsonObject texts = translations(language);
+			List<String> lines = new ArrayList<>();
+
+			for (String key : new String[] {"hint", "hint2", "hint3", "hint_folded", "position_reset"}) {
+				lines.add(texts.get("cafeteria.hud_edit." + key).getAsString());
+			}
+
+			for (HudElement element : Modules.HUD) {
+				String name = texts.get("cafeteria.module." + element.id()).getAsString();
+				lines.add(String.format(texts.get("cafeteria.hud_edit." + (element instanceof VanillaHudElement ? "removed_vanilla" : "removed")).getAsString(), name));
+			}
+
+			for (String line : lines) {
+				int width = context.computeOnClient(minecraft -> minecraft.font.width(line));
+				check(width + 12 <= 320, "안내가 320 폭보다 넓습니다 (" + language + ", " + (width + 12) + "): " + line);
+			}
+		}
+
+		closeHudEditor(context);
+	}
+
+	/** 배치 화면의 버튼과 이름표는 그 밑에 깔린 요소가 비쳐 보이지 않는다 (그림자 있는 글자와 아이템은 바탕보다 앞에 그려진다). */
+	private static void testHudLayers(ClientGameTestContext context, TestInput input) {
+		openHudEditor(context, input, Modules.ARMOR, Modules.CPS, Modules.PING);
+		int[] button = buttonBox(context, "cafeteria.hud_edit.settings");
+		place(context, Modules.ARMOR, 20, 130);
+		place(context, Modules.CPS, 300, 150);
+		place(context, Modules.PING, 300, 200);
+		context.waitTicks(2);
+		BufferedImage plain = readImage(context.takeScreenshot("hud-edit-button-plain"));
+		place(context, Modules.ARMOR, button[0] + 20, button[1] + 2);
+		context.waitTicks(2);
+		BufferedImage covered = readImage(context.takeScreenshot("hud-edit-button-over-armor"));
+		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
+		int different = 0;
+
+		for (int y = button[1] * scale; y < (button[1] + button[3]) * scale; y++) {
+			for (int x = button[0] * scale; x < (button[0] + button[2]) * scale; x++) {
+				different += near(plain.getRGB(x, y), covered.getRGB(x, y), 2) ? 0 : 1;
+			}
+		}
+
+		check(different == 0, "[설정] 버튼 밑에 깔린 갑옷 HUD 가 버튼을 뚫고 보입니다: " + different + "픽셀");
+
+		// CPS 를 고르면 바로 위에 뜨는 이름표가 그 자리에 있는 PING 의 흰 글자를 덮는다.
+		place(context, Modules.PING, 300, 137);
+		clickAt(context, 310, 156);
+		context.waitTicks(2);
+		BufferedImage tagged = readImage(context.takeScreenshot("hud-edit-tag-over-ping"));
+		int[] tag = {299, 137, 30, 10};
+		int white = countPixels(context, tagged, tag, rgb -> (rgb >> 16 & 0xFF) > 0xC0 && (rgb >> 8 & 0xFF) > 0xC0 && (rgb & 0xFF) > 0xC0);
+		int accent = countPixels(context, tagged, tag, rgb -> near(rgb, CafeteriaScreen.ACCENT, 8));
+		check(accent >= 20 && white == 0, "이름표에 덮인 PING 의 글자가 비쳐 보입니다: 흰 글자 " + white + "픽셀, 이름표 글자 " + accent + "픽셀");
+		closeHudEditor(context);
+	}
+
+	/** 배치 화면에서 마우스를 올린 요소는 고르지 않아도 이름표가 보인다. 겹쳐 있으면 눌렀을 때 잡힐 요소 하나만. */
+	private static void testHudHoverName(ClientGameTestContext context, TestInput input) {
+		openHudEditor(context, input, Modules.CPS, Modules.PING);
+		place(context, Modules.CPS, 100, 120);
+		place(context, Modules.PING, 110, 124);
+		int[] tag = {99, 107, 9, 10};
+		java.util.function.IntPredicate accent = rgb -> near(rgb, CafeteriaScreen.ACCENT, 8);
+		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
+		context.waitTicks(2);
+		int away = countPixels(context, readImage(context.takeScreenshot("hud-edit-hover-none")), tag, accent);
+		input.setCursorPos(104 * scale, 128 * scale);
+		context.waitTicks(2);
+		int hovered = countPixels(context, readImage(context.takeScreenshot("hud-edit-hover-name")), tag, accent);
+		check(away == 0 && hovered >= 5, "마우스를 올린 CPS 의 이름표가 보이지 않습니다: 올리기 전 " + away + "픽셀, 올린 뒤 " + hovered + "픽셀");
+		check(selection(context).isEmpty(), "마우스를 올리기만 했는데 선택됐습니다: " + names(selection(context)));
+
+		// 겹친 자리에서는 위에 있는 PING 의 이름표만 보인다.
+		input.setCursorPos(114 * scale, 128 * scale);
+		context.waitTicks(2);
+		BufferedImage image = readImage(context.takeScreenshot("hud-edit-hover-overlapped"));
+		int under = countPixels(context, image, tag, accent);
+		int top = countPixels(context, image, new int[] {109, 111, 30, 10}, accent);
+		check(under == 0 && top >= 5, "겹친 자리에서 잡힐 요소(PING)의 이름표만 보여야 합니다: CPS 이름표 " + under + "픽셀, PING 이름표 " + top + "픽셀");
+		closeHudEditor(context);
+	}
+
+	/**
+	 * 스코어보드와 보스바의 "숨기기": 켜면 화면에 없고, 끄거나 모듈·전체 스위치를 끄면 바닐라와 픽셀까지 같다.
+	 * 배치 화면에서는 숨긴 요소도 어둡게 보여서 고르고 옮길 수 있다.
+	 */
+	private static void testVanillaHudHide(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		for (VanillaHudElement element : List.of(Modules.SCOREBOARD, Modules.BOSSBAR)) {
+			String name = element.id();
+			BooleanSetting hidden = (BooleanSetting) element.settings().stream().filter(setting -> setting.id().equals("hidden")).findFirst().orElse(null);
+			check(hidden != null && !hidden.get(), name + ": 꺼져 있는 \"숨기기\" 설정이 없습니다");
+			context.runOnClient(minecraft -> Modules.HUD.forEach(other -> other.setEnabled(false)));
+
+			if (element == Modules.SCOREBOARD) {
+				server.runCommand("scoreboard objectives add hide dummy {\"text\":\"███\",\"color\":\"aqua\"}");
+				server.runCommand("scoreboard objectives setdisplay sidebar hide");
+				server.runCommand("scoreboard players set Alpha hide 3");
+			} else {
+				server.runCommand("bossbar add cafe:hide {\"text\":\"███\",\"color\":\"aqua\"}");
+				server.runCommand("bossbar set cafe:hide players @a");
+			}
+
+			context.waitTicks(10);
+			double[] vanilla = markerBounds(context, name + "-hide-vanilla");
+			check(vanilla[0] > 50, name + ": 바닐라가 그린 표시가 보이지 않습니다 (이 검사의 전제): " + describe(vanilla));
+			context.runOnClient(minecraft -> {
+				element.setEnabled(true);
+				hidden.set(true);
+			});
+			context.waitTicks(3);
+			check(markerBounds(context, name + "-hide")[0] == 0, name + ": 숨기기를 켰는데 화면에 남아 있습니다");
+
+			// 전체 스위치나 모듈을 끄면 숨기기와 상관없이 바닐라 그대로다.
+			context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
+			context.waitTicks(3);
+			double[] masterOff = markerBounds(context, name + "-hide-master-off");
+			context.runOnClient(minecraft -> {
+				MasterSwitch.set(minecraft, true);
+				element.setEnabled(false);
+			});
+			context.waitTicks(3);
+			double[] moduleOff = markerBounds(context, name + "-hide-module-off");
+			check(Arrays.equals(masterOff, vanilla) && Arrays.equals(moduleOff, vanilla), name + ": 전체 스위치나 모듈을 껐는데 바닐라와 다릅니다: 바닐라 " + describe(vanilla) + ", 전체 끔 "
+				+ describe(masterOff) + ", 모듈 끔 " + describe(moduleOff));
+
+			// 배치 화면: 실제 내용은 여전히 숨고, 그 자리에 예시가 어둡게 보인다. 숨기기를 끄면 밝은 실제 내용이 돌아온다.
+			openHudEditor(context, input, element);
+			context.waitTicks(3);
+			int[] box = elementBox(context, element);
+			BufferedImage dark = readImage(context.takeScreenshot(name + "-hide-edit"));
+			java.util.function.IntPredicate bright = rgb -> Math.max(rgb >> 16 & 0xFF, Math.max(rgb >> 8 & 0xFF, rgb & 0xFF)) > 0x80;
+			int brightHidden = countPixels(context, dark, box, bright);
+			context.runOnClient(minecraft -> hidden.set(false));
+			context.waitTicks(3);
+			int brightShown = countPixels(context, readImage(context.takeScreenshot(name + "-hide-edit-shown")), elementBox(context, element), bright);
+			check(brightHidden == 0 && brightShown > 50, name + ": 배치 화면에서 숨긴 요소는 어둡게, 숨기지 않은 요소는 그대로 보여야 합니다: 밝은 픽셀 " + brightHidden + " / " + brightShown);
+			closeHudEditor(context);
+			context.runOnClient(minecraft -> Modules.HUD.forEach(other -> other.setEnabled(other == element)));
+			context.waitTicks(3);
+			double[] shown = markerBounds(context, name + "-hide-off");
+			check(Arrays.equals(shown, vanilla), name + ": 숨기기를 껐는데 바닐라와 다릅니다: " + describe(vanilla) + " → " + describe(shown));
+			server.runCommand(element == Modules.SCOREBOARD ? "scoreboard objectives remove hide" : "bossbar remove cafe:hide");
+			context.waitTicks(5);
+		}
+
+		closeHudEditor(context);
 	}
 
 	/** HUD 위치 편집: 빈 곳을 끌어 박스로 여러 개 선택하고 함께 옮긴다. */

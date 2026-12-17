@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.gui.ChatSearchBar;
 import io.github.lhj080902.cafeteria.module.Module;
@@ -70,6 +71,17 @@ public class ChatSearchHud extends HudElement {
 	@Override
 	public void resetPosition() {
 		Modules.CHAT_SEARCH.resetPosition();
+	}
+
+	/** 배치 화면의 되돌리기가 쓴다. 자리는 채팅 검색 모듈에 있으므로 그 모듈의 상태를 주고받는다. */
+	@Override
+	public JsonObject toJson() {
+		return Modules.CHAT_SEARCH.toJson();
+	}
+
+	@Override
+	public void fromJson(JsonObject json) {
+		Modules.CHAT_SEARCH.fromJson(json);
 	}
 
 	/** 배치 화면에서만 불린다. 비어 있는 검색칸의 모습을 그린다. */

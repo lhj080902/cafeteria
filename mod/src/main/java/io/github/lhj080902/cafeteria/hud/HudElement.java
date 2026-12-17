@@ -82,6 +82,11 @@ public abstract class HudElement extends Module {
 		return movable();
 	}
 
+	/** 켜 두었지만 화면에는 그리지 않는 요소인지 (스코어보드·보스바의 "숨기기"). 편집 화면은 어둡게 보여 준다. */
+	public boolean isHidden() {
+		return false;
+	}
+
 	/** 편집 화면에서 우클릭하면 설정을 여는 모듈. 보통은 이 요소 자신이다. */
 	public Module settingsModule() {
 		return this;
