@@ -3,7 +3,9 @@ package io.github.lhj080902.cafeteria.test;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
+import io.github.lhj080902.cafeteria.fastpack.FastPackServer;
 import io.github.lhj080902.cafeteria.fastpack.ServerPackOrder;
+import io.github.lhj080902.cafeteria.pack.PackLoading;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
@@ -14,29 +16,42 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.Overlay;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionModel;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.client.resources.server.DownloadedPackSource;
+import net.minecraft.client.resources.server.PackReloadConfig;
+import net.minecraft.client.resources.server.ServerPackManager;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.server.packs.resources.ReloadableResourceManager;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
+import net.minecraft.util.profiling.ProfilerFiller;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -348,7 +363,10 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 
 		if (changedUrl != null) {
 			packPushedInOtherWorld(context, packUrl, packSha1, changedUrl, changedSha1, reloads);
+			packPushedWhileDropping(context, packUrl, packSha1, changedUrl, changedSha1, reloads);
 		}
+
+		joiningBeforeConnectionOpens(context);
 	}
 
 	/** 바뀐 팩을 남겨 둔 채 팩을 보내지 않는 서버에 들어간다: 서버가 팩을 보낼 틈을 준 뒤에 남겨 둔 팩을 내린다. */
@@ -411,6 +429,88 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		// 처음 팩을 다시 남겨 둔다.
 		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, true, 0))) {
 			visit(context, server.computeOnServer(MinecraftServer::getPort), "월드에서 물은 뒤 처음 팩", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
+		}
+	}
+
+	/**
+	 * 처음 팩을 남겨 둔 채 다른 서버에 들어가서 남겨 둔 팩을 내리느라 리소스를 다시 읽고 있는데, 그제야 서버가 팩을 보낸다 (로그인을 마쳐야 팩을 보내는 서버 등).
+	 * 바닐라는 새 팩의 다시 읽기를 뒤로 밀어 두고, 앞의 다시 읽기가 끝날 때 새 팩도 적용됐다고 본다. 그때 적으면 앞의 다시 읽기에 걸린 시간이 새 팩의 것으로 남아서,
+	 * 적용에 오래 걸리는 팩도 게임을 켤 때마다 미리 불러오게 된다. 기록은 새 팩이 정말로 올라간 다음에, 그 팩을 올리는 데 걸린 시간으로 남아야 한다.
+	 */
+	private static void packPushedWhileDropping(ClientGameTestContext context, String packUrl, String packSha1, String changedUrl, String changedSha1, AtomicInteger reloads) {
+		String name = "다른 서버(내리는 중에 팩이 옴)";
+		// 새 팩의 적용이 맡겨지기 전에 앞의 다시 읽기가 끝나 버리지 않게 붙들어 둔다 (준비 단계는 게임 스레드가 아니라 작업 스레드에서 돈다).
+		CountDownLatch requested = new CountDownLatch(1);
+		context.runOnClient(minecraft -> ((ReloadableResourceManager) minecraft.getResourceManager()).registerReloadListener(new SimplePreparableReloadListener<Boolean>() {
+			@Override
+			protected Boolean prepare(ResourceManager manager, ProfilerFiller profiler) {
+				try {
+					return requested.await(60, TimeUnit.SECONDS);
+				} catch (InterruptedException e) {
+					throw new IllegalStateException(e);
+				}
+			}
+
+			@Override
+			protected void apply(Boolean released, ResourceManager manager, ProfilerFiller profiler) {
+			}
+		}));
+
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(null, null, false, 1))) {
+			int port = server.computeOnServer(MinecraftServer::getPort);
+
+			step(context, name + " 접속", reloads, () -> {
+				startJoining(context, port, ServerData.ServerPackStatus.ENABLED);
+				waitOrFail(context, name, "남겨 둔 팩을 내리는 리소스 다시 읽기의 시작", minecraft -> minecraft.getOverlay() != null);
+				Overlay dropping = context.computeOnClient(minecraft -> minecraft.getOverlay());
+				server.runOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().forEach(player -> player.connection.send(
+					new ClientboundResourcePackPushPacket(UUID.fromString(PACK_ID), changedUrl, changedSha1, false, Optional.empty()))));
+				waitOrFail(context, name, "새 팩의 적용이 맡겨짐", ServerResourcePackTest::packRequested);
+				requested.countDown();
+				waitOrFail(context, name, "남겨 둔 팩을 내리는 리소스 다시 읽기의 끝", minecraft -> minecraft.getOverlay() != dropping);
+				requireRecord(name + ": 아직 새 팩이 올라가지 않음", false);
+				waitUntilJoined(context);
+			}, Expected.exactly(2, false));
+			requireChangedPack(context, name + " 접속", true);
+			requireRecord(name + " 접속", true);
+			requireRecordedSeconds(name + " 접속");
+			step(context, name + " 나가기", reloads, () -> leave(context), Expected.exactly(0, false));
+		}
+
+		// 처음 팩을 다시 남겨 둔다.
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(packUrl, packSha1, true, 0))) {
+			visit(context, server.computeOnServer(MinecraftServer::getPort), "내리는 중에 팩이 온 뒤 처음 팩", reloads, Expected.exactly(1, true), Expected.exactly(0, true));
+		}
+	}
+
+	/**
+	 * 바닐라는 연결이 맺어지자마자 서버에 들어간다고 알리는데, 네트워크 스레드는 그보다 조금 늦게 "연결이 열렸다"고 적기도 한다. 그 사이의 연결은 isConnected() 가 거짓이다.
+	 * 그것을 끊긴 연결로 보면 남겨 둔 팩을 내리는 일이 취소되어, 팩을 보내지 않는 다른 서버에서 앞 서버의 팩이 계속 보인다.
+	 */
+	private static void joiningBeforeConnectionOpens(ClientGameTestContext context) {
+		String name = "다른 서버(연결이 열리는 중)";
+
+		if (context.computeOnClient(minecraft -> FastPack.keptServer()) == null) {
+			throw new AssertionError(name + ": 남겨 둔 팩이 없어서 검사할 수 없습니다");
+		}
+
+		context.runOnClient(minecraft -> FastPackServer.connecting("cafeteria-test-other-server", 25565, false));
+		// 실제로도 게임 스레드가 아닌 접속용 스레드에서 부른다.
+		Minecraft.getInstance().getDownloadedPackSource().configureForServerControl(new Connection(PacketFlow.CLIENTBOUND), ServerPackManager.PackPromptStatus.PENDING);
+		context.waitTicks(3);
+		boolean deferred = context.computeOnClient(minecraft -> {
+			try {
+				Field field = DownloadedPackSource.class.getDeclaredField("cafeteria$reloadDeferred");
+				field.setAccessible(true);
+				return field.getBoolean(minecraft.getDownloadedPackSource());
+			} catch (ReflectiveOperationException e) {
+				throw new AssertionError(e);
+			}
+		});
+		CafeteriaClient.LOGGER.info("PACKTEST {} | 남겨 둔 팩의 정리를 미뤄 둔 채로 있음={} | 기대: 그대로", name, deferred);
+
+		if (!deferred) {
+			throw new AssertionError(name + ": 아직 열리는 중인 연결을 끊긴 것으로 보고 남겨 둔 팩의 정리를 취소했습니다");
 		}
 	}
 
@@ -1099,6 +1199,21 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		}
 	}
 
+	/** 적어 둔 "적용에 걸린 시간"이 방금 끝난 다시 읽기(그 팩을 올린 것)에 걸린 시간인지. 게임을 켤 때 이 값을 보고 미리 불러올지 정한다. */
+	private static void requireRecordedSeconds(String name) {
+		if (!FastPack.restart()) {
+			return;
+		}
+
+		String recorded = new String(readFile(FabricLoader.getInstance().getConfigDir().resolve("cafeteria-fastpack-seconds")), StandardCharsets.UTF_8);
+		String last = String.format(Locale.ROOT, "%.1f", PackLoading.lastSeconds());
+		CafeteriaClient.LOGGER.info("PACKTEST {} | 적어 둔 적용 시간={}초 | 기대: {}초", name, recorded, last);
+
+		if (!recorded.equals(last)) {
+			throw new AssertionError(name + ": 적어 둔 적용 시간이 그 팩을 올리는 데 걸린 시간이 아닙니다 (기대 " + last + "초, 실제 " + recorded + "초)");
+		}
+	}
+
 	/**
 	 * 타이틀 화면에서 리소스팩 화면을 열어 아무것도 바꾸지 않고 완료를 누른다.
 	 * 그 전에 바닐라라면 리소스를 다시 읽을 상황(설정에 저장해 둔 팩 목록과 선택된 팩 목록이 다름)을 만들어 둔다. 그래야 다시 읽지 않은 것이 FastPack 덕분임을 알 수 있다.
@@ -1164,6 +1279,22 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 
 	private static boolean packApplied(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> MARKER_VALUE.equals(I18n.get(MARKER_KEY)));
+	}
+
+	/** 바닐라에 맡긴 서버 팩의 적용이 아직 끝나지 않았는지. */
+	private static boolean packRequested(Minecraft minecraft) {
+		try {
+			for (Field field : DownloadedPackSource.class.getDeclaredFields()) {
+				if (field.getType() == PackReloadConfig.Callbacks.class) {
+					field.setAccessible(true);
+					return field.get(minecraft.getDownloadedPackSource()) != null;
+				}
+			}
+		} catch (IllegalAccessException e) {
+			throw new AssertionError(e);
+		}
+
+		throw new AssertionError("DownloadedPackSource 에 맡겨진 적용이 들어가는 필드가 없습니다");
 	}
 
 	/** 서버 리소스팩을 묻지 않고 받도록 설정한 서버 항목으로 접속하고, 월드에 들어갈 때까지 기다린다. */

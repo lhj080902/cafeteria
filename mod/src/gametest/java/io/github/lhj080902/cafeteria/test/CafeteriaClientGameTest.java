@@ -8981,6 +8981,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 			check("8.4".equals(Files.readString(seconds).trim()), "적용에 걸린 시간 8.42초를 \"" + Files.readString(seconds).trim() + "\" 로 적었습니다");
 
+			// 적지 못하면 로그만 남긴다. 자바의 파일 오류 글에는 PC 의 경로가 들어 있으므로 오류의 종류만 적어야 한다.
+			FastPackState.saveSeconds(dir.resolve("cafeteria-test-missing-folder"), 8.42);
+			String log = new String(Files.readAllBytes(FabricLoader.getInstance().getGameDir().resolve("logs").resolve("latest.log")), StandardCharsets.UTF_8);
+			check(log.contains("서버 리소스팩을 적용하는 데 걸린 시간을 적지 못했습니다"), "적용에 걸린 시간을 적지 못했는데 로그에 남지 않았습니다");
+			check(!log.contains("cafeteria-test-missing-folder"), "적용에 걸린 시간을 적지 못했다는 로그에 PC 의 경로가 들어 있습니다");
+
 			// 저장한 것을 그대로 돌려주고, 돌려주면서 표지를 남긴다. 게임이 다 켜지면 표지를 지운다 (기록은 그대로).
 			FastPackState.Saved loaded = FastPackState.load(dir);
 			check(saved.equals(loaded), "저장한 마지막 서버 팩과 불러온 것이 다릅니다: 저장 " + saved + ", 불러옴 " + loaded);
