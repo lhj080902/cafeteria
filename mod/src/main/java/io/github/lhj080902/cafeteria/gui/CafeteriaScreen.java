@@ -147,9 +147,9 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 		search.setValue(query);
 		search.setResponder(value -> {
 			query = value;
-			// 검색 결과는 맨 위부터, 검색을 지우면 찾기 전에 보던 자리로.
-			scroll = value.isBlank() ? lastScroll : 0;
 			layout();
+			// 검색 결과는 맨 위부터, 검색을 지우면 찾기 전에 보던 자리로.
+			scrollTo(value.isBlank() ? lastScroll : 0);
 		});
 		addRenderableWidget(search);
 		int masterWidth = Math.max(font.width(masterText(true)), font.width(masterText(false))) + 10;
@@ -165,6 +165,11 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
 			.bounds(panelX + panelWidth - PADDING - 80, buttonY, 80, 20).build());
 		scrollTo(scroll);
+	}
+
+	/** 바닐라는 키보드를 쓰던 사람의 초점을 첫 위젯에 둔다. 여기서는 검색칸이라, 초점이 있으면 메뉴 키로 닫히지 않는다 (KeyState#closesMenu). */
+	@Override
+	protected void setInitialFocus() {
 	}
 
 	private int cardWidth(int columns) {
@@ -575,8 +580,13 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 		return switchX(cardX(index)) + SWITCH_WIDTH / 2;
 	}
 
+	/** 카드, 탭, 빈 곳은 위젯이 아니다. 누르면 검색칸의 초점을 푼다 (PanelScreen 과 같다). */
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		if (getChildAt(mouseX, mouseY).isEmpty()) {
+			setFocused(null);
+		}
+
 		if (super.mouseClicked(mouseX, mouseY, button)) {
 			return true;
 		}
@@ -690,8 +700,9 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 		minecraft.setScreen(parent);
 	}
 
+	/** Esc 메뉴에서 열었으면 그 메뉴처럼 싱글플레이 월드를 멈춰 둔다. 게임에서 메뉴 키로 열었으면 멈추지 않는다. */
 	@Override
 	public boolean isPauseScreen() {
-		return false;
+		return parent != null && parent.isPauseScreen();
 	}
 }

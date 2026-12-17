@@ -34,7 +34,7 @@ public class ScoreboardHud extends VanillaHudElement {
 
 	@Override
 	public boolean isHidden() {
-		return isEnabled() && hidden.get();
+		return isSwitchedOn() && hidden.get();
 	}
 
 	/**

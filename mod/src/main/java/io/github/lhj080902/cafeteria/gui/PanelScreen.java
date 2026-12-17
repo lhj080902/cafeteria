@@ -103,7 +103,7 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 		return (int) Math.round(scroll);
 	}
 
-	/** 맨 위에 보일 줄을 정하고 (양 끝을 넘지 않는다) 위젯을 그에 맞춰 옮긴다. */
+	/** 맨 위에 보일 줄을 정하고 (양 끝을 넘지 않는다) 위젯을 그에 맞춰 옮긴다. 초점이 있던 위젯이 굴러 나가면 보이지 않는 채로 키를 받지 않게 초점을 푼다. */
 	protected void scrollTo(double value) {
 		scroll = Mth.clamp(value, 0.0, Math.max(0, rows - visibleRows));
 		body.forEach((widget, row) -> {
@@ -111,6 +111,10 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 			widget.visible = y >= 0;
 			widget.setY(y);
 		});
+
+		if (getFocused() instanceof AbstractWidget focused && !focused.visible) {
+			setFocused(null);
+		}
 	}
 
 	/** 패널 {x, y, 폭, 높이}. */
@@ -180,8 +184,13 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 		return super.keyPressed(keyCode, scanCode, modifiers);
 	}
 
+	/** 빈 곳을 누르면 초점을 푼다. 바닐라는 그대로 두는데, 글자칸에 초점이 남으면 메뉴 키로 닫히지 않는다 (KeyState#closesMenu). */
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		if (getChildAt(mouseX, mouseY).isEmpty()) {
+			setFocused(null);
+		}
+
 		if (button == 0 && scrollBar().press(mouseX, mouseY, scroll)) {
 			scrollTo(scrollBar.scrollAt(mouseY));
 			return true;
@@ -232,8 +241,9 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 		minecraft.setScreen(parent);
 	}
 
+	/** Esc 메뉴에서 열었으면 그 메뉴처럼 싱글플레이 월드를 멈춰 둔다. 게임에서 메뉴 키로 열었으면 멈추지 않는다. */
 	@Override
 	public boolean isPauseScreen() {
-		return false;
+		return parent != null && parent.isPauseScreen();
 	}
 }

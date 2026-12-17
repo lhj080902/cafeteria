@@ -1156,8 +1156,9 @@ public class HudEditScreen extends Screen {
 		minecraft.setScreen(parent);
 	}
 
+	/** Esc 메뉴에서 열었으면 그 메뉴처럼 싱글플레이 월드를 멈춰 둔다. 게임에서 메뉴 키로 열었으면 멈추지 않는다. */
 	@Override
 	public boolean isPauseScreen() {
-		return false;
+		return parent != null && parent.isPauseScreen();
 	}
 }
