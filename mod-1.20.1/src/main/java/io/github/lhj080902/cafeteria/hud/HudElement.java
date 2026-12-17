@@ -94,7 +94,7 @@ public abstract class HudElement extends Module {
 		return movable();
 	}
 
-	/** 켜 두었지만 화면에는 그리지 않는 요소인지 (스코어보드·보스바의 "숨기기"). 편집 화면은 어둡게 보여 준다. */
+	/** 켜 두었지만 화면에는 그리지 않는 요소인지 (스코어보드·보스바의 "숨기기"). 편집 화면은 어둡게 보여 준다. 전체 스위치와는 상관없다. */
 	public boolean isHidden() {
 		return false;
 	}

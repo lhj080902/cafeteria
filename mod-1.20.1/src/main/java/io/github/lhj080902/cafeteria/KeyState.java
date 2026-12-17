@@ -17,7 +17,7 @@ import java.util.Set;
  * Cafeteria 키가 눌렸는지를 바닐라 키 설정과 따로 확인한다.
  *
  * <p>바닐라는 키 하나에 키 설정 하나만 연결하기 때문에, 같은 키를 쓰는 설정이 둘이면 한쪽은 눌림이 전달되지 않는다.
- * 줌 기본 키 C 는 바닐라의 "핫바 불러오기"와 겹치고, 다른 모드(미니맵 등)가 같은 키를 쓰는 경우도 흔하다.
+ * 줌 기본 키 C 는 바닐라의 "핫바 저장"과 겹치고, 다른 모드(미니맵 등)가 같은 키를 쓰는 경우도 흔하다.
  * 그래서 누르고 있는 상태는 키보드·마우스를 직접 읽고, 한 번 누름은 입력 이벤트(KeyboardHandlerMixin,
  * MouseHandlerMixin)에서 직접 센다. 이렇게 하면 키가 겹쳐도 Cafeteria 기능은 항상 동작한다.
  */
@@ -73,6 +73,11 @@ public final class KeyState {
 	public static boolean canReadKeys() {
 		Minecraft minecraft = Minecraft.getInstance();
 		return minecraft.screen == null && minecraft.getOverlay() == null && minecraft.isWindowActive();
+	}
+
+	/** 지금 처리하는 키보드 입력이 키를 누르고 있어서 되풀이된 것인지. */
+	public static boolean repeating() {
+		return repeating;
 	}
 
 	/**

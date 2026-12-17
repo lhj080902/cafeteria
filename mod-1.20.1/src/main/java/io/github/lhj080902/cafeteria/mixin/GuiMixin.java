@@ -100,7 +100,7 @@ public abstract class GuiMixin {
 	/** 스코어보드 위치·크기: 바닐라가 사이드바를 그리는 동안만 이동·배율 변환을 건다. 타이틀과 같은 방식이다. 숨기기를 켰으면 그리지 않는다. */
 	@WrapMethod(method = "displayScoreboardSidebar", require = 0)
 	private void cafeteria$placeScoreboard(GuiGraphics graphics, Objective objective, Operation<Void> original) {
-		if (Modules.SCOREBOARD.isHidden()) {
+		if (Modules.SCOREBOARD.isEnabled() && Modules.SCOREBOARD.isHidden()) {
 			return;
 		}
 

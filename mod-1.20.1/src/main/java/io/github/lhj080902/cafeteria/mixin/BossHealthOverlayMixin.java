@@ -25,7 +25,7 @@ public abstract class BossHealthOverlayMixin {
 	 */
 	@WrapMethod(method = "render", require = 0)
 	private void cafeteria$placeBossbar(GuiGraphics graphics, Operation<Void> original) {
-		if (Modules.BOSSBAR.isHidden()) {
+		if (Modules.BOSSBAR.isEnabled() && Modules.BOSSBAR.isHidden()) {
 			return;
 		}
 

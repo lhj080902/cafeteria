@@ -204,6 +204,7 @@ public class ColorPickerScreen extends PanelScreen {
 			}
 
 			if (dragging != 0) {
+				setFocused(null);
 				pick(mouseX, mouseY);
 				return true;
 			}

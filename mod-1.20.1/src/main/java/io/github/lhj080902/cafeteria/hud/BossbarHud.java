@@ -27,7 +27,7 @@ public class BossbarHud extends VanillaHudElement {
 
 	@Override
 	public boolean isHidden() {
-		return isEnabled() && hidden.get();
+		return isSwitchedOn() && hidden.get();
 	}
 
 	/** 믹스인이 바닐라가 보스바를 그리기 직전에 부른다. 돌려주는 값의 뜻은 {@link VanillaHudElement#begin} 과 같다. */
