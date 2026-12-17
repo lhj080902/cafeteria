@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.module.setting;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
+import net.minecraft.network.chat.Component;
 
 /** 글자 설정 (예: 시계 형식). 설정 화면에는 입력칸으로 나온다. */
 public class TextSetting extends Setting<String> {
@@ -23,6 +24,11 @@ public class TextSetting extends Setting<String> {
 		}
 
 		return value.length() > maxLength ? value.substring(0, maxLength) : value;
+	}
+
+	@Override
+	public Component defaultText() {
+		return Component.literal(defaultValue());
 	}
 
 	@Override
