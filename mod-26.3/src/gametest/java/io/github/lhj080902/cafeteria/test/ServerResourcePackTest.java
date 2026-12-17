@@ -499,8 +499,9 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		}
 
 		context.runOnClient(minecraft -> FastPackServer.connecting("cafeteria-test-other-server", 25565, false));
+		DownloadedPackSource source = context.computeOnClient(Minecraft::getDownloadedPackSource);
 		// 실제로도 게임 스레드가 아닌 접속용 스레드에서 부른다.
-		Minecraft.getInstance().getDownloadedPackSource().configureForServerControl(new Connection(PacketFlow.CLIENTBOUND), ServerPackManager.PackPromptStatus.PENDING);
+		source.configureForServerControl(new Connection(PacketFlow.CLIENTBOUND), ServerPackManager.PackPromptStatus.PENDING);
 		context.waitTicks(3);
 		boolean deferred = context.computeOnClient(minecraft -> {
 			try {

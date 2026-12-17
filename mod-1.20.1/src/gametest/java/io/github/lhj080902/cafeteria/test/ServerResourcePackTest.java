@@ -537,13 +537,14 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			step(context, name + " 접속", reloads, () -> {
 				startJoining(context, port, ServerData.ServerPackStatus.ENABLED);
 				waitOrFail(context, name, "월드에 들어옴", minecraft -> minecraft.player != null);
-				ReentrantLock lock = downloadLock();
+				ReentrantLock lock = downloadLock(context);
 				lock.lock();
 
 				try {
+					int before = reloads.get();
 					context.waitTicks(RELOAD_GRACE_TICKS + 20);
 
-					if (context.computeOnClient(minecraft -> minecraft.getOverlay() != null)) {
+					if (reloads.get() != before || context.computeOnClient(minecraft -> minecraft.getOverlay() != null)) {
 						throw new AssertionError(name + ": 새 서버의 팩을 올리는 중인데 서버 팩 자리를 비우고 리소스를 다시 읽기 시작했습니다");
 					}
 				} finally {
@@ -558,12 +559,14 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	}
 
 	/** 바닐라가 서버 팩을 받고 올리는 동안 쥐는 잠금. */
-	private static ReentrantLock downloadLock() {
+	private static ReentrantLock downloadLock(ClientGameTestContext context) {
+		DownloadedPackSource source = context.computeOnClient(Minecraft::getDownloadedPackSource);
+
 		try {
 			for (Field field : DownloadedPackSource.class.getDeclaredFields()) {
 				if (field.getType() == ReentrantLock.class) {
 					field.setAccessible(true);
-					return (ReentrantLock) field.get(Minecraft.getInstance().getDownloadedPackSource());
+					return (ReentrantLock) field.get(source);
 				}
 			}
 		} catch (IllegalAccessException e) {
