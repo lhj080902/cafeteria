@@ -3,6 +3,7 @@ package io.github.lhj080902.cafeteria.test;
 import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.RunningMarker;
@@ -7411,6 +7412,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTicks(20);
 		check(near(zoomFactor(context), Modules.ZOOM.factor.get()) && Modules.FREELOOK.isActive(),
 			"켠 뒤에 떼었다 다시 눌렀는데 줌이나 프리룩이 걸리지 않았습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
+
+		// 꺼져 있어서 키를 물어보지 않는 모듈의 키도 떼면 다시 듣는다. 핫바 빠른 변경은 꺼져 있고 프리룩과 같은 키(왼쪽 Alt)를 쓴다.
+		check(!Modules.HOTBAR_CYCLE.isSwitchedOn() && context.computeOnClient(minecraft -> KeyState.isHeld(CafeteriaClient.hotbarCycleKey)),
+			"켠 뒤에 떼었다 다시 눌렀는데 꺼 둔 핫바 빠른 변경의 키는 아직 무시됩니다");
 
 		// 걸려 있던 줌과 프리룩은 전체 스위치를 끄면 키를 떼지 않아도 풀린다.
 		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));

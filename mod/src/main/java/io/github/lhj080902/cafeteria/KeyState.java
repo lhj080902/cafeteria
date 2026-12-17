@@ -34,17 +34,12 @@ public final class KeyState {
 
 	/** 게임 화면(GUI가 열려 있지 않은 상태)에서 이 키 설정에 연결된 키가 눌려 있으면 true. */
 	public static boolean isHeld(KeyMapping mapping) {
-		if (mapping == null || !canReadKeys()) {
-			return false;
-		}
+		return mapping != null && canReadKeys() && isDown(mapping) && !IGNORED.contains(mapping);
+	}
 
-		boolean down = isDown(mapping);
-
-		if (!down) {
-			IGNORED.remove(mapping);
-		}
-
-		return down && !IGNORED.contains(mapping);
+	/** 틱마다 부른다. 무시하던 키를 떼었으면 다시 듣는다 (꺼져 있어서 isHeld 를 묻지 않는 모듈의 키도 떼는 것을 놓치지 않게). */
+	public static void tick() {
+		IGNORED.removeIf(mapping -> !isDown(mapping));
 	}
 
 	/** 지금 눌려 있는 키를 뗄 때까지 눌린 것으로 보지 않는다 (isHeld). 전체 스위치를 켜는 순간 누르고 있던 줌이 걸리지 않게 한다. */

@@ -151,6 +151,8 @@ public class CafeteriaClient implements ClientModInitializer {
 	}
 
 	private static void tick(Minecraft minecraft) {
+		KeyState.tick();
+
 		while (KeyState.consumeClick(menuKey)) {
 			if (minecraft.screen == null) {
 				minecraft.setScreen(new HudEditScreen(null));
