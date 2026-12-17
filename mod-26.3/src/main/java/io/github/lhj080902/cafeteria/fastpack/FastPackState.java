@@ -191,7 +191,8 @@ public final class FastPackState {
 		try {
 			Files.writeString(dir.resolve(SECONDS_FILE), String.format(Locale.ROOT, "%.1f", seconds));
 		} catch (IOException e) {
-			FastPack.log("서버 리소스팩을 적용하는 데 걸린 시간을 적지 못했습니다: " + e);
+			// 오류의 종류만 남긴다. 자바의 파일 오류 글에는 PC 의 경로가 들어 있다.
+			FastPack.log("서버 리소스팩을 적용하는 데 걸린 시간을 적지 못했습니다: " + e.getClass().getSimpleName());
 		}
 	}
 

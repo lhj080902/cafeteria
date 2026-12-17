@@ -526,8 +526,22 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 		}
 
 		if (cafeteria$kept) {
-			cafeteria$noticeOtherServer();
-			cafeteria$forgetKept();
+			// 바닐라는 이 잠금을 쥐고 새 서버의 팩을 서버 팩 자리에 넣는다 (접속 스레드). 쥐지 않고 비우면 바로 그때 들어온 팩을 지울 수 있다.
+			// 누가 쥐고 있으면 기다리지 않고 다음 틱에 다시 본다. 바닐라는 쥔 채로 게임 스레드를 기다리기도 한다.
+			if (!this.downloadLock.tryLock()) {
+				return;
+			}
+
+			try {
+				if (cafeteria$requested != null) {
+					return;
+				}
+
+				cafeteria$noticeOtherServer();
+				cafeteria$forgetKept();
+			} finally {
+				this.downloadLock.unlock();
+			}
 		}
 
 		cafeteria$reloadDeferred = false;

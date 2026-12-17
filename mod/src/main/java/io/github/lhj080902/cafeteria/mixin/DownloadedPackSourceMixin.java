@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.fastpack.FastPackServer;
 import io.github.lhj080902.cafeteria.fastpack.FastPackState;
@@ -92,12 +93,6 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	/** 지금 접속한 서버 주소. */
 	@Unique
 	private volatile String cafeteria$current;
-	/** 바닐라에 맡긴 적용이 진행 중이다. 성공하면 실제로 올라간 목록으로 loaded 를 맞춘다. */
-	@Unique
-	private boolean cafeteria$applying;
-	/** 그 적용이 성공하면 올라간 팩을 "마지막 서버 팩"으로 적어 둘지. */
-	@Unique
-	private boolean cafeteria$saveApplied;
 	/**
 	 * 남겨 둔 팩을 내리는 리소스 다시 읽기를 아직 시작하지 않았다 (틱의 끝에서 시작한다: reloadIfDeferred). 게임 스레드에서만 읽고 쓴다.
 	 * 팩을 거절했을 때는 이미 잊은 뒤(kept 거짓)고, 다른 서버에 들어갈 때는 어떤 팩이 올지 아직 몰라서 그대로 남겨 둔 채(kept 참)다.
@@ -211,8 +206,6 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 			cafeteria$kept = false;
 			cafeteria$keptFor = null;
 			cafeteria$loaded = want;
-			cafeteria$applying = true;
-			cafeteria$saveApplied = false;
 			// 바닐라가 지금 다시 읽으므로 미뤄 둔 것은 따로 할 필요가 없다 (아래 3 도 같다).
 			cafeteria$reloadDeferred = false;
 			return;
@@ -237,15 +230,13 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 			return;
 		}
 
-		// 3) 그 밖에는 바닐라대로 다시 적용한다 (남겨 둔 팩도 이걸로 정리된다). 성공하면 "마지막 서버 팩"으로 적어 둔다.
+		// 3) 그 밖에는 바닐라대로 다시 적용한다 (남겨 둔 팩도 이걸로 정리된다). 다 올라가면 "마지막 서버 팩"으로 적어 둔다 (saveAfterReload).
 		if (cafeteria$kept && !Objects.equals(cafeteria$current, cafeteria$keptFor)) {
 			cafeteria$noticeOtherServer();
 		}
 
 		cafeteria$kept = false;
 		cafeteria$loaded = want;
-		cafeteria$applying = true;
-		cafeteria$saveApplied = true;
 		cafeteria$reloadDeferred = false;
 	}
 
@@ -258,57 +249,66 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	}
 
 	/**
-	 * 바닐라에 맡긴 적용이 성공했다: 무엇이 적용돼 있는지를 실제로 올라간 목록으로 맞추고, 서버 팩이면 다음에 게임을 켤 때 미리 불러오도록 적어 둔다.
+	 * 바닐라가 새 팩 목록을 올리려고 리소스 다시 읽기를 걸었다: 무엇이 적용돼 있는지를 실제로 올리는 목록으로 맞추고, 그 다시 읽기가 끝나면 다음에 게임을 켤 때 미리 불러오도록 적어 둔다.
 	 *
-	 * <p>요청한 팩 가운데 깨진 것이 있으면 바닐라는 그 요청을 버리고 이미 쓰던 팩만 올린다. 그래서 요청한 목록이 아니라 바닐라가 이 시점에 "올렸다"고 하는 목록을 쓴다.
+	 * <p>요청한 팩 가운데 깨진 것이 있으면 바닐라는 그 요청을 버리고 이미 쓰던 팩만 올린다. 그래서 요청한 목록이 아니라 바닐라가 이 시점에 "올린다"고 하는 목록을 쓴다.
 	 * 요청한 목록을 그대로 믿으면 올라가지도 않은 팩을 다음 접속에서 "이미 적용돼 있다"며 건너뛰고 서버에 적용됐다고 알리게 된다.
+	 *
+	 * <p>바닐라의 성공 처리(onReloadSuccess)를 믿고 적으면 안 된다. 다른 다시 읽기가 돌고 있으면 바닐라는 이 다시 읽기를 그 뒤로 밀어 두고, 앞의 것이 끝날 때 이 팩도 적용됐다고 본다.
+	 * 그때는 팩이 아직 올라가지 않았고 걸린 시간도 앞의 것이다.
 	 */
-	@Inject(method = "onReloadSuccess", at = @At("HEAD"), require = 0)
-	private void cafeteria$saveAfterReload(CallbackInfo ci) {
+	@ModifyExpressionValue(method = "startReload", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;reloadResourcePacks()Ljava/util/concurrent/CompletableFuture;"), require = 0)
+	private CompletableFuture<Void> cafeteria$saveAfterReload(CompletableFuture<Void> reload, PackReloadConfig.Callbacks callbacks) {
 		if (FastPack.standalonePresent()) {
-			return;
+			return reload;
 		}
 
-		boolean applying = cafeteria$applying;
-		boolean saveApplied = cafeteria$saveApplied;
-		cafeteria$applying = false;
-		cafeteria$saveApplied = false;
-
-		// 다시 읽지 않고 끝낸 적용(finishWithoutReload)이나 서버 팩과 상관없는 다시 읽기면 맞출 것이 없다.
-		if (!applying || this.pendingReload == null) {
-			return;
-		}
-
-		List<PackReloadConfig.IdAndPath> save;
+		List<PackReloadConfig.IdAndPath> packs;
+		List<String> key;
 
 		try {
-			save = this.pendingReload.packsToLoad();
-			cafeteria$loaded = cafeteria$key(save);
+			packs = callbacks.packsToLoad();
+			key = cafeteria$key(packs);
 		} catch (Throwable t) {
 			// 모르면 바닐라대로.
 			cafeteria$loaded = null;
-			return;
+			return reload;
 		}
 
-		if (!saveApplied) {
-			return;
-		}
+		cafeteria$loaded = key;
 
-		try {
-			if (save.isEmpty() || cafeteria$current == null) {
-				FastPackState.clear();
-			} else {
-				List<FastPackState.Entry> entries = new ArrayList<>();
-
-				for (PackReloadConfig.IdAndPath pack : save) {
-					entries.add(new FastPackState.Entry(pack.id(), pack.path()));
+		if (FastPack.rejoin()) {
+			String server = cafeteria$current;
+			// 다시 읽기가 실패하면 이 작업은 끝나지 않으므로 적어 두지 않는다. 그 사이에 다른 팩으로 바뀌었으면 그것도 적어 두지 않는다.
+			reload.thenRun(() -> {
+				if (key.equals(cafeteria$loaded)) {
+					cafeteria$saveApplied(server, packs);
 				}
+			});
+		}
 
-				FastPackState.save(new FastPackState.Saved(cafeteria$current, entries));
-				FastPackState.saveSeconds(PackLoading.lastSeconds());
-				String seconds = String.format(Locale.ROOT, "%.1f", PackLoading.lastSeconds());
-				FastPack.notice("서버 리소스팩을 적용했습니다 (" + seconds + "초)", Component.translatable("cafeteria.fastpack.notice.applied", seconds));
+		return reload;
+	}
+
+	/** 올라간 서버 팩을 "마지막 서버 팩"으로 적어 둔다. 올라간 팩이 없거나 어느 서버의 팩인지 모르면 기록을 지운다. */
+	@Unique
+	private void cafeteria$saveApplied(String server, List<PackReloadConfig.IdAndPath> packs) {
+		try {
+			if (packs.isEmpty() || server == null) {
+				FastPackState.clear();
+				return;
 			}
+
+			List<FastPackState.Entry> entries = new ArrayList<>();
+
+			for (PackReloadConfig.IdAndPath pack : packs) {
+				entries.add(new FastPackState.Entry(pack.id(), pack.path()));
+			}
+
+			FastPackState.save(new FastPackState.Saved(server, entries));
+			FastPackState.saveSeconds(PackLoading.lastSeconds());
+			String seconds = String.format(Locale.ROOT, "%.1f", PackLoading.lastSeconds());
+			FastPack.notice("서버 리소스팩을 적용했습니다 (" + seconds + "초)", Component.translatable("cafeteria.fastpack.notice.applied", seconds));
 		} catch (Throwable t) {
 			FastPack.log("마지막 서버 팩을 저장하지 못했습니다: " + t);
 		}
@@ -330,8 +330,6 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 
 		cafeteria$loaded = null;
 		cafeteria$kept = false;
-		cafeteria$applying = false;
-		cafeteria$saveApplied = false;
 		cafeteria$reloadDeferred = false;
 		FastPackState.clear();
 	}
@@ -534,7 +532,8 @@ public abstract class DownloadedPackSourceMixin implements PackKeeper {
 	 */
 	@Unique
 	private boolean cafeteria$stillJoining() {
-		if (!cafeteria$joining.isConnected()) {
+		// 바닐라는 연결이 맺어지자마자 들어간다고 알린다. 네트워크 스레드가 그 연결을 아직 적어 두지 못했으면(isConnecting) 끊긴 것이 아니다.
+		if (!cafeteria$joining.isConnected() && !cafeteria$joining.isConnecting()) {
 			cafeteria$reloadDeferred = false;
 			return true;
 		}

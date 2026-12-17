@@ -16,7 +16,7 @@ import java.util.zip.ZipFile;
  * 파일이 수만 개인 서버 팩에서는 이 훑기가 적용 시간의 대부분이 된다. 이름순으로 한 번만 늘어놓으면 묻는 폴더의 항목만 바로 꺼낼 수 있다.
  */
 public final class ZipEntryIndex {
-	/** 열려 있는 zip 마다 하나. 팩을 닫아 zip 을 아무도 쓰지 않으면 색인도 함께 사라진다. */
+	/** 열려 있는 zip 마다 하나. 팩을 닫아 zip 을 아무도 쓰지 않게 되면, 그다음에 색인을 찾을 때 지워진다. */
 	private static final Map<ZipFile, ZipEntry[]> INDEXES = new WeakHashMap<>();
 
 	private ZipEntryIndex() {
