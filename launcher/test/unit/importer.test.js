@@ -262,13 +262,13 @@ test('"다른 모드 설정"은 다른 PC의 Cafeteria 설정을 덮어쓰지 �
 });
 
 test('"다른 모드 설정"은 Cafeteria 모드가 게임 폴더마다 따로 두는 파일을 가져오지 않는다', async (t) => {
-  // 켜져 있다는 표지, FastPack 이 팩을 불러오는 중이라는 표지, 마지막으로 받은 서버 팩의 기록, 서버 팩 순서.
-  const stateFiles = ['cafeteria.running', 'cafeteria-fastpack-loading', 'fastpack-lastpack.properties', 'cafeteria-server-pack-order.json'];
+  // 켜져 있다는 표지, FastPack 이 팩을 불러오는 중이라는 표지, 마지막으로 받은 서버 팩의 기록과 그 팩을 적용하는 데 걸린 시간, 서버 팩 순서.
+  const stateFiles = ['cafeteria.running', 'cafeteria-fastpack-loading', 'fastpack-lastpack.properties', 'cafeteria-fastpack-seconds', 'cafeteria-server-pack-order.json'];
   const listed = {};
   const copied = {};
   const overwritten = {};
 
-  // 이름 하나씩 따로 본다: 넷 가운데 어느 것이 새는지 알 수 있다.
+  // 이름 하나씩 따로 본다: 어느 것이 새는지 알 수 있다.
   for (const name of stateFiles) {
     const { minecraft, gameDir, options } = setup(t);
     write(minecraft, `config/${name}`, '다른 게임 폴더의 것');

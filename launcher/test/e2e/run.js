@@ -500,9 +500,38 @@ async function main() {
     await nav('home');
     assert.equal(await text('#profile-picker-name'), '1.21.4 Fabric');
     assert.equal(await text('#profile-picker-kind'), '1.21.4 · Fabric');
+
+    // ── 알림은 플레이 버튼과 프로필 고르기를 가리지 않는다. 누를 때까지 남는 알림(notice)이 가리면 플레이를 누를 수 없다 ──
+    await page.evaluate(() => {
+      notice(['‘1.21.4 Fabric’ 에 설정을 가져왔습니다.', '옮기지 못한 모드: 알림이 두 줄이 되게 하는 이름이 긴 모드 (모드 사이트에 없음)']);
+      toast('런처 검사에서 띄운 알림', 'error');
+    });
+    /** 요소의 한가운데를 누르면 그 요소(나 그 안의 것)가 눌리는지. */
+    const clickable = (selector) =>
+      page.locator(selector).evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      });
+    const windowSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+
+    for (const size of [windowSize, [920, 600]]) {
+      await resizeWindow(...size);
+      const toasts = await page.locator('#toasts').boundingBox();
+
+      for (const selector of ['#play-button', '#profile-picker']) {
+        const target = await page.locator(selector).boundingBox();
+        assert.ok(toasts.y + toasts.height <= target.y, `${size.join('x')}: 알림(아래 끝 ${toasts.y + toasts.height})이 ${selector}(위 끝 ${target.y})를 가리지 않는다`);
+        assert.equal(await clickable(selector), true, `${size.join('x')}: 알림이 떠 있어도 ${selector} 를 누를 수 있다`);
+      }
+    }
+
+    await shot('home-toasts-small');
+    await resizeWindow(...windowSize);
     await page.locator('#profile-picker').click();
     const profileMenu = page.locator('#profile-menu');
     await profileMenu.waitFor();
+    assert.equal(await clickable(`#profile-menu [data-profile-id="${vanillaProfile.id}"]`), true, '펼친 프로필 목록은 알림 위에 있다');
+    await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
     assert.deepEqual(await profileMenu.locator('[data-profile-id] .profile-menu-name').allInnerTexts(), ['1.21.4 Fabric', '26.3 바닐라']);
     assert.deepEqual(await profileMenu.locator('[data-profile-id] .profile-menu-kind').allInnerTexts(), ['1.21.4 · Fabric', '26.3 · 바닐라']);
     assert.equal(await profileMenu.locator('[aria-checked="true"]').getAttribute('data-profile-id'), firstProfile.id, '고른 프로필에 표시');

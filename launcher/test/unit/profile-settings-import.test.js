@@ -90,11 +90,13 @@ test('FastPack 기록과 서버 팩 순서 파일은 복사되지 않는다', as
   const { src, dst, source, target } = setup(t);
   put(src, 'config/cafeteria.json', '{}');
   put(src, 'config/fastpack-lastpack.properties', 'x=1');
+  put(src, 'config/cafeteria-fastpack-seconds', '8.4');
   put(src, 'config/cafeteria-server-pack-order.json', '[]');
   put(src, 'downloads/a.zip', 'z');
   await importSettings({ source, target, parts: { cafeteria: true }, isTargetRunning: never });
   assert.equal(has(dst, 'config/cafeteria.json'), true);
   assert.equal(has(dst, 'config/fastpack-lastpack.properties'), false);
+  assert.equal(has(dst, 'config/cafeteria-fastpack-seconds'), false);
   assert.equal(has(dst, 'config/cafeteria-server-pack-order.json'), false);
   assert.equal(has(dst, 'downloads'), false);
 });
