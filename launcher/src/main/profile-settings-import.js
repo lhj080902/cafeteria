@@ -10,7 +10,7 @@ const { transferNotice } = require('./mod-transfer');
 const { createBackup, discardBackup, pruneBackups } = require('./settings-backups');
 const { parseOptions, mergeOptionsAcross, isKeyLine, isOptionLine } = require('./options-file');
 
-const { applyModsImport, discardModsImport, listMovableMods, prepareModsImport, recordModsImport } = require('./profile-mods-import');
+const { applyModsImport, discardModsImport, hasMovableMods, prepareModsImport, recordModsImport } = require('./profile-mods-import');
 const { createJournal } = require('./profile');
 
 const PARTS = ['cafeteria', 'keys', 'options', 'servers', 'mods'];
@@ -114,7 +114,7 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
       if (source.loader !== 'fabric' || target.loader !== 'fabric') {
         throw new LauncherError('BAD_REQUEST', 'Fabric 프로필끼리만 모드를 옮길 수 있습니다.');
       }
-      if ((await listMovableMods(mods.sourceManager, { targetHasCafeteria: mods.targetHasCafeteria })).length === 0) {
+      if (!(await hasMovableMods(mods.sourceManager, { targetHasCafeteria: mods.targetHasCafeteria }))) {
         throw new LauncherError('NO_SOURCE_PART', '옮길 모드가 없습니다.');
       }
     }

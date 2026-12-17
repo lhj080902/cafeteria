@@ -28,7 +28,7 @@ const { playDirect, repairDirect } = require('./play-direct');
 const { PROFILE_EXTENSION } = require('./profile');
 const profileFlow = require('./profile-flow');
 const { assertMigrationFinished, migrateIfNeeded, migrationNotices } = require('./profile-migration');
-const { listMovableMods } = require('./profile-mods-import');
+const { hasMovableMods } = require('./profile-mods-import');
 const { availableParts, importSettings, isFresh } = require('./profile-settings-import');
 const { assertAvailable, profileHasCafeteria, profileOrThrow, profileView } = require('./profile-view');
 const { ProfileStore } = require('./profiles');
@@ -284,6 +284,18 @@ function send(channel, payload) {
 
 function sendProgress(scope, progress) {
   send('progress', { scope, ...progress });
+
+  // 플레이 준비와 설치 복구는 창을 내려 두어도 보이게 작업 표시줄에도 그린다 (지우는 것은 exclusive).
+  if (scope === 'play' || scope === 'repair') {
+    setTaskbarProgress(progress.fraction);
+  }
+}
+
+/** 작업 표시줄의 런처 버튼에 진행 막대를 그린다 (0~1, -1 이면 지운다). */
+function setTaskbarProgress(fraction) {
+  if (window && !window.isDestroyed()) {
+    window.setProgressBar(fraction);
+  }
 }
 
 /** 지금 쓸 실행 방식. 바로 실행을 지원하지 않는 환경에서는 설정과 상관없이 공식 런처를 쓴다. */
@@ -697,6 +709,7 @@ async function exclusive(task) {
     return await task();
   } finally {
     playing = false;
+    setTaskbarProgress(-1);
   }
 }
 
@@ -1473,7 +1486,7 @@ function registerHandlers() {
         parts.mods = false;
         if (profile.loader === 'fabric' && target.loader === 'fabric') {
           try {
-            parts.mods = (await listMovableMods(modManagerFor(profile), { targetHasCafeteria })).length > 0;
+            parts.mods = await hasMovableMods(modManagerFor(profile), { targetHasCafeteria });
           } catch {
             // 이 원본만 모드 항목을 끈다.
           }

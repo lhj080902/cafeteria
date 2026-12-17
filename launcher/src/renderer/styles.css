@@ -746,14 +746,16 @@ input:focus-visible {
   opacity: 0.55;
 }
 
+/* 보내는 프로필을 윗줄에, "→ 받는 프로필" 을 아랫줄에 둔다. 한 줄에 두면 이름이 잘린다. */
 .import-direction {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
 .import-direction .select {
-  flex: 1 1 0;
+  flex: 1 1 100%;
   min-width: 0;
 }
 

@@ -329,8 +329,9 @@ async function main() {
   const text = (selector) => ui.locator(selector).innerText();
   const waitForText = (selector, expected) => ui.locator(selector, { hasText: expected }).first().waitFor({ timeout: 60_000 });
   const nav = (view) => page.locator(`.nav-item[data-view="${view}"]`).click();
-  /** 알림이 사라지기를 기다린다. 오류 알림은 저절로 사라지지 않으므로 [닫기] 를 누른다. */
+  /** 알림이 사라지기를 기다린다. 오류 알림은 저절로 사라지지 않으므로 [닫기] 를 누르고, 마우스가 놓인 알림도 남으므로 마우스를 치운다. */
   const toastGone = async () => {
+    await ui.mouse.move(1, 1);
     await ui.evaluate(() => document.querySelectorAll('.toast.error .toast-close').forEach((button) => button.click()));
     await ui.locator('.toast').first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
   };
@@ -503,6 +504,8 @@ async function main() {
     assert.equal(await firstCard.locator('.profile-card-name').innerText(), '1.21.4 Fabric');
     assert.equal(await firstCard.locator('.profile-card-kind').innerText(), '1.21.4 · Fabric');
     assert.equal(await firstCard.locator('.chip', { hasText: '사용 중' }).count(), 1);
+    assert.equal(await firstCard.locator('.profile-card-actions button').first().innerText(), '플레이', '카드의 첫 버튼');
+    assert.equal(await firstCard.locator('.profile-play').isDisabled(), false, '이미 고른 프로필도 카드에서 바로 플레이한다');
     assert.equal(await firstCard.locator('.profile-select').isDisabled(), true, '이미 고른 프로필이다');
     assert.equal(await firstCard.locator('.profile-remove').count(), 0, '마지막 프로필에는 지우기 버튼이 없다');
     assert.equal(await firstCard.locator('.profile-import').count(), 0, '프로필이 하나면 설정 가져오기 버튼이 없다');
@@ -535,6 +538,7 @@ async function main() {
     const vanillaProfile = readJson(path.join(vanillaDir, 'cafeteria-profile.json'));
     assert.deepEqual([vanillaProfile.name, vanillaProfile.minecraft, vanillaProfile.loader], ['26.3 바닐라', '26.3', 'vanilla']);
     assert.equal(readJson(profilesIndex).selected, firstProfile.id, '만들기만 하고 고르지는 않는다');
+    assert.equal(await text('.toast.success'), '‘26.3 바닐라’ 프로필을 만들었습니다. 카드의 [플레이] 를 누르면 이 프로필로 시작합니다.');
     const vanillaCard = cardOf(vanillaProfile.id);
     assert.equal(await vanillaCard.locator('.profile-card-kind').innerText(), '26.3 · 바닐라');
     assert.equal(await profileCards.locator('.profile-remove').count(), 2, '프로필이 둘이면 둘 다 지울 수 있다');
@@ -542,11 +546,11 @@ async function main() {
     await toastGone();
     await shot('profiles-two');
 
-    // 알림이 쌓여 있어도 맨 아래까지 내리면 마지막 카드의 버튼을 누를 수 있다 (가장 작은 창, 카드 아홉 장).
+    // 알림이 쌓여 있어도 맨 아래까지 내리면 마지막 카드의 버튼을 누를 수 있다 (가장 작은 창, 카드 열 장).
     const firstSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
     await resizeWindow(920, 600);
     await page.evaluate(() => {
-      state.info.profiles = Array.from({ length: 9 }, (_, index) => ({ ...state.info.profiles[index % 2], id: `p-e2e-${index}` }));
+      state.info.profiles = Array.from({ length: 10 }, (_, index) => ({ ...state.info.profiles[index % 2], id: `p-e2e-${index}` }));
       renderProfileCards();
     });
     assert.deepEqual(await coveredByToasts('#profiles-list .profile-card-actions button'), []);
@@ -653,6 +657,36 @@ async function main() {
     const pickerBox = await page.locator('#profile-picker').boundingBox();
     assert.ok(menuBox.y + menuBox.height <= pickerBox.y + 0.5, '목록은 고르기 버튼 위로 펼쳐진다');
     await shot('home-profile-menu');
+    // 위·아래 방향키로 옮겨 다니고(끝에서 처음으로 돈다) Enter 로 누른다. 처음에는 고른 프로필에 있다. 맨 아래는 [새 프로필].
+    const focusedItem = () => page.evaluate(() => document.activeElement.textContent);
+    const menuOrder = [await focusedItem()];
+
+    for (let i = 0; i < 4; i += 1) {
+      await page.keyboard.press('ArrowDown');
+      menuOrder.push(await focusedItem());
+    }
+
+    assert.deepEqual(menuOrder, ['1.21.4 Fabric1.21.4 · Fabric', '26.3 바닐라26.3 · 바닐라', '프로필 관리', '새 프로필', '1.21.4 Fabric1.21.4 · Fabric']);
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await focusedItem(), '새 프로필');
+    await page.keyboard.press('Enter');
+    await profileDialog.waitFor();
+    assert.equal(await text('#profile-dialog-title'), '새 프로필');
+    assert.equal(await profileMenu.isHidden(), true);
+    assert.equal(await page.locator('#view-profiles.active').count(), 1, '만든 프로필의 카드가 보이게 프로필 탭에서 연다');
+    await page.locator('#profile-cancel').click();
+    await profileDialog.waitFor({ state: 'hidden' });
+    await nav('home');
+    await page.locator('#profile-picker').press('Enter');
+    await profileMenu.waitFor();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await versionLabel('26.3 · 바닐라');
+    assert.equal(await profileMenu.isHidden(), true);
+    await page.locator('#profile-picker').click();
+    await profileMenu.locator(`[data-profile-id="${firstProfile.id}"]`).click();
+    await versionLabel('1.21.4 · Fabric');
+    await page.locator('#profile-picker').click();
     await profileMenu.locator(`[data-profile-id="${vanillaProfile.id}"]`).click();
     await profileMenu.waitFor({ state: 'hidden' });
     await versionLabel('26.3 · 바닐라');
@@ -692,9 +726,16 @@ async function main() {
 
     // ── 홈: 새 프로필에 다른 프로필의 설정 가져오기 (원본 1.21.4, 조작키만) ──
     await nav('home');
-    await page.locator('#home-import-settings').click();
     const settingsImportDialog = page.locator('#settings-import-dialog');
+    // 여는 동안 누른 버튼이 기다리는 중임을 보여 준다.
+    await page.evaluate(() => {
+      const button = document.querySelector('#home-import-settings');
+      globalThis.e2eLabels = [];
+      new MutationObserver(() => globalThis.e2eLabels.push([button.textContent, button.disabled])).observe(button, { childList: true });
+    });
+    await page.locator('#home-import-settings').click();
     await settingsImportDialog.waitFor();
+    assert.deepEqual(await page.evaluate(() => globalThis.e2eLabels), [['불러오는 중...', true], ['다른 프로필에서 설정 가져오기', false]]);
     assert.equal(await text('#settings-import-title'), '설정 가져오기');
     assert.match(await text('#settings-import-target'), /^26\.3 바닐라/, '받는 쪽은 홈에서 고른 프로필');
     assert.equal(await page.locator('#settings-import-source').inputValue(), firstProfile.id, '받는 쪽이 새 프로필이면 최근에 플레이한 다른 프로필을 미리 고른다');
@@ -779,6 +820,50 @@ async function main() {
     await shot('settings-import-used-done');
     await toastGone();
 
+    // 가장 작은 창에서도 두 프로필의 이름(24자)이 잘리지 않는다.
+    const longNames = ['가나다라마바사아자차카타파하거너더러머버서어저처', '고노도로모보소오조초코토포호구누두루무부수우주추'];
+    const renameBoth = (names) =>
+      page.evaluate(async ([ids, next]) => {
+        for (const [index, id] of ids.entries()) {
+          await window.cafeteria.updateProfile(id, { name: next[index] });
+        }
+
+        await refreshState();
+      }, [[firstProfile.id, vanillaProfile.id], names]);
+    const usualSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await renameBoth(longNames);
+    await resizeWindow(920, 600);
+    await cardOf(firstProfile.id).locator('.profile-import').click();
+    await settingsImportDialog.waitFor();
+    await page.locator('#settings-import-source').selectOption(vanillaProfile.id);
+    const nameRoom = await page.evaluate(() => {
+      const select = document.querySelector('#settings-import-source');
+      const target = document.querySelector('#settings-import-target');
+      const style = getComputedStyle(select);
+      const label = document.body.appendChild(document.createElement('span'));
+      label.style.font = style.font;
+      label.style.whiteSpace = 'nowrap';
+      label.style.position = 'absolute';
+      label.textContent = select.selectedOptions[0].textContent;
+      const needed = label.getBoundingClientRect().width;
+      label.remove();
+      return {
+        needed,
+        // 24px 는 고르기 칸의 화살표 자리
+        room: select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24,
+        target: [target.scrollWidth, target.clientWidth],
+        text: target.textContent,
+      };
+    });
+    assert.equal(nameRoom.text, `${longNames[0]} (1.21.4 · Fabric)`);
+    assert.ok(nameRoom.needed <= nameRoom.room, `보내는 프로필의 이름이 잘린다: ${JSON.stringify(nameRoom)}`);
+    assert.ok(nameRoom.target[0] <= nameRoom.target[1], `받는 프로필의 이름이 잘린다: ${JSON.stringify(nameRoom)}`);
+    await shot('settings-import-long-names');
+    await page.locator('#settings-import-cancel').click();
+    await settingsImportDialog.waitFor({ state: 'hidden' });
+    await renameBoth(['1.21.4 Fabric', '26.3 바닐라']);
+    await resizeWindow(...usualSize);
+
     // 설정 되돌리기: 그 프로필의 백업 목록에서 골라 되돌린다
     await cardOf(firstProfile.id).locator('.profile-restore').click();
     const restoreDialog = page.locator('#settings-restore-dialog');
@@ -840,6 +925,16 @@ async function main() {
     assert.equal(await page.locator('#settings-restore-run').isDisabled(), true);
     await page.locator('#settings-restore-cancel').click();
     await page.locator('#settings-restore-dialog').waitFor({ state: 'hidden' });
+    // 창을 열 때는 모드가 있는지만 보고 jar 를 해시하지 않는다 (모드가 많은 프로필이 있어도 바로 열린다).
+    await app.evaluate(() => {
+      const nodeFs = process.getBuiltinModule('node:fs');
+      const { createReadStream } = nodeFs;
+      globalThis.e2eHashed = [];
+      nodeFs.createReadStream = (file, ...rest) => {
+        globalThis.e2eHashed.push(String(file));
+        return createReadStream(file, ...rest);
+      };
+    });
     const openImportOf = async (target, source) => {
       await nav('profiles');
       await cardOf(target.id).locator('.profile-import').click();
@@ -851,6 +946,7 @@ async function main() {
 
     // ① 같은 버전 두 Fabric 프로필: 모드만 골라 가져오면 그 jar 가 받는 쪽 mods 에 생긴다
     await openImportOf(sameVersionTarget, sameVersionSource);
+    assert.deepEqual(await app.evaluate(() => globalThis.e2eHashed.filter((file) => file.endsWith('e2e-own-mod.jar'))), []);
     assert.equal(await modsBox.isChecked(), true, '옮길 모드가 있으면 기본으로 켜져 있다');
     assert.equal(await modsBox.isDisabled(), false);
     assert.equal(await text('#import-part-mods-note'), '', '같은 버전이면 덧붙이는 설명이 없다');
@@ -1145,6 +1241,11 @@ async function main() {
     await versionLabel('26.3 · 옵티파인');
     await toastGone();
     await nav('home');
+    assert.deepEqual(
+      await waitingCard.locator('.profile-play').evaluate((button) => [button.disabled, button.title]),
+      [true, waitingText],
+      '카드의 [플레이] 도 누를 수 없고 까닭이 보인다',
+    );
     assert.equal(await page.locator('#play-button').isDisabled(), true, '정식판이 없으면 플레이를 누를 수 없다');
     assert.equal(await page.locator('#play-button').getAttribute('title'), waitingText);
     assert.equal(await text('#home-profile-note'), waitingText);
@@ -1290,7 +1391,17 @@ async function main() {
       assert.equal(account.wasHidden, true, '공식 런처로 실행하고 로그인하지 않았으면 계정 줄이 없다');
     }
 
-    // ── 플레이: 설치 + 공식 런처 실행 ──
+    // ── 플레이: 설치 + 공식 런처 실행. 준비하는 동안 작업 표시줄에도 진행을 그리고, 끝나거나 실패하면 지운다 ──
+    await app.evaluate(({ BrowserWindow }) => {
+      globalThis.e2eBar = [];
+      BrowserWindow.getAllWindows()[0].setProgressBar = (value) => globalThis.e2eBar.push(value);
+    });
+    const takeBar = () => app.evaluate(() => globalThis.e2eBar.splice(0));
+    const assertBar = async (name) => {
+      const bar = await takeBar();
+      assert.ok(bar.length > 1 && bar.slice(0, -1).every((value) => value >= 0 && value <= 1), `${name}: ${JSON.stringify(bar)}`);
+      assert.equal(bar.at(-1), -1, name);
+    };
     await page.locator('#play-button').click();
     await waitForText('#home-notice', '"Cafeteria" 프로필이 선택돼 있는지');
     assert.match(await text('#home-notice'), /오른쪽 Shift/);
@@ -1313,6 +1424,40 @@ async function main() {
 
     assert.ok(fs.existsSync(launchedMarker), '공식 런처(가짜)가 실행돼야 한다');
     await shot('home-after-play');
+    await assertBar('끝나면 지운다');
+    // 공식 런처의 프로필 파일이 깨져 있어서 준비하다가 실패한다.
+    const officialProfiles = fs.readFileSync(profilesFile);
+    fs.writeFileSync(profilesFile, '깨진 파일');
+    await page.locator('#play-button').click();
+    await waitForText('#play-message', '플레이를 준비하지 못했습니다.');
+    fs.writeFileSync(profilesFile, officialProfiles);
+    await assertBar('실패해도 지운다');
+
+    // 게임 파일을 받는 동안의 남은 시간 (바로 실행에서만 받으므로 메인의 알림을 흉내 낸다).
+    const downloading = (remainingSeconds) =>
+      app.evaluate(({ BrowserWindow }, seconds) => {
+        BrowserWindow.getAllWindows()[0].webContents.send('progress', { scope: 'play', message: '게임 파일을 내려받는 중... 120.5 / 630.1MB', fraction: 0.23, remainingSeconds: seconds });
+      }, remainingSeconds);
+    await page.evaluate(() => {
+      document.querySelector('#play-progress').hidden = false;
+    });
+
+    for (const [seconds, expected] of [[170, ' · 약 3분 남음'], [59, ' · 1분 안에 끝납니다'], [null, '']]) {
+      await downloading(seconds);
+      await page.waitForFunction((message) => document.querySelector('#play-message').textContent === message, `게임 파일을 내려받는 중... 120.5 / 630.1MB${expected}`, { timeout: 5000 });
+    }
+
+    const playedSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await resizeWindow(920, 600);
+    await downloading(170);
+    await waitForText('#play-message', '약 3분 남음');
+    await shot('home-downloading');
+    await resizeWindow(...playedSize);
+    await page.evaluate(() => {
+      document.querySelector('#play-progress').hidden = true;
+      state.playMessageFor = null;
+      renderPlayButton();
+    });
 
     const AdmZip = require(path.join(launcherDir, 'node_modules', 'adm-zip'));
     /** mods 폴더에 직접 넣은 것처럼 가짜 모드 jar 를 만든다. */
@@ -2547,6 +2692,30 @@ async function main() {
     assert.deepEqual(updated.resolution, { width: 1920, height: 1080 });
     assert.equal(updated.created, profile.created);
 
+    // ── 프로필 카드의 [플레이]: 그 프로필을 고르고, 홈으로 가서 시작한다 (이미 고른 프로필이면 바로 시작한다) ──
+    const cardProfile = await makeProfile('카드로 켜기', '1.21.4', 'vanilla');
+
+    for (const id of [cardProfile.id, firstProfile.id, firstProfile.id]) {
+      fs.rmSync(launchedMarker, { force: true });
+      await nav('profiles');
+      await cardOf(id).locator('.profile-play').click();
+      await page.locator('#view-home.active').waitFor();
+      await waitForText('#play-message', '공식 Minecraft 런처를 열었습니다.');
+      assert.equal(readJson(profilesIndex).selected, id);
+      assert.equal(cafeteriaProfile().gameDir, profileFolder(id), '고른 프로필로 켠다');
+
+      for (let i = 0; i < 100 && !fs.existsSync(launchedMarker); i++) {
+        await page.waitForTimeout(50);
+      }
+
+      assert.ok(fs.existsSync(launchedMarker), '공식 런처(가짜)가 실행돼야 한다');
+    }
+
+    const cardProfileDir = profileFolder(cardProfile.id);
+    assert.equal((await page.evaluate((id) => window.cafeteria.removeProfile(id), cardProfile.id)).ok, true);
+    assert.deepEqual(await takeTrashed(), [cardProfileDir]);
+    fs.rmSync(cardProfileDir, { recursive: true });
+
     // ── 스킨: 로그인 전. 등록·미리보기·지우기는 되고, 사용·적용은 막혀 있다 ──
     await nav('skins');
     await page.locator('#view-skins.active').waitFor();
@@ -2879,7 +3048,7 @@ async function main() {
       assert.equal(await goneCard.locator('.chip', { hasText: '사용 중' }).count(), 1);
       assert.deepEqual(
         await goneCard.locator('.profile-card-actions button').evaluateAll((buttons) => buttons.map((button) => [button.textContent, button.disabled])),
-        [['고르기', true], ['편집', true], ['폴더 열기', true], ['다른 프로필에서 설정 가져오기', true], ['설정 되돌리기', true], ['지우기', false]],
+        [['플레이', true], ['고르기', true], ['편집', true], ['폴더 열기', true], ['다른 프로필에서 설정 가져오기', true], ['설정 되돌리기', true], ['지우기', false]],
       );
       await shot('profiles-folder-missing');
       const goneAsked = home.waitForEvent('dialog');

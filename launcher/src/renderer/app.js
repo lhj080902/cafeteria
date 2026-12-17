@@ -559,6 +559,15 @@ function setPlayProgress(fraction) {
   $('#play-progress-fill').style.width = `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`;
 }
 
+/** 내려받기의 남은 시간. 아직 모르면 ''. */
+function remainingText(seconds) {
+  if (typeof seconds !== 'number') {
+    return '';
+  }
+
+  return seconds < 60 ? '1분 안에 끝납니다' : `약 ${Math.round(seconds / 60)}분 남음`;
+}
+
 /** 플레이할 수 없는 프로필이면 그 까닭 (폴더를 찾을 수 없음, 정식판을 기다리는 옵티파인), 아니면 ''. 메인도 같은 까닭으로 거절한다. */
 function playBlocked(profile) {
   return profile && (profile.unavailable || waitingForOptiFine(profile)) ? profileNote(profile) : '';
@@ -854,7 +863,7 @@ async function switchToFabric(button) {
   }
 }
 
-/** 홈의 프로필 고르기 버튼과 위로 펼쳐지는 목록. 목록 맨 아래는 "프로필 관리" (프로필 탭으로). */
+/** 홈의 프로필 고르기 버튼과 위로 펼쳐지는 목록. 목록 아래에는 "프로필 관리"(프로필 탭으로)와 "새 프로필"이 있다. */
 function renderProfilePicker() {
   const { profile, profiles } = state.info;
   $('#profile-picker-name').textContent = profile ? profile.name : '프로필 없음';
@@ -875,27 +884,36 @@ function renderProfilePicker() {
     button.disabled = item.unavailable && !chosen;
     return button;
   });
+  /** 목록을 닫고 프로필 탭으로 가는 칸. */
+  const toProfiles = (id, text, then = () => {}) => {
+    const press = () => {
+      setProfileMenuOpen(false);
+      showView('profiles');
+      then();
+    };
+    return el('button', { className: 'profile-menu-item', text, attrs: { type: 'button', role: 'menuitem', id }, on: { click: press } });
+  };
 
   $('#profile-menu').replaceChildren(
     el('div', { className: 'profile-menu-list', attrs: { role: 'group' } }, items),
     el('div', { className: 'profile-menu-separator', attrs: { role: 'separator' } }),
-    el('button', {
-      className: 'profile-menu-item',
-      text: '프로필 관리',
-      attrs: { type: 'button', role: 'menuitem', id: 'profile-manage' },
-      on: {
-        click: () => {
-          setProfileMenuOpen(false);
-          showView('profiles');
-        },
-      },
-    }),
+    toProfiles('profile-manage', '프로필 관리'),
+    toProfiles('profile-menu-new', '새 프로필', () => openProfileDialog(null)),
   );
 }
 
+/** 프로필 목록을 펼치거나 닫는다. 방향키로 바로 고를 수 있게 펼치면 고른 프로필로, 그 안에서 닫으면 고르기 버튼으로 키보드 포커스를 옮긴다. */
 function setProfileMenuOpen(open) {
-  $('#profile-menu').hidden = !open;
+  const menu = $('#profile-menu');
+  const leaving = !open && menu.contains(document.activeElement);
+  menu.hidden = !open;
   $('#profile-picker').setAttribute('aria-expanded', String(open));
+
+  if (open) {
+    (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.profile-menu-item')).focus();
+  } else if (leaving) {
+    $('#profile-picker').focus();
+  }
 }
 
 /** 프로필을 고른다 (홈의 목록, 프로필 탭의 카드). 메인이 돌려준 새 상태로 다시 그린다. */
@@ -914,6 +932,24 @@ async function chooseProfile(id) {
   }
 }
 
+/** 카드의 [플레이]: 그 프로필을 고르고 홈으로 가서 시작한다. 이미 준비하고 있으면 홈에서 그 진행을 보여 준다. */
+async function playProfile(id) {
+  if (!state.playing) {
+    await chooseProfile(id);
+
+    // 고르지 못했으면 까닭이 알림으로 떠 있다.
+    if (state.info.profile?.id !== id) {
+      return;
+    }
+  }
+
+  showView('home');
+
+  if (!state.playing) {
+    play();
+  }
+}
+
 /** 프로필 탭의 카드 목록 (프로필 순서). */
 function renderProfileCards() {
   const { profile, profiles } = state.info;
@@ -929,7 +965,7 @@ function renderProfileCards() {
 
 /**
  * 프로필 카드 하나: 이름, `버전 · 로더`, 모드 수, 마지막 플레이, 사용 중 표시와 버튼들. 설정 가져오기와 지우기는 프로필이 둘 이상일 때만 있다.
- * 폴더를 찾을 수 없는 프로필은 고르기·편집·폴더 열기·설정 가져오기를 막는다 (목록에서 빼기는 된다).
+ * 폴더를 찾을 수 없는 프로필은 플레이·고르기·편집·폴더 열기·설정 가져오기를 막는다 (목록에서 빼기는 된다).
  */
 function profileCard(profile, selected, several) {
   const { unavailable } = profile;
@@ -938,6 +974,9 @@ function profileCard(profile, selected, several) {
     node.disabled = disabled;
     return node;
   };
+  const blocked = playBlocked(profile);
+  const play = button('primary profile-play', '플레이', () => playProfile(profile.id), blocked !== '' || state.info.game.running);
+  play.title = blocked;
   let meta = '폴더가 연결돼 있는지 확인해 주세요. 목록에서 빼도 폴더는 그대로 남습니다.';
 
   if (!unavailable) {
@@ -957,10 +996,11 @@ function profileCard(profile, selected, several) {
     ]),
     el('div', { className: 'profile-card-meta', text: meta }),
     el('div', { className: 'profile-card-actions' }, [
+      play,
       button('profile-select', '고르기', () => chooseProfile(profile.id), selected || unavailable),
       button('profile-edit', '편집', () => openProfileDialog(profile), unavailable),
       button('profile-folder', '폴더 열기', () => unwrap(api.openProfileFolder(profile.id)).catch(showError), unavailable),
-      several ? button('profile-import', '다른 프로필에서 설정 가져오기', () => openSettingsImport(profile), unavailable) : null,
+      several ? button('profile-import', '다른 프로필에서 설정 가져오기', (event) => openSettingsImport(profile, event.currentTarget), unavailable) : null,
       button('profile-restore', '설정 되돌리기', () => openSettingsRestore(profile), unavailable),
       several ? button('profile-remove danger', '지우기', (event) => removeProfile(profile, event.currentTarget)) : null,
     ]),
@@ -1182,7 +1222,7 @@ async function saveProfileDialog(event) {
       }
     } else {
       const created = await unwrap(api.createProfile({ name, minecraft: $('#profile-version').value, loader }));
-      message = `‘${created.name}’ 프로필을 만들었습니다. 카드의 [고르기] 로 고르면 그 프로필로 플레이합니다.`;
+      message = `‘${created.name}’ 프로필을 만들었습니다. 카드의 [플레이] 를 누르면 이 프로필로 시작합니다.`;
     }
 
     dialog.close();
@@ -1200,18 +1240,24 @@ const BACKUP_NOTE = '바꾸기 전 설정은 남겨 두며, 프로필 카드의 
 const UNDO_HINT = '되돌리려면 프로필 카드의 [설정 되돌리기]를 누르세요.';
 
 /**
- * 설정 가져오기 창을 연다. 받는 쪽(target)은 버튼을 누른 카드(또는 홈에서 고른) 프로필이다.
+ * 설정 가져오기 창을 연다. 받는 쪽(target)은 버튼(button)을 누른 카드(또는 홈에서 고른) 프로필이다.
  * 받는 쪽이 새 프로필일 때만 보내는 쪽을 가장 최근에 플레이한 다른 프로필로 미리 고른다. 이미 쓰던 프로필이면 직접 고르게 한다.
  */
-async function openSettingsImport(target) {
+async function openSettingsImport(target, button) {
   const dialog = $('#settings-import-dialog');
+  const label = button.textContent;
   let loaded;
+  button.disabled = true;
+  button.textContent = '불러오는 중...';
 
   try {
     loaded = await unwrap(api.settingsSources(target.id));
   } catch (error) {
     showError(error);
     return;
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
   }
 
   if (loaded.sources.length === 0) {
@@ -1516,7 +1562,17 @@ function bindProfileScreens() {
       $('#profile-picker').focus();
     }
   });
-  $('#home-import-settings').addEventListener('click', () => openSettingsImport(state.info.profile));
+  // 위·아래 방향키로 옮겨 다닌다 (끝에서 처음으로 돈다). 고를 수 없는 프로필은 건너뛴다. Enter 는 버튼이라 그대로 눌린다.
+  $('#profile-menu').addEventListener('keydown', (event) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+
+    if (step) {
+      event.preventDefault();
+      const items = [...document.querySelectorAll('#profile-menu .profile-menu-item:not(:disabled)')];
+      items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+    }
+  });
+  $('#home-import-settings').addEventListener('click', (event) => openSettingsImport(state.info.profile, event.currentTarget));
   $('#home-first-import').addEventListener('click', () => openPage('settings', { section: 'settings-import' }));
   $('#home-show-profiles').addEventListener('click', () => showView('profiles'));
   $('#profile-new').addEventListener('click', () => openProfileDialog(null));
@@ -3974,7 +4030,7 @@ async function repairInstall(button) {
 /** 설치·다운로드 진행 상황을 그 일을 시작한 버튼과 문구에 쓴다. 런처 창과 설정 창(설치 복구)이 받는다. */
 function showProgress(progress) {
   if (progress.scope === 'play') {
-    $('#play-message').textContent = progress.message;
+    $('#play-message').textContent = [progress.message, remainingText(progress.remainingSeconds)].filter(Boolean).join(' · ');
     setPlayProgress(progress.fraction);
   } else if (progress.scope === 'repair') {
     if (state.repairButton) {

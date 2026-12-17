@@ -318,6 +318,14 @@ test('모드만 고르면 같은 버전 모드가 복사되고 copied 에 mods',
   assert.deepEqual(tempLeft(dst), []);
 });
 
+test('모드를 가져올 때 보내는 쪽 jar 는 한 번만 해시한다', async (t) => {
+  const { source, target, mods, put } = modsSetup(t);
+  const jar = put('a.jar', 'a');
+  const read = t.mock.method(fs, 'createReadStream');
+  await importSettings({ source, target, parts: { mods: true }, isTargetRunning: never, mods });
+  assert.equal(read.mock.calls.filter((call) => call.arguments[0] === jar).length, 1);
+});
+
 test('설정과 모드를 함께: 다른 버전 모드를 받고 notice 에 사용자 문구', async (t) => {
   const { src, dst, source, target, mods, put } = modsSetup(t, '1.20.1', '1.21.4');
   put('a-old.jar', 'a');

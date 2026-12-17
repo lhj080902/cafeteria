@@ -17,11 +17,11 @@ const DEFAULT_DEPS = {
   launchGame: gameLaunch.launchGame,
 };
 
-/** 안쪽 단계의 진행률(0~1)을 전체의 start~end 구간으로 옮긴다. 문구는 그대로 전달한다. */
+/** 안쪽 단계의 진행률(0~1)을 전체의 start~end 구간으로 옮긴다. 문구와 남은 시간은 그대로 전달한다. */
 function stage(onProgress, start, end) {
   return (progress) => {
     const fraction = Math.min(1, Math.max(0, Number(progress.fraction) || 0));
-    onProgress({ message: progress.message, fraction: start + (end - start) * fraction });
+    onProgress({ ...progress, fraction: start + (end - start) * fraction });
   };
 }
 
