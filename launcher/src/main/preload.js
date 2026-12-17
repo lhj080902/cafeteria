@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   /** 끌어다 놓은 파일(File 객체 배열)을 mods 폴더에 추가한다. */
   addDroppedFiles: (files) => invoke('mods:addPaths', Array.from(files, (file) => webUtils.getPathForFile(file)).filter(Boolean)),
   setModEnabled: (fileName, enabled) => invoke('mods:setEnabled', fileName, enabled),
+  /** 모드 여러 개를 한꺼번에 켜거나 끈다. { changed: [{ from, to }], failed: [파일 이름] } 을 돌려준다. */
+  setModsEnabled: (fileNames, enabled) => invoke('mods:setEnabledMany', fileNames, enabled),
   removeMod: (fileName) => invoke('mods:remove', fileName),
   openModsFolder: () => invoke('mods:openFolder'),
   /** 마지막으로 확인해 둔 모드 업데이트 목록. */

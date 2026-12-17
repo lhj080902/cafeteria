@@ -216,7 +216,12 @@ function cafeteriaProfile() {
 
 /** 그 프로필의 모드 관리자. Cafeteria 모드가 들어가지 않는 프로필이면 Cafeteria 모드 파일을 기본 모드로 치지 않는다. */
 function modManagerFor(profile) {
-  return new ModManager(profile.dir, { cafeteria: profileHasCafeteria(profile), metadata: modMetadata, trash: (file) => shell.trashItem(file) });
+  return new ModManager(profile.dir, {
+    cafeteria: profileHasCafeteria(profile),
+    minecraft: profile.minecraft,
+    metadata: modMetadata,
+    trash: (file) => shell.trashItem(file),
+  });
 }
 
 /** 설치·실행 함수(installer.js, play-direct.js)에 넘기는 프로필. */
@@ -417,13 +422,21 @@ function refreshModUpdatesInBackground() {
   }
 }
 
-/** 모드 파일이 바뀌었을 때(삭제, 켜기/끄기, 교체) 보관해 둔 업데이트 목록을 그에 맞추고, 바뀐 것이 있을 때만 화면에 알린다. */
-function forgetModUpdate(fileName, renamedTo = null) {
-  const updates = updatesAfterChange(modUpdates.updates, fileName, renamedTo);
+/**
+ * 모드 파일이 바뀌었을 때(삭제, 켜기/끄기, 교체) 보관해 둔 업데이트 목록을 그에 맞추고, 바뀐 것이 있을 때만 화면에 한 번 알린다.
+ *
+ * @param {{from: string, to?: string | null}[]} changes 바뀐 파일과, 이름만 바뀌었으면(켜기/끄기) 새 이름
+ */
+function forgetModUpdates(changes) {
+  const updates = changes.reduce((list, { from, to }) => updatesAfterChange(list, from, to), modUpdates.updates);
 
   if (updates !== modUpdates.updates) {
     setModUpdates({ ...modUpdates, updates });
   }
+}
+
+function forgetModUpdate(fileName, renamedTo = null) {
+  forgetModUpdates([{ from: fileName, to: renamedTo }]);
 }
 
 /** 고른 프로필(profile)의 모드 하나를 보관해 둔 업데이트 정보대로 바꾼다. 새로 필요한 모드는 그 프로필의 버전으로 받는다. */
@@ -1001,6 +1014,17 @@ function registerHandlers() {
     forgetModUpdate(fileName, renamed);
     return renamed;
   });
+
+  handle('mods:setEnabledMany', async (fileNames, enabled) => {
+    if (!Array.isArray(fileNames)) {
+      throw new LauncherError('BAD_REQUEST', '바꿀 모드 목록이 올바르지 않습니다.');
+    }
+
+    const result = await modManagerFor(moddedProfile()).setEnabledMany(fileNames, Boolean(enabled));
+    forgetModUpdates(result.changed);
+    return result;
+  });
+
   handle('mods:remove', async (fileName) => {
     await modManagerFor(assertAvailable(selectedProfile())).remove(fileName);
     forgetModUpdate(fileName);

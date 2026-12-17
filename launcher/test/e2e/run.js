@@ -571,6 +571,7 @@ async function main() {
     assert.match(await text('#mods-vanilla-notice'), /바닐라 프로필은 모드를 쓰지 않습니다/);
     assert.equal(await page.locator('#mods-switch-fabric').isVisible(), true);
     assert.equal(await page.locator('#mods-list').isHidden(), true, '목록 대신 안내가 보인다');
+    assert.equal(await page.locator('#mods-tools').isHidden(), true, '찾을 목록이 없으면 검색 줄도 없다');
     assert.equal(await text('#mods-profile-label'), '프로필: 26.3 바닐라 (26.3 · 바닐라)');
     const modsHeaderButtons = () =>
       page.locator('#view-mods .view-header .actions button').evaluateAll((buttons) => buttons.filter((button) => !button.hidden).map((button) => button.id));
@@ -1174,6 +1175,7 @@ async function main() {
     // ── 플레이: 설치 + 공식 런처 실행 ──
     await page.locator('#play-button').click();
     await waitForText('#home-notice', '"Cafeteria" 프로필이 선택돼 있는지');
+    assert.match(await text('#home-notice'), /오른쪽 Shift/);
     await waitForText('#install-status', '설치됨');
     assert.equal(await text('#play-message'), '공식 Minecraft 런처를 열었습니다.');
     assert.equal(await text('#play-button'), '플레이');
@@ -1194,6 +1196,20 @@ async function main() {
     assert.ok(fs.existsSync(launchedMarker), '공식 런처(가짜)가 실행돼야 한다');
     await shot('home-after-play');
 
+    const AdmZip = require(path.join(launcherDir, 'node_modules', 'adm-zip'));
+    /** mods 폴더에 직접 넣은 것처럼 가짜 모드 jar 를 만든다. */
+    const putModJar = (fileName, metadata) => {
+      const zip = new AdmZip();
+      zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify(metadata)));
+      zip.writeZip(path.join(modsDir, fileName));
+    };
+    const modRow = (fileName) => page.locator('#mods-list .row').filter({ hasText: fileName });
+    /** 다른 창에 갔다가 런처로 돌아온 것처럼 한다. */
+    const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    /** 지금 보이는 모드의 파일 이름 (화면 순서). */
+    const shownMods = () => page.locator('#mods-list .row-meta').evaluateAll((items) => items.map((item) => item.textContent.split(' · ')[1]));
+    const filterMods = (label) => page.locator('#mods-filter .segment', { hasText: label }).click();
+
     // ── 내 모드: 기본 모드 표시 ──
     await nav('mods');
     await waitForText('#mods-list .row-title', 'Cafeteria Client');
@@ -1201,7 +1217,26 @@ async function main() {
     assert.equal(await page.locator('#mods-list .row').count(), 2);
     assert.equal(await page.locator('#mods-list .chip', { hasText: '기본 모드' }).count(), 2);
     assert.equal(await page.locator('#mods-list .button.danger').count(), 0, '기본 모드에는 삭제 버튼이 없다');
+    assert.equal(await modRow(bundledMod).locator('.switch').count(), 1, 'Cafeteria 모드는 켜고 끌 수 있다');
+    assert.equal(await modRow('fabric-api-').locator('.switch').count(), 0, 'Fabric API 는 잠겨 있다');
     await shot('mods-builtin');
+
+    // ── Cafeteria 모드 끄기: 줄이 흐려지고 홈이 알려 준다. 꺼 둔 채 플레이해도 꺼진 채로 남고, 홈에서 다시 켠다 ──
+    await modRow(bundledMod).locator('.switch').click();
+    await page.locator('#mods-list .row.disabled', { hasText: bundledMod }).waitFor();
+    assert.ok(fs.existsSync(path.join(modsDir, `${bundledMod}.disabled`)));
+    await shot('mods-cafeteria-off');
+    await nav('home');
+    await waitForText('#home-cafeteria-off', '이 프로필은 Cafeteria 모드를 꺼 두었습니다');
+    await waitForText('#install-status', '설치됨');
+    await page.locator('#play-button').click();
+    await waitForText('#home-notice', '"Cafeteria" 프로필이 선택돼 있는지');
+    assert.doesNotMatch(await text('#home-notice'), /오른쪽 Shift/, 'Cafeteria 모드가 꺼져 있으면 게임 안에 그 메뉴가 없다');
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), [`${bundledMod}.disabled`, 'fabric-api-0.119.4+1.21.4.jar']);
+    await shot('home-cafeteria-off');
+    await page.locator('#home-cafeteria-on').click();
+    await page.locator('#home-cafeteria-off').waitFor({ state: 'hidden' });
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), [bundledMod, 'fabric-api-0.119.4+1.21.4.jar']);
 
     // ── 스크린샷 (알약으로 여는 페이지): 없을 때 안내문 → 생기면 최신순 썸네일, 누르면 크게 보기 ──
     // 창은 홈(프로필마다 폴더 한 칸)에서 열린다. 프로필은 하나뿐이고 아직 스크린샷이 없어 0장이다.
@@ -1444,15 +1479,6 @@ async function main() {
     await sodiumRow.locator('.button.primary', { hasText: '설치됨' }).waitFor({ timeout: 60_000 });
     assert.equal(await sodiumRow.locator('.button.primary').isDisabled(), true);
 
-    const AdmZip = require(path.join(launcherDir, 'node_modules', 'adm-zip'));
-    /** mods 폴더에 직접 넣은 것처럼 가짜 모드 jar 를 만든다. */
-    const putModJar = (fileName, metadata) => {
-      const zip = new AdmZip();
-      zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify(metadata)));
-      zip.writeZip(path.join(modsDir, fileName));
-    };
-    const modRow = (fileName) => page.locator('#mods-list .row').filter({ hasText: fileName });
-
     // ── 내 모드: 끄기 / 켜기 / 삭제 ──
     await nav('mods');
     const sodiumMod = page.locator('#mods-list .row').filter({ hasText: 'Sodium' });
@@ -1485,7 +1511,6 @@ async function main() {
     await toastGone();
 
     // ── 내 모드: 밖에서 넣고 지운 jar 는 런처로 돌아오면 목록에 맞춰진다 ──
-    const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
     putModJar('outside-1.0.jar', { id: 'outside', name: '밖에서 넣은 모드', version: '1.0' });
     await comeBack();
     await modRow('outside-1.0.jar').waitFor();
@@ -1607,6 +1632,9 @@ async function main() {
     const outdatedRow = page.locator('#mods-list .row').filter({ hasText: sodiumOld.oldFile });
     assert.equal(await outdatedRow.locator('.chip.update').innerText(), `새 버전 ${sodiumOld.newest}`);
     assert.equal(await page.locator('#mods-list .chip.update').count(), 2);
+    await filterMods('새 버전');
+    assert.deepEqual((await shownMods()).sort(), [sodiumOld.oldFile, lithiumOld.oldFile].sort());
+    await filterMods('전체');
     await toastGone();
     await shot('mods-updates-found');
 
@@ -1647,6 +1675,104 @@ async function main() {
     assert.equal(fs.existsSync(path.join(modsDir, 'my-local-mod.jar')), false);
     assert.ok(fs.existsSync(path.join(modsDir, 'my-local-mod-0.2.jar')));
     assert.equal(await page.locator('#mods-list .row').filter({ hasText: '내가 만든 모드' }).count(), 1);
+    await toastGone();
+
+    // ── 내 모드: 이름·설명·파일 이름으로 찾기, 골라 보기 ──
+    const modsQuery = page.locator('#mods-query');
+    putModJar('bulk-a-1.0.jar', { id: 'bulk-a', name: '묶음 가', version: '1.0', description: '설명에만 적힌 낱말' });
+    putModJar('bulk-b-1.0.jar', { id: 'bulk-b', name: '묶음 나', version: '1.0' });
+    putModJar('bulk-c-1.0.jar', { id: 'bulk-c', name: '묶음 다', version: '1.0' });
+    await comeBack();
+    await modRow('bulk-c-1.0.jar').waitFor();
+
+    for (const [typed, fileName] of [['묶음 나', 'bulk-b-1.0.jar'], ['적힌 낱말', 'bulk-a-1.0.jar'], ['BULK-C', 'bulk-c-1.0.jar']]) {
+      await modsQuery.fill(typed);
+      assert.deepEqual(await shownMods(), [fileName], `검색: ${typed}`);
+    }
+
+    await modsQuery.fill('없는 모드');
+    assert.equal(await text('#mods-list'), '조건에 맞는 모드가 없습니다');
+    await shot('mods-search-empty');
+    await modsQuery.fill('bulk');
+    await modRow('bulk-c-1.0.jar').locator('.switch').click();
+    await page.locator('#mods-list .row.disabled').waitFor();
+    await filterMods('꺼짐');
+    assert.deepEqual(await shownMods(), ['bulk-c-1.0.jar.disabled']);
+    await filterMods('켜짐');
+    assert.deepEqual(await shownMods(), ['bulk-a-1.0.jar', 'bulk-b-1.0.jar']);
+    await filterMods('전체');
+
+    // ── 내 모드: 보이는 모드 한꺼번에 끄기와 되돌리기. 보이지 않는 모드, 먼저 꺼 둔 모드(bulk-c), 기본 모드는 건드리지 않는다 ──
+    const enabledMods = () => fs.readdirSync(modsDir).filter((name) => name.endsWith('.jar')).sort();
+    const enabledBefore = enabledMods();
+    await page.locator('#mods-disable-visible').click();
+    await waitForText('.toast', '모드 2개를 껐습니다');
+    assert.deepEqual(enabledMods(), enabledBefore.filter((name) => !name.startsWith('bulk-')));
+    await page.waitForFunction(() => document.querySelectorAll('#mods-list .row.disabled').length === 3);
+    await shot('mods-disabled-visible');
+    await page.locator('.toast .button', { hasText: '되돌리기' }).click();
+    await waitForText('.toast', '모드 2개를 켰습니다');
+    assert.deepEqual(enabledMods(), enabledBefore, '방금 끈 것만 다시 켠다');
+    await toastGone();
+    // 그사이 없어진 파일은 실패로 알리고 나머지를 끈다.
+    await modsQuery.fill('');
+    fs.rmSync(path.join(modsDir, 'bulk-b-1.0.jar'));
+    await page.locator('#mods-disable-visible').click();
+    await waitForText('.toast.error', '묶음 나');
+    assert.deepEqual(enabledMods(), [bundledMod, 'fabric-api-0.119.4+1.21.4.jar']);
+    await page.locator('.toast .button', { hasText: '되돌리기' }).click();
+    await waitForText('.toast', '개를 켰습니다');
+    assert.deepEqual(enabledMods(), enabledBefore.filter((name) => name !== 'bulk-b-1.0.jar'));
+    // 켜기도 한꺼번에 된다.
+    await filterMods('꺼짐');
+    await page.locator('#mods-enable-visible').click();
+    await waitForText('.toast', '모드 1개를 켰습니다');
+    assert.ok(enabledMods().includes('bulk-c-1.0.jar'));
+    await filterMods('전체');
+
+    // ── 내 모드: 다른 버전용 모드와 Fabric 모드가 아닌 파일은 넣되 알려 준다 ──
+    const problemJars = [
+      ['old-game-1.0.jar', 'fabric.mod.json', JSON.stringify({ id: 'old-game', name: '옛 버전 모드', version: '1.0', depends: { minecraft: '~1.20.1' } })],
+      ['forge-only-1.0.jar', 'META-INF/mods.toml', 'modLoader="javafml"'],
+    ].map(([fileName, entry, content]) => {
+      const zip = new AdmZip();
+      zip.addFile(entry, Buffer.from(content));
+      zip.writeZip(path.join(root, fileName));
+      return path.join(root, fileName);
+    });
+    await page.locator('#e2e-files').setInputFiles(problemJars);
+    await page.evaluate(() => {
+      const transfer = new DataTransfer();
+
+      for (const file of document.querySelector('#e2e-files').files) {
+        transfer.items.add(file);
+      }
+
+      document.querySelector('#view-mods').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    });
+    await waitForText('.toast', '이 프로필(1.21.4)에서는 게임이 켜지지 않을 수 있습니다');
+    await waitForText('.toast', 'Fabric 이 읽지 않는 파일');
+    assert.equal(await modRow('old-game-1.0.jar').locator('.chip.warn').innerText(), '1.20.1 용');
+    assert.equal(await modRow('forge-only-1.0.jar').locator('.chip.warn').innerText(), 'Fabric 모드가 아님');
+    assert.equal(await page.locator('#mods-list .chip.warn').count(), 2, '맞는 모드에는 표시가 없다');
+    await modRow('old-game-1.0.jar').scrollIntoViewIfNeeded();
+    await shot('mods-problems');
+    await page.locator('.toast.warn').click();
+
+    for (const fileName of ['bulk-a-1.0.jar', 'bulk-c-1.0.jar', 'old-game-1.0.jar', 'forge-only-1.0.jar']) {
+      fs.rmSync(path.join(modsDir, fileName));
+    }
+
+    await comeBack();
+    await modRow('old-game-1.0.jar').waitFor({ state: 'detached' });
+
+    // ── Ctrl+F 는 검색칸으로 간다 ──
+    await page.keyboard.press('Control+f');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'mods-query');
+    await nav('browse');
+    await page.keyboard.press('Control+f');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'browse-query');
+    await nav('mods');
 
     // ── 내 모드: 가장 작은 창(920×600)에서도 위쪽 버튼 다섯 개가 창 안에 있다 ──
     await toastGone();
@@ -1682,6 +1808,25 @@ async function main() {
 
     assert.ok(header.overflow <= 0, '화면이 가로로 넘치면 안 된다');
     assert.ok(header.title.width >= 320, '버튼에 밀려 제목과 설명이 좁아지면 안 된다');
+    // 새 버전이 없다는 안내는 한 줄이고, 모드는 세 줄 넘게 보인다.
+    const modsAtMinimum = await page.evaluate(() => {
+      const fileInput = document.querySelector('#e2e-files');
+      // 검사가 화면 맨 아래에 붙인 것이라 잴 때는 치운다.
+      fileInput.hidden = true;
+      const content = document.querySelector('.content').getBoundingClientRect();
+      const tools = document.querySelector('#mods-tools');
+      const result = {
+        noticeHeight: document.querySelector('#mods-update-bar .update-bar-text').getBoundingClientRect().height,
+        rows: [...document.querySelectorAll('#mods-list .row')].filter((row) => row.getBoundingClientRect().bottom <= content.bottom).length,
+        queryWidth: document.querySelector('#mods-query').getBoundingClientRect().width,
+        toolsOverflow: tools.scrollWidth - tools.clientWidth,
+      };
+      fileInput.hidden = false;
+      return result;
+    });
+    assert.ok(modsAtMinimum.noticeHeight > 0 && modsAtMinimum.noticeHeight <= 24, `새 버전이 없다는 안내는 한 줄이다 (${modsAtMinimum.noticeHeight}px)`);
+    assert.ok(modsAtMinimum.rows >= 3, `모드가 셋 이상 보여야 한다 (${modsAtMinimum.rows}줄)`);
+    assert.ok(modsAtMinimum.queryWidth >= 140 && modsAtMinimum.toolsOverflow <= 0, '검색칸이 좁아지거나 줄이 넘치면 안 된다');
     // 스크린샷에 제목과 버튼 줄이 다 나오게 맨 위로 올린다.
     await page.locator('#view-mods').evaluate((view) => view.parentElement.scrollTo(0, 0));
     await shot('mods-minimum-window');

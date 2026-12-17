@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('node:test');
 const { ModMetadataCache } = require('../../src/main/mod-metadata');
@@ -486,4 +487,115 @@ test('cafeteria: true 면 지금처럼 거절한다', async (t) => {
     const added = await manager.addLocalFiles([source]);
     assert.deepEqual(added.rejected, ['fastpack-b.jar']);
   }
+});
+
+test('목록이 문제가 될 모드를 알려 준다: 확실히 다른 버전용, Fabric 모드가 아닌 파일', async (t) => {
+  const gameDir = tempDir(t);
+  const modsDir = path.join(gameDir, 'mods');
+  makeJar(path.join(modsDir, 'old.jar'), { id: 'old', depends: { minecraft: '~1.20.1' } });
+  makeJar(path.join(modsDir, 'old-range.jar.disabled'), { id: 'old-range', depends: { minecraft: '>=1.20 <1.21' } });
+  makeJar(path.join(modsDir, 'fine.jar'), { id: 'fine', depends: { minecraft: ['1.20.1', '1.21.4'] } });
+  makeJar(path.join(modsDir, 'silent.jar'), { id: 'silent' });
+  makeJar(path.join(modsDir, 'odd-depends.jar'), { id: 'odd', depends: '아무 글' });
+  makeJar(path.join(modsDir, 'forge.jar'), null);
+  fs.writeFileSync(path.join(modsDir, 'broken.jar'), 'zip 이 아님');
+  // fabric.mod.json 은 있지만 읽을 수 없는 꼴이면 Fabric 모드가 아니라고 하지 않는다.
+  const AdmZip = require('adm-zip');
+  const unreadable = new AdmZip();
+  unreadable.addFile('fabric.mod.json', Buffer.from('{ 주석이 든 JSON'));
+  unreadable.writeZip(path.join(modsDir, 'unreadable.jar'));
+
+  const problems = async (options) => Object.fromEntries((await new ModManager(gameDir, options).list()).map((mod) => [mod.fileName, [mod.problem, mod.gameLabel]]));
+  assert.deepEqual(await problems({ minecraft: '1.21.4' }), {
+    'old.jar': ['other-game', '1.20.1 용'],
+    'old-range.jar.disabled': ['other-game', null],
+    'fine.jar': [null, null],
+    'silent.jar': [null, null],
+    'odd-depends.jar': [null, null],
+    'forge.jar': ['not-fabric', null],
+    'broken.jar': ['not-fabric', null],
+    'unreadable.jar': [null, null],
+  });
+  // 같은 파일도 그 버전의 프로필에서는 문제가 아니다.
+  assert.deepEqual((await problems({ minecraft: '1.20.1' }))['old.jar'], [null, null]);
+});
+
+test('목록이 Cafeteria 모드를 따로 표시한다 (스위치는 있고 삭제는 없다)', async (t) => {
+  const gameDir = tempDir(t);
+  const modsDir = path.join(gameDir, 'mods');
+  makeJar(path.join(modsDir, 'cafeteria-client-2.4.0+1.21.4.jar'), { id: 'cafeteria', name: 'Cafeteria Client' });
+  makeJar(path.join(modsDir, 'fabric-api.jar'), { id: 'fabric-api', name: 'Fabric API' });
+  makeJar(path.join(modsDir, 'sodium.jar'), { id: 'sodium', name: 'Sodium' });
+
+  const shown = async (options) => (await new ModManager(gameDir, options).list()).map((mod) => [mod.modId, mod.builtin, mod.cafeteria]);
+  assert.deepEqual(await shown(), [['cafeteria', true, true], ['fabric-api', true, false], ['sodium', false, false]]);
+});
+
+test('여러 모드를 한꺼번에 끄고 켠다: 기본 모드와 겹치는 모드는 건너뛰고, 잠긴 하나는 실패로 알리고 나머지를 바꾼다', async (t) => {
+  const { manager, modsDir } = setup(t);
+  makeJar(path.join(modsDir, 'cafeteria-client-2.4.0+1.21.4.jar'), { id: 'cafeteria' });
+  makeJar(path.join(modsDir, 'fabric-api.jar'), { id: 'fabric-api' });
+  makeJar(path.join(modsDir, 'fastpack.jar'), { id: 'fastpack' });
+  makeJar(path.join(modsDir, 'a.jar'), { id: 'a' });
+  makeJar(path.join(modsDir, 'locked.jar'), { id: 'locked' });
+  makeJar(path.join(modsDir, 'z.jar'), { id: 'z' });
+  makeJar(path.join(modsDir, 'other.jar'), { id: 'other' });
+  const rename = fsp.rename;
+  const locked = t.mock.method(fsp, 'rename', async (from, to) => {
+    if (path.basename(from) === 'locked.jar') {
+      throw Object.assign(new Error(`EBUSY: resource busy or locked, rename '${from}'`), { code: 'EBUSY' });
+    }
+
+    return rename(from, to);
+  });
+
+  const off = await manager.setEnabledMany(['cafeteria-client-2.4.0+1.21.4.jar', 'fabric-api.jar', 'fastpack.jar', 'a.jar', 'locked.jar', 'gone.jar', 'z.jar'], false);
+  assert.deepEqual(off, {
+    changed: [
+      { from: 'a.jar', to: 'a.jar.disabled' },
+      { from: 'z.jar', to: 'z.jar.disabled' },
+    ],
+    failed: ['locked.jar', 'gone.jar'],
+  });
+  assert.deepEqual(fs.readdirSync(modsDir).sort(), [
+    'a.jar.disabled',
+    'cafeteria-client-2.4.0+1.21.4.jar',
+    'fabric-api.jar',
+    'fastpack.jar',
+    'locked.jar',
+    'other.jar',
+    'z.jar.disabled',
+  ]);
+
+  // 되돌리기는 바뀐 것만 다시 켠다.
+  locked.mock.restore();
+  assert.deepEqual(await manager.setEnabledMany(off.changed.map((change) => change.to), true), {
+    changed: [
+      { from: 'a.jar.disabled', to: 'a.jar' },
+      { from: 'z.jar.disabled', to: 'z.jar' },
+    ],
+    failed: [],
+  });
+});
+
+test('여러 모드를 한꺼번에 바꿀 때: 이미 그 상태인 것은 바뀐 것으로 치지 않고, 올바르지 않은 이름이 섞이면 아무것도 바꾸지 않는다', async (t) => {
+  const { manager, modsDir } = setup(t);
+  makeJar(path.join(modsDir, 'a.jar'), { id: 'a' });
+  makeJar(path.join(modsDir, 'off.jar.disabled'), { id: 'off' });
+  // Cafeteria 를 꺼 두었으면 FastPack 은 겹치지 않는 보통 모드다.
+  makeJar(path.join(modsDir, 'cafeteria-client-2.4.0+1.21.4.jar.disabled'), { id: 'cafeteria' });
+  makeJar(path.join(modsDir, 'fastpack.jar'), { id: 'fastpack' });
+
+  for (const bad of ['../evil.jar', 'C:\\evil.jar', 'settings.json', null]) {
+    await assert.rejects(manager.setEnabledMany(['a.jar', bad], false), (error) => error.code === 'BAD_FILE_NAME');
+  }
+
+  assert.ok(fs.existsSync(path.join(modsDir, 'a.jar')));
+  assert.deepEqual(await manager.setEnabledMany(['a.jar', 'off.jar.disabled', 'fastpack.jar'], false), {
+    changed: [
+      { from: 'a.jar', to: 'a.jar.disabled' },
+      { from: 'fastpack.jar', to: 'fastpack.jar.disabled' },
+    ],
+    failed: [],
+  });
 });

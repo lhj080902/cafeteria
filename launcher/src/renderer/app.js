@@ -17,8 +17,11 @@ const state = {
   browse: { source: 'modrinth', query: '', page: 0, started: false, requestId: 0 },
   /** 설치 진행률을 표시할 버튼: 진행 범위 이름 → 버튼 */
   installButtons: new Map(),
-  /** 내 모드: 지금 그려 둔 목록(modsFingerprint, 그리지 않았으면 null), 마지막 요청 번호와 지금 그려 둔 요청의 번호 */
-  mods: { shown: null, requestId: 0, shownId: 0 },
+  /**
+   * 내 모드: list 는 마지막으로 받은 목록(아직 없으면 null), query·filter 는 검색칸의 글과 골라 보기('all' | 'on' | 'off' | 'update').
+   * shown 은 그 목록의 비교할 값(modsFingerprint), requestId·shownId 는 마지막 요청과 지금 그려 둔 요청의 번호.
+   */
+  mods: { list: null, query: '', filter: 'all', shown: null, requestId: 0, shownId: 0 },
   /** 마지막으로 확인한 모드 업데이트 (메인 프로세스가 알려 준 것) */
   modUpdates: { updates: [], checked: 0, unknown: [], notes: [], checkedAt: null },
   /** play() 가 도는 동안 true. 이때는 play() 가 플레이 버튼과 안내 문구를 직접 쓴다. */
@@ -125,10 +128,20 @@ function el(tag, { className, text, attrs = {}, on = {} } = {}, children = []) {
   return node;
 }
 
-function toast(message, kind = 'info') {
+/** action({ label, run })을 주면 알림에 버튼을 단다. 누르면 알림을 닫고 그 일을 한다. */
+function toast(message, kind = 'info', { action } = {}) {
   const node = el('div', { className: `toast ${kind}`, text: message });
+
+  if (action) {
+    const press = () => {
+      node.remove();
+      action.run();
+    };
+    node.append(el('button', { className: 'button', text: action.label, attrs: { type: 'button' }, on: { click: press } }));
+  }
+
   $('#toasts').append(node);
-  setTimeout(() => node.remove(), kind === 'error' ? 9000 : 5000);
+  setTimeout(() => node.remove(), kind === 'error' || action ? 9000 : 5000);
 }
 
 /**
@@ -544,8 +557,8 @@ async function logout() {
 async function play() {
   const button = $('#play-button');
   const { profile } = state.info;
-  // 오른쪽 Shift 메뉴는 Cafeteria 모드가 들어가는 프로필에만 있다.
-  const modMenuHint = profile && profile.cafeteria ? '게임 안에서는 오른쪽 Shift 로 모드 설정을 엽니다.' : '';
+  // 오른쪽 Shift 메뉴는 Cafeteria 모드가 들어가는 프로필에만 있고, 그 모드를 꺼 두었으면 없다.
+  const modMenuHint = profile && profile.cafeteria && !state.info.status.modDisabled ? '게임 안에서는 오른쪽 Shift 로 모드 설정을 엽니다.' : '';
   state.playing = true;
   button.disabled = true;
   setNotice(null);
@@ -684,6 +697,7 @@ function renderProfiles() {
   const note = profileNote(profile);
   $('#home-profile-note').hidden = !note;
   $('#home-profile-note').textContent = note;
+  $('#home-cafeteria-off').hidden = !state.info.status.modDisabled;
   // 만들고 한 번도 켜지 않은 프로필: 다른 프로필의 설정을 가져올 수 있다고 알려 준다 (프로필이 둘 이상일 때).
   $('#home-fresh-profile').hidden = !(profile && profile.fresh && profiles.length > 1);
   renderProfilePicker();
@@ -698,7 +712,9 @@ function renderProfiles() {
 function profileSwitched() {
   setNotice(null);
   state.playMessageFor = null;
-  state.mods.shown = null;
+  Object.assign(state.mods, { list: null, query: '', shown: null });
+  $('#mods-query').value = '';
+  setModsFilter('all');
   $('#mods-list').replaceChildren();
   state.browse.requestId += 1;
   state.browse.started = false;
@@ -725,6 +741,7 @@ function renderModsProfile() {
   }
 
   $('#mods-list').hidden = Boolean(reason);
+  renderModsTools();
   $('#browse-form').hidden = Boolean(reason);
 
   // 모드를 쓰는 프로필에서만 되는 머리글 버튼도 숨긴다 (눌러도 메인이 거절한다). 폴더 열기는 바닐라에서도 된다.
@@ -1508,12 +1525,48 @@ async function refreshMods({ quiet = false } = {}) {
     return;
   }
 
-  state.mods.shownId = requestId;
-  state.mods.shown = shown;
+  Object.assign(state.mods, { list: mods, shown, shownId: requestId });
+  renderMods();
+}
+
+/** 받아 둔 목록에서 검색칸의 글(이름·설명·파일 이름)과 골라 보기에 맞는 모드. */
+function visibleMods() {
+  const { list, query, filter } = state.mods;
+  const updates = new Set(state.modUpdates.updates.map((update) => update.fileName));
+  const kinds = { all: () => true, on: (mod) => mod.enabled, off: (mod) => !mod.enabled, update: (mod) => updates.has(mod.fileName) };
+  const typed = query.trim().toLowerCase();
+  return (list || []).filter((mod) => kinds[filter](mod) && [mod.name, mod.description, mod.fileName].some((text) => text && text.toLowerCase().includes(typed)));
+}
+
+/** 보이는 모드 가운데 한꺼번에 켜거나(enabled) 끌 것. 기본 모드와, Cafeteria 에 같은 기능이 들어 있는 모드는 빼놓는다 (메인도 건너뛴다). */
+function visibleToSwitch(enabled) {
+  return visibleMods().filter((mod) => mod.enabled !== enabled && !mod.builtin && !mod.superseded);
+}
+
+/** 찾기 줄: 모드를 쓰는 프로필에 모드가 하나라도 있을 때만 보인다. */
+function renderModsTools() {
+  const { list } = state.mods;
+  $('#mods-tools').hidden = Boolean(noModsReason(state.info.profile)) || !list || list.length === 0;
+  $('#mods-disable-visible').disabled = visibleToSwitch(false).length === 0;
+  $('#mods-enable-visible').disabled = visibleToSwitch(true).length === 0;
+}
+
+function setModsFilter(filter) {
+  state.mods.filter = filter;
+
+  for (const segment of document.querySelectorAll('#mods-filter .segment')) {
+    segment.classList.toggle('active', segment.dataset.filter === filter);
+    segment.setAttribute('aria-pressed', String(segment.dataset.filter === filter));
+  }
+}
+
+/** 받아 둔 목록을 찾기 줄에 맞춰 그린다. */
+function renderMods() {
   const list = $('#mods-list');
   list.replaceChildren();
+  renderModsTools();
 
-  if (mods.length === 0) {
+  if (state.mods.list.length === 0) {
     // Cafeteria 모드는 그 버전에 Cafeteria 가 있는 프로필에만 들어간다. Fabric API 는 모든 Fabric 프로필에 들어간다.
     const builtin = state.info.profile && state.info.profile.cafeteria ? 'Cafeteria 기본 모드는' : 'Fabric API 는';
     list.append(
@@ -1526,9 +1579,67 @@ async function refreshMods({ quiet = false } = {}) {
   }
 
   const updates = new Map(state.modUpdates.updates.map((update) => [update.fileName, update]));
+  const visible = visibleMods();
 
-  for (const mod of mods) {
+  if (visible.length === 0) {
+    list.append(el('div', { className: 'empty', text: '조건에 맞는 모드가 없습니다' }));
+  }
+
+  for (const mod of visible) {
     list.append(modRow(mod, updates.get(mod.fileName)));
+  }
+}
+
+/** 모드 여러 개를 한꺼번에 켜거나 끈다. undoable 이면 알림에 [되돌리기] 를 단다. 되돌리기는 이번에 바뀐 것만 바꾼다. */
+async function setModsEnabled(fileNames, enabled, { undoable = false } = {}) {
+  const profileId = state.info.profile.id;
+  const names = new Map((state.mods.list || []).map((mod) => [mod.fileName, mod.name]));
+  $('#mods-disable-visible').disabled = true;
+  $('#mods-enable-visible').disabled = true;
+
+  try {
+    const { changed, failed } = await unwrap(api.setModsEnabled(fileNames, enabled));
+
+    if (changed.length > 0) {
+      const undo = () => {
+        // 모드 요청은 고른 프로필에 한다. 그사이 다른 프로필을 골랐으면 그 프로필의 같은 이름 모드가 바뀐다.
+        if (state.info.profile && state.info.profile.id === profileId) {
+          setModsEnabled(changed.map((change) => change.to), !enabled);
+        } else {
+          toast('다른 프로필을 골라서 되돌리지 않았습니다.', 'error');
+        }
+      };
+      toast(`모드 ${changed.length}개를 ${enabled ? '켰습니다' : '껐습니다'}`, 'success', { action: undoable ? { label: '되돌리기', run: undo } : null });
+    }
+
+    if (failed.length > 0) {
+      const reason = '다른 프로그램이 쓰고 있거나 그사이 없어진 파일';
+      toast(clampErrorMessage(`${enabled ? '켜지' : '끄지'} 못한 모드 (${reason}):\n${failed.map((fileName) => names.get(fileName) || fileName).join('\n')}`), 'error');
+    }
+  } catch (error) {
+    showError(error);
+  }
+
+  refreshMods();
+}
+
+/** 홈의 안내에서 꺼 둔 Cafeteria 모드를 다시 켠다. */
+async function enableCafeteria() {
+  const button = $('#home-cafeteria-on');
+  button.disabled = true;
+
+  try {
+    const mod = (await unwrap(api.listMods())).find((candidate) => candidate.cafeteria);
+
+    if (mod) {
+      await unwrap(api.setModEnabled(mod.fileName, true));
+    }
+
+    await refreshState();
+  } catch (error) {
+    showError(error);
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -1548,9 +1659,13 @@ function renderModUpdates() {
     lines.push(`직접 넣은 모드(${names})는 모드 사이트에 없어서 확인할 수 없습니다. 새 jar 파일을 추가하면 예전 파일과 자동으로 바뀝니다.`);
   }
 
-  $('#mods-update-bar').hidden = checkedAt === null || (updates.length === 0 && lines.length === 0);
+  const bar = $('#mods-update-bar');
+  const note = $('#mods-update-note');
+  bar.hidden = checkedAt === null || (updates.length === 0 && lines.length === 0);
+  bar.classList.toggle('compact', updates.length === 0);
   $('#mods-update-summary').textContent = updates.length > 0 ? `새 버전이 나온 모드 ${updates.length}개` : '받은 모드는 모두 최신입니다';
-  $('#mods-update-note').textContent = lines.join('\n');
+  note.textContent = lines.join('\n');
+  note.title = lines.join('\n');
   $('#mods-update-all').hidden = updates.length === 0;
 }
 
@@ -1609,6 +1724,40 @@ async function updateAllMods() {
   }
 }
 
+/** 이 프로필에서 문제가 될 모드의 표시 (mods.js 의 problem). 넣거나 켜는 것은 막지 않는다. */
+function problemChip(mod) {
+  if (mod.problem === 'other-game') {
+    return el('span', { className: 'chip warn', text: mod.gameLabel || '다른 버전용', attrs: { title: `이 프로필(${state.info.minecraftVersion})에서는 게임이 켜지지 않을 수 있습니다` } });
+  }
+
+  return el('span', { className: 'chip warn', text: 'Fabric 모드가 아님', attrs: { title: 'Fabric 이 읽지 않는 파일입니다' } });
+}
+
+/** 모드를 켜고 끄는 스위치. */
+function modSwitch(mod) {
+  // Cafeteria 에 같은 기능이 들어 있는 모드는 다시 켤 수 없다. 켜져 있는 동안에는(아직 플레이 전) 끌 수 있게 둔다.
+  const locked = mod.superseded && !mod.enabled;
+  const toggle = el('input', {
+    attrs: { type: 'checkbox', 'aria-label': `${mod.name} 사용` },
+    on: {
+      change: async () => {
+        toggle.disabled = true;
+
+        try {
+          await unwrap(api.setModEnabled(mod.fileName, toggle.checked));
+        } catch (error) {
+          showError(error);
+        }
+
+        refreshMods();
+      },
+    },
+  });
+  toggle.checked = mod.enabled;
+  toggle.disabled = locked;
+  return el('label', { className: 'switch', attrs: { title: locked ? 'Cafeteria 에 같은 기능이 들어 있어서 켤 수 없습니다' : mod.enabled ? '끄기' : '켜기' } }, [toggle, el('span')]);
+}
+
 function modRow(mod, update) {
   const title = el('div', { className: 'row-title', text: mod.name });
 
@@ -1628,30 +1777,18 @@ function modRow(mod, update) {
   ]);
   const actions = el('div', { className: 'row-actions' });
 
+  if (mod.problem) {
+    actions.append(problemChip(mod));
+  }
+
   if (mod.builtin) {
     actions.append(el('span', { className: 'chip ok', text: '기본 모드' }));
+
+    // Fabric API 는 다른 모드가 필요로 해서 잠가 둔다.
+    if (mod.cafeteria) {
+      actions.append(modSwitch(mod));
+    }
   } else {
-    const toggle = el('input', {
-      attrs: { type: 'checkbox', 'aria-label': `${mod.name} 사용` },
-      on: {
-        change: async () => {
-          toggle.disabled = true;
-
-          try {
-            await unwrap(api.setModEnabled(mod.fileName, toggle.checked));
-          } catch (error) {
-            showError(error);
-          }
-
-          refreshMods();
-        },
-      },
-    });
-    toggle.checked = mod.enabled;
-    // Cafeteria 에 같은 기능이 들어 있는 모드는 다시 켤 수 없다. 켜져 있는 동안에는(아직 플레이 전) 끌 수 있게 둔다.
-    const locked = mod.superseded && !mod.enabled;
-    toggle.disabled = locked;
-
     if (mod.superseded) {
       actions.append(el('span', { className: 'chip warn', text: 'Cafeteria 에 내장' }));
     }
@@ -1685,7 +1822,7 @@ function modRow(mod, update) {
     }
 
     actions.append(
-      el('label', { className: 'switch', attrs: { title: locked ? 'Cafeteria 에 같은 기능이 들어 있어서 켤 수 없습니다' : mod.enabled ? '끄기' : '켜기' } }, [toggle, el('span')]),
+      modSwitch(mod),
       el('button', {
         className: 'button danger',
         text: '삭제',
@@ -1713,7 +1850,7 @@ function modRow(mod, update) {
   return el('div', { className: mod.enabled ? 'row' : 'row disabled' }, [iconNode(mod.icon, mod.name), body, actions]);
 }
 
-function reportAdded(result) {
+async function reportAdded(result) {
   if (result.added.length > 0) {
     toast(`모드 ${result.added.length}개를 추가했습니다.`, 'success');
   }
@@ -1726,7 +1863,29 @@ function reportAdded(result) {
     toast(`추가하지 않았습니다 (jar 모드 파일이 아니거나, 런처가 관리하는 Cafeteria 모드이거나, Cafeteria 에 같은 기능이 들어 있는 모드):\n${result.rejected.join('\n')}`, 'error');
   }
 
-  refreshMods();
+  await refreshMods();
+  // 넣은 모드 가운데 문제가 될 것은 막지 않고 알려 준다.
+  const added = (state.mods.list || []).filter((mod) => result.added.includes(mod.fileName));
+  const otherGame = added.filter((mod) => mod.problem === 'other-game').map((mod) => `${mod.name} (${mod.gameLabel || '다른 버전용'})`);
+  const notFabric = added.filter((mod) => mod.problem === 'not-fabric').map((mod) => mod.name);
+  const lines = [
+    ...(otherGame.length > 0 ? [`이 프로필(${state.info.minecraftVersion})에서는 게임이 켜지지 않을 수 있습니다:`, ...otherGame] : []),
+    ...(notFabric.length > 0 ? ['Fabric 이 읽지 않는 파일이라 넣어도 쓰이지 않습니다:', ...notFabric] : []),
+  ];
+
+  if (lines.length > 0) {
+    notice(lines);
+  }
+}
+
+/** 모드를 넣는 요청의 결과를 알린다. 도중에 실패해도 그 앞의 파일은 들어갔을 수 있어서 목록을 다시 받는다. */
+function addMods(request) {
+  unwrap(request)
+    .then(reportAdded)
+    .catch((error) => {
+      showError(error);
+      refreshMods();
+    });
 }
 
 /** 아이콘 이미지. 주소가 없거나 불러오지 못하면 이름 첫 글자를 대신 보여 준다. */
@@ -3586,8 +3745,35 @@ function bindEvents() {
   });
   $('#mods-check-updates').addEventListener('click', checkModUpdates);
   $('#mods-update-all').addEventListener('click', updateAllMods);
-  $('#mods-add').addEventListener('click', () => unwrap(api.addModFiles()).then(reportAdded).catch(showError));
+  $('#mods-add').addEventListener('click', () => addMods(api.addModFiles()));
   $('#mods-open-folder').addEventListener('click', () => unwrap(api.openModsFolder()).catch(showError));
+  $('#mods-query').addEventListener('input', () => {
+    state.mods.query = $('#mods-query').value;
+    renderMods();
+  });
+
+  for (const segment of document.querySelectorAll('#mods-filter .segment')) {
+    segment.addEventListener('click', () => {
+      setModsFilter(segment.dataset.filter);
+      renderMods();
+    });
+  }
+
+  for (const [id, enabled] of [['#mods-disable-visible', false], ['#mods-enable-visible', true]]) {
+    $(id).addEventListener('click', () => setModsEnabled(visibleToSwitch(enabled).map((mod) => mod.fileName), enabled, { undoable: true }));
+  }
+
+  $('#home-cafeteria-on').addEventListener('click', enableCafeteria);
+  // Ctrl+F: 내 모드·모드 찾기의 검색칸으로. 한글 입력 상태에서도 되게 글자가 아니라 자판의 자리로 본다.
+  document.addEventListener('keydown', (event) => {
+    const field = document.querySelector('.view.active input[type="search"]');
+
+    if (event.ctrlKey && event.code === 'KeyF' && field && field.offsetParent && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      field.focus();
+      field.select();
+    }
+  });
   const dropProfile = bindProfileEvents();
 
   const modsView = $('#view-mods');
@@ -3614,7 +3800,7 @@ function bindEvents() {
     const others = files.filter((file) => !PROFILE_FILE_PATTERN.test(file.name));
 
     if (others.length > 0) {
-      unwrap(api.addDroppedFiles(others)).then(reportAdded).catch(showError);
+      addMods(api.addDroppedFiles(others));
     }
 
     if (profiles.length > 1) {

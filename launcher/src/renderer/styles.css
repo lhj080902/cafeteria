@@ -425,6 +425,19 @@ input:focus-visible {
   min-width: 0;
 }
 
+/* 내 모드의 찾기 줄. 가장 작은 창에서도 검색칸이 좁아지지 않게 버튼의 옆 여백을 줄인다. */
+.mods-tools {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mods-tools .segment,
+.mods-tools .button {
+  padding-right: 10px;
+  padding-left: 10px;
+}
+
 #mods-vanilla-notice,
 #browse-vanilla-notice {
   margin: 0 0 14px;
@@ -1292,6 +1305,12 @@ body:not(.page-window):has(#view-home.active) .toasts {
   overflow-wrap: anywhere;
 }
 
+.toast .button {
+  display: block;
+  margin-top: 8px;
+  padding: 4px 12px;
+}
+
 .toast.error {
   border-left-color: var(--danger);
 }
@@ -1450,6 +1469,23 @@ body:not(.page-window):has(#view-home.active) .toasts {
 .update-bar-text .muted {
   font-size: 12px;
   white-space: pre-line;
+}
+
+/* 새 버전이 없을 때는 한 줄로 줄인다. 잘린 글은 title 로 보인다. */
+.update-bar.compact .update-bar-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.update-bar.compact strong {
+  flex: none;
+}
+
+.update-bar.compact .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chip.update {

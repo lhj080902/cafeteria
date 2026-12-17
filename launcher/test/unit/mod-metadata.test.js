@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const { ModMetadataCache } = require('../../src/main/mod-metadata');
+const { ModMetadataCache, gameLabel, wrongGame } = require('../../src/main/mod-metadata');
 const { ModManager } = require('../../src/main/mods');
 const { makeJar, tempDir } = require('./helpers');
 
@@ -86,4 +86,56 @@ test('zip 이 아닌 파일과 Fabric 모드가 아닌 jar 는 빈 정보이고,
   assert.deepEqual((await list()).map((mod) => [mod.name, mod.modId]), [['broken.jar', undefined], ['not-fabric.jar', undefined]]);
   await list();
   assert.equal(metadata.reads, 2);
+});
+
+test('모드가 적어 둔 Minecraft 버전이 확실히 다를 때만 다른 버전용으로 본다', () => {
+  const wrong = ['1.20.1', '=1.20.1', '~1.20.1', '1.20.x', '1.20.*', '>=1.20 <1.21', '>1.21.4', '<1.21.4', '<=1.21.3', '>=1.21.5', '^1.22', '~1.21.5', '26.3', ['1.20.1', '1.20.4'], ['1.20.1', '>=1.21.5-']];
+
+  for (const depends of wrong) {
+    assert.equal(wrongGame(depends, '1.21.4'), true, JSON.stringify(depends));
+  }
+
+  const fine = ['1.21.4', '=1.21.4', '>=1.21', '1.21.x', '1.x', '~1.21', '~1.21.4', '^1.20', '*', '>=1.21 <1.21.5', '<=1.21.4', ['1.20.1', '1.21.4'], '>=1.21.4+build', ' >=1.21   <1.22 '];
+
+  for (const depends of fine) {
+    assert.equal(wrongGame(depends, '1.21.4'), false, JSON.stringify(depends));
+  }
+
+  // 자리가 둘뿐인 버전(26.3)도 같은 규칙으로 본다.
+  assert.equal(wrongGame('26.3.x', '26.3'), false);
+  assert.equal(wrongGame('>=26.3', '26.3'), false);
+  assert.equal(wrongGame('26.4', '26.3'), true);
+});
+
+test('스냅샷 표시(-)가 붙은 버전도 정식판 기준으로 맞게 본다', () => {
+  // 정식판은 같은 번호의 스냅샷보다 새것이다 (1.21.4 > 1.21.4-rc.1 > 1.21.4-).
+  for (const depends of ['>=1.21-', '>=1.21- <1.21.5', '>=1.21.4-', '>1.21.4-rc.1', '~1.21.4-', '>=1.21.2-alpha.24.33.a', ['1.20.1', '>=1.21.2- <1.21.5-']]) {
+    assert.equal(wrongGame(depends, '1.21.4'), false, JSON.stringify(depends));
+  }
+
+  for (const depends of ['<1.21.4-', '<=1.21.4-rc.1', '>=1.20- <1.21-', '1.21.4-rc.1']) {
+    assert.equal(wrongGame(depends, '1.21.4'), true, JSON.stringify(depends));
+  }
+});
+
+test('모르는 꼴의 버전에는 아무 말도 하지 않는다', () => {
+  const unknown = ['', '   ', undefined, null, 5, {}, [], '아무 글', '1.20.1,1.20.2', '>=1.20,<1.21', '1.20.1 || 1.20.2', '>= 1.22', '>=1.20.x', '1.20.1 아무 글', '${minecraft_version}', 'x', '1..20', ['1.20.1', '아무 글'], ['1.20.1', null]];
+
+  for (const depends of unknown) {
+    assert.equal(wrongGame(depends, '1.21.4'), false, JSON.stringify(depends));
+  }
+});
+
+test('다른 버전용 표시: 버전 하나하나를 적어 둔 것만 그 버전을 보여 주고, 범위는 버전을 말하지 않는다', () => {
+  assert.equal(gameLabel('1.20.1'), '1.20.1 용');
+  assert.equal(gameLabel('=1.20.1'), '1.20.1 용');
+  assert.equal(gameLabel('~1.20.1'), '1.20.1 용');
+  assert.equal(gameLabel('~1.20.1-'), '1.20.1 용');
+  assert.equal(gameLabel('1.20.x'), '1.20.x 용');
+  assert.equal(gameLabel(['1.20.1', '1.20.4']), '1.20.1, 1.20.4 용');
+  assert.equal(gameLabel(['1.20', '1.20.1', '1.20.2', '1.20.3']), null);
+  assert.equal(gameLabel('>=1.20 <1.21'), null);
+  assert.equal(gameLabel(['1.20.1', '>=1.20.4']), null);
+  assert.equal(gameLabel('아무 글'), null);
+  assert.equal(gameLabel(undefined), null);
 });

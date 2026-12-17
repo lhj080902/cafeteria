@@ -8,7 +8,7 @@ const { BUILTIN_MOD_IDS, CAFETERIA_MOD_FILE_PREFIX, CAFETERIA_MOD_ID, SUPERSEDED
 const { LauncherError, withoutPaths } = require('./errors');
 const { exists, readJson, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
-const { ModMetadataCache } = require('./mod-metadata');
+const { ModMetadataCache, gameLabel, wrongGame } = require('./mod-metadata');
 
 const MODRINTH_API = 'https://api.modrinth.com/v2';
 
@@ -27,11 +27,13 @@ class ModManager {
    * @param {string} gameDir 프로필의 게임 폴더
    * @param {object} [options]
    * @param {boolean} [options.cafeteria] false 면 Cafeteria 모드가 없는 프로필이라 겹치는 모드(SUPERSEDED_MOD_IDS) 규칙을 적용하지 않는다
+   * @param {string} [options.minecraft] 이 프로필의 Minecraft 버전. 목록이 다른 버전용 모드를 알려 준다 (없으면 알려 주지 않는다)
    * @param {ModMetadataCache} [options.metadata] jar 에서 읽은 정보를 담아 두는 곳. 관리자끼리 함께 쓰면 jar 를 다시 열지 않는다
    * @param {(file: string) => Promise<void>} [options.trash] 파일을 휴지통으로 보내는 함수. 없으면 모드를 지울 수 없다 (바로 지우지 않는다)
    */
-  constructor(gameDir, { cafeteria = true, metadata = new ModMetadataCache(), trash } = {}) {
+  constructor(gameDir, { cafeteria = true, minecraft, metadata = new ModMetadataCache(), trash } = {}) {
     this.cafeteria = cafeteria;
+    this.minecraft = minecraft;
     this.metadata = metadata;
     this.trash = trash;
     this.gameDir = gameDir;
@@ -141,6 +143,7 @@ class ModManager {
       files.add(file);
       const metadata = await this.readMetadata(file, stat);
       const info = index.files[baseName(fileName)] || {};
+      const otherGame = Boolean(this.minecraft) && wrongGame(metadata.minecraft, this.minecraft);
 
       mods.push({
         fileName,
@@ -154,6 +157,11 @@ class ModManager {
         icon: metadata.icon || info.iconUrl || null,
         source: info.source || 'local',
         builtin: BUILTIN_MOD_IDS.includes(metadata.id),
+        // 기본 모드 가운데 이것만 켜고 끌 수 있다
+        cafeteria: metadata.id === CAFETERIA_MOD_ID,
+        // 이 프로필에서 문제가 될 모드: 다른 버전용이면 게임이 켜지지 않고, Fabric 모드가 아니면 Fabric 이 읽지 않는다. 표시만 하고 막지 않는다
+        problem: metadata.notFabric ? 'not-fabric' : otherGame ? 'other-game' : null,
+        gameLabel: otherGame ? gameLabel(metadata.minecraft) : null,
         // Cafeteria 모드에 같은 기능이 들어 있어서 따로 켤 수 없는 모드 (Cafeteria 를 꺼 두었으면 겹치지 않는다)
         superseded: cafeteriaActive && SUPERSEDED_MOD_IDS.includes(metadata.id),
       });
@@ -358,6 +366,39 @@ class ModManager {
     }
 
     return path.basename(target);
+  }
+
+  /**
+   * 모드 여러 개를 한꺼번에 켜거나 끈다. 기본 모드와 겹치는 모드(SUPERSEDED_MOD_IDS)는 건너뛰고, 이미 그 상태인 것은 그대로 둔다.
+   * 하나를 바꾸지 못해도(다른 프로그램이 잡고 있는 파일, 그사이 없어진 파일) 나머지는 계속한다.
+   *
+   * @returns {Promise<{changed: {from: string, to: string}[], failed: string[]}>} changed 는 바꾸기 전과 뒤의 파일 이름, failed 는 바꾸지 못한 파일의 이름
+   */
+  async setEnabledMany(fileNames, enabled) {
+    const files = fileNames.map((fileName) => this.resolve(fileName));
+    const cafeteriaActive = await this.cafeteriaActive();
+    const changed = [];
+    const failed = [];
+
+    for (const [index, from] of fileNames.entries()) {
+      try {
+        const modId = await this.modIdOf(files[index]);
+
+        if (BUILTIN_MOD_IDS.includes(modId) || (cafeteriaActive && SUPERSEDED_MOD_IDS.includes(modId))) {
+          continue;
+        }
+
+        const to = await this.setEnabled(from, enabled);
+
+        if (to !== from) {
+          changed.push({ from, to });
+        }
+      } catch {
+        failed.push(from);
+      }
+    }
+
+    return { changed, failed };
   }
 
   /**
