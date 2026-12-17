@@ -7,7 +7,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('node:test');
 const { ModManager } = require('../../src/main/mods');
-const { applyModsImport, discardModsImport, listMovableMods, prepareModsImport, recordModsImport } = require('../../src/main/profile-mods-import');
+const { applyModsImport, discardModsImport, hasMovableMods, listMovableMods, prepareModsImport, recordModsImport } = require('../../src/main/profile-mods-import');
 const { TEMPORARY_PREFIX, createJournal } = require('../../src/main/profile');
 const { makeJar, tempDir } = require('./helpers');
 
@@ -89,6 +89,19 @@ test('기본 모드·대신하는 모드·로더 id 는 옮기지 않는다', as
   assert.deepEqual((await listMovableMods(source.manager, { targetHasCafeteria: false })).map((mod) => mod.fileName).sort(), ['fp.jar', 'ok.jar']);
   const [mod] = await listMovableMods(source.manager, { targetHasCafeteria: true });
   assert.deepEqual(mod, { fileName: 'ok.jar', enabled: true, modId: 'ok', name: 'ok.jar', sha1: sha1(path.join(source.manager.modsDir, 'ok.jar')) });
+});
+
+test('옮길 모드가 있는지는 jar 를 해시하지 않고 본다', async (t) => {
+  const source = profile(t, '1.21.4');
+  put(source, 'fabric-api.jar', 'fabric-api');
+  put(source, 'fastpack.jar', 'fastpack');
+  const read = t.mock.method(fs, 'createReadStream');
+
+  assert.equal(await hasMovableMods(source.manager, { targetHasCafeteria: true }), false, '기본 모드와 대신하는 모드뿐이다');
+  assert.equal(await hasMovableMods(source.manager, { targetHasCafeteria: false }), true, '받는 쪽에 Cafeteria 가 없으면 FastPack 도 옮긴다');
+  put(source, 'mine.jar.disabled', 'mine');
+  assert.equal(await hasMovableMods(source.manager, { targetHasCafeteria: true }), true, '꺼 둔 모드도 옮긴다');
+  assert.equal(read.mock.callCount(), 0);
 });
 
 test('받는 쪽에 같은 모드(sha1·모드 id)가 있으면 건너뛰고 present 로 센다', async (t) => {

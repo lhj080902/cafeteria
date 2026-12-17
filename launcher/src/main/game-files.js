@@ -23,6 +23,10 @@ let retryDelayMs = 500;
 function setRetryDelay(milliseconds) {
   retryDelayMs = milliseconds;
 }
+/** 남은 시간은 최근 이만큼(초) 받은 빠르기로 잡는다. */
+const SPEED_WINDOW = 10;
+/** 받기 시작하고 이만큼(초) 지나야 남은 시간을 알린다 (처음의 빠르기는 들쭉날쭉하다). */
+const SPEED_SETTLE = 5;
 const ASSET_HOST = 'https://resources.download.minecraft.net';
 const CHECKING_MESSAGE = '게임 파일을 확인하는 중...';
 
@@ -236,12 +240,19 @@ const megabytes = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
 /**
  * 게임 실행에 필요한 파일을 모두 확인하고, 없거나 다른 파일은 공식 런처 폴더에서 복사하거나 내려받는다.
  *
- * @param {{dataDir: string, seedDir?: string | null, repair?: boolean, onProgress?: (progress: {message: string, fraction: number}) => void, pins?: object}} options
+ * @param {object} options
+ * @param {string} options.dataDir
+ * @param {string | null} [options.seedDir]
+ * @param {boolean} [options.repair]
+ * @param {(progress: {message: string, fraction: number, remainingSeconds: number | null}) => void} [options.onProgress]
+ *   remainingSeconds 는 다 받을 때까지 남은 시간. 아직 모르거나 받는 중이 아니면 null
+ * @param {object} [options.pins]
  * @returns {Promise<{versionJson: object, layout: object}>}
  */
 async function ensureGameFiles({ dataDir, seedDir = null, repair = false, onProgress = () => {}, pins = DEFAULT_PINS }) {
   let lastFraction = 0;
   let reported = false;
+  let remainingSeconds = null;
   // 작업자 8개가 동시에 알려도 값이 줄지 않게 하고, 너무 잦은 알림은 걸러 낸다.
   const report = (message, fraction, force = false) => {
     const value = Math.min(1, Math.max(lastFraction, fraction));
@@ -249,7 +260,7 @@ async function ensureGameFiles({ dataDir, seedDir = null, repair = false, onProg
     if (force || !reported || value - lastFraction >= 0.001) {
       lastFraction = value;
       reported = true;
-      onProgress({ message, fraction: value });
+      onProgress({ message, fraction: value, remainingSeconds });
     }
   };
 
@@ -271,6 +282,10 @@ async function ensureGameFiles({ dataDir, seedDir = null, repair = false, onProg
   const totalBytes = pending.reduce((sum, item) => sum + item.size, 0);
   const receivedByFile = new Map();
   let receivedBytes = 0;
+  const reportReceived = (force = false) => {
+    const fraction = totalBytes ? 0.05 + (0.95 * receivedBytes) / totalBytes : 1;
+    report(`게임 파일을 내려받는 중... ${megabytes(receivedBytes)} / ${megabytes(totalBytes)}MB`, fraction, force);
+  };
   // 다시 시도하는 파일은 받은 양이 처음부터 다시 세어지므로, 파일마다 가장 많이 받은 양만 더한다.
   const advance = (item, received) => {
     const capped = Math.min(received, item.size);
@@ -279,20 +294,38 @@ async function ensureGameFiles({ dataDir, seedDir = null, repair = false, onProg
     if (capped > previous) {
       receivedByFile.set(item, capped);
       receivedBytes += capped - previous;
-      const fraction = totalBytes ? 0.05 + (0.95 * receivedBytes) / totalBytes : 1;
-      report(`게임 파일을 내려받는 중... ${megabytes(receivedBytes)} / ${megabytes(totalBytes)}MB`, fraction);
+      reportReceived();
     }
   };
+  // 1초마다 받은 양을 적어 두고 남은 시간을 다시 잡는다. 받은 것이 없어도 알려야 멈춘 것이 화면에 보인다.
+  const samples = [{ at: Date.now(), received: 0 }];
+  const timer = setInterval(() => {
+    samples.push({ at: Date.now(), received: receivedBytes });
 
-  await runPool(pending, async (item) => {
-    const copied = seedDir && item.kind !== 'runtime' && (await copyFromSeed(item, dataDir, seedDir));
-
-    if (!copied) {
-      await downloadVerified(item.url, item.file, item.sha1, (received) => advance(item, received));
+    if (samples.length > SPEED_WINDOW + 1) {
+      samples.shift();
     }
 
-    advance(item, item.size);
-  });
+    const [oldest] = samples;
+    const bytesPerSecond = ((receivedBytes - oldest.received) * 1000) / (Date.now() - oldest.at);
+    remainingSeconds = samples.length > SPEED_SETTLE && bytesPerSecond > 0 ? Math.round((totalBytes - receivedBytes) / bytesPerSecond) : null;
+    reportReceived(true);
+  }, 1000);
+
+  try {
+    await runPool(pending, async (item) => {
+      const copied = seedDir && item.kind !== 'runtime' && (await copyFromSeed(item, dataDir, seedDir));
+
+      if (!copied) {
+        await downloadVerified(item.url, item.file, item.sha1, (received) => advance(item, received));
+      }
+
+      advance(item, item.size);
+    });
+  } finally {
+    clearInterval(timer);
+    remainingSeconds = null;
+  }
 
   await Promise.all(nativesDirectories(plan.layout.nativesDir, plan.versionJson).map((directory) => fsp.mkdir(directory, { recursive: true })));
   report(pending.length ? `게임 파일을 내려받는 중... ${megabytes(totalBytes)} / ${megabytes(totalBytes)}MB` : CHECKING_MESSAGE, 1, true);

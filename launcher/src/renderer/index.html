@@ -84,10 +84,22 @@
           <span id="install-status" class="chip">확인 중</span>
         </div>
         <!-- 고른 프로필에 따라: Cafeteria 가 없는 프로필(바닐라, 옵티파인, 준비 중인 버전)의 안내, 한 번도 켜지 않은 프로필의 설정 가져오기 안내 -->
-        <div id="home-profile-note" class="notice" hidden></div>
+        <div id="home-profile-note" class="notice inline-notice" hidden>
+          <span id="home-profile-note-text"></span>
+          <button id="home-show-profiles" type="button" class="button" hidden>프로필 보기</button>
+        </div>
+        <div id="home-cafeteria-off" class="notice inline-notice" hidden>
+          <span>이 프로필은 Cafeteria 모드를 꺼 두었습니다</span>
+          <button id="home-cafeteria-on" type="button" class="button">켜기</button>
+        </div>
         <div id="home-fresh-profile" class="notice inline-notice" hidden>
           <span>기본 설정으로 시작합니다.</span>
           <button id="home-import-settings" type="button" class="button">다른 프로필에서 설정 가져오기</button>
+        </div>
+        <!-- 프로필이 하나뿐이고 한 번도 켜지 않았을 때: 설정 창의 "설정 가져오기"를 연다 -->
+        <div id="home-first-profile" class="notice inline-notice" hidden>
+          <span>루나 클라이언트나 마인크래프트에서 쓰던 설정을 가져올 수 있습니다</span>
+          <button id="home-first-import" type="button" class="button">가져오기</button>
         </div>
 
         <!-- 최근 패치노트 (가장 새 버전 하나 전체). 내용은 app.js 가 채운다. -->
@@ -165,6 +177,18 @@
           <span id="mods-vanilla-text"></span>
           <button id="mods-switch-fabric" type="button" class="button primary">Fabric 으로 바꾸기</button>
         </div>
+        <!-- 찾기, 골라 보기, 보이는 모드 한꺼번에 켜고 끄기. 모드가 있을 때만 보인다. -->
+        <div id="mods-tools" class="mods-tools" hidden>
+          <input id="mods-query" type="search" placeholder="모드 검색" aria-label="모드 검색" autocomplete="off" spellcheck="false">
+          <div id="mods-filter" class="segmented" role="group" aria-label="보일 모드">
+            <button type="button" class="segment active" data-filter="all" aria-pressed="true">전체</button>
+            <button type="button" class="segment" data-filter="on" aria-pressed="false">켜짐</button>
+            <button type="button" class="segment" data-filter="off" aria-pressed="false">꺼짐</button>
+            <button type="button" class="segment" data-filter="update" aria-pressed="false">새 버전</button>
+          </div>
+          <button id="mods-disable-visible" type="button" class="button" title="지금 보이는 모드를 모두 끕니다 (기본 모드는 그대로 둡니다)">보이는 모드 끄기</button>
+          <button id="mods-enable-visible" type="button" class="button" title="지금 보이는 모드를 모두 켭니다">보이는 모드 켜기</button>
+        </div>
         <div id="mods-list" class="list"></div>
         <div id="drop-overlay" class="drop-overlay" hidden>여기에 놓으면 모드를 추가합니다 (모드 묶음 파일은 가져오기)</div>
       </section>
@@ -239,20 +263,26 @@
     <!-- 페이지: 알약 칸을 누르면 따로 뜨는 창(메인의 page-windows.js)에 그 페이지 하나만 창 가득 보인다. 런처 창에서는 보이지 않는다.
          머리 줄을 끌어 창을 옮기고, X 나 Esc 로 닫는다 (설정은 닫을 때 저장). -->
 
-    <!-- 스크린샷: 목록은 app.js 가 채운다. 썸네일을 창 밖으로 끌면 파일이 옮겨진다(복사). -->
+    <!-- 스크린샷: 목록은 app.js 가 채운다. 썸네일을 창 밖으로 끌면 파일이 복사된다. -->
     <section id="page-screenshots" class="page" aria-labelledby="page-screenshots-title" tabindex="-1" hidden>
       <header class="page-header">
         <div class="page-title">
           <h1 id="page-screenshots-title">스크린샷</h1>
-          <p class="muted">게임에서 F2 로 찍은 스크린샷입니다. 프로필 폴더를 열어 보세요. 누르면 크게 보이고, 탐색기나 메신저 창으로 끌어다 놓으면 파일이 옮겨 갑니다.</p>
+          <p class="muted">게임에서 F2 로 찍은 스크린샷입니다. 프로필 폴더를 열어 보세요. 누르면 크게 보이고, 탐색기나 메신저 창으로 끌어 놓으면 복사됩니다.</p>
         </div>
-        <div class="actions">
+        <div id="screenshots-actions" class="actions">
           <select id="screenshots-order" class="select" aria-label="정렬" hidden>
             <option value="newest">최신순</option>
             <option value="oldest">오래된순</option>
           </select>
           <button id="screenshots-refresh" type="button" class="button">새로 고침</button>
           <button id="screenshots-open-folder" type="button" class="button primary">폴더 열기</button>
+        </div>
+        <!-- 여러 장을 고르는 동안에는 위의 버튼 대신 이것이 보인다. -->
+        <div id="screenshots-picked" class="actions shot-picked" hidden>
+          <strong id="screenshots-picked-count" aria-live="polite"></strong>
+          <button id="screenshots-picked-cancel" type="button" class="button" title="Esc">고르기 취소</button>
+          <button id="screenshots-picked-delete" type="button" class="button danger">휴지통으로</button>
         </div>
         <div class="page-window-controls">
           <button type="button" class="page-minimize" aria-label="최소화" title="최소화">&#x2013;</button>
@@ -319,7 +349,7 @@
             <div class="setting">
               <div class="setting-text">
                 <strong>게임 실행 방식</strong>
-                <span class="muted">바로 실행은 런처에서 로그인하고 게임을 직접 켭니다. 공식 런처로 실행은 공식 Minecraft 런처에 Cafeteria 프로필을 등록하고 엽니다.</span>
+                <span class="muted">바로 실행은 런처에서 로그인하고 게임을 직접 켭니다. 공식 런처로 실행은 공식 Minecraft 런처에 Cafeteria 항목을 등록하고 엽니다.</span>
                 <span id="setting-launch-mode-note" class="muted" hidden>바로 실행은 Windows(64비트)에서만 지원합니다. 이 환경에서는 공식 런처로 실행합니다.</span>
               </div>
               <div id="setting-launch-mode" class="segmented" role="group" aria-label="게임 실행 방식">
@@ -328,14 +358,16 @@
               </div>
             </div>
 
-            <div class="setting">
+            <div class="setting memory">
               <div class="setting-text">
                 <strong>메모리 (RAM)</strong>
                 <span class="muted">게임에 줄 최대 메모리. PvP만 한다면 4GB면 충분합니다.</span>
+                <span id="setting-memory-warning" class="setting-blocked" hidden>게임에 절반 넘게 주면 다른 프로그램이 느려질 수 있습니다.</span>
               </div>
               <div class="setting-control">
                 <input id="setting-memory" type="range" min="2" max="16" step="1" aria-label="메모리">
                 <output id="setting-memory-value">4 GB</output>
+                <span id="setting-memory-total" class="muted"></span>
               </div>
             </div>
 
@@ -488,8 +520,8 @@
 
             <div class="setting">
               <div class="setting-text">
-                <strong>Cafeteria 프로필 제거</strong>
-                <span class="muted">공식 런처에서 Cafeteria 프로필만 지웁니다. 프로필 폴더(모드, 설정, 월드)는 지우지 않습니다. 이 프로필은 공식 런처로 실행할 때만 쓰입니다.</span>
+                <strong>공식 런처의 Cafeteria 항목 제거</strong>
+                <span class="muted">공식 런처에 등록한 Cafeteria 항목만 지웁니다. 프로필 폴더(모드, 설정, 월드)는 지우지 않습니다. 이 항목은 공식 런처로 실행할 때만 쓰입니다.</span>
               </div>
               <div class="setting-control">
                 <button id="setting-remove-profile" type="button" class="button danger">제거</button>
@@ -606,7 +638,7 @@
   </dialog>
 
   <!-- 클라이언트 설정 가져오기 (프로필 → 프로필): 받는 쪽은 카드의 프로필이나 홈에서 고른 프로필. 원본의 고른 설정을 복사한다. -->
-  <dialog id="settings-import-dialog" class="dialog" aria-labelledby="settings-import-title">
+  <dialog id="settings-import-dialog" class="dialog wide" aria-labelledby="settings-import-title">
     <form id="settings-import-form" class="dialog-body">
       <div id="settings-import-title" class="dialog-title">설정 가져오기</div>
       <div class="import-direction">
@@ -658,7 +690,7 @@
     </form>
   </dialog>
 
-  <!-- 스크린샷 크게 보기. 그림을 창 밖으로 끌어도 파일이 옮겨진다. -->
+  <!-- 스크린샷 크게 보기. 그림을 창 밖으로 끌어도 파일이 복사된다. -->
   <dialog id="screenshot-dialog" class="dialog shot-dialog" aria-labelledby="screenshot-name">
     <div class="dialog-body">
       <div id="screenshot-stage" class="shot-stage">
@@ -676,6 +708,7 @@
           <span id="screenshot-zoom-level" class="muted shot-zoom-level">100%</span>
           <button id="screenshot-zoom-in" type="button" class="button" title="확대 (+, 휠)">+</button>
           <button id="screenshot-zoom-reset" type="button" class="button" title="원래 크기 (0, 두 번 누르기)">원래 크기</button>
+          <button id="screenshot-copy" type="button" class="button" title="그림을 클립보드에 복사 (Ctrl+C)">복사</button>
           <button id="screenshot-delete" type="button" class="button danger" title="지우기 (Delete, 휴지통으로)">지우기</button>
           <button id="screenshot-close" type="button" class="button">닫기</button>
         </div>

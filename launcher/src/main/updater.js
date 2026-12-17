@@ -49,9 +49,9 @@ const restartMessage = (version) => `새 버전 ${version} 을 설치합니다. 
 class UpdateManager {
   /**
    * @param {object} options
-   * @param {object | null} options.autoUpdater electron-updater 의 autoUpdater. 지원하지 않는 환경이면 null
+   * @param {boolean} options.supported electron-updater 를 쓸 수 있는 환경인지. 쓸 수 있으면 attach() 로 붙여 준다
    * @param {boolean} options.canInstall 설치 파일로 설치된 런처인지 (true 일 때만 자동으로 내려받아 설치)
-   * @param {string} options.unsupportedReason canInstall 이 false 이거나 autoUpdater 가 없을 때의 안내문
+   * @param {string} options.unsupportedReason canInstall 이나 supported 가 false 일 때의 안내문
    * @param {(state: UpdateState) => void} options.onChange 상태가 바뀔 때마다 호출
    * @param {() => boolean} [options.autoInstall] 받아 둔 업데이트를 스스로 설치해도 되는지 (자동 업데이트 설정)
    * @param {() => boolean} [options.isBusy] 런처가 지금 하는 일이 있는지. 있으면 스스로 다시 시작하지 않는다
@@ -62,7 +62,7 @@ class UpdateManager {
    *   짧은 안내문과 오류 코드만 넘긴다 (경로나 운영체제가 준 오류 글은 넘기지 않는다)
    */
   constructor({
-    autoUpdater,
+    supported,
     canInstall,
     unsupportedReason,
     onChange,
@@ -73,8 +73,8 @@ class UpdateManager {
     timers = { set: setTimeout, clear: clearTimeout },
     log = () => {},
   }) {
-    this.autoUpdater = autoUpdater;
-    this.canInstall = Boolean(autoUpdater) && canInstall;
+    this.supported = supported;
+    this.canInstall = supported && canInstall;
     this.unsupportedReason = unsupportedReason;
     this.onChange = onChange;
     this.autoInstall = autoInstall;
@@ -84,7 +84,7 @@ class UpdateManager {
     this.timers = timers;
     this.log = log;
     /** @type {UpdateState} */
-    this.state = autoUpdater
+    this.state = supported
       ? { status: 'idle', canInstall: this.canInstall }
       : { status: 'unsupported', message: unsupportedReason, canInstall: false };
     /** 사용자가 직접 "지금 확인"을 눌렀는지. 자동 확인에서 난 오류는 조용히 넘긴다. */
@@ -99,13 +99,21 @@ class UpdateManager {
      * @type {string | null}
      */
     this.noRetryVersion = null;
-
-    if (autoUpdater) {
-      this.bind(autoUpdater);
-    }
+    /** electron-updater 의 autoUpdater. attach() 로 붙이기 전에는 null. */
+    this.autoUpdater = null;
+    /** 붙이기 전에 온 확인. 여러 번 물었어도 붙인 뒤에 한 번만 나간다. */
+    this.waitingCheck = null;
+    this.attached = new Promise((resolve) => {
+      this.markAttached = resolve;
+    });
   }
 
-  bind(autoUpdater) {
+  /**
+   * electron-updater 를 붙인다. 읽는 데 오래 걸려서 런처 창을 보여 준 뒤에 붙인다 (main.js). 기다리던 확인은 이때 나간다.
+   * @param {object} autoUpdater electron-updater 의 autoUpdater
+   */
+  attach(autoUpdater) {
+    this.autoUpdater = autoUpdater;
     // 설치할 수 있는 런처에서만 자동으로 내려받는다. 그 밖에는 새 버전이 있다는 것만 확인한다.
     autoUpdater.autoDownload = this.canInstall;
     autoUpdater.autoInstallOnAppQuit = this.canInstall;
@@ -134,6 +142,8 @@ class UpdateManager {
         this.set({ status: 'idle' });
       }
     });
+
+    this.markAttached();
   }
 
   set(state) {
@@ -148,8 +158,15 @@ class UpdateManager {
    * @param {boolean} manual 사용자가 직접 누른 확인이면 true (실패했을 때 안내문을 보여 준다)
    */
   async check(manual) {
-    if (!this.autoUpdater) {
+    if (!this.supported) {
       return this.state;
+    }
+
+    if (!this.autoUpdater) {
+      // 하나라도 직접 누른 확인이면 실패를 알려 준다.
+      this.manual = this.manual || manual;
+      this.waitingCheck = this.waitingCheck || this.attached.then(() => this.check(this.manual));
+      return this.waitingCheck;
     }
 
     // 이미 받는 중이거나 받아 둔 업데이트가 있으면 다시 확인하지 않는다.

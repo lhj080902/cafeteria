@@ -4,19 +4,17 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const AdmZip = require('adm-zip');
-const { BUILTIN_MOD_IDS, CAFETERIA_MOD_ID, SUPERSEDED_MOD_IDS } = require('./constants');
-const { LauncherError } = require('./errors');
+const { BUILTIN_MOD_IDS, CAFETERIA_MOD_FILE_PREFIX, CAFETERIA_MOD_ID, SUPERSEDED_MOD_IDS } = require('./constants');
+const { IN_USE_CODES, LauncherError, withoutPaths } = require('./errors');
 const { exists, readJson, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
+const { ModMetadataCache, gameLabel, wrongGame } = require('./mod-metadata');
 
 const MODRINTH_API = 'https://api.modrinth.com/v2';
 
 const ENABLED_SUFFIX = '.jar';
 const DISABLED_SUFFIX = '.jar.disabled';
 const FILE_NAME_PATTERN = /^[^\\/:*?"<>|\u0000-\u001f]+\.jar(\.disabled)?$/i;
-/** 목록에 보여 줄 모드 아이콘의 최대 크기. 이보다 큰 이미지는 무시한다. */
-const MAX_ICON_BYTES = 256 * 1024;
 
 /**
  * 게임 폴더의 mods 폴더를 관리한다.
@@ -27,14 +25,20 @@ const MAX_ICON_BYTES = 256 * 1024;
 class ModManager {
   /**
    * @param {string} gameDir 프로필의 게임 폴더
-   * @param {{cafeteria?: boolean}} [options] cafeteria: false 면 Cafeteria 모드가 없는 프로필이라 겹치는 모드(SUPERSEDED_MOD_IDS) 규칙을 적용하지 않는다
+   * @param {object} [options]
+   * @param {boolean} [options.cafeteria] false 면 Cafeteria 모드가 없는 프로필이라 겹치는 모드(SUPERSEDED_MOD_IDS) 규칙을 적용하지 않는다
+   * @param {string} [options.minecraft] 이 프로필의 Minecraft 버전. 목록이 다른 버전용 모드를 알려 준다 (없으면 알려 주지 않는다)
+   * @param {ModMetadataCache} [options.metadata] jar 에서 읽은 정보를 담아 두는 곳. 관리자끼리 함께 쓰면 jar 를 다시 열지 않는다
+   * @param {(file: string) => Promise<void>} [options.trash] 파일을 휴지통으로 보내는 함수. 없으면 모드를 지울 수 없다 (바로 지우지 않는다)
    */
-  constructor(gameDir, { cafeteria = true } = {}) {
+  constructor(gameDir, { cafeteria = true, minecraft, metadata = new ModMetadataCache(), trash } = {}) {
     this.cafeteria = cafeteria;
+    this.minecraft = minecraft;
+    this.metadata = metadata;
+    this.trash = trash;
     this.gameDir = gameDir;
     this.modsDir = path.join(gameDir, 'mods');
     this.indexFile = path.join(gameDir, 'cafeteria-mods.json');
-    this.metadataCache = new Map();
   }
 
   /** 화면에서 넘어온 파일 이름이 mods 폴더 안의 모드 파일을 가리키는지 확인하고 전체 경로를 돌려준다. */
@@ -101,19 +105,49 @@ class ModManager {
       .map((entry) => entry.name);
   }
 
+  /**
+   * 이 프로필의 Cafeteria 모드가 켜져 있는지. 파일 이름만 보고 정한다 (cafeteria-client-….jar 는 켜진 것, ….jar.disabled 는 꺼진 것).
+   *
+   * @returns {Promise<'on' | 'off' | 'missing'>} 켜진 파일이 하나라도 있으면 'on', 꺼진 것뿐이면 'off'. Cafeteria 모드가 들어가지 않는 프로필이면 'missing'
+   */
+  async cafeteriaState() {
+    const names = this.cafeteria ? (await this.fileNames()).filter((name) => name.startsWith(CAFETERIA_MOD_FILE_PREFIX)) : [];
+
+    if (names.length === 0) {
+      return 'missing';
+    }
+
+    return names.some(isEnabledName) ? 'on' : 'off';
+  }
+
+  /** Cafeteria 모드가 켜진 채 게임이 켜지는지. 아직 넣지 않았으면 플레이할 때 켠 채로 들어간다. 겹치는 모드 규칙은 이것만 본다. */
+  async cafeteriaActive() {
+    return this.cafeteria && (await this.cafeteriaState()) !== 'off';
+  }
+
   async list() {
     const index = await this.readIndex();
+    const cafeteriaActive = await this.cafeteriaActive();
+    const files = new Set();
     const mods = [];
 
     for (const fileName of await this.fileNames()) {
       const file = path.join(this.modsDir, fileName);
-      const stat = await fsp.stat(file);
-      const metadata = this.readMetadata(file, stat);
+      const stat = await fsp.stat(file).catch(() => null);
+
+      // 앞의 jar 를 읽는 사이에 다른 요청이 끄거나 지운 파일
+      if (!stat) {
+        continue;
+      }
+
+      files.add(file);
+      const metadata = await this.readMetadata(file, stat);
       const info = index.files[baseName(fileName)] || {};
+      const otherGame = Boolean(this.minecraft) && wrongGame(metadata.minecraft, this.minecraft);
 
       mods.push({
         fileName,
-        enabled: !fileName.toLowerCase().endsWith(DISABLED_SUFFIX),
+        enabled: isEnabledName(fileName),
         size: stat.size,
         modId: metadata.id,
         name: metadata.name || info.title || baseName(fileName),
@@ -123,45 +157,24 @@ class ModManager {
         icon: metadata.icon || info.iconUrl || null,
         source: info.source || 'local',
         builtin: BUILTIN_MOD_IDS.includes(metadata.id),
-        // Cafeteria 모드에 같은 기능이 들어 있어서 따로 켤 수 없는 모드
-        superseded: this.cafeteria && SUPERSEDED_MOD_IDS.includes(metadata.id),
+        // 기본 모드 가운데 이것만 켜고 끌 수 있다
+        cafeteria: metadata.id === CAFETERIA_MOD_ID,
+        // 이 프로필에서 문제가 될 모드: 다른 버전용이면 게임이 켜지지 않고, Fabric 모드가 아니면 Fabric 이 읽지 않는다. 표시만 하고 막지 않는다
+        problem: metadata.notFabric ? 'not-fabric' : otherGame ? 'other-game' : null,
+        gameLabel: otherGame ? gameLabel(metadata.minecraft) : null,
+        // Cafeteria 모드에 같은 기능이 들어 있어서 따로 켤 수 없는 모드 (Cafeteria 를 꺼 두었으면 겹치지 않는다)
+        superseded: cafeteriaActive && SUPERSEDED_MOD_IDS.includes(metadata.id),
       });
     }
 
+    this.metadata.keep(files, this.modsDir);
     // 기본 모드를 맨 위에, 나머지는 이름순으로
     return mods.sort((a, b) => Number(b.builtin) - Number(a.builtin) || a.name.localeCompare(b.name, 'ko'));
   }
 
   /** jar 안의 fabric.mod.json 에서 이름과 버전을 읽는다. 읽을 수 없는 파일은 빈 정보로 취급한다. */
-  readMetadata(file, stat) {
-    const cacheKey = `${file}|${stat.size}|${stat.mtimeMs}`;
-
-    if (this.metadataCache.has(cacheKey)) {
-      return this.metadataCache.get(cacheKey);
-    }
-
-    let metadata = {};
-
-    try {
-      const zip = new AdmZip(file);
-      const entry = zip.getEntry('fabric.mod.json');
-
-      if (entry) {
-        const json = JSON.parse(entry.getData().toString('utf8'));
-        metadata = {
-          id: typeof json.id === 'string' ? json.id : undefined,
-          name: typeof json.name === 'string' ? json.name : undefined,
-          version: typeof json.version === 'string' ? json.version : undefined,
-          description: typeof json.description === 'string' ? json.description : undefined,
-          icon: readIcon(zip, json.icon),
-        };
-      }
-    } catch {
-      // 손상된 jar 이거나 Fabric 모드가 아닌 파일: 목록에는 파일 이름으로만 보여 준다.
-    }
-
-    this.metadataCache.set(cacheKey, metadata);
-    return metadata;
+  async readMetadata(file, stat) {
+    return this.metadata.read(file, stat);
   }
 
   /**
@@ -231,13 +244,14 @@ class ModManager {
 
   /**
    * PC에 있는 jar 파일을 mods 폴더로 복사한다.
-   * 같은 모드(fabric.mod.json 의 id 가 같은 것)의 다른 파일이 이미 있으면 새 파일로 교체한다.
+   * 같은 모드(fabric.mod.json 의 id 가 같은 것)의 다른 파일이 이미 있으면 새 파일로 교체한다. 예전 파일은 휴지통으로 간다.
    * 직접 만든 모드처럼 사이트에 없는 모드는 이렇게 새 jar 를 넣는 것이 곧 업데이트다.
    *
-   * @returns {Promise<{added: string[], rejected: string[], replaced: {old: string, new: string}[]}>}
+   * @returns {Promise<{added: string[], rejected: {name: string, reason: 'not-jar' | 'cafeteria' | 'builtin-feature'}[], replaced: {old: string, new: string}[]}>}
    */
   async addLocalFiles(filePaths) {
     await fsp.mkdir(this.modsDir, { recursive: true });
+    const cafeteriaActive = await this.cafeteriaActive();
     const added = [];
     const rejected = [];
     const replaced = [];
@@ -247,31 +261,34 @@ class ModManager {
       const stat = fileName ? await fsp.stat(source).catch(() => null) : null;
 
       if (!stat || !stat.isFile() || !fileName.toLowerCase().endsWith(ENABLED_SUFFIX) || !FILE_NAME_PATTERN.test(fileName)) {
-        rejected.push(fileName || String(source));
+        rejected.push({ name: fileName || String(source), reason: 'not-jar' });
         continue;
       }
 
-      const modId = this.readMetadata(source, stat).id;
+      const { id: modId } = await this.readMetadata(source, stat);
 
       // Cafeteria 모드는 런처에 들어 있는 것을 쓴다. 따로 넣으면 같은 모드가 두 벌이 되어 게임이 켜지지 않는다.
       // Cafeteria 모드에 같은 기능이 들어 있는 모드도 함께 켜면 겹치므로 받지 않는다.
-      if (modId === CAFETERIA_MOD_ID || (this.cafeteria && SUPERSEDED_MOD_IDS.includes(modId))) {
-        rejected.push(fileName);
+      if (modId === CAFETERIA_MOD_ID || (cafeteriaActive && SUPERSEDED_MOD_IDS.includes(modId))) {
+        rejected.push({ name: fileName, reason: modId === CAFETERIA_MOD_ID ? 'cafeteria' : 'builtin-feature' });
         continue;
       }
 
       const destination = path.join(this.modsDir, fileName);
 
-      if (path.resolve(source) !== path.resolve(destination)) {
-        await fsp.copyFile(source, destination);
-        // 같은 모드가 꺼진 상태로 남아 있으면 지워서 한 벌만 남긴다.
-        await fsp.rm(`${destination}.disabled`, { force: true });
+      // 예전 파일부터 치운다. 치우지 못하면 여기서 멈추므로 같은 모드가 두 벌이 되지 않는다.
+      for (const old of modId ? await this.filesOfMod(modId, fileName) : []) {
+        await this.moveToTrash(old);
+        replaced.push({ old, new: fileName });
       }
 
-      for (const old of modId ? await this.filesOfMod(modId, fileName) : []) {
-        await fsp.rm(path.join(this.modsDir, old), { force: true });
-        await this.forget(old);
-        replaced.push({ old, new: fileName });
+      if (path.resolve(source) !== path.resolve(destination)) {
+        // 같은 모드가 꺼진 상태로 남아 있으면 치워서 한 벌만 남긴다.
+        if (await exists(`${destination}.disabled`)) {
+          await this.moveToTrash(`${fileName}.disabled`);
+        }
+
+        await changeModFile(() => fsp.copyFile(source, destination));
       }
 
       await this.record(fileName, { source: 'local' });
@@ -290,9 +307,7 @@ class ModManager {
         continue;
       }
 
-      const file = path.join(this.modsDir, name);
-
-      if (this.readMetadata(file, await fsp.stat(file)).id === modId) {
+      if ((await this.modIdOf(path.join(this.modsDir, name))) === modId) {
         found.push(name);
       }
     }
@@ -310,23 +325,35 @@ class ModManager {
     this.resolve(newName);
 
     if (baseName(oldFileName) !== newName) {
-      await fsp.rm(this.resolve(oldFileName), { force: true });
+      await changeModFile(() => fsp.rm(this.resolve(oldFileName), { force: true }));
       await this.forget(oldFileName);
     } else if (oldFileName !== newName) {
       // 이름이 같은 새 파일을 받았는데 예전 것이 꺼진 상태(.disabled)로 남아 있는 경우
-      await fsp.rm(this.resolve(oldFileName), { force: true });
+      await changeModFile(() => fsp.rm(this.resolve(oldFileName), { force: true }));
     }
 
     await this.record(newName, info);
     return enabled ? newName : this.setEnabled(newName, false);
   }
 
-  async setEnabled(fileName, enabled) {
+  /**
+   * 모드를 켜거나 끈다. 기본 모드 가운데 Cafeteria 는 켜고 끌 수 있고 Fabric API 는 바꿀 수 없다 (다른 모드가 필요로 한다).
+   *
+   * @param {string} fileName
+   * @param {boolean} enabled
+   * @param {{isGameRunning?: () => boolean | Promise<boolean>}} [options] isGameRunning: 이 프로필의 게임이 켜져 있는지. 켜져 있으면 Cafeteria 모드는 바꾸지 않는다
+   * @returns {Promise<string>} 바꾼 뒤의 파일 이름
+   */
+  async setEnabled(fileName, enabled, { isGameRunning = () => false } = {}) {
     const current = this.resolve(fileName);
-    await this.assertNotBuiltin(current);
+    await this.assertNotBuiltin(current, { allowCafeteria: true });
+
+    if ((await this.modIdOf(current)) === CAFETERIA_MOD_ID && (await isGameRunning())) {
+      throw new LauncherError('GAME_RUNNING', '게임이 켜져 있어서 Cafeteria 모드를 바꿀 수 없습니다. 게임을 끈 뒤에 다시 시도해 주세요.');
+    }
 
     // 끄는 것은 막지 않는다. 이미 켜져 있는 것을 사용자가 직접 끌 수 있어야 한다.
-    if (enabled && (await this.isSuperseded(current))) {
+    if (enabled && (await this.cafeteriaActive()) && (await this.isSuperseded(current))) {
       throw new LauncherError('SUPERSEDED_MOD', '이 모드의 기능은 Cafeteria 에 들어 있어서 따로 켤 수 없습니다. 게임 안 Cafeteria 메뉴(오른쪽 Shift)에서 설정하세요.');
     }
 
@@ -334,15 +361,50 @@ class ModManager {
     const target = path.join(this.modsDir, enabled ? base : `${base}.disabled`);
 
     if (current !== target) {
-      await fsp.rm(target, { force: true });
-      await fsp.rename(current, target);
+      await changeModFile(async () => {
+        await fsp.rm(target, { force: true });
+        await fsp.rename(current, target);
+      });
     }
 
     return path.basename(target);
   }
 
   /**
-   * 켜져 있는 겹치는 모드(SUPERSEDED_MOD_IDS)를 꺼 둔다. 플레이 직전에 부른다.
+   * 모드 여러 개를 한꺼번에 켜거나 끈다. 기본 모드와 겹치는 모드(SUPERSEDED_MOD_IDS)는 건너뛰고, 이미 그 상태인 것은 그대로 둔다.
+   * 하나를 바꾸지 못해도(다른 프로그램이 잡고 있는 파일, 그사이 없어진 파일) 나머지는 계속한다.
+   *
+   * @returns {Promise<{changed: {from: string, to: string}[], failed: string[]}>} changed 는 바꾸기 전과 뒤의 파일 이름, failed 는 바꾸지 못한 파일의 이름
+   */
+  async setEnabledMany(fileNames, enabled) {
+    const files = fileNames.map((fileName) => this.resolve(fileName));
+    const cafeteriaActive = await this.cafeteriaActive();
+    const changed = [];
+    const failed = [];
+
+    for (const [index, from] of fileNames.entries()) {
+      try {
+        const modId = await this.modIdOf(files[index]);
+
+        if (BUILTIN_MOD_IDS.includes(modId) || (cafeteriaActive && SUPERSEDED_MOD_IDS.includes(modId))) {
+          continue;
+        }
+
+        const to = await this.setEnabled(from, enabled);
+
+        if (to !== from) {
+          changed.push({ from, to });
+        }
+      } catch {
+        failed.push(from);
+      }
+    }
+
+    return { changed, failed };
+  }
+
+  /**
+   * 켜져 있는 겹치는 모드(SUPERSEDED_MOD_IDS)를 꺼 둔다. 플레이 직전에 부른다. Cafeteria 를 꺼 둔 프로필이면 아무것도 끄지 않는다.
    * 파일 하나를 끄지 못해도(다른 프로그램이 잡고 있는 경우 등) 던지지 않고 그 파일만 건너뛴다.
    * 그때는 모드 쪽이 내장 기능을 잠가서 겹치지 않게 한다.
    *
@@ -351,8 +413,12 @@ class ModManager {
   async disableSuperseded() {
     const disabled = [];
 
+    if (!(await this.cafeteriaActive())) {
+      return disabled;
+    }
+
     for (const fileName of await this.fileNames()) {
-      if (fileName.toLowerCase().endsWith(DISABLED_SUFFIX)) {
+      if (!isEnabledName(fileName)) {
         continue;
       }
 
@@ -369,29 +435,52 @@ class ModManager {
     return disabled;
   }
 
-  /** mods 폴더의 파일이 Cafeteria 모드에 같은 기능이 들어 있는 모드(SUPERSEDED_MOD_IDS)인지. */
+  /** mods 폴더의 파일이 Cafeteria 모드에 같은 기능이 들어 있는 모드(SUPERSEDED_MOD_IDS)인지. Cafeteria 가 켜져 있는지는 부르는 쪽이 본다. */
   async isSuperseded(file) {
-    return this.cafeteria && SUPERSEDED_MOD_IDS.includes(this.readMetadata(file, await fsp.stat(file)).id);
+    return SUPERSEDED_MOD_IDS.includes(await this.modIdOf(file));
   }
 
+  async modIdOf(file) {
+    return (await this.readMetadata(file, await fsp.stat(file))).id;
+  }
+
+  /** 모드 파일을 휴지통으로 보낸다. */
   async remove(fileName) {
-    const file = this.resolve(fileName);
-    await this.assertNotBuiltin(file);
-    await fsp.rm(file, { force: true });
+    await this.assertNotBuiltin(this.resolve(fileName));
+    await this.moveToTrash(fileName);
+  }
+
+  /** mods 폴더의 파일을 휴지통으로 보내고 출처 기록을 지운다. 보내지 못하면(휴지통이 없는 드라이브 등) 파일과 기록을 그대로 두고 던진다. */
+  async moveToTrash(fileName) {
+    await withoutPaths('MOD_TRASH_FAILED', `"${fileName}" 파일을 휴지통으로 보내지 못했습니다. 파일은 그대로 있습니다.`, () => this.trash(path.join(this.modsDir, fileName)));
     await this.forget(fileName);
   }
 
-  async assertNotBuiltin(file) {
+  /** 기본 모드면 던진다. allowCafeteria 면 Cafeteria 모드는 지나간다 (켜고 끄기만 그렇게 부른다). */
+  async assertNotBuiltin(file, { allowCafeteria = false } = {}) {
     if (!(await exists(file))) {
       throw new LauncherError('MOD_NOT_FOUND', '모드 파일을 찾을 수 없습니다. 목록을 새로 고쳐 주세요.');
     }
 
-    const metadata = this.readMetadata(file, await fsp.stat(file));
+    const modId = await this.modIdOf(file);
 
-    if (BUILTIN_MOD_IDS.includes(metadata.id)) {
+    if (BUILTIN_MOD_IDS.includes(modId) && !(allowCafeteria && modId === CAFETERIA_MOD_ID)) {
       throw new LauncherError('BUILTIN_MOD', '카페테리아 기본 모드는 끄거나 지울 수 없습니다.');
     }
   }
+}
+
+/** mods 폴더의 파일을 바꾸는 일을 한다. 다른 프로그램(대개 켜져 있는 게임)이 쓰고 있는 파일이면 그렇게 알리고, 오류에 PC 의 경로를 남기지 않는다. */
+function changeModFile(task) {
+  return withoutPaths('MOD_CHANGE_FAILED', '모드 파일을 바꾸지 못했습니다. 디스크에 빈 자리가 있는지 확인하고 다시 시도해 주세요.', async () => {
+    try {
+      return await task();
+    } catch (error) {
+      throw IN_USE_CODES.includes(error.code)
+        ? new LauncherError('FILE_IN_USE', '다른 프로그램이 이 모드 파일을 쓰고 있습니다. 게임을 끈 뒤에 다시 시도해 주세요.', { cause: error.code })
+        : error;
+    }
+  });
 }
 
 function sha1OfFile(file) {
@@ -404,24 +493,14 @@ function sha1OfFile(file) {
   });
 }
 
-/** fabric.mod.json 의 icon 항목이 가리키는 PNG 를 data URI 로 읽는다. 없거나 너무 크면 undefined. */
-function readIcon(zip, iconPath) {
-  if (typeof iconPath !== 'string' || !iconPath.toLowerCase().endsWith('.png')) {
-    return undefined;
-  }
-
-  const entry = zip.getEntry(iconPath.replace(/^\.?\//, ''));
-
-  if (!entry || entry.isDirectory || entry.header.size > MAX_ICON_BYTES) {
-    return undefined;
-  }
-
-  return `data:image/png;base64,${entry.getData().toString('base64')}`;
-}
-
 /** "이름.jar.disabled" → "이름.jar" */
 function baseName(fileName) {
-  return fileName.toLowerCase().endsWith(DISABLED_SUFFIX) ? fileName.slice(0, -'.disabled'.length) : fileName;
+  return isEnabledName(fileName) ? fileName : fileName.slice(0, -'.disabled'.length);
+}
+
+/** 켜진 모드의 파일 이름인지 (꺼 둔 모드는 "이름.jar.disabled"). */
+function isEnabledName(fileName) {
+  return !fileName.toLowerCase().endsWith(DISABLED_SUFFIX);
 }
 
 module.exports = { ModManager, baseName, sha1OfFile };

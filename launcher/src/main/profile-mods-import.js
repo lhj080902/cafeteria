@@ -17,12 +17,21 @@ const { TEMPORARY_PREFIX } = require('./profile');
  */
 
 /** 옮길 수 있는 보내는 쪽 모드. 기본 모드, 로더 id, (받는 쪽에 Cafeteria 가 있으면) 대신하는 모드는 뺀다. */
-async function listMovableMods(modManager, { targetHasCafeteria }) {
+async function movableMods(modManager, { targetHasCafeteria }) {
   const excluded = [...BUILTIN_MOD_IDS, ...RESERVED_MOD_IDS, ...(targetHasCafeteria ? SUPERSEDED_MOD_IDS : [])];
-  const movable = (await modManager.list()).filter((mod) => !mod.builtin && !excluded.includes(mod.modId));
+  return (await modManager.list()).filter((mod) => !mod.builtin && !excluded.includes(mod.modId));
+}
+
+/** 옮길 수 있는 모드가 있는지. jar 를 해시하지 않아서 창을 열 때 모든 프로필에 물어도 빠르다. */
+async function hasMovableMods(modManager, options) {
+  return (await movableMods(modManager, options)).length > 0;
+}
+
+/** 옮길 수 있는 모드와 그 sha1. */
+async function listMovableMods(modManager, options) {
   const mods = [];
 
-  for (const mod of movable) {
+  for (const mod of await movableMods(modManager, options)) {
     mods.push({
       fileName: mod.fileName,
       enabled: mod.enabled,
@@ -142,4 +151,4 @@ async function discardModsImport(plan) {
   await fsp.rm(plan.temporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 }
 
-module.exports = { listMovableMods, prepareModsImport, applyModsImport, recordModsImport, discardModsImport };
+module.exports = { hasMovableMods, listMovableMods, prepareModsImport, applyModsImport, recordModsImport, discardModsImport };

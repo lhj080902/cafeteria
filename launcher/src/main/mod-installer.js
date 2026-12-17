@@ -14,6 +14,11 @@ const BUILTIN_PROJECTS = {
   curseforge: new Set([FABRIC_API_PROJECT.curseforgeProjectId]),
 };
 
+/** 런처가 늘 넣어 주는 모드(Fabric API)의 프로젝트인지. */
+function isBuiltinProject(source, projectId) {
+  return BUILTIN_PROJECTS[source].has(projectId);
+}
+
 /**
  * 모드 하나와 그 모드가 꼭 필요로 하는 모드(필수 의존성)를 내려받아 mods 폴더에 넣는다.
  *
@@ -94,4 +99,4 @@ async function installMod({ source, projectId, resolveFile, modManager, onProgre
   return { installed, warnings };
 }
 
-module.exports = { installMod };
+module.exports = { installMod, isBuiltinProject };

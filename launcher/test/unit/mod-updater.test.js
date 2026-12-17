@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { afterEach, test } = require('node:test');
 const http = require('../../src/main/http');
-const { applyModUpdate, checkModUpdates } = require('../../src/main/mod-updater');
+const { applyModUpdate, checkModUpdates, updatesAfterChange } = require('../../src/main/mod-updater');
 const { ModManager } = require('../../src/main/mods');
 const modrinth = require('../../src/main/sources/modrinth');
 const { fakeFetch, live, makeJar, tempDir } = require('./helpers');
@@ -243,6 +243,20 @@ test('기본 모드와 허용되지 않은 주소·파일 이름은 업데이트
     (error) => error.code === 'BAD_FILE_NAME',
   );
   assert.ok(fs.existsSync(path.join(manager.modsDir, 'mine-0.3.jar')));
+});
+
+test('모드 파일이 바뀌면 새 버전 목록을 맞추고, 목록에 없는 파일이면 받은 목록을 그대로 돌려준다 (알리지 않는다)', () => {
+  const a = { fileName: 'a-1.0.jar', name: 'A' };
+  const b = { fileName: 'b-1.0.jar.disabled', name: 'B' };
+  const updates = [a, b];
+
+  assert.equal(updatesAfterChange(updates, 'other.jar', 'other.jar.disabled'), updates);
+  assert.equal(updatesAfterChange(updates, 'other.jar'), updates);
+  // 켜고 끄면 이름만 따라가고, 지우거나 바꾸면 목록에서 빠진다.
+  assert.deepEqual(updatesAfterChange(updates, 'a-1.0.jar', 'a-1.0.jar.disabled'), [{ fileName: 'a-1.0.jar.disabled', name: 'A' }, b]);
+  assert.deepEqual(updatesAfterChange(updates, 'b-1.0.jar.disabled', 'b-1.0.jar'), [a, { fileName: 'b-1.0.jar', name: 'B' }]);
+  assert.deepEqual(updatesAfterChange(updates, 'b-1.0.jar'), [a]);
+  assert.deepEqual(updates, [a, b], '받은 목록은 바꾸지 않는다');
 });
 
 test('새 버전 고르기: 정식 버전 사용자는 정식으로만, 베타 사용자는 더 새로운 것이면 받는다', () => {

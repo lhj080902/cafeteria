@@ -315,6 +315,71 @@ test('진행률은 0 과 1 사이에서 줄어들지 않고 1 로 끝난다', as
   }
 });
 
+/**
+ * 클라이언트 파일(내용 'x' 를 totalKb 만큼)을 시계를 직접 돌리면서 받는 서버. seconds(push, tick) 이 조각을 보내고 시계를 돌린다.
+ * 다른 파일은 몇 바이트뿐이라 빠르기에 영향을 주지 않는다.
+ */
+function slowDownload(t, totalKb, seconds) {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const world = makeWorld({ clientContent: 'x'.repeat(totalKb * 1000) });
+  const normal = fakeFetch(world.routes);
+  const events = [];
+  http.setFetch(async (url, options) => {
+    const response = await normal(url, options);
+    return url === world.urls.client ? { ...response, body: seconds((milliseconds) => t.mock.timers.tick(milliseconds)) } : response;
+  });
+  return { events, run: () => ensureGameFiles({ dataDir: tempDir(t), pins: world.pins, onProgress: (progress) => events.push(progress) }) };
+}
+
+test('남은 시간은 받기 시작하고 5초가 지난 뒤부터 최근 10초의 빠르기로 알리고, 멈추면 모른다고 한다', async (t) => {
+  let at = 0;
+  const marks = {};
+  // 100KB 를 1초에 10KB 씩: 6초까지 받다가 11초 동안 멈추고, 그다음 나머지를 받는다.
+  const { events, run } = slowDownload(t, 100, async function* (tick) {
+    const second = () => {
+      tick(1000);
+      at += 1;
+      marks[at] = events.at(-1);
+    };
+
+    for (let i = 0; i < 6; i += 1) {
+      yield Buffer.alloc(10_000, 'x');
+      second();
+    }
+
+    for (let i = 0; i < 11; i += 1) {
+      second();
+    }
+
+    yield Buffer.alloc(40_000, 'x');
+  });
+  await run();
+
+  assert.deepEqual([1, 2, 3, 4].map((second) => marks[second].remainingSeconds), [null, null, null, null], '처음의 빠르기는 들쭉날쭉하므로 알리지 않는다');
+  assert.ok(Math.abs(marks[5].remainingSeconds - 5) <= 1, `5초 뒤 ${marks[5].remainingSeconds}`);
+  assert.ok(Math.abs(marks[6].remainingSeconds - 4) <= 1, `6초 뒤 ${marks[6].remainingSeconds}`);
+  assert.match(marks[6].message, /^게임 파일을 내려받는 중/);
+  assert.ok(marks[10].remainingSeconds > marks[6].remainingSeconds, '느려지면 늘어난다');
+  assert.equal(marks[17].remainingSeconds, null, '10초 동안 받은 것이 없으면 모른다');
+  assert.deepEqual([events.at(-1).fraction, events.at(-1).remainingSeconds], [1, null]);
+  assert.ok(events.every((event) => event.remainingSeconds === null || Number.isInteger(event.remainingSeconds)), JSON.stringify(events));
+});
+
+test('받기가 끝나거나 실패하면 남은 시간 알림도 멈춘다', async (t) => {
+  for (const fail of [false, true]) {
+    await t.test(fail ? '실패' : '끝남', async (t) => {
+      const { events, run } = slowDownload(t, 10, async function* (tick) {
+        tick(1000);
+        yield Buffer.alloc(fail ? 5_000 : 10_000, 'x');
+      });
+      await (fail ? assert.rejects(run(), { code: 'HASH_MISMATCH' }) : run());
+      const count = events.length;
+      t.mock.timers.tick(5000);
+      assert.equal(events.length, count);
+    });
+  }
+});
+
 test('실제 서버: 고정한 목록으로 받을 파일을 만들고 종류별로 하나씩 받아 본다', live, async (t) => {
   // ensureGameFiles 전체(약 630MB)를 돌리지 않는다. 목록 파일 3개만 실제로 받고, 계획을 확인한 뒤 작은 파일을 하나씩 받는다.
   const dataDir = tempDir(t);

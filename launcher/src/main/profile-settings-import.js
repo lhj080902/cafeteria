@@ -2,15 +2,16 @@
 
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { LauncherError } = require('./errors');
+const { mergeReceivedSettings } = require('./client-settings');
+const { IN_USE_CODES, LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const { assertGameNotRunning } = require('./game-running');
 const { transferNotice } = require('./mod-transfer');
 const { createBackup, discardBackup, pruneBackups } = require('./settings-backups');
 const { parseOptions, mergeOptionsAcross, isKeyLine, isOptionLine } = require('./options-file');
 
-const { applyModsImport, discardModsImport, listMovableMods, prepareModsImport, recordModsImport } = require('./profile-mods-import');
-const { IN_USE_CODES, createJournal } = require('./profile');
+const { applyModsImport, discardModsImport, hasMovableMods, prepareModsImport, recordModsImport } = require('./profile-mods-import');
+const { createJournal } = require('./profile');
 
 const PARTS = ['cafeteria', 'keys', 'options', 'servers', 'mods'];
 const DEFAULT_PARTS = { cafeteria: true, keys: true, options: true, servers: false, mods: true };
@@ -46,6 +47,22 @@ async function availableParts(profileDir) {
     options: keys.some((l) => isOptionLine(l.key)),
     servers: await exists(path.join(profileDir, SERVERS_FILE)),
   };
+}
+
+/**
+ * 원본의 cafeteria.json 을 받는 쪽에 쓸 내용으로 만든다. 전체 스위치는 받는 쪽 것을 둔다 (client-settings.js 의 mergeReceivedSettings).
+ * 고칠 것이 없거나 원본이 JSON 이 아니면 원본 그대로다.
+ */
+function cafeteriaSettings(source, target) {
+  let received;
+  try {
+    received = JSON.parse(source.toString('utf8'));
+  } catch {
+    return source;
+  }
+  if (!received || typeof received !== 'object' || Array.isArray(received)) return source;
+  const merged = mergeReceivedSettings(received, target && target.toString('utf8'));
+  return JSON.stringify(merged) === JSON.stringify(received) ? source : JSON.stringify(merged, null, 2);
 }
 
 /** 만들고 한 번도 켜지 않은 프로필인지. */
@@ -97,13 +114,13 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
       if (source.loader !== 'fabric' || target.loader !== 'fabric') {
         throw new LauncherError('BAD_REQUEST', 'Fabric 프로필끼리만 모드를 옮길 수 있습니다.');
       }
-      if ((await listMovableMods(mods.sourceManager, { targetHasCafeteria: mods.targetHasCafeteria })).length === 0) {
+      if (!(await hasMovableMods(mods.sourceManager, { targetHasCafeteria: mods.targetHasCafeteria }))) {
         throw new LauncherError('NO_SOURCE_PART', '옮길 모드가 없습니다.');
       }
     }
 
     if (chosen.cafeteria) {
-      add(CAFETERIA_REL, await fsp.readFile(path.join(source.dir, CAFETERIA_FILE)));
+      add(CAFETERIA_REL, cafeteriaSettings(await fsp.readFile(path.join(source.dir, CAFETERIA_FILE)), await readIfExists(path.join(target.dir, CAFETERIA_FILE))));
     }
     if (chosen.keys || chosen.options) {
       const sourceText = (await fsp.readFile(path.join(source.dir, OPTIONS_FILE))).toString('utf8');

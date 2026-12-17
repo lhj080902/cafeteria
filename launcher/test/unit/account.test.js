@@ -97,7 +97,7 @@ test('동시에 여러 번 요청해도 갱신은 한 번만 나간다', async (
   assert.deepEqual(auth.calls, ['refresh:R1', 'minecraft:MS2']);
 });
 
-test('refresh 토큰이 만료됐으면 계정을 지운다', async (t) => {
+test('refresh 토큰이 만료됐으면 계정을 지우고, 다시 로그인할 때까지 만료됐다고 알려 준다', async (t) => {
   const overrides = {
     refreshTokens: async () => {
       throw new LauncherError('LOGIN_EXPIRED', '로그인이 만료됐습니다. 다시 로그인해 주세요.');
@@ -108,8 +108,11 @@ test('refresh 토큰이 만료됐으면 계정을 지운다', async (t) => {
 
   const account = await create();
   await assert.rejects(account.session(), { code: 'LOGIN_EXPIRED' });
-  assert.deepEqual(account.publicView(), { loggedIn: false, name: '' });
+  assert.deepEqual(account.publicView(), { loggedIn: false, name: '', expired: true });
   assert.equal(fs.existsSync(file), false);
+
+  assert.deepEqual(await account.completeLogin('CODE'), { loggedIn: true, name: 'Steve' });
+  assert.deepEqual(await account.logout(), { loggedIn: false, name: '' }, '스스로 로그아웃한 것은 만료가 아니다');
 });
 
 test('연결 실패나 서버 오류에는 계정을 지우지 않는다', async (t) => {
