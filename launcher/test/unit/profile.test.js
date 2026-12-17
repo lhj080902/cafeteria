@@ -734,6 +734,25 @@ test('설정 적용', async (t) => {
   assert.deepEqual(JSON.parse(fs.readFileSync(kept, 'utf8')), old);
 });
 
+test('모드 묶음의 Cafeteria 설정에는 전체 스위치가 없고, 적용해도 받는 쪽 값이 그대로다', async (t) => {
+  const sender = senderWorld(t);
+  writeGameSettings(sender.gameDir, { enabled: false, ...SETTINGS });
+  await exportFrom(sender, { includeSettings: true });
+  assert.deepEqual(JSON.parse(new AdmZip(sender.filePath).getEntry('config/cafeteria.json').getData().toString('utf8')), SETTINGS);
+
+  // 다른 프로그램이 만든 묶음에 전체 스위치가 들어 있어도 쓰지 않는다.
+  const { b } = sender.files;
+  craftProfile(sender.filePath, {
+    manifest: { hasSettings: true },
+    mods: [{ jar: b }],
+    entries: { 'config/cafeteria.json': JSON.stringify({ enabled: true, ...SETTINGS }) },
+  });
+  const receiver = receiverWorld(t);
+  const settingsFile = writeGameSettings(receiver.gameDir, { enabled: false, modules: {} });
+  assert.equal((await applyTo(receiver, sender, { applySettings: true })).settingsApplied, true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, 'utf8')), { enabled: false, ...SETTINGS });
+});
+
 test('악성 프로필을 거절한다', async (t) => {
   const stash = tempDir(t);
   const filePath = path.join(stash, `받은 프로필.${PROFILE_EXTENSION}`);

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const AdmZip = require('adm-zip');
-const { BUILTIN_MOD_IDS, CAFETERIA_MOD_ID, SUPERSEDED_MOD_IDS } = require('./constants');
+const { BUILTIN_MOD_IDS, CAFETERIA_MOD_FILE_PREFIX, CAFETERIA_MOD_ID, SUPERSEDED_MOD_IDS } = require('./constants');
 const { LauncherError } = require('./errors');
 const { exists, readJson, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
@@ -101,8 +101,29 @@ class ModManager {
       .map((entry) => entry.name);
   }
 
+  /**
+   * 이 프로필의 Cafeteria 모드가 켜져 있는지. 파일 이름만 보고 정한다 (cafeteria-client-….jar 는 켜진 것, ….jar.disabled 는 꺼진 것).
+   *
+   * @returns {Promise<'on' | 'off' | 'missing'>} 켜진 파일이 하나라도 있으면 'on', 꺼진 것뿐이면 'off'. Cafeteria 모드가 들어가지 않는 프로필이면 'missing'
+   */
+  async cafeteriaState() {
+    const names = this.cafeteria ? (await this.fileNames()).filter((name) => name.startsWith(CAFETERIA_MOD_FILE_PREFIX)) : [];
+
+    if (names.length === 0) {
+      return 'missing';
+    }
+
+    return names.some(isEnabledName) ? 'on' : 'off';
+  }
+
+  /** Cafeteria 모드가 켜진 채 게임이 켜지는지. 아직 넣지 않았으면 플레이할 때 켠 채로 들어간다. 겹치는 모드 규칙은 이것만 본다. */
+  async cafeteriaActive() {
+    return this.cafeteria && (await this.cafeteriaState()) !== 'off';
+  }
+
   async list() {
     const index = await this.readIndex();
+    const cafeteriaActive = await this.cafeteriaActive();
     const mods = [];
 
     for (const fileName of await this.fileNames()) {
@@ -113,7 +134,7 @@ class ModManager {
 
       mods.push({
         fileName,
-        enabled: !fileName.toLowerCase().endsWith(DISABLED_SUFFIX),
+        enabled: isEnabledName(fileName),
         size: stat.size,
         modId: metadata.id,
         name: metadata.name || info.title || baseName(fileName),
@@ -123,8 +144,8 @@ class ModManager {
         icon: metadata.icon || info.iconUrl || null,
         source: info.source || 'local',
         builtin: BUILTIN_MOD_IDS.includes(metadata.id),
-        // Cafeteria 모드에 같은 기능이 들어 있어서 따로 켤 수 없는 모드
-        superseded: this.cafeteria && SUPERSEDED_MOD_IDS.includes(metadata.id),
+        // Cafeteria 모드에 같은 기능이 들어 있어서 따로 켤 수 없는 모드 (Cafeteria 를 꺼 두었으면 겹치지 않는다)
+        superseded: cafeteriaActive && SUPERSEDED_MOD_IDS.includes(metadata.id),
       });
     }
 
@@ -238,6 +259,7 @@ class ModManager {
    */
   async addLocalFiles(filePaths) {
     await fsp.mkdir(this.modsDir, { recursive: true });
+    const cafeteriaActive = await this.cafeteriaActive();
     const added = [];
     const rejected = [];
     const replaced = [];
@@ -255,7 +277,7 @@ class ModManager {
 
       // Cafeteria 모드는 런처에 들어 있는 것을 쓴다. 따로 넣으면 같은 모드가 두 벌이 되어 게임이 켜지지 않는다.
       // Cafeteria 모드에 같은 기능이 들어 있는 모드도 함께 켜면 겹치므로 받지 않는다.
-      if (modId === CAFETERIA_MOD_ID || (this.cafeteria && SUPERSEDED_MOD_IDS.includes(modId))) {
+      if (modId === CAFETERIA_MOD_ID || (cafeteriaActive && SUPERSEDED_MOD_IDS.includes(modId))) {
         rejected.push(fileName);
         continue;
       }
@@ -321,12 +343,24 @@ class ModManager {
     return enabled ? newName : this.setEnabled(newName, false);
   }
 
-  async setEnabled(fileName, enabled) {
+  /**
+   * 모드를 켜거나 끈다. 기본 모드 가운데 Cafeteria 는 켜고 끌 수 있고 Fabric API 는 바꿀 수 없다 (다른 모드가 필요로 한다).
+   *
+   * @param {string} fileName
+   * @param {boolean} enabled
+   * @param {{isGameRunning?: () => boolean | Promise<boolean>}} [options] isGameRunning: 이 프로필의 게임이 켜져 있는지. 켜져 있으면 Cafeteria 모드는 바꾸지 않는다
+   * @returns {Promise<string>} 바꾼 뒤의 파일 이름
+   */
+  async setEnabled(fileName, enabled, { isGameRunning = () => false } = {}) {
     const current = this.resolve(fileName);
-    await this.assertNotBuiltin(current);
+    await this.assertNotBuiltin(current, { allowCafeteria: true });
+
+    if ((await this.modIdOf(current)) === CAFETERIA_MOD_ID && (await isGameRunning())) {
+      throw new LauncherError('GAME_RUNNING', '게임이 켜져 있어서 Cafeteria 모드를 바꿀 수 없습니다. 게임을 끈 뒤에 다시 시도해 주세요.');
+    }
 
     // 끄는 것은 막지 않는다. 이미 켜져 있는 것을 사용자가 직접 끌 수 있어야 한다.
-    if (enabled && (await this.isSuperseded(current))) {
+    if (enabled && (await this.cafeteriaActive()) && (await this.isSuperseded(current))) {
       throw new LauncherError('SUPERSEDED_MOD', '이 모드의 기능은 Cafeteria 에 들어 있어서 따로 켤 수 없습니다. 게임 안 Cafeteria 메뉴(오른쪽 Shift)에서 설정하세요.');
     }
 
@@ -342,7 +376,7 @@ class ModManager {
   }
 
   /**
-   * 켜져 있는 겹치는 모드(SUPERSEDED_MOD_IDS)를 꺼 둔다. 플레이 직전에 부른다.
+   * 켜져 있는 겹치는 모드(SUPERSEDED_MOD_IDS)를 꺼 둔다. 플레이 직전에 부른다. Cafeteria 를 꺼 둔 프로필이면 아무것도 끄지 않는다.
    * 파일 하나를 끄지 못해도(다른 프로그램이 잡고 있는 경우 등) 던지지 않고 그 파일만 건너뛴다.
    * 그때는 모드 쪽이 내장 기능을 잠가서 겹치지 않게 한다.
    *
@@ -351,8 +385,12 @@ class ModManager {
   async disableSuperseded() {
     const disabled = [];
 
+    if (!(await this.cafeteriaActive())) {
+      return disabled;
+    }
+
     for (const fileName of await this.fileNames()) {
-      if (fileName.toLowerCase().endsWith(DISABLED_SUFFIX)) {
+      if (!isEnabledName(fileName)) {
         continue;
       }
 
@@ -369,9 +407,13 @@ class ModManager {
     return disabled;
   }
 
-  /** mods 폴더의 파일이 Cafeteria 모드에 같은 기능이 들어 있는 모드(SUPERSEDED_MOD_IDS)인지. */
+  /** mods 폴더의 파일이 Cafeteria 모드에 같은 기능이 들어 있는 모드(SUPERSEDED_MOD_IDS)인지. Cafeteria 가 켜져 있는지는 부르는 쪽이 본다. */
   async isSuperseded(file) {
-    return this.cafeteria && SUPERSEDED_MOD_IDS.includes(this.readMetadata(file, await fsp.stat(file)).id);
+    return SUPERSEDED_MOD_IDS.includes(await this.modIdOf(file));
+  }
+
+  async modIdOf(file) {
+    return this.readMetadata(file, await fsp.stat(file)).id;
   }
 
   async remove(fileName) {
@@ -381,14 +423,15 @@ class ModManager {
     await this.forget(fileName);
   }
 
-  async assertNotBuiltin(file) {
+  /** 기본 모드면 던진다. allowCafeteria 면 Cafeteria 모드는 지나간다 (켜고 끄기만 그렇게 부른다). */
+  async assertNotBuiltin(file, { allowCafeteria = false } = {}) {
     if (!(await exists(file))) {
       throw new LauncherError('MOD_NOT_FOUND', '모드 파일을 찾을 수 없습니다. 목록을 새로 고쳐 주세요.');
     }
 
-    const metadata = this.readMetadata(file, await fsp.stat(file));
+    const modId = await this.modIdOf(file);
 
-    if (BUILTIN_MOD_IDS.includes(metadata.id)) {
+    if (BUILTIN_MOD_IDS.includes(modId) && !(allowCafeteria && modId === CAFETERIA_MOD_ID)) {
       throw new LauncherError('BUILTIN_MOD', '카페테리아 기본 모드는 끄거나 지울 수 없습니다.');
     }
   }
@@ -421,7 +464,12 @@ function readIcon(zip, iconPath) {
 
 /** "이름.jar.disabled" → "이름.jar" */
 function baseName(fileName) {
-  return fileName.toLowerCase().endsWith(DISABLED_SUFFIX) ? fileName.slice(0, -'.disabled'.length) : fileName;
+  return isEnabledName(fileName) ? fileName : fileName.slice(0, -'.disabled'.length);
+}
+
+/** 켜진 모드의 파일 이름인지 (꺼 둔 모드는 "이름.jar.disabled"). */
+function isEnabledName(fileName) {
+  return !fileName.toLowerCase().endsWith(DISABLED_SUFFIX);
 }
 
 module.exports = { ModManager, baseName, sha1OfFile };

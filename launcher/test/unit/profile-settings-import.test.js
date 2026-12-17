@@ -58,6 +58,23 @@ test('네 묶음을 모두 고르면 cafeteria.json·servers.dat 는 같은 내�
   );
 });
 
+test('다른 프로필의 Cafeteria 설정을 가져와도 받는 쪽 전체 스위치는 그대로다', async (t) => {
+  const modules = { zoom: { enabled: true } };
+  const cases = [
+    { from: { enabled: false, modules }, mine: { enabled: true, modules: {} }, after: { enabled: true, modules } },
+    { from: { enabled: false, modules }, mine: null, after: { modules } },
+    { from: { modules }, mine: { enabled: false, modules: {} }, after: { enabled: false, modules } },
+  ];
+
+  for (const { from, mine, after } of cases) {
+    const { src, dst, source, target } = setup(t);
+    put(src, 'config/cafeteria.json', JSON.stringify(from));
+    if (mine) put(dst, 'config/cafeteria.json', JSON.stringify(mine));
+    await importSettings({ source, target, parts: { cafeteria: true }, isTargetRunning: never });
+    assert.deepEqual(JSON.parse(read(dst, 'config/cafeteria.json').toString()), after, JSON.stringify({ from, mine }));
+  }
+});
+
 test('조작키만 고르면 받는 쪽 options.txt 의 key_ 줄만 바뀐다', async (t) => {
   const { src, dst, source, target } = setup(t);
   put(src, 'options.txt', SRC_OPTIONS);

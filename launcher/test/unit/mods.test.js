@@ -76,14 +76,83 @@ test('꺼 둔 모드도 설치된 프로젝트로 센다. 파일이 없어진 �
   assert.deepEqual([...(await manager.installedProjects('modrinth'))], ['AAA']);
 });
 
-test('기본 모드(Cafeteria, Fabric API)는 끄거나 지울 수 없다', async (t) => {
+test('Fabric API 는 끄거나 지울 수 없다', async (t) => {
   const { manager, modsDir } = setup(t);
-  makeJar(path.join(modsDir, 'cafeteria-client-1.0.0.jar'), { id: 'cafeteria' });
   makeJar(path.join(modsDir, 'fabric-api.jar'), { id: 'fabric-api' });
 
-  await assert.rejects(manager.setEnabled('cafeteria-client-1.0.0.jar', false), { code: 'BUILTIN_MOD' });
+  await assert.rejects(manager.setEnabled('fabric-api.jar', false), { code: 'BUILTIN_MOD' });
   await assert.rejects(manager.remove('fabric-api.jar'), { code: 'BUILTIN_MOD' });
-  assert.equal(fs.readdirSync(modsDir).length, 2);
+  assert.deepEqual(fs.readdirSync(modsDir), ['fabric-api.jar']);
+});
+
+test('Cafeteria 모드는 끄고 켤 수 있지만 지울 수 없다', async (t) => {
+  const { manager, modsDir } = setup(t);
+  const name = 'cafeteria-client-2.4.0+1.21.4.jar';
+  makeJar(path.join(modsDir, name), { id: 'cafeteria', name: 'Cafeteria Client' });
+
+  assert.equal(await manager.setEnabled(name, false), `${name}.disabled`);
+  assert.deepEqual(fs.readdirSync(modsDir), [`${name}.disabled`]);
+  assert.equal(await manager.cafeteriaState(), 'off');
+  await assert.rejects(manager.remove(`${name}.disabled`), { code: 'BUILTIN_MOD' });
+
+  assert.equal(await manager.setEnabled(`${name}.disabled`, true), name);
+  assert.equal(await manager.cafeteriaState(), 'on');
+  await assert.rejects(manager.remove(name), { code: 'BUILTIN_MOD' });
+  assert.deepEqual(fs.readdirSync(modsDir), [name]);
+});
+
+test('Cafeteria 가 켜져 있는지는 파일 이름으로 정한다. 켜진 것이 하나라도 있으면 켜진 것이다', async (t) => {
+  const { manager, gameDir, modsDir } = setup(t);
+  const state = async () => [await manager.cafeteriaState(), await manager.cafeteriaActive()];
+
+  // 아직 설치하지 않았으면 플레이할 때 켠 채로 들어간다.
+  assert.deepEqual(await state(), ['missing', true]);
+
+  makeJar(path.join(modsDir, 'cafeteria-client-2.3.0+1.21.4.jar.disabled'), { id: 'cafeteria' });
+  assert.deepEqual(await state(), ['off', false]);
+
+  makeJar(path.join(modsDir, 'cafeteria-client-2.3.1+1.21.4.jar'), { id: 'cafeteria' });
+  assert.deepEqual(await state(), ['on', true]);
+
+  // Cafeteria 모드가 들어가지 않는 프로필은 남은 파일이 있어도 없는 것이다.
+  const other = new ModManager(gameDir, { cafeteria: false });
+  assert.deepEqual([await other.cafeteriaState(), await other.cafeteriaActive()], ['missing', false]);
+});
+
+test('Cafeteria 를 꺼 두면 FastPack 을 켜고 넣을 수 있고, 켜면 다시 겹치는 모드가 된다', async (t) => {
+  const { manager, modsDir } = setup(t);
+  const name = 'cafeteria-client-2.4.0+1.21.4.jar';
+  makeJar(path.join(modsDir, `${name}.disabled`), { id: 'cafeteria' });
+  const superseded = async () => (await manager.list()).find((mod) => mod.modId === 'fastpack').superseded;
+
+  const added = await manager.addLocalFiles([makeJar(path.join(tempDir(t), 'fastpack.jar'), { id: 'fastpack', name: 'FastPack' })]);
+  assert.deepEqual(added.added, ['fastpack.jar']);
+  assert.equal(await superseded(), false);
+  assert.equal(await manager.setEnabled('fastpack.jar', false), 'fastpack.jar.disabled');
+  assert.equal(await manager.setEnabled('fastpack.jar.disabled', true), 'fastpack.jar');
+  assert.deepEqual(await manager.disableSuperseded(), []);
+
+  await manager.setEnabled(`${name}.disabled`, true);
+  assert.equal(await superseded(), true);
+  assert.deepEqual(await manager.disableSuperseded(), ['fastpack.jar']);
+  await assert.rejects(manager.setEnabled('fastpack.jar.disabled', true), { code: 'SUPERSEDED_MOD' });
+});
+
+test('게임이 켜져 있으면 Cafeteria 모드만 바꾸지 못한다', async (t) => {
+  const { manager, modsDir } = setup(t);
+  const name = 'cafeteria-client-2.4.0+1.21.4.jar';
+  makeJar(path.join(modsDir, name), { id: 'cafeteria' });
+  makeJar(path.join(modsDir, 'sodium.jar'), { id: 'sodium' });
+  const isGameRunning = async () => true;
+
+  await assert.rejects(manager.setEnabled(name, false, { isGameRunning }), {
+    code: 'GAME_RUNNING',
+    message: '게임이 켜져 있어서 Cafeteria 모드를 바꿀 수 없습니다. 게임을 끈 뒤에 다시 시도해 주세요.',
+  });
+  assert.equal(await manager.setEnabled('sodium.jar', false, { isGameRunning }), 'sodium.jar.disabled');
+  assert.deepEqual(fs.readdirSync(modsDir).sort(), [name, 'sodium.jar.disabled']);
+
+  assert.equal(await manager.setEnabled(name, false, { isGameRunning: async () => false }), `${name}.disabled`);
 });
 
 test('mods 폴더 밖을 가리키는 이름은 거부한다', async (t) => {

@@ -59,6 +59,38 @@ function validateClientSettings(value) {
 }
 
 /**
+ * 전체 스위치(맨 위의 enabled, 게임 안에서 Cafeteria 를 통째로 끄고 켜는 값)를 뺀 설정. 사람마다 다른 값이라 남에게 주는 파일에 넣지 않고,
+ * 받은 것에 있어도 쓰지 않는다 (받은 사람의 Cafeteria 가 꺼지지 않게). 모듈마다 있는 enabled 는 그대로 둔다.
+ *
+ * @param {object} settings
+ * @returns {object} 새 객체
+ */
+function withoutMasterSwitch({ enabled, ...settings }) {
+  return settings;
+}
+
+/**
+ * 다른 곳(받은 파일, 모드 묶음, 다른 프로필)의 설정을 이 게임 폴더에 쓸 내용으로 만든다. 모듈 설정은 받은 것을 쓰고,
+ * 전체 스위치처럼 맨 위에 있는 나머지 값은 지금 파일에 있는 것을 그대로 둔다.
+ *
+ * @param {object} received 받은 설정
+ * @param {string | null} currentText 지금 cafeteria.json 의 내용. 파일이 없으면 null
+ * @returns {object} 새 객체
+ */
+function mergeReceivedSettings(received, currentText) {
+  let current = null;
+
+  try {
+    current = JSON.parse(currentText);
+  } catch {
+    // 지금 파일이 깨져 있으면 남길 값이 없다.
+  }
+
+  const { modules, ...own } = isPlainObject(current) ? current : {};
+  return { ...withoutMasterSwitch(received), ...own };
+}
+
+/**
  * 게임 폴더의 Cafeteria 설정을 파일로 내보낸다.
  *
  * @param {object} options
@@ -79,7 +111,7 @@ async function exportClientSettings({ gameDir, filePath, appVersion }) {
   }
 
   const settings = validateClientSettings(parseJson(text));
-  const content = JSON.stringify({ format: FILE_FORMAT, type: FILE_TYPE, createdWith: appVersion, settings }, null, 2);
+  const content = JSON.stringify({ format: FILE_FORMAT, type: FILE_TYPE, createdWith: appVersion, settings: withoutMasterSwitch(settings) }, null, 2);
 
   try {
     await writeFileAtomic(filePath, content);
@@ -123,7 +155,7 @@ async function readClientSettingsFile(filePath) {
 }
 
 /**
- * Cafeteria 설정을 게임 폴더에 쓴다. 바꾸기 전의 설정은 백업으로 남긴다 (settings-backups.js).
+ * 받은 Cafeteria 설정을 게임 폴더에 쓴다. 전체 스위치는 지금 것을 그대로 둔다 (mergeReceivedSettings). 바꾸기 전의 설정은 백업으로 남긴다 (settings-backups.js).
  * 게임이 켜져 있으면 게임이 끌 때 자기 설정으로 다시 덮어쓰므로, 부르는 쪽에서 게임이 꺼져 있는지 확인한다.
  *
  * @param {object} options
@@ -134,12 +166,12 @@ async function readClientSettingsFile(filePath) {
  */
 async function applyClientSettings({ gameDir, settings, kind }) {
   const file = settingsPath(gameDir);
-  const content = JSON.stringify(settings, null, 2);
   const backedUp = await exists(file);
 
   let backupId = null;
 
   try {
+    const content = JSON.stringify(mergeReceivedSettings(settings, backedUp ? await fsp.readFile(file, 'utf8') : null), null, 2);
     backupId = await createBackup(gameDir, ['config/cafeteria.json'], { kind, prune: false });
 
     // config 폴더가 없으면 writeFileAtomic 이 만든다.
@@ -207,6 +239,8 @@ module.exports = {
   SETTINGS_EXTENSION,
   MAX_SETTINGS_BYTES,
   validateClientSettings,
+  withoutMasterSwitch,
+  mergeReceivedSettings,
   exportClientSettings,
   readClientSettingsFile,
   applyClientSettings,

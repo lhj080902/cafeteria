@@ -333,7 +333,7 @@ const profileImport = profileFlow.createProfileImport({
   modManager: () => modManagerFor(moddedProfile()),
   gameDir: () => moddedProfile().dir,
   minecraft: () => moddedProfile().minecraft,
-  cafeteria: () => profileHasCafeteria(moddedProfile()),
+  cafeteria: () => modManagerFor(moddedProfile()).cafeteriaActive(),
   identifyFiles: modrinth.identifyFiles,
   latestVersionsForFiles: modrinth.latestVersionsForFiles,
   resolveFile: modrinth.resolveFile,
@@ -630,7 +630,7 @@ function handle(channel, handler) {
 async function installStatus(minecraftDir, profile, mode) {
   // 옵티파인 정식판이 없는 버전(26.3, 26.4)의 옵티파인 프로필은 만들어 둘 수 있지만, 정식판이 들어오기 전에는 버전 id 가 없어서 설치할 수 없다.
   if (!profile || profile.unavailable || (profile.loader === 'optifine' && !hasOptiFine(profile.minecraft))) {
-    return { officialLauncherFound: (await installer.findProfileFiles(minecraftDir)).length > 0, installed: false, modInstalled: false };
+    return { officialLauncherFound: (await installer.findProfileFiles(minecraftDir)).length > 0, installed: false, modInstalled: false, modDisabled: false };
   }
 
   const status = await installer.checkStatus({ minecraftDir, dataDir: paths.dataDir(), profile: launchProfile(profile), resourcesDir });
@@ -791,7 +791,7 @@ function play() {
     // 옛 게임 폴더를 옮기는 일이 끝나지 않았으면 켜지 않는다 (그대로 켜면 게임이 빠진 항목을 옛 폴더에 새로 만들어 데이터가 갈라진다).
     await assertMigrationFinished(store, paths.defaultGameDir(), 'play');
     await assertOptiFineReceived(profile);
-    // 같은 기능이 든 모드(FastPack 등)는 Cafeteria 모드가 들어가는 프로필에서만 꺼 둔다.
+    // 같은 기능이 든 모드(FastPack 등)는 Cafeteria 모드가 들어가는 프로필에서만, 그 모드를 켜 두었을 때만 꺼 둔다 (disableSuperseded).
     const superseded = profileHasCafeteria(profile) ? await disableSupersededMods(profile) : [];
 
     if (launchMode() === 'direct') {
@@ -1008,7 +1008,8 @@ function registerHandlers() {
   });
 
   handle('mods:setEnabled', async (fileName, enabled) => {
-    const renamed = await modManagerFor(moddedProfile()).setEnabled(fileName, Boolean(enabled));
+    const profile = moddedProfile();
+    const renamed = await modManagerFor(profile).setEnabled(fileName, Boolean(enabled), { isGameRunning: () => isProfileRunning(profile) });
     forgetModUpdate(fileName, renamed);
     return renamed;
   });
@@ -1203,7 +1204,7 @@ function registerHandlers() {
 
   // 모드 묶음(.cafeteria-profile) 내보내기·가져오기. 순서와 검사는 profile-flow.js 에 있다. 여기서는 대화상자를 대고, 적용한 뒤 화면에 알린다.
   // 고른 프로필의 모드와 버전을 쓴다. 바닐라 프로필이면 대화상자를 띄우기 전에 거절한다 (moddedProfile).
-  handle('profile:export', (name, includeSettings) => {
+  handle('profile:export', async (name, includeSettings) => {
     const profile = moddedProfile();
 
     return profileFlow.exportFlow({
@@ -1215,7 +1216,7 @@ function registerHandlers() {
       appVersion: app.getVersion(),
       identifyFiles: modrinth.identifyFiles,
       minecraft: profile.minecraft,
-      cafeteria: profileHasCafeteria(profile),
+      cafeteria: await modManagerFor(profile).cafeteriaActive(),
       chooseFile: async (suggestedName) => {
         const result = await dialog.showSaveDialog(senderWindow(), {
           title: '모드 묶음 내보내기',
@@ -1448,6 +1449,7 @@ function registerHandlers() {
   handle('profiles:settingsSources', async (targetId) => {
     const target = assertAvailable(requestedProfile(targetId));
     const sources = [];
+    const targetHasCafeteria = await modManagerFor(target).cafeteriaActive();
     // 받는 쪽이 새 프로필인지는 창을 열 때 다시 본다 (화면의 프로필 목록은 그동안 달라졌을 수 있다). 새 프로필일 때만 보내는 쪽을 미리 고른다.
     const targetFresh = await isFresh(target.dir);
 
@@ -1459,7 +1461,7 @@ function registerHandlers() {
         parts.mods = false;
         if (profile.loader === 'fabric' && target.loader === 'fabric') {
           try {
-            parts.mods = (await listMovableMods(modManagerFor(profile), { targetHasCafeteria: profileHasCafeteria(target) })).length > 0;
+            parts.mods = (await listMovableMods(modManagerFor(profile), { targetHasCafeteria })).length > 0;
           } catch {
             // 이 원본만 모드 항목을 끈다.
           }
@@ -1477,6 +1479,7 @@ function registerHandlers() {
       const { targetId, sourceId, parts } = fields(request);
       const target = requestedProfile(targetId);
       const source = requestedProfile(sourceId);
+      const targetManager = modManagerFor(target);
       const result = await importSettings({
         source,
         target,
@@ -1484,8 +1487,8 @@ function registerHandlers() {
         isTargetRunning: () => isProfileRunning(target),
         mods: {
           sourceManager: modManagerFor(source),
-          targetManager: modManagerFor(target),
-          targetHasCafeteria: profileHasCafeteria(target),
+          targetManager,
+          targetHasCafeteria: await targetManager.cafeteriaActive(),
           modrinth,
           download: http.download,
           onProgress: (progress) => sendProgress('settings-import', progress),
