@@ -8520,6 +8520,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		Path dir = context.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("cafeteria-test-fastpack-state").toAbsolutePath().normalize());
 		Path record = dir.resolve("fastpack-lastpack.properties");
 		Path marker = dir.resolve("cafeteria-fastpack-loading");
+		Path seconds = dir.resolve("cafeteria-fastpack-seconds");
 		Path realRecord = FabricLoader.getInstance().getConfigDir().resolve("fastpack-lastpack.properties");
 		Path realMarker = FabricLoader.getInstance().getConfigDir().resolve("cafeteria-fastpack-loading");
 		// 기록에 적힌 경로는 게임이 받은 서버 팩을 두는 곳(게임 폴더의 server-resource-packs. 1.21.4 판은 downloads) 아래여야 받아들여진다. 경로만 쓰고 파일은 만들지 않는다.
@@ -8538,14 +8539,52 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			// 지난 실행이 도중에 실패해서 남긴 것이 있으면 치우고 시작한다.
 			Files.deleteIfExists(record);
 			Files.deleteIfExists(marker);
+			Files.deleteIfExists(seconds);
 
 			// 기록이 없을 때: 돌려줄 것이 없고 표지도 만들지 않는다.
 			check(FastPackState.load(dir) == null, "기록이 없는데 마지막 서버 팩을 돌려줍니다");
 			check(!Files.exists(marker), "기록이 없는데 미리 불러오기 표지를 만들었습니다");
 
-			// 저장한 것을 그대로 돌려주고, 돌려주면서 표지를 남긴다. 게임이 다 켜지면 표지를 지운다 (기록은 그대로).
 			FastPackState.save(dir, saved);
 			check(Files.isRegularFile(record), "저장했는데 기록 파일이 없습니다: " + record);
+
+			// 적용에 걸린 시간을 모르거나(이전 버전이 남긴 기록) 20초가 넘으면 돌려주지 않는다. 미리 불러오면 게임이 그만큼 늦게 켜진다.
+			// 다음에 빨라지면 쓸 수 있게 기록은 그대로 두고, 불러오지 않으므로 표지도 만들지 않는다.
+			byte[] written = Files.readAllBytes(record);
+			check(FastPackState.load(dir) == null && !Files.exists(marker), "적용에 걸린 시간을 모르는데 마지막 서버 팩을 돌려주거나 표지를 만듭니다");
+
+			for (String value : List.of("20.1", "43", "abc", "", "-1", "NaN", "8,4")) {
+				Files.writeString(seconds, value);
+				check(FastPackState.load(dir) == null && !Files.exists(marker), "적용에 걸린 시간이 \"" + value + "\" 인데 마지막 서버 팩을 돌려주거나 표지를 만듭니다");
+			}
+
+			check(Arrays.equals(written, Files.readAllBytes(record)), "미리 불러오지 않았을 뿐인데 기록이 바뀌었습니다");
+
+			for (String value : List.of("20.0", "0.3\n")) {
+				Files.writeString(seconds, value);
+				check(saved.equals(FastPackState.load(dir)), "적용에 걸린 시간이 " + value.trim() + "초인데 마지막 서버 팩을 돌려주지 않습니다");
+				FastPackState.startupFinished(dir);
+			}
+
+			// 소수점을 쉼표로 쓰는 나라에서도 점으로 적어야 다시 읽을 수 있다.
+			Locale locale = Locale.getDefault();
+			Locale.setDefault(Locale.GERMANY);
+
+			try {
+				FastPackState.saveSeconds(dir, 8.42);
+			} finally {
+				Locale.setDefault(locale);
+			}
+
+			check("8.4".equals(Files.readString(seconds).trim()), "적용에 걸린 시간 8.42초를 \"" + Files.readString(seconds).trim() + "\" 로 적었습니다");
+
+			// 적지 못하면 로그만 남긴다. 자바의 파일 오류 글에는 PC 의 경로가 들어 있으므로 오류의 종류만 적어야 한다.
+			FastPackState.saveSeconds(dir.resolve("cafeteria-test-missing-folder"), 8.42);
+			String log = new String(Files.readAllBytes(FabricLoader.getInstance().getGameDir().resolve("logs").resolve("latest.log")), StandardCharsets.UTF_8);
+			check(log.contains("서버 리소스팩을 적용하는 데 걸린 시간을 적지 못했습니다"), "적용에 걸린 시간을 적지 못했는데 로그에 남지 않았습니다");
+			check(!log.contains("cafeteria-test-missing-folder"), "적용에 걸린 시간을 적지 못했다는 로그에 PC 의 경로가 들어 있습니다");
+
+			// 저장한 것을 그대로 돌려주고, 돌려주면서 표지를 남긴다. 게임이 다 켜지면 표지를 지운다 (기록은 그대로).
 			FastPackState.Saved loaded = FastPackState.load(dir);
 			check(saved.equals(loaded), "저장한 마지막 서버 팩과 불러온 것이 다릅니다: 저장 " + saved + ", 불러옴 " + loaded);
 			check(Files.exists(marker), "기록을 돌려줬는데 미리 불러오기 표지가 없습니다");
@@ -8593,6 +8632,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			check(FastPackState.load(dir) == null && !Files.exists(marker), "형식이 깨진 기록을 돌려주거나 표지를 만들었습니다");
 			FastPackState.clear(dir);
 
+			Files.delete(seconds);
 			Files.delete(dir);
 			byte[] realRecordAfter = Files.exists(realRecord) ? Files.readAllBytes(realRecord) : null;
 			check(Arrays.equals(realRecordBefore, realRecordAfter) && Files.exists(realMarker) == realMarkerBefore, "임시 폴더로 한 검사가 설정 폴더의 진짜 기록이나 표지를 건드렸습니다");
