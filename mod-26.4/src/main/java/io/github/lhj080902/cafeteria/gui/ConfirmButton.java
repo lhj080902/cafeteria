@@ -1,9 +1,7 @@
 package io.github.lhj080902.cafeteria.gui;
 
-import io.github.lhj080902.cafeteria.KeyState;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.input.InputWithModifiers;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
 /** 한 번 더 눌러야 일하는 버튼. 처음 누르면 3초 동안 글자가 바뀌고, 그동안 다시 누르면 일한다. PanelScreen 이 틱을 센다. */
@@ -35,12 +33,6 @@ class ConfirmButton extends Button.Plain {
 		ticksLeft = 0;
 		setMessage(label);
 		action.run();
-	}
-
-	/** 누르고 있어서 되풀이된 Enter·스페이스는 다시 누른 것이 아니다. */
-	@Override
-	public boolean keyPressed(KeyEvent event) {
-		return !KeyState.repeating() && super.keyPressed(event);
 	}
 
 	void tick() {

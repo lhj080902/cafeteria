@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.gui.MacroScreen;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
@@ -152,7 +153,7 @@ public class MacroModule extends Module {
 
 		if (macro.modifiers == 0) {
 			for (KeyMapping mapping : Minecraft.getInstance().options.keyMappings) {
-				if (KeyMappingHelper.getBoundKeyOf(mapping).equals(macro.inputKey())) {
+				if (KeyMappingHelper.getBoundKeyOf(mapping).equals(macro.inputKey()) && !KeyState.isDebugCombo(mapping)) {
 					others.add(Component.translatable(mapping.getName()));
 				}
 			}

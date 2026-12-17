@@ -268,6 +268,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testMacroSuggestions(context, input);
 			testColorPanel(context, input);
 			testColorCode(context, input);
+			testHeldEnterKey(context, input);
+			testHeldEnterScreens(context, input);
+			testHeldEnterMenu(context, input);
+			testColorEnterFocus(context, input);
 			testChatTime(context);
 			testInfiniteChat(context);
 			testHudAboveChat(context);
@@ -2507,10 +2511,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 					|| mapping == CafeteriaClient.hotbarCycleKey && other == CafeteriaClient.freelookKey;
 				// 줌의 기본 키는 크리에이티브의 "핫바 저장" 키와 같다. 이 쌍은 알리지 않는다 (testKeyWarnings).
 				boolean zoom = mapping == CafeteriaClient.zoomKey && other == minecraft.options.keySaveHotbarActivator;
-				// 바닐라 조작 설정처럼 두 키가 다 기본값이면 겹침이 아니다 (줌의 C 는 F3 과 함께 누르는 디버그 키들과도 같다).
-				boolean defaults = !pair && mapping.isDefault() && other.isDefault();
+				// F3 과 함께 누르는 디버그 키들은 줌의 C 와 같아도 겹침이 아니다.
+				boolean debug = Arrays.asList(minecraft.options.debugKeys).contains(other);
 
-				if (other != mapping && other.same(mapping) && !zoom && !defaults && (!pair || Modules.FREELOOK.isEnabled() && Modules.HOTBAR_CYCLE.isEnabled())) {
+				if (other != mapping && other.same(mapping) && !zoom && !debug && (!pair || Modules.FREELOOK.isEnabled() && Modules.HOTBAR_CYCLE.isEnabled())) {
 					return label + "[ " + name + " ]";
 				}
 			}
@@ -10614,7 +10618,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(hintPixels(context, card) == 0, "설정이 없는 무한 채팅 카드에 \"설정 ›\" 이 있습니다: " + hintPixels(context, card) + "픽셀");
 		boolean on = Modules.INFINITE_CHAT.isSwitchedOn();
 
-		for (int button : new int[] {0, 1}) {
+		for (int button : new int[] {InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOUSE_BUTTON_RIGHT}) {
 			context.runOnClient(minecraft -> minecraft.gui.screen().mouseClicked(mouse(card[0] + 20, card[1] + 28, button), false));
 			check(Modules.INFINITE_CHAT.isSwitchedOn() == on, "설정이 없는 카드의 몸통을 눌렀는데 켜짐이 바뀌었습니다 (마우스 버튼 " + button + ")");
 			check(context.computeOnClient(minecraft -> minecraft.gui.screen() instanceof CafeteriaScreen), "설정이 없는 카드의 몸통을 눌렀는데 화면이 바뀌었습니다 (마우스 버튼 " + button + ")");
@@ -11523,6 +11527,14 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(minecraft -> minecraft.options.keySaveHotbarActivator.same(CafeteriaClient.zoomKey)), "줌과 핫바 저장의 기본 키가 같지 않아 이 검사가 뜻이 없습니다");
 		check(keyButtonText(context, label).equals(label + "C"), "줌 키가 핫바 저장과 겹친다고 나옵니다: " + keyButtonText(context, label));
 
+		// F3 과 함께 누를 때만 일하는 디버그 키(F3+B 히트박스 등)와도 겹치지 않는다.
+		InputConstants.Key combo = debugComboKey(context);
+		context.runOnClient(minecraft -> CafeteriaClient.zoomKey.setKey(combo));
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ZOOM));
+		String rebound = keyButtonText(context, label);
+		context.runOnClient(minecraft -> CafeteriaClient.zoomKey.setKey(CafeteriaClient.zoomKey.getDefaultKey()));
+		check(rebound.equals(label + combo.getDisplayName().getString()), "줌을 F3 과 함께 누르는 키로 바꾸면 겹친다고 나옵니다: " + rebound);
+
 		String noKey = context.computeOnClient(minecraft -> Component.translatable("cafeteria.macro.no_key").getString());
 		check(Modules.ELYTRA_SWAP.isSwitchedOn() && CafeteriaClient.elytraSwapKey.isUnbound(), "겉날개 스왑은 기본으로 켜져 있고 키가 없어야 합니다");
 		context.getInput().setCursorPos(2, 2);
@@ -11564,6 +11576,23 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 열려 있는 모듈 목록("전체" 탭)에서 그 모듈의 카드 둘째 줄에 보이는 글. */
 	private static String cardNote(ClientGameTestContext context, Module module) {
 		return context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).cardNote(Modules.ALL.indexOf(module)));
+	}
+
+	/** F3 과 함께 누르는 디버그 키만 쓰는 키 하나. 보통은 B(히트박스)고, 다른 모드가 쓰면(Xaero's Minimap 의 새 웨이포인트) 다른 키다. */
+	private static InputConstants.Key debugComboKey(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> {
+			List<KeyMapping> combos = Arrays.asList(minecraft.options.debugKeys);
+
+			for (KeyMapping combo : combos) {
+				InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(combo);
+
+				if (Arrays.stream(minecraft.options.keyMappings).allMatch(mapping -> combos.contains(mapping) || !KeyMappingHelper.getBoundKeyOf(mapping).equals(key))) {
+					return key;
+				}
+			}
+
+			throw new AssertionError("F3 과 함께 누르는 디버그 키만 쓰는 키가 없습니다");
+		});
 	}
 
 	/** 매크로 목록을 이 매크로들로 바꾼다. */
@@ -11622,9 +11651,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	/** 같은 키를 쓰는 매크로와, 조합 없이 쓴 게임 키는 노란 "[ 키 ]" 로 보이고 툴팁이 상대를 알려 준다. */
 	private static void testMacroConflicts(ClientGameTestContext context) {
+		InputConstants.Key combo = debugComboKey(context);
 		setMacros(context, new MacroModule.Macro(InputConstants.KEY_F8, "/spawn"), new MacroModule.Macro(InputConstants.KEY_F8, "안녕"),
 			new MacroModule.Macro(InputConstants.KEY_F8, KeyCodes.GLFW_MOD_CONTROL, "조합"), new MacroModule.Macro(InputConstants.KEY_E, "가방"),
-			new MacroModule.Macro(InputConstants.KEY_E, KeyCodes.GLFW_MOD_ALT, "조합 가방"), new MacroModule.Macro(InputConstants.UNKNOWN.getValue(), "없음 1"), new MacroModule.Macro(InputConstants.UNKNOWN.getValue(), "없음 2"));
+			new MacroModule.Macro(InputConstants.KEY_E, KeyCodes.GLFW_MOD_ALT, "조합 가방"), new MacroModule.Macro(InputConstants.UNKNOWN.getValue(), "없음 1"), new MacroModule.Macro(InputConstants.UNKNOWN.getValue(), "없음 2"), new MacroModule.Macro(combo.getValue(), "비행"), new MacroModule.Macro(InputConstants.KEY_F3, "정보"));
 		context.setScreen(() -> new MacroScreen(null));
 		context.getInput().setCursorPos(2, 2);
 		context.takeScreenshot("macro-conflicts");
@@ -11645,6 +11675,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(keys[3][0].equals("[ E ]") && keys[3][1].contains(inventory), "게임 키(" + inventory + ")와 겹치는 매크로의 표시가 다릅니다: " + Arrays.toString(keys[3]));
 		check(keys[4][0].equals("Alt + E") && keys[4][1].isEmpty(), "게임 키와 조합으로 쓴 매크로가 겹친다고 나옵니다: " + Arrays.toString(keys[4]));
 		check(!keys[5][0].contains("[") && keys[5][1].isEmpty() && !keys[6][0].contains("["), "키가 없는 매크로끼리 겹친다고 나옵니다: " + Arrays.toString(keys[5]));
+		// 26.x 의 디버그 키(F3+B 히트박스 등)는 F3 과 함께 누를 때만 일하므로 겹치지 않는다. F3 자체는 겹친다.
+		check(keys[7][0].equals(combo.getDisplayName().getString()) && keys[7][1].isEmpty(), "F3 과 함께 누르는 키를 쓰는 매크로가 겹친다고 나옵니다: " + Arrays.toString(keys[7]));
+		check(keys[8][0].equals("[ F3 ]") && !keys[8][1].isEmpty(), "F3 을 쓰는 매크로에 겹침 표시가 없습니다: " + Arrays.toString(keys[8]));
 
 		// 상대의 글을 고치면 툴팁도 따라 바뀐다.
 		context.runOnClient(minecraft -> firstEditBox(minecraft).setValue("/home"));
@@ -11867,6 +11900,124 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		input.pressKey(InputConstants.KEY_RETURN);
 		check(inGame(context) && color.get() == before, "Tab 으로 고른 [취소]에서 Enter 를 눌렀는데 취소되지 않았습니다: " + Integer.toHexString(color.get()));
+	}
+
+	/** 누르고 있어서 되풀이된 Enter 는 새로 누른 것이 아니다: 키 버튼을 누른 Enter 가 그대로 키가 되지 않는다 (모듈의 키, 매크로의 키). */
+	private static void testHeldEnterKey(ClientGameTestContext context, TestInput input) {
+		check(hitboxKeyName(context).equals("key.keyboard.unknown"), "히트박스 키가 이미 정해져 있어 이 검사가 뜻이 없습니다: " + hitboxKeyName(context));
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.HITBOX));
+		holdEnterOn(context, input, minecraft -> ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(ModuleSettingsScreen.KEY));
+		String held = hitboxKeyName(context);
+		input.pressKey(InputConstants.KEY_F9);
+		String pressed = hitboxKeyName(context);
+		clearHitboxKey(context);
+
+		setMacros(context, new MacroModule.Macro(InputConstants.KEY_F8, "하나"));
+		context.setScreen(() -> new MacroScreen(null));
+		holdEnterOn(context, input, minecraft -> ((MacroScreen) minecraft.gui.screen()).keyButton(0));
+		int heldMacro = Modules.MACRO.macros().get(0).key;
+		input.pressKey(InputConstants.KEY_F7);
+		int pressedMacro = Modules.MACRO.macros().get(0).key;
+		context.setScreen(() -> null);
+		setMacros(context);
+		check(held.equals("key.keyboard.unknown") && heldMacro == InputConstants.KEY_F8, "키 버튼을 누른 Enter 를 누르고 있었더니 키가 정해졌습니다: 모듈 " + held + ", 매크로 " + heldMacro);
+		check(pressed.equals("key.keyboard.f9") && pressedMacro == InputConstants.KEY_F7, "키를 기다리는 중에 새로 누른 F9, F7 이 키가 되지 않았습니다: 모듈 " + pressed + ", 매크로 " + pressedMacro);
+	}
+
+	/** 앞 화면에서 누르던 Enter 는 새로 열린 화면이나 돌아간 화면에서 아무 일도 하지 않는다 (세부 화면의 색 버튼 → 색 화면, 색 화면의 [완료] → 세부 화면). */
+	private static void testHeldEnterScreens(ClientGameTestContext context, TestInput input) {
+		ColorSetting color = Modules.HITBOX.color;
+		int before = color.get();
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.HITBOX));
+		holdEnterOn(context, input, minecraft -> ((ModuleSettingsScreen) minecraft.gui.screen()).settingWidget(color.id()));
+		boolean stayed = onScreen(context, ColorPickerScreen.class);
+
+		context.setScreen(() -> new ColorPickerScreen(new ModuleSettingsScreen(null, Modules.HITBOX), color));
+		holdEnterOn(context, input, CafeteriaClientGameTest::firstEditBox);
+		String keyText = context.computeOnClient(minecraft -> minecraft.gui.screen() instanceof ModuleSettingsScreen settings ? settings.settingWidget(ModuleSettingsScreen.KEY).getMessage().getString() : "다른 화면");
+		String noKey = context.computeOnClient(minecraft -> Component.translatable("cafeteria.macro.no_key").getString());
+		context.setScreen(() -> null);
+		clearHitboxKey(context);
+		context.runOnClient(minecraft -> {
+			color.set(before);
+			minecraft.setLastInputType(net.minecraft.client.InputType.MOUSE);
+		});
+		check(stayed && keyText.endsWith(noKey), "누르고 있던 Enter 가 바뀐 화면에서도 일했습니다: 색 버튼에서 누르고 있으면 색 화면에 머무름 " + stayed + ", [완료]에서 누르고 있은 뒤의 키 버튼: " + keyText);
+	}
+
+	/** 목록 화면에서도 누르고 있는 Enter 는 한 번 누른 것이다: 위치를 모두 되돌릴지 묻는 화면에 저절로 답하지 않고, 전체 스위치가 켜졌다 꺼졌다 하지 않는다. */
+	private static void testHeldEnterMenu(ClientGameTestContext context, TestInput input) {
+		context.setScreen(() -> new CafeteriaScreen(null));
+		int[] reset = buttonBox(context, "cafeteria.screen.reset_all");
+		holdEnterOn(context, input, minecraft -> widgetAt(minecraft, reset[0] + 5, reset[1] + 5));
+		boolean asking = onScreen(context, ConfirmScreen.class);
+
+		context.setScreen(() -> new CafeteriaScreen(null));
+		int[] master = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.gui.screen()).masterSwitchCenter());
+		holdEnterOn(context, input, minecraft -> widgetAt(minecraft, master[0], master[1]));
+		boolean off = !MasterSwitch.isOn();
+		context.setScreen(() -> null);
+		context.runOnClient(minecraft -> {
+			MasterSwitch.set(minecraft, true);
+			minecraft.setLastInputType(net.minecraft.client.InputType.MOUSE);
+			ConfigManager.save();
+		});
+		check(asking && off, "누르고 있던 Enter 를 여러 번 누른 것으로 봤습니다: 위치 초기화를 묻는 화면이 남아 있음 " + asking + ", 전체 스위치가 꺼진 채로 있음 " + off);
+	}
+
+	/** 마우스로 고른 색을 Enter 로 마치면 돌아간 화면은 초점을 어디에도 두지 않는다. 초점을 두면 목록이 움직이고, 다음 Enter 가 그 버튼을 누른다. */
+	private static void testColorEnterFocus(ClientGameTestContext context, TestInput input) {
+		ColorSetting color = Modules.HITBOX.color;
+		int before = color.get();
+		context.runOnClient(minecraft -> minecraft.setLastInputType(net.minecraft.client.InputType.MOUSE));
+		context.setScreen(() -> new ColorPickerScreen(new ModuleSettingsScreen(null, Modules.HITBOX), color));
+		int[] square = context.computeOnClient(minecraft -> ((ColorPickerScreen) minecraft.gui.screen()).squareBounds());
+		clickAt(context, square[0] + 1, square[1] + 1);
+		input.pressKey(InputConstants.KEY_RETURN);
+		boolean back = onScreen(context, ModuleSettingsScreen.class);
+		boolean focused = context.computeOnClient(minecraft -> minecraft.gui.screen() != null && minecraft.gui.screen().getFocused() != null);
+		context.setScreen(() -> null);
+		context.runOnClient(minecraft -> color.set(before));
+		check(back && !focused, "마우스로 색을 고르고 Enter 를 누르면 초점 없이 세부 화면으로 돌아와야 합니다: 세부 화면 " + back + ", 초점 " + focused);
+	}
+
+	/** 히트박스 키의 저장 이름 (정하지 않았으면 key.keyboard.unknown). */
+	private static String hitboxKeyName(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> CafeteriaClient.hitboxKey.saveString());
+	}
+
+	private static void clearHitboxKey(ClientGameTestContext context) {
+		context.runOnClient(minecraft -> {
+			CafeteriaClient.hitboxKey.setKey(InputConstants.UNKNOWN);
+			net.minecraft.client.KeyMapping.resetMapping();
+			minecraft.options.save();
+		});
+	}
+
+	/** 열린 화면에서 그 자리를 덮는 위젯. (26.4 의 getChildAt 은 키보드를 쓰는 동안 아무것도 찾지 못한다.) */
+	private static AbstractWidget widgetAt(Minecraft minecraft, int x, int y) {
+		for (var child : minecraft.gui.screen().children()) {
+			if (child instanceof AbstractWidget widget && x >= widget.getX() && x < widget.getX() + widget.getWidth() && y >= widget.getY() && y < widget.getY() + widget.getHeight()) {
+				return widget;
+			}
+		}
+
+		throw new AssertionError("위젯이 없는 자리입니다: " + x + ", " + y);
+	}
+
+	/** 키보드로 그 위젯에 초점을 두고 Enter 를 누르고 있는다 (되풀이 세 번). 그동안 화면이 바뀌면 되풀이는 바뀐 화면으로 간다. */
+	private static void holdEnterOn(ClientGameTestContext context, TestInput input, java.util.function.Function<Minecraft, net.minecraft.client.gui.components.events.GuiEventListener> target) {
+		context.runOnClient(minecraft -> {
+			minecraft.setLastInputType(net.minecraft.client.InputType.KEYBOARD_TAB);
+			minecraft.gui.screen().setFocused(target.apply(minecraft));
+		});
+		input.holdKey(InputConstants.KEY_RETURN);
+
+		for (int i = 0; i < 3; i++) {
+			repeatKey(context, InputConstants.KEY_RETURN);
+		}
+
+		input.releaseKey(InputConstants.KEY_RETURN);
 	}
 
 	/** 열려 있는 화면에서 그 글자의 버튼을 누를 수 있는지. */

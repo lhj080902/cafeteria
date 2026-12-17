@@ -3,9 +3,11 @@ package io.github.lhj080902.cafeteria.gui;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import io.github.lhj080902.cafeteria.util.MathUtil;
+import net.minecraft.client.InputType;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.client.input.KeyEvent;
@@ -240,7 +242,7 @@ public class ColorPickerScreen extends PanelScreen {
 	}
 
 	@Override
-	public void setFocused(net.minecraft.client.gui.components.events.GuiEventListener listener) {
+	public void setFocused(GuiEventListener listener) {
 		super.setFocused(listener);
 		focusedByKey = minecraft.getLastInputType().isKeyboard();
 	}
@@ -250,6 +252,11 @@ public class ColorPickerScreen extends PanelScreen {
 		// Enter 는 [완료]다. 키보드로 다른 버튼까지 간 다음이면 그 버튼을 누른다.
 		if ((event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) && !(getFocused() instanceof Button && focusedByKey)) {
 			if (done.active) {
+				// 마우스로 고르다 Enter 로 마친 것이면 돌아간 화면이 첫 버튼에 초점을 두지 않게 한다 (초점은 다음 Enter 를 받는다).
+				if (!focusedByKey) {
+					minecraft.setLastInputType(InputType.MOUSE);
+				}
+
 				finish();
 			}
 

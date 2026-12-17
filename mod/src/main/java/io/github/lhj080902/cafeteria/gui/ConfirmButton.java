@@ -1,6 +1,5 @@
 package io.github.lhj080902.cafeteria.gui;
 
-import io.github.lhj080902.cafeteria.KeyState;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
@@ -33,12 +32,6 @@ class ConfirmButton extends Button {
 		ticksLeft = 0;
 		setMessage(label);
 		action.run();
-	}
-
-	/** 누르고 있어서 되풀이된 Enter·스페이스는 다시 누른 것이 아니다. */
-	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-		return !KeyState.repeating() && super.keyPressed(keyCode, scanCode, modifiers);
 	}
 
 	void tick() {

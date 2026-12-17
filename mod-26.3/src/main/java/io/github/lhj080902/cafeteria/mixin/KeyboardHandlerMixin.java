@@ -21,7 +21,7 @@ public abstract class KeyboardHandlerMixin {
 	private Minecraft minecraft;
 
 	/** 키 입력을 바닐라 키 설정과 따로 세어서, 다른 키 설정과 겹쳐도 Cafeteria 키가 동작하게 한다. */
-	@Inject(method = "keyPress(JILnet/minecraft/client/input/KeyEvent;)V", at = @At("HEAD"))
+	@Inject(method = "keyPress(JILnet/minecraft/client/input/KeyEvent;)V", at = @At("HEAD"), cancellable = true)
 	private void cafeteria$trackKey(long window, int action, KeyEvent event, CallbackInfo ci) {
 		if (window == minecraft.getWindow().handle()) {
 			KeyState.onKeyEvent(event.key(), action);
@@ -32,6 +32,10 @@ public abstract class KeyboardHandlerMixin {
 			// 매크로의 조합 키는 GLFW 비트라서 이벤트의 SDL 조합 키를 바꿔 넘긴다.
 			if (action == InputConstants.PRESS) {
 				Modules.MACRO.onKeyPressed(minecraft, event.key(), KeyCodes.glfwModifiers(event.modifiers()));
+			}
+
+			if (KeyState.heldPress(minecraft.gui.screen(), event)) {
+				ci.cancel();
 			}
 		}
 	}

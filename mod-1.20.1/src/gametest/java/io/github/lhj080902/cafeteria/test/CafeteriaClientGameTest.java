@@ -239,6 +239,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testMacroSuggestions(context, input);
 			testColorPanel(context, input);
 			testColorCode(context, input);
+			testHeldEnterKey(context, input);
+			testHeldEnterScreens(context, input);
+			testHeldEnterMenu(context, input);
+			testColorEnterFocus(context, input);
 			testChatTime(context);
 			testInfiniteChat(context);
 			testHudAboveChat(context);
@@ -10995,6 +10999,124 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		input.pressKey(GLFW.GLFW_KEY_ENTER);
 		check(inGame(context) && color.get() == before, "Tab 으로 고른 [취소]에서 Enter 를 눌렀는데 취소되지 않았습니다: " + Integer.toHexString(color.get()));
+	}
+
+	/** 누르고 있어서 되풀이된 Enter 는 새로 누른 것이 아니다: 키 버튼을 누른 Enter 가 그대로 키가 되지 않는다 (모듈의 키, 매크로의 키). */
+	private static void testHeldEnterKey(ClientGameTestContext context, TestInput input) {
+		check(hitboxKeyName(context).equals("key.keyboard.unknown"), "히트박스 키가 이미 정해져 있어 이 검사가 뜻이 없습니다: " + hitboxKeyName(context));
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.HITBOX));
+		holdEnterOn(context, input, minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget(ModuleSettingsScreen.KEY));
+		String held = hitboxKeyName(context);
+		input.pressKey(GLFW.GLFW_KEY_F9);
+		String pressed = hitboxKeyName(context);
+		clearHitboxKey(context);
+
+		setMacros(context, new MacroModule.Macro(GLFW.GLFW_KEY_F8, "하나"));
+		context.setScreen(() -> new MacroScreen(null));
+		holdEnterOn(context, input, minecraft -> ((MacroScreen) minecraft.screen).keyButton(0));
+		int heldMacro = Modules.MACRO.macros().get(0).key;
+		input.pressKey(GLFW.GLFW_KEY_F7);
+		int pressedMacro = Modules.MACRO.macros().get(0).key;
+		context.setScreen(() -> null);
+		setMacros(context);
+		check(held.equals("key.keyboard.unknown") && heldMacro == GLFW.GLFW_KEY_F8, "키 버튼을 누른 Enter 를 누르고 있었더니 키가 정해졌습니다: 모듈 " + held + ", 매크로 " + heldMacro);
+		check(pressed.equals("key.keyboard.f9") && pressedMacro == GLFW.GLFW_KEY_F7, "키를 기다리는 중에 새로 누른 F9, F7 이 키가 되지 않았습니다: 모듈 " + pressed + ", 매크로 " + pressedMacro);
+	}
+
+	/** 앞 화면에서 누르던 Enter 는 새로 열린 화면이나 돌아간 화면에서 아무 일도 하지 않는다 (세부 화면의 색 버튼 → 색 화면, 색 화면의 [완료] → 세부 화면). */
+	private static void testHeldEnterScreens(ClientGameTestContext context, TestInput input) {
+		ColorSetting color = Modules.HITBOX.color;
+		int before = color.get();
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.HITBOX));
+		holdEnterOn(context, input, minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget(color.id()));
+		boolean stayed = onScreen(context, ColorPickerScreen.class);
+
+		context.setScreen(() -> new ColorPickerScreen(new ModuleSettingsScreen(null, Modules.HITBOX), color));
+		holdEnterOn(context, input, CafeteriaClientGameTest::firstEditBox);
+		String keyText = context.computeOnClient(minecraft -> minecraft.screen instanceof ModuleSettingsScreen settings ? settings.settingWidget(ModuleSettingsScreen.KEY).getMessage().getString() : "다른 화면");
+		String noKey = context.computeOnClient(minecraft -> Component.translatable("cafeteria.macro.no_key").getString());
+		context.setScreen(() -> null);
+		clearHitboxKey(context);
+		context.runOnClient(minecraft -> {
+			color.set(before);
+			minecraft.setLastInputType(net.minecraft.client.InputType.MOUSE);
+		});
+		check(stayed && keyText.endsWith(noKey), "누르고 있던 Enter 가 바뀐 화면에서도 일했습니다: 색 버튼에서 누르고 있으면 색 화면에 머무름 " + stayed + ", [완료]에서 누르고 있은 뒤의 키 버튼: " + keyText);
+	}
+
+	/** 목록 화면에서도 누르고 있는 Enter 는 한 번 누른 것이다: 위치를 모두 되돌릴지 묻는 화면에 저절로 답하지 않고, 전체 스위치가 켜졌다 꺼졌다 하지 않는다. */
+	private static void testHeldEnterMenu(ClientGameTestContext context, TestInput input) {
+		context.setScreen(() -> new CafeteriaScreen(null));
+		int[] reset = buttonBox(context, "cafeteria.screen.reset_all");
+		holdEnterOn(context, input, minecraft -> widgetAt(minecraft, reset[0] + 5, reset[1] + 5));
+		boolean asking = onScreen(context, ConfirmScreen.class);
+
+		context.setScreen(() -> new CafeteriaScreen(null));
+		int[] master = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).masterSwitchCenter());
+		holdEnterOn(context, input, minecraft -> widgetAt(minecraft, master[0], master[1]));
+		boolean off = !MasterSwitch.isOn();
+		context.setScreen(() -> null);
+		context.runOnClient(minecraft -> {
+			MasterSwitch.set(minecraft, true);
+			minecraft.setLastInputType(net.minecraft.client.InputType.MOUSE);
+			ConfigManager.save();
+		});
+		check(asking && off, "누르고 있던 Enter 를 여러 번 누른 것으로 봤습니다: 위치 초기화를 묻는 화면이 남아 있음 " + asking + ", 전체 스위치가 꺼진 채로 있음 " + off);
+	}
+
+	/** 마우스로 고른 색을 Enter 로 마치면 돌아간 화면은 초점을 어디에도 두지 않는다. 초점을 두면 목록이 움직이고, 다음 Enter 가 그 버튼을 누른다. */
+	private static void testColorEnterFocus(ClientGameTestContext context, TestInput input) {
+		ColorSetting color = Modules.HITBOX.color;
+		int before = color.get();
+		context.runOnClient(minecraft -> minecraft.setLastInputType(net.minecraft.client.InputType.MOUSE));
+		context.setScreen(() -> new ColorPickerScreen(new ModuleSettingsScreen(null, Modules.HITBOX), color));
+		int[] square = context.computeOnClient(minecraft -> ((ColorPickerScreen) minecraft.screen).squareBounds());
+		clickAt(context, square[0] + 1, square[1] + 1);
+		input.pressKey(GLFW.GLFW_KEY_ENTER);
+		boolean back = onScreen(context, ModuleSettingsScreen.class);
+		boolean focused = context.computeOnClient(minecraft -> minecraft.screen != null && minecraft.screen.getFocused() != null);
+		context.setScreen(() -> null);
+		context.runOnClient(minecraft -> color.set(before));
+		check(back && !focused, "마우스로 색을 고르고 Enter 를 누르면 초점 없이 세부 화면으로 돌아와야 합니다: 세부 화면 " + back + ", 초점 " + focused);
+	}
+
+	/** 히트박스 키의 저장 이름 (정하지 않았으면 key.keyboard.unknown). */
+	private static String hitboxKeyName(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> CafeteriaClient.hitboxKey.saveString());
+	}
+
+	private static void clearHitboxKey(ClientGameTestContext context) {
+		context.runOnClient(minecraft -> {
+			CafeteriaClient.hitboxKey.setKey(InputConstants.UNKNOWN);
+			net.minecraft.client.KeyMapping.resetMapping();
+			minecraft.options.save();
+		});
+	}
+
+	/** 열린 화면에서 그 자리를 덮는 위젯. (26.4 의 getChildAt 은 키보드를 쓰는 동안 아무것도 찾지 못한다.) */
+	private static AbstractWidget widgetAt(Minecraft minecraft, int x, int y) {
+		for (var child : minecraft.screen.children()) {
+			if (child instanceof AbstractWidget widget && x >= widget.getX() && x < widget.getX() + widget.getWidth() && y >= widget.getY() && y < widget.getY() + widget.getHeight()) {
+				return widget;
+			}
+		}
+
+		throw new AssertionError("위젯이 없는 자리입니다: " + x + ", " + y);
+	}
+
+	/** 키보드로 그 위젯에 초점을 두고 Enter 를 누르고 있는다 (되풀이 세 번). 그동안 화면이 바뀌면 되풀이는 바뀐 화면으로 간다. */
+	private static void holdEnterOn(ClientGameTestContext context, TestInput input, java.util.function.Function<Minecraft, net.minecraft.client.gui.components.events.GuiEventListener> target) {
+		context.runOnClient(minecraft -> {
+			minecraft.setLastInputType(net.minecraft.client.InputType.KEYBOARD_TAB);
+			minecraft.screen.setFocused(target.apply(minecraft));
+		});
+		input.holdKey(GLFW.GLFW_KEY_ENTER);
+
+		for (int i = 0; i < 3; i++) {
+			repeatKey(context, GLFW.GLFW_KEY_ENTER);
+		}
+
+		input.releaseKey(GLFW.GLFW_KEY_ENTER);
 	}
 
 	/** 열려 있는 화면에서 그 글자의 버튼을 누를 수 있는지. */

@@ -1,6 +1,8 @@
 package io.github.lhj080902.cafeteria;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.lhj080902.cafeteria.gui.HudEditScreen;
+import io.github.lhj080902.cafeteria.gui.PanelStyled;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -9,6 +11,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import org.lwjgl.sdl.SDLMouse;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -74,9 +77,12 @@ public final class KeyState {
 		return minecraft.gui.screen() == null && minecraft.gui.overlay() == null && minecraft.isWindowActive();
 	}
 
-	/** 지금 처리하는 키보드 입력이 키를 누르고 있어서 되풀이된 것인지. */
-	public static boolean repeating() {
-		return repeating;
+	/**
+	 * Cafeteria 화면에 넘기지 않을 입력인지: 누르고 있어서 되풀이된 Enter·Space. 새로 누른 것이 아니므로, 키 버튼을 누른 Enter 가 그대로 키가 되거나
+	 * 앞 화면에서 누르던 Enter 가 바뀐 화면의 버튼을 누르면 안 된다. 글자칸에 치는 빈칸은 글자 입력으로 따로 오므로 그대로 들어간다.
+	 */
+	public static boolean heldPress(Screen screen, KeyEvent event) {
+		return repeating && event.isSelection() && (screen instanceof PanelStyled || screen instanceof HudEditScreen);
 	}
 
 	/**
@@ -98,13 +104,9 @@ public final class KeyState {
 			|| isPair(first, second, CafeteriaClient.freelookKey, CafeteriaClient.hotbarCycleKey) && !(Modules.FREELOOK.isSwitchedOn() && Modules.HOTBAR_CYCLE.isSwitchedOn());
 	}
 
-	/**
-	 * 모드 설정 화면의 키 버튼이 겹침으로 표시하는 쌍인지. 바닐라 조작 설정처럼 두 키가 다 기본값이면 겹침이 아니다
-	 * (줌의 C 는 F3 과 함께 누르는 바닐라의 디버그 키들과도 같다). 프리룩·핫바 빠른 변경만은 기본값(왼쪽 Alt)끼리도 둘 다 켜져 있으면 실제로 부딪친다.
-	 */
-	public static boolean conflicts(KeyMapping first, KeyMapping second) {
-		return first != second && first.same(second) && !overlapAllowed(first, second)
-			&& (!first.isDefault() || !second.isDefault() || isPair(first, second, CafeteriaClient.freelookKey, CafeteriaClient.hotbarCycleKey));
+	/** F3 과 함께 누를 때만 일하는 바닐라의 디버그 키(F3+B 히트박스 등)인지. 26.x 에서는 조작 설정의 키지만, 키가 같아도 함께 눌리지 않으므로 겹침이 아니다. */
+	public static boolean isDebugCombo(KeyMapping mapping) {
+		return Arrays.asList(Minecraft.getInstance().options.debugKeys).contains(mapping);
 	}
 
 	private static boolean isPair(KeyMapping first, KeyMapping second, KeyMapping one, KeyMapping other) {

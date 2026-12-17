@@ -44,7 +44,7 @@ import java.util.function.BooleanSupplier;
  * 키가 있는 모듈은 맨 앞 칸에 키 버튼을 둔다: 누르고 새 키를 누르면 조작 설정의 그 키가 바뀐다 (같은 키 설정이라 어느 쪽에서 바꿔도 같다).
  * Esc 는 키 없음, 마우스는 가운데·엄지 버튼만 (왼쪽·오른쪽 클릭은 기다리기를 그만두고 평소처럼 누른다).
  * 다른 키 설정과 겹치면 26.3 바닐라 조작 설정과 같은 모양(노란 [ ], 그 안의 키 이름은 흰색)으로 표시한다. 겹침의 기준은 1.21.4 와 같아서
- * 26.3 바닐라와 달리 두 키가 다 기본값이어도 겹침이다: 두 모듈을 다 켜면 기본 키끼리 실제로 부딪친다 (refreshKeyButton).
+ * 26.3 바닐라와 달리 두 키가 다 기본값이어도 겹침이고(두 모듈을 다 켜면 기본 키끼리 실제로 부딪친다), F3 과 함께 누르는 디버그 키는 겹침이 아니다 (refreshKeyButton).
  */
 public class ModuleSettingsScreen extends PanelScreen {
 	/** 키 칸의 이름 (settingWidget, resetButton 에 설정 id 대신 준다). */
@@ -191,9 +191,9 @@ public class ModuleSettingsScreen extends PanelScreen {
 		} else if (key.isUnbound()) {
 			shown = Component.translatable("cafeteria.macro.no_key");
 		} else {
-			// 바닐라 조작 설정처럼 겹친 키 설정의 이름을 모두 적는다.
+			// 같은 키를 쓰는 다른 키 설정의 이름을 모두 적는다. 프리룩·핫바 빠른 변경은 둘 다 켜져 있을 때만 (KeyState#overlapAllowed).
 			for (KeyMapping other : minecraft.options.keyMappings) {
-				if (KeyState.conflicts(key, other)) {
+				if (other != key && key.same(other) && !KeyState.overlapAllowed(key, other) && !KeyState.isDebugCombo(other)) {
 					if (conflict) {
 						others.append(", ");
 					}
