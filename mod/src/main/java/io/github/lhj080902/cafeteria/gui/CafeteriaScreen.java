@@ -7,6 +7,7 @@ import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.module.setting.Setting;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -29,7 +30,7 @@ import java.util.List;
  * 위쪽 탭으로 묶음을 고르고, 아래쪽에는 실수로 누르지 않도록 확인을 거치는 "전체 위치 초기화"가 있다.
  * 오른쪽 위 검색칸에 글자를 넣으면 탭과 상관없이 이름·설명·설정 이름에 그 글자가 들어간 모듈만 보인다.
  */
-public class CafeteriaScreen extends Screen {
+public class CafeteriaScreen extends Screen implements PanelStyled {
 	public static final int ACCENT = 0xFFF2A65A;
 
 	private static final int MAX_PANEL_WIDTH = 520;
@@ -45,9 +46,6 @@ public class CafeteriaScreen extends Screen {
 	private static final int GAP = 4;
 	/** 휠 한 칸에 움직이는 거리: 카드 한 줄. */
 	public static final int WHEEL_STEP = CARD_HEIGHT + GAP;
-	/** 스크롤 막대의 폭과 누를 수 있는 폭 (패널 오른쪽 여백 전부). */
-	private static final int SCROLL_BAR_WIDTH = 5;
-	private static final int SCROLL_BAR_GRAB = PADDING;
 	private static final int SWITCH_WIDTH = 24;
 	private static final int SWITCH_HEIGHT = 12;
 	/** 이름, 켜짐·꺼짐 글자, 스위치 사이의 틈. */
@@ -115,8 +113,7 @@ public class CafeteriaScreen extends Screen {
 	private int columns;
 	private int cardWidth;
 	private double scroll = lastScroll;
-	/** 스크롤 막대를 끌고 있으면 커서에서 막대 위 끝까지의 거리, 아니면 NaN. */
-	private double barGrab = Double.NaN;
+	private final ScrollBar scrollBar = new ScrollBar();
 	/** 지난 프레임에 그린 카드 수 (게임 테스트용). */
 	private int renderedCards;
 	private Tab tab = lastTab;
@@ -275,17 +272,17 @@ public class CafeteriaScreen extends Screen {
 		String description = module.description().getString();
 		int nameWidth = cardWidth - 16 - SWITCH_WIDTH - STATE_GAP;
 		int stateWidth = Math.max(font.width(stateText(true)), font.width(stateText(false)));
-		String name = ellipsize(fullName, nameWidth);
+		String name = ellipsize(font, fullName, nameWidth);
 		boolean stateShown = font.width(fullName) <= nameWidth - stateWidth - STATE_GAP;
 
 		if (module.isLocked()) {
 			// 설명 자리에 잠긴 까닭을 적고, 어떻게 풀 수 있는지는 툴팁으로 알려 준다.
-			return new Card(module, column, top, name, stateShown, ellipsize(Component.translatable(module.lockedReason()).getString(), cardWidth - 16), Component.translatable(module.lockedReason() + ".desc"));
+			return new Card(module, column, top, name, stateShown, ellipsize(font, Component.translatable(module.lockedReason()).getString(), cardWidth - 16), Component.translatable(module.lockedReason() + ".desc"));
 		}
 
 		Setting<?> matched = matchedSetting(module, query);
 		String text = matched == null ? description : Component.translatable("cafeteria.screen.matched_setting", matched.label()).getString();
-		String note = ellipsize(text, cardWidth - 16 - (hasDetails(module) ? font.width(Component.translatable("cafeteria.screen.settings")) + 6 : 0));
+		String note = ellipsize(font, text, cardWidth - 16 - (hasDetails(module) ? font.width(Component.translatable("cafeteria.screen.settings")) + 6 : 0));
 		Component tooltip = null;
 
 		if (!name.equals(fullName)) {
@@ -435,8 +432,13 @@ public class CafeteriaScreen extends Screen {
 	@Override
 	public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		super.renderBackground(graphics, mouseX, mouseY, partialTick);
-		graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xE6141414);
-		graphics.fill(panelX, panelY, panelX + panelWidth, panelY + 2, ACCENT);
+		renderPanel(graphics, panelX, panelY, panelWidth, panelHeight);
+	}
+
+	/** Cafeteria 화면들이 함께 쓰는 짙은 바탕과 위쪽 강조선. */
+	static void renderPanel(GuiGraphics graphics, int x, int y, int width, int height) {
+		graphics.fill(x, y, x + width, y + height, 0xE6141414);
+		graphics.fill(x, y, x + width, y + 2, ACCENT);
 	}
 
 	@Override
@@ -481,7 +483,7 @@ public class CafeteriaScreen extends Screen {
 		}
 
 		graphics.disableScissor();
-		renderScrollBar(graphics);
+		bar().render(graphics, scroll);
 	}
 
 	/** 제목 아래의 탭 줄. 고른 탭은 강조색 밑줄과 흰 글자, 마우스를 올린 탭은 밝은 바탕. 검색 중에는 결과가 탭과 상관없으므로 강조하지 않는다. */
@@ -507,28 +509,13 @@ public class CafeteriaScreen extends Screen {
 		}
 	}
 
-	/** 목록이 화면보다 길 때 오른쪽에 현재 위치를 보여 주는 막대. 끌 수 있다. */
-	private void renderScrollBar(GuiGraphics graphics) {
-		if (maxScroll() <= 0) {
-			return;
-		}
-
-		int[] bar = scrollBar();
-		graphics.fill(bar[0], listTop() + 2, bar[0] + bar[2], listBottom() - 2, 0x40FFFFFF);
-		graphics.fill(bar[0], bar[1], bar[0] + bar[2], bar[1] + bar[3], ACCENT);
+	private ScrollBar bar() {
+		return scrollBar.place(panelX + panelWidth, listTop() + 2, listBottom() - 2, listBottom() - listTop() - 4, maxScroll());
 	}
 
-	/** 스크롤 막대 {x, y, 너비, 높이}. 목록이 화면보다 길 때만 뜻이 있다. */
+	/** 스크롤 막대 {x, y, 폭, 높이} (게임 테스트용). 목록이 화면보다 길 때만 뜻이 있다. */
 	public int[] scrollBar() {
-		int trackHeight = listBottom() - listTop() - 4;
-		int barHeight = Math.max(12, (int) (trackHeight * trackHeight / (trackHeight + maxScroll())));
-		return new int[] {panelX + panelWidth - SCROLL_BAR_WIDTH - 1, listTop() + 2 + (int) Math.round((trackHeight - barHeight) * scroll / maxScroll()), SCROLL_BAR_WIDTH, barHeight};
-	}
-
-	/** 막대의 위 끝이 화면의 y 에 오게 목록을 옮긴다. */
-	private void dragBarTo(double y) {
-		int track = listBottom() - listTop() - 4 - scrollBar()[3];
-		scrollTo((y - listTop() - 2) * maxScroll() / track);
+		return bar().thumb(scroll);
 	}
 
 	private void renderCard(GuiGraphics graphics, Card card, int x, int y, boolean hovered) {
@@ -569,7 +556,7 @@ public class CafeteriaScreen extends Screen {
 	}
 
 	/** 폭을 넘는 글자는 잘라 내고 끝에 말줄임표를 붙인다. */
-	private String ellipsize(String text, int maxWidth) {
+	static String ellipsize(Font font, String text, int maxWidth) {
 		if (font.width(text) <= maxWidth) {
 			return text;
 		}
@@ -608,11 +595,8 @@ public class CafeteriaScreen extends Screen {
 			return false;
 		}
 
-		if (button == 0 && maxScroll() > 0 && mouseX >= panelX + panelWidth - SCROLL_BAR_GRAB && mouseX < panelX + panelWidth) {
-			int[] bar = scrollBar();
-			// 막대를 누르면 누른 곳을 잡고, 막대 밖의 길을 누르면 막대의 가운데가 커서로 온다.
-			barGrab = mouseY >= bar[1] && mouseY < bar[1] + bar[3] ? mouseY - bar[1] : bar[3] / 2.0;
-			dragBarTo(mouseY - barGrab);
+		if (button == 0 && bar().press(mouseX, mouseY, scroll)) {
+			scrollTo(scrollBar.scrollAt(mouseY));
 			return true;
 		}
 
@@ -656,8 +640,8 @@ public class CafeteriaScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-		if (!Double.isNaN(barGrab)) {
-			dragBarTo(mouseY - barGrab);
+		if (scrollBar.dragging()) {
+			scrollTo(scrollBar.scrollAt(mouseY));
 			return true;
 		}
 
@@ -666,7 +650,7 @@ public class CafeteriaScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
-		barGrab = Double.NaN;
+		scrollBar.release();
 		return super.mouseReleased(mouseX, mouseY, button);
 	}
 

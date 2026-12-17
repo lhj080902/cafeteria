@@ -17,6 +17,7 @@ import io.github.lhj080902.cafeteria.module.KoreanChatModule;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import io.github.lhj080902.cafeteria.gui.ModuleSettingsScreen;
+import io.github.lhj080902.cafeteria.gui.PanelScreen;
 import io.github.lhj080902.cafeteria.hud.ClickTracker;
 import io.github.lhj080902.cafeteria.hud.CombatTracker;
 import io.github.lhj080902.cafeteria.hud.HudElement;
@@ -40,6 +41,7 @@ import io.github.lhj080902.cafeteria.module.TabPingModule;
 import io.github.lhj080902.cafeteria.util.HangulComposer;
 import io.github.lhj080902.cafeteria.module.NoFogModule;
 import io.github.lhj080902.cafeteria.module.ScreenshotModule;
+import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import io.github.lhj080902.cafeteria.module.setting.ModeSetting;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
@@ -221,6 +223,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testMenuScrolling(context, input);
 			testMenuKeyCloses(context, input);
 			testMenuKeyInHudEditor(context, input);
+			testSettingsPanelLayout(context, input);
+			testSettingsPanelBackdrop(context);
+			testSettingsPanelScroll(context, input);
+			testVanillaButtonsUnchanged(context);
 			testChatTime(context);
 			testInfiniteChat(context);
 			testHudAboveChat(context);
@@ -9616,6 +9622,163 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.FPS.resetPosition();
 			ConfigManager.save();
 		});
+	}
+
+	/** 메뉴 키를 누르고 있을 때 되풀이해서 오는 입력 하나 (GLFW_REPEAT). */
+	private static void repeatMenuKey(ClientGameTestContext context) {
+		context.runOnClient(minecraft -> minecraft.keyboardHandler.keyPress(minecraft.getWindow().getWindow(), KeyBindingHelper.getBoundKeyOf(CafeteriaClient.menuKey).getValue(), 0, GLFW.GLFW_REPEAT, 0));
+	}
+
+	/** 열린 화면에서 보이는 위젯들의 {왼쪽, 위, 폭, 높이} 와 글자. */
+	private static Map<String, int[]> visibleWidgets(Minecraft minecraft) {
+		Map<String, int[]> boxes = new java.util.LinkedHashMap<>();
+
+		for (var child : minecraft.screen.children()) {
+			if (child instanceof AbstractWidget widget && widget.visible) {
+				boxes.put(boxes.size() + " " + widget.getMessage().getString(), new int[] {widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight()});
+			}
+		}
+
+		return boxes;
+	}
+
+	/** 세부 화면의 패널 {왼쪽, 위, 폭, 높이}. 폭은 360 까지, 높이는 260 까지이고 화면 가운데에 있다. */
+	private static int[] settingsPanel(Minecraft minecraft) {
+		PanelScreen screen = (PanelScreen) minecraft.screen;
+		return screen.panelBounds();
+	}
+
+	/**
+	 * 설정이 있는 모든 모듈의 세부 화면이 좁은 화면에서도 온전하다: 보이는 위젯은 모두 패널 안에 있고 서로 겹치지 않으며,
+	 * 아래 줄의 [기본값으로]·[완료] 와 제목 옆의 [사용] 이 늘 보인다.
+	 */
+	private static void testSettingsPanelLayout(ClientGameTestContext context, TestInput input) {
+		for (int[] size : new int[][] {{640, 360}, {480, 270}, {427, 240}, {320, 240}, {320, 180}}) {
+			withGuiSize(context, input, size[0], size[1], () -> {
+				for (Module module : Modules.ALL) {
+					if (module.settings().isEmpty() && module.actions().isEmpty() && module.keyMapping() == null) {
+						continue;
+					}
+
+					context.setScreen(() -> new ModuleSettingsScreen(null, module));
+					String where = "GUI " + size[0] + "x" + size[1] + " " + module.id();
+					int[] panel = context.computeOnClient(CafeteriaClientGameTest::settingsPanel);
+					check(panel[0] >= 0 && panel[1] >= 0 && panel[0] + panel[2] <= size[0] && panel[1] + panel[3] <= size[1], where + ": 패널이 화면 밖으로 나갔습니다 " + Arrays.toString(panel));
+					List<Map.Entry<String, int[]>> boxes = List.copyOf(context.computeOnClient(CafeteriaClientGameTest::visibleWidgets).entrySet());
+
+					for (int i = 0; i < boxes.size(); i++) {
+						int[] box = boxes.get(i).getValue();
+						check(box[0] >= panel[0] && box[1] >= panel[1] && box[0] + box[2] <= panel[0] + panel[2] && box[1] + box[3] <= panel[1] + panel[3],
+							where + ": \"" + boxes.get(i).getKey() + "\" 이(가) 패널 " + Arrays.toString(panel) + " 밖에 있습니다 " + Arrays.toString(box));
+
+						for (int j = 0; j < i; j++) {
+							check(!overlaps(box, boxes.get(j).getValue()), where + ": \"" + boxes.get(i).getKey() + "\" 와 \"" + boxes.get(j).getKey() + "\" 이(가) 겹칩니다 "
+								+ Arrays.toString(box) + " " + Arrays.toString(boxes.get(j).getValue()));
+						}
+					}
+
+					int[] reset = buttonBox(context, "cafeteria.screen.reset");
+					int[] done = buttonBox(context, "gui.done");
+					int enabled = context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).enabledButton().getY());
+					check(reset[1] == done[1] && reset[1] > panel[1] + panel[3] - 30 && enabled < panel[1] + 24, where + ": 아래 줄이나 제목 줄의 자리가 다릅니다: [기본값으로] " + reset[1]
+						+ ", [완료] " + done[1] + ", [사용] " + enabled + ", 패널 " + Arrays.toString(panel));
+				}
+			});
+		}
+
+		context.setScreen(() -> null);
+	}
+
+	/** 세부 화면은 목록과 같은 짙은 바탕을 깐다. 뒤의 HUD·하트·핫바 글자가 비쳐서 읽기 어렵지 않다: 글이 없는 곳은 어디나 어둡다. */
+	private static void testSettingsPanelBackdrop(ClientGameTestContext context) {
+		context.getInput().setCursorPos(2, 2);
+
+		for (Module module : List.of(Modules.CLOCK, Modules.ZOOM, Modules.HEALTH_BAR, Modules.HITBOX)) {
+			context.setScreen(() -> new ModuleSettingsScreen(null, module));
+			BufferedImage image = readImage(context.takeScreenshot("settings-panel-" + module.id()));
+			int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
+			int[] panel = context.computeOnClient(CafeteriaClientGameTest::settingsPanel);
+			int[] done = buttonBox(context, "gui.done");
+			// 아래 줄에서 [완료] 왼쪽의 빈 곳: 바닐라 화면에서는 핫바와 하트가 그대로 보이던 자리다.
+			int[] reset = buttonBox(context, "cafeteria.screen.reset");
+			int brightest = 0;
+
+			for (int y = done[1] * scale; y < (done[1] + done[3]) * scale; y++) {
+				for (int x = (reset[0] + reset[2] + 2) * scale; x < (done[0] - 2) * scale; x++) {
+					int rgb = image.getRGB(x, y);
+					brightest = Math.max(brightest, Math.max(rgb >> 16 & 0xFF, Math.max(rgb >> 8 & 0xFF, rgb & 0xFF)));
+				}
+			}
+
+			check(brightest <= 0x14 + 26, module.id() + " 세부 화면의 바탕 뒤가 비칩니다: 가장 밝은 값 " + brightest + " (패널 " + Arrays.toString(panel) + ")");
+			int accent = rgbAt(context, image, panel[0] + panel[2] / 2, panel[1]);
+			check(accent == (CafeteriaScreen.ACCENT & 0xFFFFFF), module.id() + " 세부 화면 위쪽에 강조선이 없습니다: " + Integer.toHexString(accent));
+		}
+
+		context.setScreen(() -> null);
+	}
+
+	/** 낮은 화면에서는 가운데가 줄 단위로 굴러간다. 끝까지 내리면 마지막 설정이 보이고, 가려진 위젯은 눌리지 않는다. */
+	private static void testSettingsPanelScroll(ClientGameTestContext context, TestInput input) {
+		withGuiSize(context, input, 320, 180, () -> {
+			Module module = Modules.HEALTH_BAR;
+			context.setScreen(() -> new ModuleSettingsScreen(null, module));
+			String first = module.settings().get(0).id();
+			String last = module.settings().get(module.settings().size() - 1).id();
+			check(widgetVisible(context, first) && !widgetVisible(context, last), "낮은 화면인데 첫 설정이 안 보이거나 마지막 설정까지 보입니다");
+			int[] panel = context.computeOnClient(CafeteriaClientGameTest::settingsPanel);
+			context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(panel[0] + panel[2] / 2.0, panel[1] + panel[3] / 2.0, 0, -50));
+			context.takeScreenshot("settings-panel-scrolled");
+			check(!widgetVisible(context, first) && widgetVisible(context, last), "끝까지 굴렸는데 마지막 설정이 보이지 않습니다");
+
+			// 휠은 화면을 굴릴 뿐 커서 아래의 설정값을 바꾸지 않는다.
+			check(module.settings().stream().allMatch(setting -> setting.get().equals(setting.defaultValue())), "화면을 굴렸더니 설정값이 바뀌었습니다");
+
+			// 가려진 위젯의 자리를 눌러도 값이 바뀌지 않는다.
+			Setting<?> hidden = module.settings().stream().filter(setting -> setting instanceof BooleanSetting && !widgetVisible(context, setting.id())).findFirst().orElseThrow();
+			Object value = hidden.get();
+			int[] at = context.computeOnClient(minecraft -> {
+				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(hidden.id());
+				return new int[] {widget.getX() + 4, widget.getY() + 4};
+			});
+			clickAt(context, at[0], at[1]);
+			check(hidden.get().equals(value), "가려진 설정(" + hidden.id() + ")이 눌렸습니다");
+			context.setScreen(() -> null);
+		});
+	}
+
+	private static boolean widgetVisible(ClientGameTestContext context, String setting) {
+		return context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting).visible);
+	}
+
+	/** 새 버튼 모양은 Cafeteria 화면에만 있다. 바닐라 화면(설정)의 버튼은 리소스의 그림 그대로다. */
+	private static void testVanillaButtonsUnchanged(ClientGameTestContext context) {
+		context.getInput().setCursorPos(2, 2);
+		context.setScreen(() -> new net.minecraft.client.gui.screens.options.OptionsScreen(null, Minecraft.getInstance().options));
+		int[] vanilla = buttonBox(context, "gui.done");
+		BufferedImage options = readImage(context.takeScreenshot("vanilla-options"));
+		// 이 그림은 회색조 PNG 라 ImageIO 로 읽으면 감마가 바뀐다 (AAAAAA → D5D5D5). 게임이 쓰는 NativeImage 로 읽는다.
+		int[] sprite = context.computeOnClient(minecraft -> {
+			try (var stream = minecraft.getResourceManager().open(net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/gui/sprites/widget/button.png"));
+				var image = com.mojang.blaze3d.platform.NativeImage.read(stream)) {
+				return new int[] {image.getPixel(0, 0), image.getPixel(1, 1), image.getPixel(2, 2)};
+			} catch (java.io.IOException e) {
+				throw new AssertionError("바닐라 버튼 그림을 읽을 수 없습니다", e);
+			}
+		});
+
+		for (int i = 0; i < 3; i++) {
+			int expected = sprite[i] & 0xFFFFFF;
+			int actual = rgbAt(context, options, vanilla[0] + i, vanilla[1] + i);
+			check(near(actual, expected, 2), "바닐라 화면의 버튼 모양이 달라졌습니다 (" + i + "): " + Integer.toHexString(actual) + " (그림 " + Integer.toHexString(expected) + ")");
+		}
+
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ZOOM));
+		int[] done = buttonBox(context, "gui.done");
+		BufferedImage panel = readImage(context.takeScreenshot("settings-panel-buttons"));
+		int corner = rgbAt(context, panel, done[0], done[1]);
+		check(near(corner, 0x2A2A2A, 2), "세부 화면의 버튼이 Cafeteria 모양이 아닙니다: " + Integer.toHexString(corner));
+		context.setScreen(() -> null);
 	}
 
 	/** 두 RGB 색의 채널이 모두 tolerance 안에서 같은지. */

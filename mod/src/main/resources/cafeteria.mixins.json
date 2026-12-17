@@ -37,6 +37,7 @@
 		"OptionsMixin",
 		"PackMixin",
 		"PackRepositoryMixin",
+		"PanelWidgetMixin",
 		"PlayerMixin",
 		"PlayerTabOverlayMixin",
 		"ReloadableResourceManagerMixin",
