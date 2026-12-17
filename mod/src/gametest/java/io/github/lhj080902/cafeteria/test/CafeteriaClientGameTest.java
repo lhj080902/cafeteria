@@ -8778,10 +8778,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(switches > 0 && switches <= most, element.id() + " HUD 를 그릴 때 그리는 종류가 " + switches + "번 바뀌었습니다 (많아야 " + most + "번)");
 	}
 
-	/** 그리는 종류(RenderType)가 바뀐 횟수를 세는 버퍼. */
+	/**
+	 * 그리는 종류(RenderType)가 바뀐 횟수를 세는 버퍼. 바뀔 때마다 그리기 호출이 하나 나간다.
+	 * 글자는 한 종류로 센다: 한글과 영문은 글꼴 그림이 달라서 한 줄 안에서도 바뀌는데, 그것은 바닐라의 일이다.
+	 */
 	private static final class CountingBuffers extends net.minecraft.client.renderer.MultiBufferSource.BufferSource {
 		private final com.mojang.blaze3d.vertex.ByteBufferBuilder memory;
-		private net.minecraft.client.renderer.RenderType last;
+		private String last;
 		private int switches;
 
 		CountingBuffers() {
@@ -8795,9 +8798,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		@Override
 		public com.mojang.blaze3d.vertex.VertexConsumer getBuffer(net.minecraft.client.renderer.RenderType type) {
-			if (type != last) {
+			String kind = type.toString().startsWith("RenderType[text") ? "text" : type.toString();
+
+			if (!kind.equals(last)) {
 				switches++;
-				last = type;
+				last = kind;
 			}
 
 			return super.getBuffer(type);
