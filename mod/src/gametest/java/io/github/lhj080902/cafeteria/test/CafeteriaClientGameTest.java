@@ -209,6 +209,15 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testKeysWorkDespiteConflicts(context, input);
 			testMenuBackground(context);
 			testScreens(context, input);
+			testCardSwitchOnly(context);
+			testCardStateText(context, input);
+			testCardTooltip(context, input);
+			testCardMatchedSetting(context);
+			testMasterSwitchButton(context);
+			testMenuPanelSize(context);
+			testMenuColumns(context, input);
+			testMenuPlace(context);
+			testMenuScrolling(context, input);
 			testChatTime(context);
 			testInfiniteChat(context);
 			testHudAboveChat(context);
@@ -5980,7 +5989,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 내릴 거리를 그 카드의 위치에서 구하므로 카드가 늘어도 따라간다.
 		int lastFeature = Modules.FEATURES.size() - 1;
 		int hidden = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(lastFeature));
-		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, -(hidden + 35 - listBottom) / 16.0));
+		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, -(hidden + 35 - listBottom) / (double) CafeteriaScreen.WHEEL_STEP));
 		int shown = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(lastFeature));
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 메뉴 — 기능 묶음 마지막 카드의 세로 위치 {} → {} (목록 {}~{})", hidden, shown, listTop, listBottom);
 		check(hidden + 35 > listBottom && shown >= listTop && shown + 35 <= listBottom, "기능 묶음의 마지막 카드가 목록 안에 들어오지 않습니다: " + hidden + " → " + shown);
@@ -7294,16 +7303,18 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		check(Modules.CHAT_SEARCH.filtering() && chatLineTexts(context).size() == 1, "채팅 검색이 맞는 줄만 보여 주지 않습니다: " + chatLineTexts(context).size() + "줄");
 
-		// 같은 틱에 찍은 세 장: 켰을 때, 껐을 때, F1 로 HUD 를 모두 숨겼을 때.
+		// 같은 틱에 찍은 세 장: 켰을 때, FPS 표시만 껐을 때, 전체 스위치를 껐을 때.
 		int[] fps = elementBox(context, Modules.FPS);
 		BufferedImage on = readImage(context.takeScreenshot("master-switch-on"));
-		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
+		context.runOnClient(minecraft -> Modules.FPS.setEnabled(false));
+		BufferedImage without = readImage(context.takeScreenshot("master-switch-no-fps"));
+		context.runOnClient(minecraft -> {
+			Modules.FPS.setEnabled(true);
+			MasterSwitch.set(minecraft, false);
+		});
 		BufferedImage off = readImage(context.takeScreenshot("master-switch-off"));
-		context.runOnClient(minecraft -> minecraft.options.hideGui = true);
-		BufferedImage hidden = readImage(context.takeScreenshot("master-switch-hud-hidden"));
-		context.runOnClient(minecraft -> minecraft.options.hideGui = false);
-		int drawn = differentPixels(context, on, hidden, fps);
-		int left = differentPixels(context, off, hidden, fps);
+		int drawn = differentPixels(context, on, without, fps);
+		int left = differentPixels(context, off, without, fps);
 		check(drawn > 50 && left == 0, "전체 스위치를 껐는데 FPS 표시가 화면에 남았습니다: 켰을 때 " + drawn + "픽셀, 껐을 때 " + left + "픽셀");
 		context.waitTicks(3);
 
@@ -9100,19 +9111,373 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitFor(minecraft -> minecraft.screen == null);
 	}
 
+	/** 켜고 끄기는 카드의 스위치(와 그 옆의 켜짐·꺼짐 글자)만 받는다. 설정이 없는 카드에는 "설정 ›" 이 없고, 몸통을 눌러도 아무 일이 없다. */
+	private static void testCardSwitchOnly(ClientGameTestContext context) {
+		int[] card = openMenuAt(context, Modules.INFINITE_CHAT);
+		check(hintPixels(context, card) == 0, "설정이 없는 무한 채팅 카드에 \"설정 ›\" 이 있습니다: " + hintPixels(context, card) + "픽셀");
+		boolean on = Modules.INFINITE_CHAT.isSwitchedOn();
+
+		for (int button : new int[] {0, 1}) {
+			context.runOnClient(minecraft -> minecraft.screen.mouseClicked(card[0] + 20, card[1] + 28, button));
+			check(Modules.INFINITE_CHAT.isSwitchedOn() == on, "설정이 없는 카드의 몸통을 눌렀는데 켜짐이 바뀌었습니다 (마우스 버튼 " + button + ")");
+			check(context.computeOnClient(minecraft -> minecraft.screen instanceof CafeteriaScreen), "설정이 없는 카드의 몸통을 눌렀는데 화면이 바뀌었습니다 (마우스 버튼 " + button + ")");
+		}
+
+		clickAt(context, card[2], card[1] + 12);
+		check(Modules.INFINITE_CHAT.isSwitchedOn() != on, "무한 채팅 카드의 스위치를 눌러도 그대로입니다");
+		clickAt(context, card[2], card[1] + 12);
+		check(Modules.INFINITE_CHAT.isSwitchedOn() == on, "무한 채팅 카드의 스위치를 다시 눌러도 그대로입니다");
+
+		int[] freelook = openMenuAt(context, Modules.FREELOOK);
+		check(hintPixels(context, freelook) > 20, "설정이 있는 프리룩 카드에 \"설정 ›\" 이 없습니다: " + hintPixels(context, freelook) + "픽셀");
+		context.setScreen(() -> null);
+	}
+
+	/** openMenuAt 이 돌려준 카드의 "설정 ›" 자리에서 그 글자 색(0x6E6E6E)인 픽셀 수. 커서가 카드 위에 있으면 강조색이 되므로 먼저 치운다. */
+	private static int hintPixels(ClientGameTestContext context, int[] card) {
+		context.getInput().setCursorPos(2, 2);
+		int right = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardWidth()) + card[0] - 8;
+		int width = context.computeOnClient(minecraft -> minecraft.font.width(Component.translatable("cafeteria.screen.settings")));
+		return pixelsOf(context, readImage(context.takeScreenshot("menu-card-hint")), new int[] {right - width, card[1] + 22, width, 9}, 0x6E6E6E);
+	}
+
+	/** 스크린샷의 GUI 좌표 상자 {x, y, 너비, 높이} 안에서 색이 rgb 인 픽셀 수. 바닐라 글자는 준 색보다 조금 어둡게 나와서(흰색이 FCFCFC) 채널마다 4 까지 봐준다. */
+	private static int pixelsOf(ClientGameTestContext context, BufferedImage image, int[] box, int rgb) {
+		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
+		int count = 0;
+
+		for (int y = Math.max(0, box[1] * scale); y < Math.min(image.getHeight(), (box[1] + box[3]) * scale); y++) {
+			for (int x = Math.max(0, box[0] * scale); x < Math.min(image.getWidth(), (box[0] + box[2]) * scale); x++) {
+				int color = image.getRGB(x, y);
+
+				if (Math.abs((color >> 16 & 0xFF) - (rgb >> 16 & 0xFF)) <= 4 && Math.abs((color >> 8 & 0xFF) - (rgb >> 8 & 0xFF)) <= 4 && Math.abs((color & 0xFF) - (rgb & 0xFF)) <= 4) {
+					count++;
+				}
+			}
+		}
+
+		return count;
+	}
+
+	private static int rgbAt(ClientGameTestContext context, BufferedImage image, int x, int y) {
+		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
+		return image.getRGB(x * scale, y * scale) & 0xFFFFFF;
+	}
+
+	/** 카드의 스위치 왼쪽에 켜짐(강조색)·꺼짐(회색) 글자가 있다. 전체 스위치를 끄면 카드가 흐려지지만 글자와 스위치는 저장된 값 그대로다. */
+	private static void testCardStateText(ClientGameTestContext context, TestInput input) {
+		int[] card = openMenuAt(context, Modules.FREELOOK);
+		input.setCursorPos(2, 2);
+		int width = context.computeOnClient(minecraft -> Math.max(minecraft.font.width(Component.translatable("cafeteria.screen.on")), minecraft.font.width(Component.translatable("cafeteria.screen.off"))));
+		int[] text = {card[2] - 12 - 3 - width, card[1] + 7, width, 9};
+		BufferedImage on = readImage(context.takeScreenshot("menu-card-on"));
+		context.runOnClient(minecraft -> Modules.FREELOOK.setEnabled(false));
+		BufferedImage off = readImage(context.takeScreenshot("menu-card-off"));
+		context.runOnClient(minecraft -> {
+			Modules.FREELOOK.setEnabled(true);
+			MasterSwitch.set(minecraft, false);
+		});
+		BufferedImage master = readImage(context.takeScreenshot("menu-card-master-off"));
+		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, true));
+		context.setScreen(() -> null);
+
+		int accent = CafeteriaScreen.ACCENT & 0xFFFFFF;
+		check(pixelsOf(context, on, text, accent) > 20 && pixelsOf(context, on, text, 0x8A8A8A) == 0, "켜진 카드의 스위치 옆에 켜짐 글자가 없습니다: " + pixelsOf(context, on, text, accent) + "픽셀");
+		check(pixelsOf(context, off, text, 0x8A8A8A) > 20 && pixelsOf(context, off, text, accent) == 0, "꺼진 카드의 스위치 옆에 꺼짐 글자가 없습니다: " + pixelsOf(context, off, text, 0x8A8A8A) + "픽셀");
+		int plain = rgbAt(context, on, card[0] + 5, card[1] + 3);
+		int dimmed = rgbAt(context, master, card[0] + 5, card[1] + 3);
+		check((dimmed & 0xFF) <= (plain & 0xFF) - 8, "전체 스위치를 껐는데 카드가 흐려지지 않았습니다: " + Integer.toHexString(plain) + " → " + Integer.toHexString(dimmed));
+		check(pixelsOf(context, master, text, dimmed) == pixelsOf(context, on, text, plain),
+			"전체 스위치를 껐더니 카드의 켜짐 글자가 달라졌습니다: 바탕 " + pixelsOf(context, on, text, plain) + " → " + pixelsOf(context, master, text, dimmed) + "픽셀");
+		int track = rgbAt(context, master, card[2] - 8, card[1] + 12);
+		check((track >> 16 & 0xFF) > (track & 0xFF) + 30, "전체 스위치를 껐더니 켜진 스위치의 강조색이 사라졌습니다: " + Integer.toHexString(track));
+	}
+
+	/** 카드의 둘째 줄에 설명이 다 보이면 툴팁이 없고, 잘렸으면 커서를 올렸을 때 설명 전체가 나온다. 잠긴 카드는 잠긴 까닭이 나온다. */
+	private static void testCardTooltip(ClientGameTestContext context, TestInput input) {
+		openMenuAt(context, Modules.FREELOOK);
+		List<String> cut = new ArrayList<>();
+
+		for (int i = 0; i < Modules.ALL.size(); i++) {
+			int index = i;
+			Module module = Modules.ALL.get(i);
+			String[] shown = context.computeOnClient(minecraft -> {
+				CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
+				Component tooltip = screen.cardTooltip(index);
+				return new String[] {screen.cardNote(index), tooltip == null ? null : tooltip.getString(), module.description().getString(), module.isLocked() ? Component.translatable(module.lockedReason() + ".desc").getString() : null};
+			});
+
+			if (shown[3] != null) {
+				check(shown[3].equals(shown[1]), "잠긴 " + module.id() + " 카드의 툴팁이 잠긴 까닭이 아닙니다: " + shown[1]);
+			} else if (shown[0].equals(shown[2])) {
+				check(shown[1] == null, module.id() + " 카드는 설명이 다 보이는데 툴팁이 있습니다: " + shown[1]);
+			} else {
+				cut.add(module.id());
+				check(shown[0].endsWith("…") && shown[2].equals(shown[1]), module.id() + " 카드는 설명이 잘렸는데(" + shown[0] + ") 툴팁이 설명 전체가 아닙니다: " + shown[1]);
+			}
+		}
+
+		check(!cut.isEmpty() && cut.size() < Modules.ALL.size(), "설명이 잘린 카드와 다 보이는 카드가 둘 다 있어야 합니다 (이 검사의 전제): " + cut);
+		Module first = Modules.ALL.stream().filter(module -> module.id().equals(cut.get(0))).findFirst().orElseThrow();
+		int[] card = openMenuAt(context, first);
+		input.setCursorPos(2, 2);
+		context.waitTicks(2);
+		int plain = tooltipFramePixels(readImage(context.takeScreenshot("menu-card-no-tooltip")));
+		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
+		input.setCursorPos((card[0] + 60) * scale, (card[1] + 26) * scale);
+		context.waitTicks(2);
+		int hovered = tooltipFramePixels(readImage(context.takeScreenshot("menu-card-tooltip")));
+		check(hovered >= plain + 300, "설명이 잘린 " + first.id() + " 카드에 커서를 올렸는데 툴팁이 뜨지 않았습니다: " + plain + " → " + hovered + "픽셀");
+		input.setCursorPos(2, 2);
+		context.setScreen(() -> null);
+	}
+
+	/** 설정 이름으로만 찾은 카드는 둘째 줄에 어느 설정인지 적는다. 이름이나 설명으로 찾은 카드는 설명 그대로다. */
+	private static void testCardMatchedSetting(ClientGameTestContext context) {
+		openMenuAt(context, Modules.FREELOOK);
+		String[] notes = context.computeOnClient(minecraft -> {
+			CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
+			screen.setQuery("전환 속도");
+			String setting = screen.cardModule(0).id() + " " + screen.cardNote(0);
+			screen.setQuery("줌");
+			int zoom = 0;
+
+			while (screen.cardModule(zoom) != Modules.ZOOM) {
+				zoom++;
+			}
+
+			return new String[] {setting, screen.cardNote(zoom), Modules.ZOOM.description().getString()};
+		});
+		check(notes[0].equals("zoom 설정: 전환 속도"), "\"전환 속도\" 로 찾은 줌 카드에 걸린 설정이 적히지 않았습니다: " + notes[0]);
+		check(notes[2].startsWith(notes[1].replace("…", "")), "이름으로 찾은 줌 카드의 둘째 줄이 설명이 아닙니다: " + notes[1]);
+		check(CafeteriaScreen.matchedSetting(Modules.ZOOM, "전환속도") == Modules.ZOOM.speed && CafeteriaScreen.matchedSetting(Modules.ZOOM, "줌") == null
+			&& CafeteriaScreen.matchedSetting(Modules.ZOOM, "없는글자xyz") == null && CafeteriaScreen.matchedSetting(Modules.ZOOM, "") == null, "걸린 설정을 잘못 골랐습니다");
+		context.setScreen(() -> null);
+	}
+
+	/** 제목 옆의 [Cafeteria: 켜짐] 을 누르면 전체 스위치가 꺼지고 파일에도 남는다. 다시 누르면 켜진다. */
+	private static void testMasterSwitchButton(ClientGameTestContext context) {
+		openMenuAt(context, Modules.FREELOOK);
+		int[] center = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).masterSwitchCenter());
+
+		for (boolean on : new boolean[] {false, true}) {
+			clickAt(context, center[0], center[1]);
+			check(MasterSwitch.isOn() == on, "전체 스위치 버튼을 눌렀는데 " + (on ? "켜지지" : "꺼지지") + " 않았습니다");
+			String text = "Cafeteria: " + (on ? "켜짐" : "꺼짐");
+			check(context.computeOnClient(minecraft -> minecraft.screen.children().stream().anyMatch(child -> child instanceof AbstractButton button && button.getMessage().getString().equals(text))), "전체 스위치 버튼의 글자가 \"" + text + "\" 가 아닙니다");
+
+			try {
+				JsonObject root = com.google.gson.JsonParser.parseString(Files.readString(FabricLoader.getInstance().getConfigDir().resolve("cafeteria.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+				check(root.get("enabled").getAsBoolean() == on, "전체 스위치 버튼을 눌렀는데 설정 파일의 값이 그대로입니다: " + root.get("enabled"));
+			} catch (java.io.IOException e) {
+				throw new AssertionError("설정 파일을 읽을 수 없습니다", e);
+			}
+		}
+
+		context.setScreen(() -> null);
+	}
+
+	/** 패널의 크기와 [완료] 의 자리는 어느 탭에서도, 검색 중에도 같다. 검색하는 동안에는 탭을 강조하지 않는다. */
+	private static void testMenuPanelSize(ClientGameTestContext context) {
+		openMenuAt(context, Modules.FREELOOK);
+		int[] done = buttonBox(context, "gui.done");
+		int[] list = menuList(context);
+
+		for (CafeteriaScreen.Tab tab : CafeteriaScreen.Tab.values()) {
+			context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).selectTab(tab));
+			check(Arrays.equals(buttonBox(context, "gui.done"), done) && Arrays.equals(menuList(context), list), tab + " 탭에서 패널 크기가 달라졌습니다: [완료] " + Arrays.toString(done) + " → " + Arrays.toString(buttonBox(context, "gui.done")));
+			check(tabUnderline(context) > 0, tab + " 탭을 골랐는데 강조된 탭이 없습니다");
+		}
+
+		context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).setQuery("표시"));
+		check(Arrays.equals(buttonBox(context, "gui.done"), done) && Arrays.equals(menuList(context), list), "검색했더니 패널 크기가 달라졌습니다");
+		check(tabUnderline(context) == 0, "검색 중인데 탭이 강조돼 있습니다: " + tabUnderline(context) + "픽셀");
+		context.runOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).setQuery(""));
+		check(tabUnderline(context) > 0, "검색을 지웠는데 강조된 탭이 없습니다");
+		context.setScreen(() -> null);
+	}
+
+	/** 카드 목록이 보이는 곳의 {위, 아래}. */
+	private static int[] menuList(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> new int[] {((CafeteriaScreen) minecraft.screen).listTop(), ((CafeteriaScreen) minecraft.screen).listBottom()});
+	}
+
+	/** 탭 줄의 밑줄 자리에서 강조색인 픽셀 수. */
+	private static int tabUnderline(ClientGameTestContext context) {
+		int y = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tabCenter(0)[1]) + 7;
+		int width = context.computeOnClient(minecraft -> minecraft.screen.width);
+		return pixelsOf(context, readImage(context.takeScreenshot("menu-tab-underline")), new int[] {0, y, width, 2}, CafeteriaScreen.ACCENT & 0xFFFFFF);
+	}
+
+	/**
+	 * 화면이 좁으면 칸 수를 줄여서, 어느 폭에서도 카드 이름이 잘리지 않고 스위치와 겹치지 않는다. 켜짐·꺼짐 글자는 자리가 있을 때만 적는다.
+	 * 제목 줄의 전체 스위치와 검색칸도 겹치지 않는다.
+	 */
+	private static void testMenuColumns(ClientGameTestContext context, TestInput input) {
+		for (int[] size : new int[][] {{640, 360, 3}, {480, 270, 3}, {427, 240, 2}, {320, 240, 2}}) {
+			withGuiSize(context, input, size[0], size[1], () -> {
+				openMenuAt(context, Modules.FREELOOK);
+				String at = "GUI 폭 " + size[0] + ": ";
+				context.takeScreenshot("menu-width-" + size[0]);
+				int columns = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).columns());
+				check(columns == size[2], at + "카드가 " + columns + "칸입니다 (기대 " + size[2] + "칸)");
+				List<String> problems = context.computeOnClient(minecraft -> {
+					CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
+					List<String> found = new ArrayList<>();
+
+					for (int i = 0; i < screen.cardCount(); i++) {
+						Module module = screen.cardModule(i);
+						int nameRight = screen.cardX(i) + 8 + minecraft.font.width(screen.cardName(i));
+						int switchLeft = screen.switchCenterX(i) - 12;
+
+						if (nameRight > switchLeft - 2 || !screen.cardName(i).equals(module.name().getString())) {
+							found.add(module.id() + " \"" + screen.cardName(i) + "\" " + nameRight + "/" + switchLeft);
+						}
+					}
+
+					return found;
+				});
+				check(problems.isEmpty(), at + "이름이 잘리거나 스위치와 겹치는 카드: " + problems);
+				int[] master = context.computeOnClient(minecraft -> {
+					int[] center = ((CafeteriaScreen) minecraft.screen).masterSwitchCenter();
+					int[] bounds = new int[3];
+
+					for (var child : minecraft.screen.children()) {
+						if (child instanceof AbstractButton button && button.isMouseOver(center[0], center[1])) {
+							bounds[0] = button.getX();
+							bounds[1] = button.getX() + button.getWidth();
+						} else if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+							bounds[2] = box.getX();
+						}
+					}
+
+					return bounds;
+				});
+				check(master[0] > 0 && master[1] > master[0] && master[1] <= master[2] - 2, at + "전체 스위치 버튼이 없거나 검색칸과 겹칩니다: " + Arrays.toString(master));
+				context.setScreen(() -> null);
+			});
+		}
+	}
+
+	/** 창 크기를 바꿔 GUI 를 width x height 로 만들고 test 를 돌린 뒤 되돌린다. 640x480 보다 작은 창은 GUI 배율이 1 이라 창 크기가 곧 GUI 크기다. */
+	private static void withGuiSize(ClientGameTestContext context, TestInput input, int width, int height, Runnable test) {
+		int[] window = context.computeOnClient(minecraft -> new int[] {minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight()});
+		input.resizeWindow(width, height);
+		context.waitTicks(2);
+
+		try {
+			int[] gui = guiSize(context);
+			check(gui[0] == width && gui[1] == height, "GUI 크기를 " + width + "x" + height + " 로 바꾸지 못했습니다: " + Arrays.toString(gui));
+			test.run();
+		} finally {
+			input.resizeWindow(window[0], window[1]);
+			context.waitTicks(2);
+		}
+	}
+
+	/** 목록 화면은 게임이 켜져 있는 동안 고른 탭과 스크롤을 기억한다. 검색어는 남지 않고, 검색하느라 바뀐 스크롤도 기억하지 않는다. */
+	private static void testMenuPlace(ClientGameTestContext context) {
+		CafeteriaScreen.forgetPlace();
+		context.setScreen(() -> new HudEditScreen(null));
+		context.clickScreenButton("cafeteria.hud_edit.settings");
+		context.waitForScreen(CafeteriaScreen.class);
+		context.runOnClient(minecraft -> {
+			((CafeteriaScreen) minecraft.screen).selectTab(CafeteriaScreen.Tab.HUD);
+			minecraft.screen.mouseScrolled(100, 100, 0, -2);
+		});
+		double scroll = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).scroll());
+		check(scroll > 0, "HUD 탭이 스크롤되지 않습니다 (이 검사의 전제)");
+
+		for (boolean search : new boolean[] {false, true}) {
+			if (search) {
+				context.runOnClient(minecraft -> {
+					((CafeteriaScreen) minecraft.screen).setQuery("표시");
+					minecraft.screen.mouseScrolled(100, 100, 0, -1);
+				});
+			}
+
+			context.clickScreenButton("gui.done");
+			context.waitForScreen(HudEditScreen.class);
+			context.clickScreenButton("cafeteria.hud_edit.settings");
+			context.waitForScreen(CafeteriaScreen.class);
+			String place = context.computeOnClient(minecraft -> {
+				CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
+				return screen.tab() + " " + screen.scroll() + " " + screen.cardCount();
+			});
+			check(place.equals("HUD " + scroll + " " + Modules.HUD.size()), (search ? "검색하고 나갔다 " : "배치 화면에 다녀와 ") + "다시 열었더니 탭, 스크롤, 카드 수가 다릅니다: " + place + " (기대 HUD " + scroll + " " + Modules.HUD.size() + ")");
+		}
+
+		context.setScreen(() -> null);
+		CafeteriaScreen.forgetPlace();
+		context.setScreen(() -> new CafeteriaScreen(null));
+		check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).tab() == CafeteriaScreen.Tab.ALL && ((CafeteriaScreen) minecraft.screen).scroll() == 0), "기억한 자리를 지웠는데 전체 탭 맨 위가 아닙니다");
+		context.setScreen(() -> null);
+	}
+
+	/** 휠 한 칸에 카드 한 줄이 움직이고, 스크롤 막대를 끌면 그만큼 움직이며 양 끝에서 멈춘다. 목록 밖의 카드는 그리지 않는다. Ctrl+F 는 검색칸으로 간다. */
+	private static void testMenuScrolling(ClientGameTestContext context, TestInput input) {
+		CafeteriaScreen.forgetPlace();
+		context.setScreen(() -> new CafeteriaScreen(null));
+		int first = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(0));
+		context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, -1));
+		check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(0)) == first - 39 && CafeteriaScreen.WHEEL_STEP == 39, "휠 한 칸에 카드 한 줄(39)이 움직이지 않았습니다");
+		context.takeScreenshot("menu-scroll-bar");
+		int[] drawn = context.computeOnClient(minecraft -> {
+			CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
+			int visible = 0;
+
+			for (int i = 0; i < screen.cardCount(); i++) {
+				visible += screen.cardY(i) + 35 > screen.listTop() && screen.cardY(i) < screen.listBottom() ? 1 : 0;
+			}
+
+			return new int[] {screen.renderedCards(), visible, screen.cardCount()};
+		});
+		check(drawn[0] == drawn[1] && drawn[1] < drawn[2], "목록 밖의 카드도 그렸습니다: 그린 카드 " + drawn[0] + ", 보이는 카드 " + drawn[1] + ", 모든 카드 " + drawn[2]);
+
+		// 막대: 누를 수 있는 폭은 8, 누른 채 끌면 막대가 커서를 그대로 따라온다.
+		int[] bar = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).scrollBar());
+		check(bar[2] >= 5 && bar[3] >= 12, "스크롤 막대가 너무 작습니다: " + Arrays.toString(bar));
+		dragAt(context, bar[0] + 2, bar[1] + bar[3] / 2.0, 0, 20);
+		int[] moved = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).scrollBar());
+		check(Math.abs(moved[1] - bar[1] - 20) <= 1, "스크롤 막대를 20 만큼 끌었는데 막대가 " + (moved[1] - bar[1]) + " 만큼 움직였습니다");
+		dragAt(context, moved[0] + 2, moved[1] + 4, 0, 500);
+		int last = Modules.ALL.size() - 1;
+		int[] end = context.computeOnClient(minecraft -> new int[] {((CafeteriaScreen) minecraft.screen).cardY(last) + 35, ((CafeteriaScreen) minecraft.screen).listBottom()});
+		check(end[0] <= end[1] && end[0] >= end[1] - 10, "스크롤 막대를 끝까지 내렸는데 마지막 카드가 목록 아래 끝에 있지 않습니다: " + Arrays.toString(end));
+		int[] low = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).scrollBar());
+		dragAt(context, low[0] + 2, low[1] + 4, 0, -500);
+		check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).scroll()) == 0, "스크롤 막대를 맨 위로 끌었는데 맨 위가 아닙니다");
+		// 막대를 놓은 뒤의 끌기는 목록을 움직이지 않는다.
+		context.runOnClient(minecraft -> minecraft.screen.mouseDragged(low[0] + 2, low[1], 0, 0, 30));
+		check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).scroll()) == 0, "스크롤 막대를 놓았는데 목록이 따라 움직입니다");
+		// 막대 밖의 길(트랙)을 누르면 막대가 그 자리로 온다.
+		clickAt(context, low[0] + 2, low[1]);
+		check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).scroll()) > 0, "스크롤 막대의 길을 눌렀는데 움직이지 않았습니다");
+
+		input.holdControl();
+		input.pressKey(GLFW.GLFW_KEY_F);
+		input.releaseControl();
+		check(context.computeOnClient(minecraft -> minecraft.screen.getFocused() instanceof net.minecraft.client.gui.components.EditBox), "Ctrl+F 를 눌렀는데 검색칸에 초점이 가지 않았습니다");
+		input.typeChars("zoom");
+		check(context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardModule(0)) == Modules.ZOOM, "Ctrl+F 뒤에 친 글자가 검색칸에 들어가지 않았습니다");
+		context.setScreen(() -> null);
+		CafeteriaScreen.forgetPlace();
+	}
+
 	/**
 	 * 메뉴를 열고 그 모듈의 카드가 목록 안에 다 보이도록 굴린다. 돌려주는 값은 카드의 왼쪽 X, 위 Y, 스위치 가운데 X.
 	 * 카드 높이는 35픽셀이다. "전체" 탭이라 카드 순서는 Modules.ALL 과 같다.
 	 */
 	private static int[] openMenuAt(ClientGameTestContext context, Module module) {
 		int index = Modules.ALL.indexOf(module);
+		CafeteriaScreen.forgetPlace();
 		context.setScreen(() -> new CafeteriaScreen(null));
 		int listTop = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).listTop());
 		int listBottom = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).listBottom());
 		int hidden = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardY(index));
 
 		if (hidden + 35 > listBottom) {
-			context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, -(hidden + 35 - listBottom) / 16.0));
+			context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(100, 100, 0, -(hidden + 35 - listBottom) / (double) CafeteriaScreen.WHEEL_STEP));
 		}
 
 		int[] card = context.computeOnClient(minecraft -> {
