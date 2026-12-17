@@ -227,6 +227,13 @@ function modManagerFor(profile) {
   });
 }
 
+/** 설정을 받을 프로필의 Cafeteria 가 켜져 있는지. mods 폴더를 읽을 수 없어도 모드 말고 다른 설정은 가져올 수 있게, 그때는 버전과 로더만 본다. */
+function targetHasCafeteria(profile) {
+  return modManagerFor(profile)
+    .cafeteriaActive()
+    .catch(() => profileHasCafeteria(profile));
+}
+
 /** 설치·실행 함수(installer.js, play-direct.js)에 넘기는 프로필. */
 function launchProfile({ dir, minecraft, loader, javaPath }) {
   return { dir, minecraft, loader, javaPath };
@@ -1532,7 +1539,7 @@ function registerHandlers() {
   handle('profiles:settingsSources', async (targetId) => {
     const target = assertAvailable(requestedProfile(targetId));
     const sources = [];
-    const targetHasCafeteria = await modManagerFor(target).cafeteriaActive();
+    const withCafeteria = await targetHasCafeteria(target);
     // 받는 쪽이 새 프로필인지는 창을 열 때 다시 본다 (화면의 프로필 목록은 그동안 달라졌을 수 있다). 새 프로필일 때만 보내는 쪽을 미리 고른다.
     const targetFresh = await isFresh(target.dir);
 
@@ -1544,7 +1551,7 @@ function registerHandlers() {
         parts.mods = false;
         if (profile.loader === 'fabric' && target.loader === 'fabric') {
           try {
-            parts.mods = await hasMovableMods(modManagerFor(profile), { targetHasCafeteria });
+            parts.mods = await hasMovableMods(modManagerFor(profile), { targetHasCafeteria: withCafeteria });
           } catch {
             // 이 원본만 모드 항목을 끈다.
           }
@@ -1562,7 +1569,6 @@ function registerHandlers() {
       const { targetId, sourceId, parts } = fields(request);
       const target = requestedProfile(targetId);
       const source = requestedProfile(sourceId);
-      const targetManager = modManagerFor(target);
       const result = await importSettings({
         source,
         target,
@@ -1570,8 +1576,8 @@ function registerHandlers() {
         isTargetRunning: () => isProfileRunning(target),
         mods: {
           sourceManager: modManagerFor(source),
-          targetManager,
-          targetHasCafeteria: await targetManager.cafeteriaActive(),
+          targetManager: modManagerFor(target),
+          targetHasCafeteria: await targetHasCafeteria(target),
           modrinth,
           download: http.download,
           onProgress: (progress) => sendProgress('settings-import', progress),

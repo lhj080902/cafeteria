@@ -88,7 +88,8 @@ async function checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps 
 
   if (profile.loader === 'fabric' && hasCafeteria(profile.minecraft)) {
     const bundled = await findBundledMod(resourcesDir, profile.minecraft).catch(() => null);
-    modDisabled = (await new ModManager(profile.dir).cafeteriaState()) === 'off';
+    // mods 폴더를 읽을 수 없으면 설치 전으로 본다. 여기서 던지면 런처의 상태가 통째로 오지 않아 다른 프로필을 고를 수도 없다.
+    modDisabled = (await new ModManager(profile.dir).cafeteriaState().catch(() => 'missing')) === 'off';
     // 꺼 둔 모드는 예전 버전이어도 설치된 것으로 본다. 게임이 읽지 않는 파일이라 새 버전은 다음 플레이에 꺼진 채 들어가면 된다.
     modInstalled = bundled ? modDisabled || (await exists(path.join(profile.dir, 'mods', path.basename(bundled)))) : false;
   } else if (profile.loader === 'optifine') {

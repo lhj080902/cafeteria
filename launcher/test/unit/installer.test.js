@@ -199,6 +199,15 @@ test('꺼 둔 파일도 설치된 것으로 본다', async (t) => {
   assert.deepEqual(await status(), { installed: false, modInstalled: false, modDisabled: false });
 });
 
+test('mods 폴더를 읽을 수 없으면 설치 전으로 본다', async (t) => {
+  const { minecraftDir, gameDir, resourcesDir, profile } = setup(t);
+  // 폴더 자리에 파일이 있다. 읽을 권한이 없는 폴더도 같다. 여기서 실패하면 런처의 상태가 통째로 오지 않아 다른 프로필을 고를 수도 없다.
+  fs.rmSync(path.join(gameDir, 'mods'), { recursive: true, force: true });
+  fs.mkdirSync(gameDir, { recursive: true });
+  fs.writeFileSync(path.join(gameDir, 'mods'), '');
+  assert.deepEqual(await installer.checkStatus({ minecraftDir, profile, resourcesDir }), { officialLauncherFound: true, installed: false, modInstalled: false, modDisabled: false });
+});
+
 test('공식 런처가 없으면 아무것도 설치하지 않고 안내한다', async (t) => {
   const { minecraftDir, gameDir, options } = setup(t, { profileFiles: [] });
   await assert.rejects(installer.ensureInstalled(options), { code: 'NO_OFFICIAL_LAUNCHER' });

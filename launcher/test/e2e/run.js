@@ -357,8 +357,9 @@ async function main() {
       }
 
       const toasts = document.querySelector('#toasts').getBoundingClientRect();
-      const under = (box) => box.width > 0 && box.bottom > toasts.top && box.top < toasts.bottom && box.right > toasts.left && box.left < toasts.right;
-      return [...document.querySelectorAll(controls)].filter((node) => under(node.getBoundingClientRect())).map((node) => node.textContent.trim() || node.className);
+      const under = (box) => box.bottom > toasts.top && box.top < toasts.bottom && box.right > toasts.left && box.left < toasts.right;
+      const shown = [...document.querySelectorAll(controls)].filter((node) => node.getBoundingClientRect().width > 0);
+      return shown.length === 0 ? [`보이는 ${controls} 가 없다`] : shown.filter((node) => under(node.getBoundingClientRect())).map((node) => node.textContent.trim() || node.className);
     }, selector);
     await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
     await painted();
@@ -549,6 +550,9 @@ async function main() {
     const unexpected = await page.evaluate(() => window.cafeteria.listMods());
     assert.deepEqual([unexpected.ok, unexpected.error.code], [false, 'UNEXPECTED']);
     assert.ok(!JSON.stringify(unexpected).includes(root), unexpected.error.message);
+    // 그래도 런처의 상태는 온다 (아니면 프로필 목록도 [플레이]도 없어서 다른 프로필로 갈 수 없다). 이 프로필로 설정을 가져오는 창도 열린다.
+    const stillWorks = await page.evaluate((id) => Promise.all([window.cafeteria.getState(), window.cafeteria.settingsSources(id)]), firstProfile.id);
+    assert.deepEqual(stillWorks.map(({ ok }) => ok), [true, true], 'mods 폴더를 읽을 수 없어도 상태와 설정을 가져올 프로필 목록은 온다');
     fs.rmSync(modsDir);
 
     // ── 프로필 탭: 옮겨진 1.21.4 Fabric 카드 하나 ──
@@ -693,6 +697,21 @@ async function main() {
     await page.evaluate(() => ['오류 3', '오류 4'].forEach((message) => toast(message, 'error')));
     assert.deepEqual(await toastTexts(), ['오류 1', '오류 3', '오류 4']);
     await toastGone();
+    // 버튼이 있는 알림은 맨 나중에 지운다 (되돌리기를 누를 수 있어야 한다).
+    await page.evaluate(() => {
+      ['오류 1', '오류 2'].forEach((message) => toast(message, 'error'));
+      toast('모드 2개를 껐습니다', 'success', { action: { label: '되돌리기', run: () => {} } });
+      toast('오류 3', 'error');
+    });
+    assert.deepEqual(await toastTexts(), ['오류 2', '모드 2개를 껐습니다', '오류 3']);
+    await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
+    // 모드 업데이트의 경고는 여럿이어도 알림 하나다. 하나씩 띄우면 업데이트하지 못한 모드의 목록을 밀어낸다.
+    await page.evaluate(() => {
+      toast('업데이트하지 못한 모드:\n모드 가', 'error');
+      reportModUpdate({ warnings: ['경고 1', '경고 2'], installed: ['모드 나'] });
+    });
+    assert.deepEqual(await toastTexts(), ['업데이트하지 못한 모드:\n모드 가', '경고 1\n경고 2', '함께 필요한 모드를 설치했습니다: 모드 나']);
+    await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
 
     // ── 알림은 플레이 버튼과 프로필 고르기를 가리지 않는다. 닫을 때까지 남는 알림이 가리면 플레이를 누를 수 없다 ──
     await page.evaluate(() => {

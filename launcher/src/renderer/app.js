@@ -141,7 +141,8 @@ const MAX_TOASTS = 3;
 
 /**
  * 알림을 맨 아래에 쌓는다. 같은 글은 하나만 두고(버튼으로 다른 일을 하는 것은 빼고), MAX_TOASTS 를 넘으면 저절로 사라지는 것부터,
- * 그다음은 오래된 것부터 지운다. lifetime(ms) 뒤에 사라지되 마우스를 올린 동안은 남는다. lifetime 이 없으면 닫을 때까지 남는다.
+ * 그다음은 오래된 것부터 지운다. 되돌리기 같은 버튼이 있는 것은 맨 나중이다.
+ * lifetime(ms) 뒤에 사라지되 마우스를 올린 동안은 남는다. lifetime 이 없으면 닫을 때까지 남는다.
  */
 function showToast(node, lifetime = null) {
   const stack = $('#toasts');
@@ -156,7 +157,8 @@ function showToast(node, lifetime = null) {
   const older = [...stack.children];
 
   if (older.length >= MAX_TOASTS) {
-    (older.find((other) => !other.matches('.error, .warn')) || older[0]).remove();
+    const plain = older.filter((other) => !other.querySelector('.toast-action'));
+    (plain.find((other) => !other.matches('.error, .warn')) || plain[0] || older[0]).remove();
   }
 
   stack.append(node);
@@ -1892,10 +1894,15 @@ async function checkModUpdates() {
   }
 }
 
-function reportModUpdate(result) {
-  for (const warning of result.warnings || []) {
-    toast(warning, 'error');
+/** 모드를 넣거나 업데이트하다 생긴 경고들. 알림 하나에 모은다. 하나씩 띄우면 앞의 알림(업데이트하지 못한 모드의 목록 등)을 밀어낸다 (MAX_TOASTS). */
+function showWarnings(warnings) {
+  if (warnings.length > 0) {
+    toast(clampErrorMessage(warnings.join('\n')), 'error');
   }
+}
+
+function reportModUpdate(result) {
+  showWarnings(result.warnings || []);
 
   if (result.installed && result.installed.length > 0) {
     toast(`함께 필요한 모드를 설치했습니다: ${result.installed.join(', ')}`, 'info');
@@ -2238,9 +2245,7 @@ function browseRow(item) {
       setInstallButton(install, { installed: true });
       toast(`${result.installed.join(', ')} 설치 완료`, 'success');
 
-      for (const warning of result.warnings) {
-        toast(warning, 'error');
-      }
+      showWarnings(result.warnings);
     } catch (error) {
       const installed = error.code === 'ALREADY_INSTALLED';
       setInstallButton(install, { installed });
