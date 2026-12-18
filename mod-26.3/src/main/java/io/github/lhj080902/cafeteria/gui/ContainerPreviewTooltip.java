@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.gui;
 
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
@@ -44,7 +45,7 @@ public record ContainerPreviewTooltip(List<ItemStack> slots, int rows) implement
 			return Optional.empty();
 		}
 
-		int rows = Mth.clamp(Mth.positiveCeilDiv(lastFilled + 1, COLUMNS), MIN_ROWS, MAX_SLOTS / COLUMNS);
+		int rows = MathUtil.clamp(Mth.positiveCeilDiv(lastFilled + 1, COLUMNS), MIN_ROWS, MAX_SLOTS / COLUMNS);
 		List<ItemStack> slots = IntStream.range(0, rows * COLUMNS).mapToObj(slot -> slot < items.size() ? items.get(slot) : ItemStack.EMPTY).toList();
 		return Optional.of(new ContainerPreviewTooltip(slots, rows));
 	}

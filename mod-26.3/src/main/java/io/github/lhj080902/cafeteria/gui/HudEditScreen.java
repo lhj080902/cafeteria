@@ -7,6 +7,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.hud.VanillaHudElement;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -275,12 +276,12 @@ public class HudEditScreen extends Screen {
 		List<HudElement> off = Modules.HUD.stream().filter(element -> !element.isSwitchedOn()).toList();
 		int top = BUTTONS_TOP + 24;
 		int inset = OPTIONS_PADDING * 2 - OPTION_GAP;
-		int rows = Mth.clamp((height - OPTIONS_MARGIN - top - inset) / (OPTION_HEIGHT + OPTION_GAP), 1, OPTION_ROWS);
+		int rows = MathUtil.clamp((height - OPTIONS_MARGIN - top - inset) / (OPTION_HEIGHT + OPTION_GAP), 1, OPTION_ROWS);
 		int columns = (off.size() + rows - 1) / rows;
 		int stepX = Math.min(OPTION_WIDTH + OPTION_GAP, (width - OPTIONS_MARGIN * 2 - inset) / columns);
 		int stepY = OPTION_HEIGHT + OPTION_GAP;
 		int panelWidth = columns * stepX + inset;
-		int left = Mth.clamp(addButton.getX(), OPTIONS_MARGIN, Math.max(OPTIONS_MARGIN, width - OPTIONS_MARGIN - panelWidth));
+		int left = MathUtil.clamp(addButton.getX(), OPTIONS_MARGIN, Math.max(OPTIONS_MARGIN, width - OPTIONS_MARGIN - panelWidth));
 		optionsPanel = new int[] {left, top, panelWidth, (off.size() + columns - 1) / columns * stepY + inset};
 
 		for (int i = 0; i < off.size(); i++) {

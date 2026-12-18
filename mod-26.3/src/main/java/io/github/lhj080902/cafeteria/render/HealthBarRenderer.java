@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.mixin.GameRendererInvoker;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -284,7 +285,7 @@ public final class HealthBarRenderer {
 		HealthBarModule module = Modules.HEALTH_BAR;
 		LivingEntity entity = point.entity();
 		float maxHealth = entity.getMaxHealth();
-		float ratio = Mth.clamp(entity.getHealth() / maxHealth, 0.0F, 1.0F);
+		float ratio = MathUtil.clamp(entity.getHealth() / maxHealth, 0.0F, 1.0F);
 		// 살아 있는 대상만 그리므로, 체력이 아주 조금 남았어도 한 칸은 채워서 죽은 것처럼 보이지 않게 한다.
 		int filled = Math.max(1, Math.round(BAR_WIDTH * ratio));
 		// 흡수 체력은 플레이어만 서버가 알려 준다 (몹은 항상 0). 조금이라도 있으면 수치에 더해지므로 줄도 한 칸은 보이게 한다.

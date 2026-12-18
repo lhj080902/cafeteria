@@ -1,6 +1,7 @@
 package io.github.lhj080902.cafeteria.gui;
 
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -250,13 +251,13 @@ public class ColorPickerScreen extends PanelScreen {
 	/** 끌고 있는 곳에 맞춰 색을 바꾼다. 막대·네모 밖으로 끌어도 끝값에 머문다. */
 	private void pick(double mouseX, double mouseY) {
 		exact = null;
-		float x = (float) Mth.clamp((mouseX - pickX) / (square - 1), 0.0, 1.0);
+		float x = (float) MathUtil.clamp((mouseX - pickX) / (square - 1), 0.0, 1.0);
 
 		if (dragging == 1) {
 			hue = Math.min(x, 0.999F);
 		} else {
 			saturation = x;
-			brightness = 1.0F - (float) Mth.clamp((mouseY - squareY()) / (square - 1), 0.0, 1.0);
+			brightness = 1.0F - (float) MathUtil.clamp((mouseY - squareY()) / (square - 1), 0.0, 1.0);
 		}
 
 		syncHex();

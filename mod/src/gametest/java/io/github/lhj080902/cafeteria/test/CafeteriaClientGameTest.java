@@ -6,6 +6,7 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import io.github.lhj080902.cafeteria.RunningMarker;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
@@ -7211,7 +7212,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		for (int dy = -1; dy <= 1; dy++) {
 			for (int dx = -1; dx <= 1; dx++) {
-				sum += luminance(image.getRGB(Mth.clamp(centerX + dx, 0, image.getWidth() - 1), Mth.clamp(centerY + dy, 0, image.getHeight() - 1)));
+				sum += luminance(image.getRGB(MathUtil.clamp(centerX + dx, 0, image.getWidth() - 1), MathUtil.clamp(centerY + dy, 0, image.getHeight() - 1)));
 			}
 		}
 
@@ -9703,7 +9704,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 스크린샷에서 GUI 좌표 (x, y) 에 있는 픽셀의 색 (빨강, 초록, 파랑). */
 	private static int[] colorAt(ClientGameTestContext context, BufferedImage image, double x, double y) {
 		double scale = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScale());
-		int rgb = image.getRGB(Mth.clamp((int) (x * scale), 0, image.getWidth() - 1), Mth.clamp((int) (y * scale), 0, image.getHeight() - 1));
+		int rgb = image.getRGB(MathUtil.clamp((int) (x * scale), 0, image.getWidth() - 1), MathUtil.clamp((int) (y * scale), 0, image.getHeight() - 1));
 		return new int[] {rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF};
 	}
 

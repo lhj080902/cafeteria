@@ -6,6 +6,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.module.Module;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import io.github.lhj080902.cafeteria.module.setting.Setting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -17,7 +18,6 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -178,7 +178,7 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 
 	/** 목록을 그 자리로 옮긴다 (양 끝을 넘지 않는다). 검색 중이 아니면 다음에 열 때를 위해 기억한다. */
 	private void scrollTo(double value) {
-		scroll = Mth.clamp(value, 0.0, maxScroll());
+		scroll = MathUtil.clamp(value, 0.0, maxScroll());
 
 		if (query.isBlank()) {
 			lastScroll = scroll;

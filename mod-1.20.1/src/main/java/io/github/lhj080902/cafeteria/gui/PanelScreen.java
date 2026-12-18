@@ -2,13 +2,13 @@ package io.github.lhj080902.cafeteria.gui;
 
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
+import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.Mth;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -105,7 +105,7 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 
 	/** 맨 위에 보일 줄을 정하고 (양 끝을 넘지 않는다) 위젯을 그에 맞춰 옮긴다. 초점이 있던 위젯이 굴러 나가면 보이지 않는 채로 키를 받지 않게 초점을 푼다. */
 	protected void scrollTo(double value) {
-		scroll = Mth.clamp(value, 0.0, Math.max(0, rows - visibleRows));
+		scroll = MathUtil.clamp(value, 0.0, Math.max(0, rows - visibleRows));
 		body.forEach((widget, row) -> {
 			int y = rowY(row);
 			widget.visible = y >= 0;
@@ -171,7 +171,7 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 
 		if (row != null && minecraft.getLastInputType().isKeyboard()) {
 			int margin = visibleRows > 2 ? 1 : 0;
-			scrollTo(Mth.clamp(firstRow(), row - visibleRows + 1 + margin, row - margin));
+			scrollTo(MathUtil.clamp(firstRow(), row - visibleRows + 1 + margin, row - margin));
 		}
 	}
 
