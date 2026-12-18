@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.fastpack;
 
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
@@ -136,7 +137,7 @@ public final class FastPack {
 
 		for (Notice notice : pending) {
 			if (now - notice.createdAt() <= NOTICE_LIFETIME_NANOS) {
-				minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("[FastPack] ").withStyle(ChatFormatting.AQUA)
+				Game.chatMessage(Component.literal("[FastPack] ").withStyle(ChatFormatting.AQUA)
 					.append(notice.message().copy().withStyle(ChatFormatting.GRAY)));
 			}
 		}
@@ -146,8 +147,8 @@ public final class FastPack {
 	 * 틱마다 부른다. 게임이 처음으로 다 켜졌을 때(첫 리소스 읽기가 끝나 로딩 화면이 걷힌 첫 틱) 한 번, 미리 불러오기 표지를 지운다.
 	 * 지난번 서버 팩을 미리 불러온 채로 게임이 끝까지 켜졌다는 뜻이다 (FastPackState). 잠겨 있으면 아무것도 하지 않는다.
 	 */
-	public static void afterStartup(Minecraft minecraft) {
-		if (STANDALONE_PRESENT || startupFinished || minecraft.gui.overlay() != null) {
+	public static void afterStartup() {
+		if (STANDALONE_PRESENT || startupFinished || Game.hasOverlay()) {
 			return;
 		}
 
@@ -187,13 +188,14 @@ public final class FastPack {
 
 	/**
 	 * 지금 읽혀 있는 팩과 선택된 팩이 순서까지 같은지.
-	 * 26.3 은 팩 하나를 리소스 여러 겹으로 열 수 있어서 (바닐라 팩은 id 가 같은 겹 둘), 읽혀 있는 목록에서 같은 id 가 이어지면 한 팩으로 센다.
+	 * 26.x 는 팩 하나를 리소스 여러 겹으로 열 수 있어서 (바닐라 팩은 id 가 같은 겹 둘), 읽혀 있는 목록에서 같은 id 가 이어지면 한 팩으로 센다.
+	 * 1.20.1 과 1.21.4 의 바닐라는 고른 팩 하나를 한 겹으로 열고 같은 팩을 두 번 고르지 않아서 이어지는 같은 id 가 없다 (그대로 견주는 것과 답이 같다).
 	 */
 	public static boolean samePacks(List<String> loaded, List<String> selected) {
 		List<String> packs = new ArrayList<>();
 
 		for (String id : loaded) {
-			if (packs.isEmpty() || !packs.getLast().equals(id)) {
+			if (packs.isEmpty() || !packs.get(packs.size() - 1).equals(id)) {
 				packs.add(id);
 			}
 		}

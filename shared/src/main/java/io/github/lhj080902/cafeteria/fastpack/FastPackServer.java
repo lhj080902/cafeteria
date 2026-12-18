@@ -44,7 +44,7 @@ public final class FastPackServer {
 		TARGET.set(chosen);
 	}
 
-	/** 서버에 들어갈 때(1.20.1 은 접속이 게임 단계로 넘어올 때, 접속 스레드에서) 부른다. 알 수 없으면 null. */
+	/** 서버에 들어갈 때 부른다 (1.21.4·26.x 는 리소스팩 설정 시점, 1.20.1 은 접속이 게임 단계로 넘어올 때 접속 스레드에서). 알 수 없으면 null. */
 	public static String current(Connection connection) {
 		String target = TARGET.getAndSet(null);
 

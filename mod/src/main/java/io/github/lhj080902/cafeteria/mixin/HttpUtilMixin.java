@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.mixin;
 
 import com.google.common.hash.HashCode;
 import com.google.common.hash.HashFunction;
+import io.github.lhj080902.cafeteria.compat.PackDownload;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.fastpack.ParallelDownload;
 import net.minecraft.util.HttpUtil;
@@ -40,7 +41,7 @@ public abstract class HttpUtilMixin {
 		}
 
 		FastPack.log("리소스팩 다운로드 가로채기 동작: " + FastPack.host(url));
-		Path result = ParallelDownload.tryDownload(saveDir, url, headers, hashFunction, requestedHash, maxSize, proxy, new ParallelDownload.Progress() {
+		Path result = PackDownload.tryDownload(saveDir, url, headers, hashFunction, requestedHash, maxSize, proxy, new ParallelDownload.Progress() {
 			@Override
 			public void requestStart() {
 				listener.requestStart();

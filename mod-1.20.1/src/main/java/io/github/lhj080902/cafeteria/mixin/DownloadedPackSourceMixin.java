@@ -5,6 +5,7 @@ import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.fastpack.FastPackServer;
 import io.github.lhj080902.cafeteria.fastpack.FastPackState;
 import io.github.lhj080902.cafeteria.fastpack.PackKeeper;
+import io.github.lhj080902.cafeteria.fastpack.ServerJoinKeeper;
 import io.github.lhj080902.cafeteria.pack.PackLoading;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
@@ -63,7 +64,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>이 클래스에 더하는 필드와 메서드 이름은 모두 cafeteria$ 로 시작한다. 독립 FastPack 모드도 같은 클래스에 같은 일을 하는 것들을 더하므로, 이름이 겹치면 하나로 합쳐져 한쪽이 버려진다.
  */
 @Mixin(DownloadedPackSource.class)
-public abstract class DownloadedPackSourceMixin implements PackKeeper {
+public abstract class DownloadedPackSourceMixin implements PackKeeper, ServerJoinKeeper {
 	@Shadow
 	@Final
 	private static Component SERVER_NAME;

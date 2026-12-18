@@ -5,6 +5,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.lhj080902.cafeteria.compat.Packs;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.PackSource;
@@ -95,9 +96,8 @@ public final class ServerPackOrder {
 			return Optional.empty();
 		}
 
-		// 1.20.1 의 Pack 에는 selectionConfig 가 없다. 서버 팩이 아닌 팩의 isFixedPosition 은 PackMixin 이 바꾸지 않으므로 그 값이 원래 값이다.
 		return Optional.of(ordered.subList(lowest + 1, ordered.size()).stream()
-			.filter(pack -> !isServerPack(pack) && !pack.isFixedPosition())
+			.filter(pack -> !isServerPack(pack) && !Packs.fixedPosition(pack))
 			.map(Pack::getId)
 			.toList());
 	}
