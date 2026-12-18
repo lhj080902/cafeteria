@@ -801,11 +801,11 @@ async function main() {
     assert.equal(await shareWindow.locator('#client-settings-export').isDisabled(), false, '1.21.4 Fabric 은 Cafeteria 설정을 주고받을 수 있다');
     assert.equal(await shareWindow.locator('#client-settings-blocked').isHidden(), true);
     // 고른 프로필에 일하는 항목에는 그 프로필을 적는다 (화면 차례: 로그 폴더, 설정 가져오기, Cafeteria 설정 공유, 설치 복구).
-    // 그 프로필에 무언가를 적용하는 항목(설정 가져오기, 설치 복구)만 "적용할 프로필"이고, 여는 것·내보내는 것이 있는 항목은 "프로필"이다.
-    // 프로필 폴더 줄은 설명에 이름을 적는다.
+    // 그 프로필에 무언가를 적용하는 항목(설정 가져오기, 가져오기가 있는 Cafeteria 설정 공유, 설치 복구)은 "적용할 프로필"이고,
+    // 여는 것·내보내는 것만 하는 항목(로그 폴더)은 "프로필"이다. 프로필 폴더 줄은 설명에 이름을 적는다.
     const settingTargets = () => shareWindow.locator('.setting-profile').allInnerTexts();
     const profileFolderText = () => shareWindow.locator('#setting-profile-folder-text').innerText();
-    assert.deepEqual(await settingTargets(), ['프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric', '프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric']);
+    assert.deepEqual(await settingTargets(), ['프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric']);
     assert.equal(await profileFolderText(), '‘1.21.4 Fabric’의 모드, 월드, 스크린샷');
     ui = page;
     await nav('home');
@@ -941,7 +941,7 @@ async function main() {
     assert.equal(await shareWindow.locator('#client-settings-import').isDisabled(), true);
     assert.deepEqual(
       await settingTargets(),
-      ['프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라', '프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라'],
+      ['프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라'],
       '다른 프로필을 고르면 프로필 줄도 따라 바뀐다',
     );
     assert.equal(await profileFolderText(), '‘26.3 바닐라’의 모드, 월드, 스크린샷');
