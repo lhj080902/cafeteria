@@ -52,7 +52,7 @@ public final class HudLayers {
 		hotbarCycleCalled = true;
 
 		if (!hidden()) {
-			Modules.HOTBAR_CYCLE.renderIndicator(graphics);
+			Modules.HOTBAR_CYCLE.renderIndicator(new Canvas(graphics));
 		}
 	}
 
@@ -76,7 +76,7 @@ public final class HudLayers {
 		}
 
 		if (!hotbarCycleCalled) {
-			Modules.HOTBAR_CYCLE.renderIndicator(graphics);
+			Modules.HOTBAR_CYCLE.renderIndicator(new Canvas(graphics));
 		}
 
 		if (!hudCalled) {

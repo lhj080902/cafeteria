@@ -2,21 +2,21 @@ package io.github.lhj080902.cafeteria.module;
 
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
+import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.Game;
+import io.github.lhj080902.cafeteria.compat.Stacks;
 import io.github.lhj080902.cafeteria.util.MathUtil;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.util.Util;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * 핫바 빠른 변경. 키(기본 왼쪽 Alt)를 누른 채 휠을 돌리면 인벤토리는 그대로 두고 핫바가 위·아래 줄로 옮겨 간다.
@@ -167,27 +167,27 @@ public class HotbarCycleModule extends Module {
 	 * 오른쪽은 핫바 가장자리에서 2px 띄운다. 왼쪽은 공격 표시기(핫바 방식)가 핫바에서 4px 밖에 떨어져 있지 않아서, 겹치지 않게 1px 만 띄운다.
 	 * F1 이면 핫바 층의 조건을 물려받아 불리지 않는다.
 	 */
-	public void renderIndicator(GuiGraphicsExtractor graphics) {
+	public void renderIndicator(Canvas canvas) {
 		LocalPlayer player = Minecraft.getInstance().player;
 
 		if (!isEnabled() || indicatorAtMillis == Long.MIN_VALUE || player == null || player.isSpectator()) {
 			return;
 		}
 
-		long remaining = INDICATOR_MILLIS - (Util.getMillis() - indicatorAtMillis);
+		long remaining = INDICATOR_MILLIS - (Game.millis() - indicatorAtMillis);
 
 		if (remaining <= 0) {
 			return;
 		}
 
 		float alpha = Math.min(1.0F, remaining / (float) FADE_MILLIS);
-		int center = graphics.guiWidth() / 2;
+		int center = canvas.width() / 2;
 		int x = player.getMainArm() == HumanoidArm.RIGHT ? center + 91 + 2 : center - 91 - 1 - 3;
-		int top = graphics.guiHeight() - 19;
+		int top = canvas.height() - 19;
 
 		for (int cell = 0; cell < ROWS; cell++) {
 			int color = cell == row ? Math.round(255 * alpha) << 24 | 0x00FFFFFF : Math.round(128 * alpha) << 24 | 0x00808080;
-			graphics.fill(x, top + 4 * cell, x + 3, top + 4 * cell + 3, color);
+			canvas.fill(x, top + 4 * cell, x + 3, top + 4 * cell + 3, color);
 		}
 	}
 
@@ -293,14 +293,14 @@ public class HotbarCycleModule extends Module {
 		// 모든 열이 같은 줄이면 지금 줄의 아홉 칸, 가고 싶은 줄의 아홉 칸 차례다.
 		for (int column = 0; column < columnRows.length; column++) {
 			if (columnRows[column] != HOTBAR_ROW && columnRows[column] != targetRow) {
-				swap(minecraft, player, columnRows[column], column);
+				swap(columnRows[column], column);
 			}
 		}
 
 		if (targetRow != HOTBAR_ROW) {
 			for (int column = 0; column < columnRows.length; column++) {
 				if (columnRows[column] != targetRow) {
-					swap(minecraft, player, targetRow, column);
+					swap(targetRow, column);
 				}
 			}
 		}
@@ -309,7 +309,7 @@ public class HotbarCycleModule extends Module {
 		trimPending();
 		checkTicks = CHECK_TICKS;
 		switchDirection = steps > 0 ? -1 : 1;
-		switchedAtMillis = Util.getMillis();
+		switchedAtMillis = Game.millis();
 		indicatorAtMillis = switchedAtMillis;
 		row = targetRow;
 		steps = 0;
@@ -322,8 +322,8 @@ public class HotbarCycleModule extends Module {
 	 */
 	private boolean canSwitch(Minecraft minecraft) {
 		LocalPlayer player = minecraft.player;
-		return isEnabled() && minecraft.gui.screen() == null && minecraft.gameMode != null && player != null && player.isAlive() && !player.isSpectator()
-			&& player.containerMenu == player.inventoryMenu && player.containerMenu.getCarried().isEmpty() && !hasOversizedStack(player.getInventory());
+		return isEnabled() && Game.screen() == null && minecraft.gameMode != null && player != null && player.isAlive() && !player.isSpectator()
+			&& player.containerMenu == player.inventoryMenu && player.containerMenu.getCarried().isEmpty() && !hasOversizedStack(Game.mainSlots());
 	}
 
 	/**
@@ -331,8 +331,8 @@ public class HotbarCycleModule extends Module {
 	 * 바닐라 SWAP 은 그런 물건을 최대 개수만큼만 옮기고 나머지를 남기며, 밀려난 물건이 들어갈 칸이 없으면 바닥에 떨어뜨린다.
 	 * 그러면 줄 바꾸기가 물건을 서로 바꾸기만 하지 않게 되므로, 그런 물건이 어디에든 있으면 줄을 바꾸지 않는다.
 	 */
-	private static boolean hasOversizedStack(Inventory inventory) {
-		for (ItemStack stack : inventory.getNonEquipmentItems()) {
+	private static boolean hasOversizedStack(List<ItemStack> slots) {
+		for (ItemStack stack : slots) {
 			if (!stack.isEmpty() && stack.getCount() > stack.getMaxStackSize()) {
 				return true;
 			}
@@ -342,9 +342,9 @@ public class HotbarCycleModule extends Module {
 	}
 
 	/** 줄 row 의 column 번 칸을 같은 열의 핫바 칸과 바꾼다. 보낸 클릭은 확인할 클릭(pending)에 더한다. */
-	private void swap(Minecraft minecraft, LocalPlayer player, int row, int column) {
+	private void swap(int row, int column) {
 		int slot = 9 + 9 * row + column;
-		minecraft.gameMode.handleContainerInput(player.inventoryMenu.containerId, slot, column, ContainerInput.SWAP, player);
+		Game.swapSlots(slot, column);
 		pending.add(slot);
 	}
 
@@ -406,13 +406,13 @@ public class HotbarCycleModule extends Module {
 			// 처음 봤거나 그 사이 무엇이 바뀌었다: 지금부터 다시 센다.
 			tentative = found;
 			seenStateId = stateId;
-			seenAtMillis = Util.getMillis();
+			seenAtMillis = Game.millis();
 			settledTicks = 0;
 
 			for (int slot = 0; slot < seen.length; slot++) {
 				seen[slot] = touched[slot] ? inventory.getItem(slot).copy() : ItemStack.EMPTY;
 			}
-		} else if (++settledTicks >= SETTLE_TICKS && Util.getMillis() - seenAtMillis >= SETTLE_MILLIS) {
+		} else if (++settledTicks >= SETTLE_TICKS && Game.millis() - seenAtMillis >= SETTLE_MILLIS) {
 			accept(found);
 			return;
 		}
@@ -451,7 +451,7 @@ public class HotbarCycleModule extends Module {
 
 		if (allSame(columnRows)) {
 			row = columnRows[0];
-			indicatorAtMillis = Util.getMillis();
+			indicatorAtMillis = Game.millis();
 		}
 
 		// 휠을 돌리지 않았으면 받아들여지지 않은 줄 바꾸기를 다시 보내지 않는다.
@@ -514,7 +514,6 @@ public class HotbarCycleModule extends Module {
 			return first.isEmpty() && second.isEmpty();
 		}
 
-		return first.getItem() == second.getItem()
-			&& first.getComponentsPatch().forget(type -> type == DataComponents.DAMAGE).equals(second.getComponentsPatch().forget(type -> type == DataComponents.DAMAGE));
+		return first.getItem() == second.getItem() && Stacks.sameExceptDamage(first, second);
 	}
 }
