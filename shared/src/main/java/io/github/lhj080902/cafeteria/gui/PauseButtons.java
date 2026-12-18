@@ -1,6 +1,8 @@
 package io.github.lhj080902.cafeteria.gui;
 
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.Game;
+import io.github.lhj080902.cafeteria.compat.Widgets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -28,19 +30,22 @@ public final class PauseButtons {
 	private PauseButtons() {
 	}
 
-	/** 버튼 묶음 바로 아래에 한 줄로 놓는다. Mod Menu 의 "모드" 버튼이 있으면 [서버 목록] 은 그것을 반으로 줄인 오른쪽으로 간다. */
+	/**
+	 * 버튼 묶음 바로 아래에 한 줄로 놓는다. Mod Menu 의 "모드" 버튼이 있으면 [서버 목록] 은 그것을 반으로 줄인 오른쪽으로 간다.
+	 * minecraft 는 쓰지 않는다 (화면은 Game.setScreen 으로 바꾼다). 부르는 쪽(CafeteriaClient, 게임 테스트)과 모양을 맞춰 둔다.
+	 */
 	public static void add(Minecraft minecraft, PauseScreen screen, List<AbstractWidget> buttons) {
-		if (!screen.showsPauseMenu()) {
+		if (!Game.showsPauseMenu(screen)) {
 			return;
 		}
 
 		int left = screen.width / 2 - WIDTH / 2;
 		int y = rowBelow(buttons, left, screen.height);
-		Button cafeteria = Button.builder(Component.translatable("cafeteria.pause.button"), button -> minecraft.gui.setScreen(new HudEditScreen(screen)))
+		Button cafeteria = Button.builder(Component.translatable("cafeteria.pause.button"), button -> Game.setScreen(new HudEditScreen(screen)))
 			.bounds(left, y, WIDTH, HEIGHT).build();
 
 		if (Modules.SERVER_LIST.isEnabled()) {
-			Button servers = Button.builder(Component.translatable("cafeteria.server_list.button"), button -> minecraft.gui.setScreen(new JoinMultiplayerScreen(screen)))
+			Button servers = Button.builder(Component.translatable("cafeteria.server_list.button"), button -> Game.setScreen(new JoinMultiplayerScreen(screen)))
 				.bounds(left, y, HALF, HEIGHT).build();
 			AbstractWidget mods = modsButton(buttons);
 
@@ -65,7 +70,7 @@ public final class PauseButtons {
 		int bottom = 0;
 
 		for (AbstractWidget button : buttons) {
-			if (button.visible && button.getX() < left + WIDTH && button.getX() + button.getWidth() > left) {
+			if (Widgets.visible(button) && button.getX() < left + WIDTH && button.getX() + button.getWidth() > left) {
 				bottom = Math.max(bottom, button.getY() + button.getHeight());
 			}
 		}

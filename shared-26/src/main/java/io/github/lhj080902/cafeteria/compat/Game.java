@@ -5,6 +5,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
@@ -32,6 +33,11 @@ public final class Game {
 
 	public static void setScreen(Screen screen) {
 		Minecraft.getInstance().gui.setScreen(screen);
+	}
+
+	/** Esc 메뉴가 버튼 묶음을 보여 주는지 (F3+Esc 로 연 멈춤 화면은 버튼이 없다). */
+	public static boolean showsPauseMenu(PauseScreen screen) {
+		return screen.showsPauseMenu();
 	}
 
 	/** 리소스를 읽는 화면(Overlay)이 덮고 있는지. */

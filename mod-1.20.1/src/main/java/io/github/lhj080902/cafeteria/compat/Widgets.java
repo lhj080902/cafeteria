@@ -1,8 +1,10 @@
 package io.github.lhj080902.cafeteria.compat;
 
+import io.github.lhj080902.cafeteria.mixin.CommandSuggestionsAccessor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
@@ -37,6 +39,16 @@ public final class Widgets {
 		return widget.getY() + widget.getHeight();
 	}
 
+	/** 위젯을 그린다 (바닐라 화면이 위젯 목록을 그릴 때와 같다). 화면이 위젯을 직접 차례를 정해 그릴 때 쓴다. */
+	public static void draw(AbstractWidget widget, Canvas canvas, int mouseX, int mouseY, float partial) {
+		widget.render(canvas.raw(), mouseX, mouseY, partial);
+	}
+
+	/** 글자칸의 커서를 글 끝으로 옮긴다. 1.20.1 의 moveCursorToEnd 는 글이 바뀐 것처럼 응답 함수(setResponder)를 불러서, 커서 자리만 바꾼다. */
+	public static void moveCursorToEnd(EditBox box) {
+		box.setCursorPosition(box.getValue().length());
+	}
+
 	/** 고를 값의 이름(names), 고를 수 있는 값, 처음 값으로 선택지 버튼(CycleButton)의 만들개를 시작한다. */
 	public static <T> CycleButton.Builder<T> cycleBuilder(Function<T, Component> names, List<T> values, T initial) {
 		return CycleButton.<T>builder(names).withValues(values).withInitialValue(initial);
@@ -55,5 +67,10 @@ public final class Widgets {
 	/** 자동완성 목록을 눌렀으면 참. */
 	public static boolean suggestionsClicked(CommandSuggestions suggestions, Click click) {
 		return suggestions.mouseClicked(click.x(), click.y(), click.button());
+	}
+
+	/** 자동완성 목록이 떠 있는지. 1.20.1 의 CommandSuggestions 에는 isVisible 이 없어서 목록 필드를 읽는다. */
+	public static boolean suggestionsShown(CommandSuggestions suggestions) {
+		return ((CommandSuggestionsAccessor) suggestions).cafeteria$suggestions() != null;
 	}
 }

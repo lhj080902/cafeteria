@@ -1,10 +1,13 @@
 package io.github.lhj080902.cafeteria.compat;
 
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -75,6 +78,53 @@ public final class BaseWidget {
 		/** 초점이 있을 때 키를 눌렀다. 기본: 바닐라. */
 		protected boolean keyDown(KeyPress key) {
 			return super.keyPressed(key.event);
+		}
+	}
+
+	/** 글자를 치는 칸 (EditBox). 글자 입력은 바닐라 그대로고, 누르기·끌기·떼기와 그리기를 한 모양의 갈고리로 넘긴다. */
+	public abstract static class TextBox extends EditBox {
+		protected TextBox(Font font, int x, int y, int width, int height, Component message) {
+			super(font, x, y, width, height, message);
+		}
+
+		@Override
+		public final void onClick(MouseButtonEvent event, boolean doubleClick) {
+			click(new Click(event, doubleClick));
+		}
+
+		/** 칸을 왼쪽 클릭했다 (isMouseOver 안). 기본: 바닐라 (누른 자리로 커서를 옮기고, 두 번 누르면 낱말을 고른다. 글자 칸 오른쪽 밖은 글자 칸 끝으로 본다). */
+		protected void click(Click click) {
+			super.onClick(click.event, click.doubleClick);
+		}
+
+		@Override
+		protected final void onDrag(MouseButtonEvent event, double dragX, double dragY) {
+			drag(new Click(event, false), dragX, dragY);
+		}
+
+		/** 칸을 누른 채 끈다. 기본: 바닐라 (끈 만큼 글자를 고른다). */
+		protected void drag(Click click, double dragX, double dragY) {
+			super.onDrag(click.event, dragX, dragY);
+		}
+
+		@Override
+		public final void onRelease(MouseButtonEvent event) {
+			release(new Click(event, false));
+		}
+
+		/** 칸을 누르던 왼쪽 버튼을 뗐다. 기본: 바닐라. */
+		protected void release(Click click) {
+			super.onRelease(click.event);
+		}
+
+		@Override
+		public final void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
+			drawBox(Canvas.of(graphics), graphics.mouseX(), graphics.mouseY());
+		}
+
+		/** 칸을 그린다. 기본: 바닐라 (글자, 커서, 안내 글). */
+		protected void drawBox(Canvas canvas, int mouseX, int mouseY) {
+			super.extractWidgetRenderState(canvas.raw());
 		}
 	}
 }

@@ -3,6 +3,7 @@ package io.github.lhj080902.cafeteria.compat;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
@@ -35,6 +36,16 @@ public final class Widgets {
 	/** 아래 끝 (y + 높이). */
 	public static int bottom(AbstractWidget widget) {
 		return widget.getBottom();
+	}
+
+	/** 위젯을 그린다 (바닐라 화면이 위젯 목록을 그릴 때와 같다). 화면이 위젯을 직접 차례를 정해 그릴 때 쓴다. */
+	public static void draw(AbstractWidget widget, Canvas canvas, int mouseX, int mouseY, float partial) {
+		widget.extractRenderState(canvas.raw(), mouseX, mouseY, partial);
+	}
+
+	/** 글자칸의 커서를 글 끝으로 옮긴다. 26.x 의 바닐라 moveCursorToEnd 는 응답 함수(setResponder)를 부르지 않는다. */
+	public static void moveCursorToEnd(EditBox box) {
+		box.moveCursorToEnd(false);
 	}
 
 	/** 고를 값의 이름(names), 고를 수 있는 값, 처음 값으로 선택지 버튼(CycleButton)의 만들개를 시작한다. 26.x 는 처음 값을 만들 때 받는다. */

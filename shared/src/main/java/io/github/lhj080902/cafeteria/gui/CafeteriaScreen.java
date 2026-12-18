@@ -3,24 +3,26 @@ package io.github.lhj080902.cafeteria.gui;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.BaseScreen;
 import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.Click;
+import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.compat.KeyPress;
+import io.github.lhj080902.cafeteria.compat.Keys;
+import io.github.lhj080902.cafeteria.compat.Sounds;
+import io.github.lhj080902.cafeteria.compat.Widgets;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.util.MathUtil;
 import io.github.lhj080902.cafeteria.module.setting.Setting;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,7 +33,7 @@ import java.util.List;
  * 위쪽 탭으로 묶음을 고르고, 아래쪽에는 실수로 누르지 않도록 확인을 거치는 "전체 위치 초기화"가 있다.
  * 오른쪽 위 검색칸에 글자를 넣으면 탭과 상관없이 이름·설명·설정 이름에 그 글자가 들어간 모듈만 보인다.
  */
-public class CafeteriaScreen extends Screen implements PanelStyled {
+public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 	public static final int ACCENT = 0xFFF2A65A;
 
 	private static final int MAX_PANEL_WIDTH = 520;
@@ -87,11 +89,11 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 			return Component.translatable("cafeteria.screen.tab." + id);
 		}
 
-		/** 이 탭에 들어가는 모듈 (전체는 null). */
+		/** 이 탭에 들어가는 모듈 (전체는 null). 그 판에 없는 모듈(1.20.1 의 겉날개 스왑, Modules.ELYTRA_SWAP 이 null)은 빠진다. */
 		public List<? extends Module> modules() {
 			return switch (this) {
 				case ALL -> null;
-				case COMBAT -> List.of(Modules.FREELOOK, Modules.ZOOM, Modules.HITBOX, Modules.HEALTH_BAR, Modules.TAB_PING, Modules.KEEP_SPRINT, Modules.HOTBAR_CYCLE);
+				case COMBAT -> Modules.present(Modules.FREELOOK, Modules.ZOOM, Modules.HITBOX, Modules.HEALTH_BAR, Modules.TAB_PING, Modules.KEEP_SPRINT, Modules.HOTBAR_CYCLE, Modules.ELYTRA_SWAP);
 				case VISUAL -> List.of(Modules.FULLBRIGHT, Modules.LOW_FIRE, Modules.NO_FOG, Modules.MENU_BACKGROUND, Modules.NO_TUTORIAL, Modules.CONTAINER_PREVIEW, Modules.SCREENSHOT, Modules.RAIN);
 				case CHAT -> List.of(Modules.CHAT_TIME, Modules.INFINITE_CHAT, Modules.CHAT_COPY, Modules.CHAT_SEARCH, Modules.MENTION, Modules.CHAT_ANIMATION, Modules.KOREAN_CHAT, Modules.MACRO);
 				case HUD -> Modules.HUD;
@@ -169,6 +171,12 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 		scrollTo(scroll);
 	}
 
+	/** 바닐라는 키보드를 쓰던 사람의 초점을 첫 위젯에 둔다(1.20.1 은 두지 않는다). 여기서는 검색칸이라, 초점이 있으면 메뉴 키로 닫히지 않는다 (KeyState#closesMenu). */
+	@Override
+	protected boolean focusesFirstWidget() {
+		return false;
+	}
+
 	private int cardWidth(int columns) {
 		return (panelWidth - PADDING * 2 - GAP * (columns - 1)) / columns;
 	}
@@ -207,7 +215,7 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 
 	/** 모든 HUD 위치를 기본으로 되돌릴지 한 번 더 묻는다. 크기는 그대로 둔다. */
 	private void confirmResetAll() {
-		minecraft.setScreen(new PanelConfirmScreen(confirmed -> {
+		Game.setScreen(new PanelConfirmScreen(confirmed -> {
 			if (confirmed) {
 				Modules.HUD.forEach(HudElement::resetPosition);
 				// 채팅 검색칸도 배치 화면에서 옮기므로 함께 되돌린다.
@@ -215,7 +223,7 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 				ConfigManager.save();
 			}
 
-			minecraft.setScreen(this);
+			Game.setScreen(this);
 		}, Component.translatable("cafeteria.screen.reset_all.title"), Component.translatable("cafeteria.screen.reset_all.message"),
 			Component.translatable("cafeteria.screen.reset_all.confirm")));
 	}
@@ -434,9 +442,9 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 	}
 
 	@Override
-	public void renderBackground(GuiGraphics graphics) {
-		super.renderBackground(graphics);
-		renderPanel(Canvas.of(graphics), panelX, panelY, panelWidth, panelHeight);
+	protected void drawBackground(Canvas canvas, int mouseX, int mouseY, float partial) {
+		super.drawBackground(canvas, mouseX, mouseY, partial);
+		renderPanel(canvas, panelX, panelY, panelWidth, panelHeight);
 	}
 
 	/** Cafeteria 화면들이 함께 쓰는 짙은 바탕과 위쪽 강조선. */
@@ -446,25 +454,23 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-		// 1.20.1 의 Screen.render 는 위젯만 그리고 배경은 그리지 않는다. 1.21.4 처럼 배경을 먼저 그린다.
-		renderBackground(graphics);
-		super.render(graphics, mouseX, mouseY, partialTick);
+	protected void draw(Canvas canvas, int mouseX, int mouseY, float partial) {
+		super.draw(canvas, mouseX, mouseY, partial);
 
 		if (titleShown()) {
-			graphics.drawString(font, title, panelX + PADDING, panelY + 12, 0xFFFFFFFF);
+			canvas.text(font, title, panelX + PADDING, panelY + 12, 0xFFFFFFFF);
 		}
 
-		renderTabs(graphics, mouseX, mouseY);
+		renderTabs(canvas, mouseX, mouseY);
 
 		if (!query.isBlank() && cards.isEmpty()) {
-			graphics.drawCenteredString(font, Component.translatable("cafeteria.screen.search_empty"), panelX + panelWidth / 2, listTop() + PADDING + 4, 0xFF8A8A8A);
+			canvas.centeredText(font, Component.translatable("cafeteria.screen.search_empty"), panelX + panelWidth / 2, listTop() + PADDING + 4, 0xFF8A8A8A);
 		}
-		graphics.enableScissor(panelX, listTop(), panelX + panelWidth, listBottom());
+		canvas.clip(panelX, listTop(), panelX + panelWidth, listBottom());
 		boolean mouseInList = mouseY >= listTop() && mouseY < listBottom();
 
 		for (SectionTitle section : sectionTitles) {
-			graphics.drawString(font, section.title(), panelX + PADDING + 2, contentY(section.top()) + 2, ACCENT, false);
+			canvas.text(font, section.title(), panelX + PADDING + 2, contentY(section.top()) + 2, ACCENT, false);
 		}
 
 		renderedCards = 0;
@@ -481,21 +487,21 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 			renderedCards++;
 			boolean hovered = mouseInList && mouseX >= x && mouseX < x + cardWidth && mouseY >= y && mouseY < y + CARD_HEIGHT;
 			Card card = cards.get(i);
-			renderCard(graphics, card, x, y, hovered);
+			renderCard(canvas, card, x, y, hovered);
 
 			if (hovered && card.tooltip() != null) {
-				setTooltipForNextRenderPass(font.split(card.tooltip(), 200));
+				tooltip(canvas, font.split(card.tooltip(), 200), mouseX, mouseY);
 			}
 		}
 
-		graphics.disableScissor();
-		bar().render(Canvas.of(graphics), scroll);
+		canvas.endClip();
+		bar().render(canvas, scroll);
 	}
 
 	/** 제목 아래의 탭 줄. 고른 탭은 강조색 밑줄과 흰 글자, 마우스를 올린 탭은 밝은 바탕. 검색 중에는 결과가 탭과 상관없으므로 강조하지 않는다. */
-	private void renderTabs(GuiGraphics graphics, int mouseX, int mouseY) {
+	private void renderTabs(Canvas canvas, int mouseX, int mouseY) {
 		int y = panelY + TAB_TOP;
-		graphics.fill(panelX + PADDING, y + TAB_HEIGHT, panelX + panelWidth - PADDING, y + TAB_HEIGHT + 1, 0xFF333333);
+		canvas.fill(panelX + PADDING, y + TAB_HEIGHT, panelX + panelWidth - PADDING, y + TAB_HEIGHT + 1, 0xFF333333);
 
 		for (int i = 0; i < Tab.values().length; i++) {
 			Tab each = Tab.values()[i];
@@ -504,14 +510,14 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 			boolean hovered = mouseX >= bounds[0] && mouseX < bounds[0] + bounds[1] && mouseY >= y && mouseY < y + TAB_HEIGHT;
 
 			if (selected || hovered) {
-				graphics.fill(bounds[0], y, bounds[0] + bounds[1], y + TAB_HEIGHT, selected ? 0xFF2A2A2A : 0xFF222222);
+				canvas.fill(bounds[0], y, bounds[0] + bounds[1], y + TAB_HEIGHT, selected ? 0xFF2A2A2A : 0xFF222222);
 			}
 
 			if (selected) {
-				graphics.fill(bounds[0], y + TAB_HEIGHT - 1, bounds[0] + bounds[1], y + TAB_HEIGHT + 1, ACCENT);
+				canvas.fill(bounds[0], y + TAB_HEIGHT - 1, bounds[0] + bounds[1], y + TAB_HEIGHT + 1, ACCENT);
 			}
 
-			graphics.drawString(font, each.title(), bounds[0] + TAB_PADDING, y + 4, selected ? 0xFFFFFFFF : hovered ? 0xFFCCCCCC : 0xFF8A8A8A, false);
+			canvas.text(font, each.title(), bounds[0] + TAB_PADDING, y + 4, selected ? 0xFFFFFFFF : hovered ? 0xFFCCCCCC : 0xFF8A8A8A, false);
 		}
 	}
 
@@ -524,23 +530,23 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 		return bar().thumb(scroll);
 	}
 
-	private void renderCard(GuiGraphics graphics, Card card, int x, int y, boolean hovered) {
+	private void renderCard(Canvas canvas, Card card, int x, int y, boolean hovered) {
 		Module module = card.module();
-		graphics.fill(x, y, x + cardWidth, y + CARD_HEIGHT, hovered ? 0xFF3A3A3A : 0xFF2A2A2A);
+		canvas.fill(x, y, x + cardWidth, y + CARD_HEIGHT, hovered ? 0xFF3A3A3A : 0xFF2A2A2A);
 		boolean locked = module.isLocked();
 		// 잠긴 모듈은 저장된 켜짐 값과 상관없이 꺼진 모양으로 그린다.
 		boolean on = module.isSwitchedOn() && !locked;
 
 		if (on) {
-			graphics.fill(x, y, x + 2, y + CARD_HEIGHT, ACCENT);
+			canvas.fill(x, y, x + 2, y + CARD_HEIGHT, ACCENT);
 		}
 
-		graphics.drawString(font, card.name(), x + 8, y + 7, locked ? 0xFF8A8A8A : 0xFFFFFFFF);
-		graphics.drawString(font, card.note(), x + 8, y + 22, card.noKey() ? 0xFFFFFF55 : 0xFF9A9A9A, false);
+		canvas.text(font, card.name(), x + 8, y + 7, locked ? 0xFF8A8A8A : 0xFFFFFFFF);
+		canvas.text(font, card.note(), x + 8, y + 22, card.noKey() ? 0xFFFFFF55 : 0xFF9A9A9A, false);
 
 		if (!locked && hasDetails(module)) {
 			Component settingsHint = Component.translatable("cafeteria.screen.settings");
-			graphics.drawString(font, settingsHint, x + cardWidth - 8 - font.width(settingsHint), y + 22, hovered ? ACCENT : 0xFF6E6E6E, false);
+			canvas.text(font, settingsHint, x + cardWidth - 8 - font.width(settingsHint), y + 22, hovered ? ACCENT : 0xFF6E6E6E, false);
 		}
 
 		int switchX = switchX(x);
@@ -548,16 +554,16 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 
 		if (card.stateShown()) {
 			Component state = stateText(on);
-			graphics.drawString(font, state, switchX - STATE_GAP - font.width(state), y + 8, on ? ACCENT : 0xFF8A8A8A, false);
+			canvas.text(font, state, switchX - STATE_GAP - font.width(state), y + 8, on ? ACCENT : 0xFF8A8A8A, false);
 		}
 
-		graphics.fill(switchX, switchY, switchX + SWITCH_WIDTH, switchY + SWITCH_HEIGHT, on ? ACCENT : 0xFF555555);
+		canvas.fill(switchX, switchY, switchX + SWITCH_WIDTH, switchY + SWITCH_HEIGHT, on ? ACCENT : 0xFF555555);
 		int knobX = on ? switchX + SWITCH_WIDTH - 11 : switchX + 1;
-		graphics.fill(knobX, switchY + 1, knobX + 10, switchY + SWITCH_HEIGHT - 1, 0xFFFFFFFF);
+		canvas.fill(knobX, switchY + 1, knobX + 10, switchY + SWITCH_HEIGHT - 1, 0xFFFFFFFF);
 
 		// 전체 스위치가 꺼져 있으면 카드를 흐리게 덮는다. 켜짐·꺼짐은 저장된 값 그대로 보인다.
 		if (!MasterSwitch.isOn()) {
-			graphics.fill(x, y, x + cardWidth, y + CARD_HEIGHT, 0x80141414);
+			canvas.fill(x, y, x + cardWidth, y + CARD_HEIGHT, 0x80141414);
 		}
 	}
 
@@ -581,32 +587,35 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 
 	/** 카드, 탭, 빈 곳은 위젯이 아니다. 누르면 검색칸의 초점을 푼다 (PanelScreen 과 같다). */
 	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+	protected boolean mouseDown(Click click) {
+		double mouseX = click.x();
+		double mouseY = click.y();
+
 		if (getChildAt(mouseX, mouseY).isEmpty()) {
 			setFocused(null);
 		}
 
-		if (super.mouseClicked(mouseX, mouseY, button)) {
+		if (super.mouseDown(click)) {
 			return true;
 		}
 
-		if (button == 0 && mouseY >= panelY + TAB_TOP && mouseY < panelY + TAB_TOP + TAB_HEIGHT) {
+		if (click.isLeft() && mouseY >= panelY + TAB_TOP && mouseY < panelY + TAB_TOP + TAB_HEIGHT) {
 			for (int i = 0; i < Tab.values().length; i++) {
 				int[] bounds = tabBounds(i);
 
 				if (mouseX >= bounds[0] && mouseX < bounds[0] + bounds[1]) {
-					minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+					minecraft.getSoundManager().play(Sounds.buttonClick());
 					selectTab(Tab.values()[i]);
 					return true;
 				}
 			}
 		}
 
-		if ((button != 0 && button != 1) || mouseY < listTop() || mouseY >= listBottom()) {
+		if ((!click.isLeft() && !click.isRight()) || mouseY < listTop() || mouseY >= listBottom()) {
 			return false;
 		}
 
-		if (button == 0 && bar().press(mouseX, mouseY, scroll)) {
+		if (click.isLeft() && bar().press(mouseX, mouseY, scroll)) {
 			scrollTo(scrollBar.scrollAt(mouseY));
 			return true;
 		}
@@ -629,15 +638,15 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 			// 스위치와 그 옆의 켜짐·꺼짐 글자(카드 오른쪽 위)를 왼쪽 클릭하면 켜고 끄기, 그 밖의 곳이나 오른쪽 클릭은 세부 설정.
 			int stateWidth = cards.get(i).stateShown() ? font.width(stateText(module.isSwitchedOn())) + STATE_GAP : 0;
 
-			if (button == 0 && mouseX >= switchX(x) - stateWidth - 4 && mouseY < y + 6 + SWITCH_HEIGHT + 4) {
-				minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+			if (click.isLeft() && mouseX >= switchX(x) - stateWidth - 4 && mouseY < y + 6 + SWITCH_HEIGHT + 4) {
+				minecraft.getSoundManager().play(Sounds.buttonClick());
 				module.toggle();
 				ConfigManager.save();
 				// 켜져 있을 때만 적는 글("키 없음")이 있다.
 				layout();
 			} else if (hasDetails(module)) {
-				minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
-				minecraft.setScreen(new ModuleSettingsScreen(this, module));
+				minecraft.getSoundManager().play(Sounds.buttonClick());
+				Game.setScreen(new ModuleSettingsScreen(this, module));
 			}
 
 			return true;
@@ -652,52 +661,51 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 	}
 
 	@Override
-	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+	protected boolean mouseDrag(Click click, double dragX, double dragY) {
 		if (scrollBar.dragging()) {
-			scrollTo(scrollBar.scrollAt(mouseY));
+			scrollTo(scrollBar.scrollAt(click.y()));
 			return true;
 		}
 
-		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+		return super.mouseDrag(click, dragX, dragY);
 	}
 
 	@Override
-	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+	protected boolean mouseUp(Click click) {
 		scrollBar.release();
-		return super.mouseReleased(mouseX, mouseY, button);
+		return super.mouseUp(click);
 	}
 
 	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
-		scrollTo(scroll - scrollY * WHEEL_STEP);
+	protected boolean wheel(double mouseX, double mouseY, double amount) {
+		scrollTo(scroll - amount * WHEEL_STEP);
 		return true;
 	}
 
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+	protected boolean keyDown(KeyPress key) {
 		// 메뉴를 연 키를 다시 누르면 배치 화면까지 모두 닫는다.
-		if (KeyState.closesMenu(this, new KeyPress(keyCode, scanCode, modifiers))) {
+		if (KeyState.closesMenu(this, key)) {
 			ConfigManager.save();
-			minecraft.setScreen(null);
+			Game.setScreen(null);
 			return true;
 		}
 
 		// Ctrl+F: 검색칸으로 간다. 이미 친 글자는 골라 둬서 바로 새로 칠 수 있다.
-		if (keyCode == GLFW.GLFW_KEY_F && hasControlDown()) {
+		if (key.is(Keys.F) && key.control()) {
 			setFocused(search);
-			// 1.20.1 의 moveCursorToEnd 는 글자가 바뀐 것처럼 알려서 목록이 맨 위로 간다.
-			search.setCursorPosition(search.getValue().length());
+			Widgets.moveCursorToEnd(search);
 			search.setHighlightPos(0);
 			return true;
 		}
 
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		return super.keyDown(key);
 	}
 
 	@Override
 	public void onClose() {
 		ConfigManager.save();
-		minecraft.setScreen(parent);
+		Game.setScreen(parent);
 	}
 
 	/** Esc 메뉴에서 열었으면 그 메뉴처럼 싱글플레이 월드를 멈춰 둔다. 게임에서 메뉴 키로 열었으면 멈추지 않는다. */

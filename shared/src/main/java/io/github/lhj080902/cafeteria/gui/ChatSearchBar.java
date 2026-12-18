@@ -2,15 +2,14 @@ package io.github.lhj080902.cafeteria.gui;
 
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.BaseWidget;
 import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.Click;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ComponentPath;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.navigation.FocusNavigationEvent;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 import java.util.function.Consumer;
@@ -19,7 +18,7 @@ import java.util.function.Consumer;
  * 채팅 검색칸. 채팅 화면에 붙는 작은 입력칸으로, 왼쪽 손잡이를 끌어 옮기고 오른쪽에 찾은 개수를 보여 준다 (ChatSearchModule 이 붙인다).
  * 글자를 치는 칸은 바닐라 EditBox 라서 한글 채팅 조합과 한/A 표시가 그대로 된다.
  */
-public class ChatSearchBar extends EditBox {
+public class ChatSearchBar extends BaseWidget.TextBox {
 	/** 검색칸의 높이. */
 	public static final int HEIGHT = 12;
 	/** 왼쪽 손잡이의 폭. */
@@ -114,30 +113,30 @@ public class ChatSearchBar extends EditBox {
 		return isActive() && mouseX >= left && mouseX < fieldRight() + countWidth(Modules.CHAT_SEARCH.countText()) && mouseY >= top && mouseY < top + HEIGHT;
 	}
 
-	/** 손잡이를 누르면 끌기를 시작하고, 그 밖을 누르면 누른 자리로 커서를 옮긴다 (글자 칸 오른쪽을 누르면 26.3 EditBox 가 글자 칸 끝으로 잡는다). */
+	/** 손잡이를 누르면 끌기를 시작하고, 그 밖을 누르면 누른 자리로 커서를 옮긴다 (글자 칸 오른쪽을 누르면 글자 칸 끝으로 잡는다. TextBox#click). */
 	@Override
-	public void onClick(MouseButtonEvent event, boolean doubleClick) {
-		grab = event.x() < left + HANDLE_WIDTH ? new double[] {event.x() - left, event.y() - top} : null;
+	protected void click(Click click) {
+		grab = click.x() < left + HANDLE_WIDTH ? new double[] {click.x() - left, click.y() - top} : null;
 
 		if (grab == null) {
-			super.onClick(event, doubleClick);
+			super.click(click);
 		}
 	}
 
-	/** 손잡이를 끄는 중이면 검색칸을 옮기고, 아니면 바닐라처럼 글자를 고른다. */
+	/** 손잡이를 끄는 중이면 검색칸을 옮기고, 아니면 바닐라처럼 한다 (26.x 는 끈 만큼 글자를 고른다). */
 	@Override
-	protected void onDrag(MouseButtonEvent event, double dx, double dy) {
+	protected void drag(Click click, double dragX, double dragY) {
 		if (grab != null) {
-			Modules.CHAT_SEARCH.setPosition(event.x() - grab[0], event.y() - grab[1], screenWidth, screenHeight);
+			Modules.CHAT_SEARCH.setPosition(click.x() - grab[0], click.y() - grab[1], screenWidth, screenHeight);
 			place();
 		} else {
-			super.onDrag(event, dx, dy);
+			super.drag(click, dragX, dragY);
 		}
 	}
 
 	/** 손잡이를 놓으면 옮긴 자리를 저장한다. */
 	@Override
-	public void onRelease(MouseButtonEvent event) {
+	protected void release(Click click) {
 		if (grab != null) {
 			grab = null;
 			ConfigManager.save();
@@ -151,26 +150,28 @@ public class ChatSearchBar extends EditBox {
 	}
 
 	@Override
-	public void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
+	protected void drawBox(Canvas canvas, int mouseX, int mouseY) {
 		if (!isVisible()) {
 			return;
 		}
 
 		int background = minecraft.options.getBackgroundColor(Integer.MIN_VALUE);
 		Component count = Modules.CHAT_SEARCH.countText();
-		// 채팅 화면은 채팅 글자, 위젯(이 검색칸), 명령어 자동 완성 순서로 그리고, 겹치는 것은 나중에 그린 것이 위에 온다.
-		// 그래서 채팅 글자보다 앞에, 명령어 자동 완성보다는 뒤에 보인다.
-		graphics.fill(left, top, fieldRight(), top + HEIGHT, background);
+		// 채팅 글자보다 앞에, 명령어 자동 완성보다는 뒤에 보인다. 1.x 는 깊이로 정한다: 채팅 글자(z 50)와 자동 완성(z 200) 사이로 당긴다.
+		// 26.x 는 채팅 화면이 채팅 글자, 위젯(이 검색칸), 명령어 자동 완성 순서로 그리고 겹치는 것은 나중에 그린 것이 위에 오므로 당기지 않는다 (Canvas#raise).
+		canvas.push();
+		canvas.raise(100.0F);
+		canvas.fill(left, top, fieldRight(), top + HEIGHT, background);
 		// 손잡이: 끄는 중이거나 마우스를 올리면 밝게.
-		int mouseX = graphics.mouseX();
-		int mouseY = graphics.mouseY();
 		boolean hovered = mouseX >= left && mouseX < left + HANDLE_WIDTH && mouseY >= top && mouseY < top + HEIGHT;
-		drawGrip(new Canvas(graphics), left, top, grab != null || hovered ? 0xFFFFFFFF : GRIP_COLOR);
-		super.extractWidgetRenderState(graphics);
+		drawGrip(canvas, left, top, grab != null || hovered ? 0xFFFFFFFF : GRIP_COLOR);
+		super.drawBox(canvas, mouseX, mouseY);
 
 		if (count != null) {
-			graphics.fill(fieldRight(), top, fieldRight() + countWidth(count), top + HEIGHT, background);
-			graphics.text(minecraft.font, count, fieldRight() + 2, top + 2, 0xFFAAAAAA);
+			canvas.fill(fieldRight(), top, fieldRight() + countWidth(count), top + HEIGHT, background);
+			canvas.text(minecraft.font, count, fieldRight() + 2, top + 2, 0xFFAAAAAA);
 		}
+
+		canvas.pop();
 	}
 }

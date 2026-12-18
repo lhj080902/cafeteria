@@ -4,20 +4,23 @@ import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.BaseScreen;
 import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.Click;
+import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.compat.KeyPress;
+import io.github.lhj080902.cafeteria.compat.Keys;
+import io.github.lhj080902.cafeteria.compat.Widgets;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.hud.VanillaHudElement;
 import io.github.lhj080902.cafeteria.util.MathUtil;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -51,7 +54,7 @@ import java.util.Set;
  *       (버튼에 가려 다시 옮길 수 없게 되지 않도록, 1.6.1).</li>
  * </ul>
  */
-public class HudEditScreen extends Screen {
+public class HudEditScreen extends BaseScreen {
 	/** 이 거리(픽셀) 안으로 들어오면 안내선에 붙는다. */
 	private static final int SNAP_DISTANCE = 6;
 	private static final int NO_GUIDE = Integer.MIN_VALUE;
@@ -75,7 +78,7 @@ public class HudEditScreen extends Screen {
 	/** 처음에 조작법을 펴 두는 시간과, 방금 한 일을 알리는 시간 (틱). */
 	private static final int HINT_TICKS = 100;
 	private static final int NOTICE_TICKS = 60;
-	/** 앞뒤 층 사이의 깊이. 요소 안의 아이템 그림은 바탕보다 230 남짓 앞에 그려지므로 그보다 크게 띄운다. */
+	/** 앞뒤 층 사이의 깊이. 요소 안의 아이템 그림은 바탕보다 230 남짓 앞에 그려지므로 그보다 크게 띄운다 (1.x. 26.x 는 깊이를 쓰지 않는다: Canvas#raise). */
 	private static final float LAYER = 300.0F;
 	/** 숨긴 요소를 어둡게 덮는 색. */
 	private static final int HIDDEN_COVER = 0xA0000000;
@@ -162,7 +165,7 @@ public class HudEditScreen extends Screen {
 		// 버튼은 화면 아래(핫바·체력)를 가리지 않도록 위쪽 안내문 바로 아래에 둔다.
 		// [설정]·[완료]는 가운데에. 요소 하나의 위치 초기화는 그 요소를 우클릭해서 여는 설정 화면 안에 있다 (R 키로도 된다).
 		int y = BUTTONS_TOP;
-		Button settingsButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.settings"), button -> minecraft.setScreen(new CafeteriaScreen(this)))
+		Button settingsButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.settings"), button -> Game.setScreen(new CafeteriaScreen(this)))
 			.bounds(width / 2 - 84, y, 100, 20).build());
 		Button doneButton = addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
 			.bounds(width / 2 + 20, y, 64, 20).build());
@@ -176,8 +179,8 @@ public class HudEditScreen extends Screen {
 
 	/** 위쪽 버튼을 보이거나 감춘다. [+ 추가]는 꺼진 요소가 있을 때만 보인다. */
 	private void showButtons(boolean shown) {
-		buttons.forEach(button -> button.visible = shown);
-		addButton.visible = shown && Modules.HUD.stream().anyMatch(element -> !element.isSwitchedOn());
+		buttons.forEach(button -> Widgets.setVisible(button, shown));
+		Widgets.setVisible(addButton, shown && Modules.HUD.stream().anyMatch(element -> !element.isSwitchedOn()));
 	}
 
 	@Override
@@ -352,53 +355,51 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public void renderBackground(GuiGraphics graphics) {
+	protected void drawBackground(Canvas canvas, int mouseX, int mouseY, float partial) {
 		// 게임 화면 위에 놓일 위치를 그대로 볼 수 있도록 배경을 흐리거나 어둡게 하지 않는다.
 		if (minecraft.level == null) {
-			super.renderBackground(graphics);
+			super.drawBackground(canvas, mouseX, mouseY, partial);
 		}
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+	protected void draw(Canvas canvas, int mouseX, int mouseY, float partial) {
 		// 끌거나 크기를 바꾸거나 박스로 고르는 동안에는 버튼을 숨겨서 아래 요소가 보이게 한다.
 		boolean busy = dragging != null || resizing != null || boxSelecting;
-		// 버튼은 아래에서 요소 사이에 직접 그린다. Screen.render 가 배경과 함께 먼저 그리지 않도록 그동안만 숨긴다.
+		// 버튼은 아래에서 요소 사이에 직접 그린다. 위젯을 그리는 super.draw 가 요소보다 먼저 그리지 않도록 그동안만 숨긴다.
 		showButtons(false);
-		options.forEach(option -> option.visible = false);
-		// 1.20.1 의 Screen.render 는 위젯만 그리고 배경은 그리지 않는다. 1.21.4 처럼 배경을 먼저 그린다.
-		renderBackground(graphics);
-		super.render(graphics, mouseX, mouseY, partialTick);
+		options.forEach(option -> Widgets.setVisible(option, false));
+		super.draw(canvas, mouseX, mouseY, partial);
 		showButtons(!busy);
-		options.forEach(option -> option.visible = true);
+		options.forEach(option -> Widgets.setVisible(option, true));
 		selection.removeIf(element -> !element.isSwitchedOn());
 		List<HudElement> elements = enabledElements();
-		Canvas canvas = new Canvas(graphics);
 		// 목록을 펼친 동안 마우스는 그 목록의 것이다.
 		boolean pointing = !busy && options.isEmpty();
-		// 안내, 요소, 버튼, 손잡이·이름표, 목록 순서로 층마다 앞으로 당긴다. 같은 깊이에 그리면 그림자 있는 글자와 아이템이 나중에 그린 바탕을 뚫고 나온다.
-		graphics.pose().pushPose();
-		renderHint(graphics);
-		raise(graphics, 1.0F);
+		// 안내, 요소, 버튼, 손잡이·이름표, 목록 순서로 그린다. 1.x 는 층마다 앞으로 당긴다: 같은 깊이에 그리면 그림자 있는 글자와 아이템이 나중에 그린 바탕을 뚫고 나온다.
+		// 26.x 는 겹치는 것을 그린 차례대로 위에 쌓으므로 당기지 않는다 (Canvas#raise).
+		canvas.push();
+		renderHint(canvas);
+		canvas.raise(1.0F);
 
 		// 버튼 밖에 잡을 곳이 남는 요소는 버튼 아래에, 남지 않는 요소는 버튼 위에 그린다. 누를 때의 차례와 같다 (elementAt).
 		for (HudElement element : elements) {
 			if (!aboveButtons(element)) {
-				renderElement(graphics, canvas, element, pointing && reachable(element, mouseX, mouseY));
+				renderElement(canvas, element, pointing && reachable(element, mouseX, mouseY));
 			}
 		}
 
-		raise(graphics, LAYER);
-		buttons.forEach(button -> button.render(graphics, mouseX, mouseY, partialTick));
-		raise(graphics, 1.0F);
+		canvas.raise(LAYER);
+		buttons.forEach(button -> Widgets.draw(button, canvas, mouseX, mouseY, partial));
+		canvas.raise(1.0F);
 
 		for (HudElement element : elements) {
 			if (aboveButtons(element)) {
-				renderElement(graphics, canvas, element, pointing && reachable(element, mouseX, mouseY));
+				renderElement(canvas, element, pointing && reachable(element, mouseX, mouseY));
 			}
 		}
 
-		raise(graphics, LAYER);
+		canvas.raise(LAYER);
 		// 손잡이는 다른 요소에 가리지 않게 요소를 모두 그린 뒤에 그린다.
 		Handle hovered = pointing ? handleAt(mouseX, mouseY) : null;
 
@@ -406,82 +407,77 @@ public class HudEditScreen extends Screen {
 			boolean pointed = pointing && (reachable(element, mouseX, mouseY) || hovered != null && hovered.element() == element);
 
 			if (element == resizing || resizing == null && (selection.contains(element) || pointed)) {
-				renderHandles(graphics, element, hovered);
+				renderHandles(canvas, element, hovered);
 			}
 		}
 
 		if (dragging != null) {
 			if (guideX != NO_GUIDE) {
 				int x = Math.min(guideX, width - 1);
-				graphics.fill(x, 0, x + 1, height, CafeteriaScreen.ACCENT);
+				canvas.fill(x, 0, x + 1, height, CafeteriaScreen.ACCENT);
 			}
 
 			if (guideY != NO_GUIDE) {
 				int y = Math.min(guideY, height - 1);
-				graphics.fill(0, y, width, y + 1, CafeteriaScreen.ACCENT);
+				canvas.fill(0, y, width, y + 1, CafeteriaScreen.ACCENT);
 			}
 		}
 
 		if (boxSelecting) {
 			int[] box = box();
-			graphics.fill(box[0], box[1], box[2], box[3], BOX_FILL);
-			graphics.renderOutline(box[0], box[1], Math.max(1, box[2] - box[0]), Math.max(1, box[3] - box[1]), CafeteriaScreen.ACCENT);
+			canvas.fill(box[0], box[1], box[2], box[3], BOX_FILL);
+			canvas.outline(box[0], box[1], Math.max(1, box[2] - box[0]), Math.max(1, box[3] - box[1]), CafeteriaScreen.ACCENT);
 		}
 
 		// 크기를 바꾸는 동안에는 여러 개를 선택했더라도 잡은 요소의 크기를 보여 준다.
 		if (!selection.isEmpty()) {
-			renderInfo(graphics, resizing != null ? Set.of(resizing) : selection);
+			renderInfo(canvas, resizing != null ? Set.of(resizing) : selection);
 		}
 
 		// 마우스 아래의 요소는 고르지 않아도 이름을 보여 준다. 겹쳐 있으면 누를 때 잡히는 것 하나만.
 		HudElement under = hovered != null ? hovered.element() : pointing ? elementAt(mouseX, mouseY) : null;
 
 		if (under != null && !selection.contains(under)) {
-			renderInfo(graphics, Set.of(under));
+			renderInfo(canvas, Set.of(under));
 		}
 
 		if (!options.isEmpty()) {
-			raise(graphics, 1.0F);
-			CafeteriaScreen.renderPanel(Canvas.of(graphics), optionsPanel[0], optionsPanel[1], optionsPanel[2], optionsPanel[3]);
-			options.forEach(option -> option.render(graphics, mouseX, mouseY, partialTick));
+			canvas.raise(1.0F);
+			CafeteriaScreen.renderPanel(canvas, optionsPanel[0], optionsPanel[1], optionsPanel[2], optionsPanel[3]);
+			options.forEach(option -> Widgets.draw(option, canvas, mouseX, mouseY, partial));
 		}
 
-		graphics.pose().popPose();
-	}
-
-	/** 이 뒤에 그리는 것을 앞으로 당긴다. */
-	private static void raise(GuiGraphics graphics, float depth) {
-		graphics.pose().translate(0.0F, 0.0F, depth);
+		canvas.pop();
 	}
 
 	/** 요소와 그 테두리 (선택: 강조색, 마우스를 올림: 흰색, 그 밖: 반투명 흰색). */
-	private void renderElement(GuiGraphics graphics, Canvas canvas, HudElement element, boolean pointed) {
+	private void renderElement(Canvas canvas, HudElement element, boolean pointed) {
 		element.render(canvas, minecraft);
 		int x = element.x(minecraft, width);
 		int y = element.y(minecraft, height);
 
 		if (element.isHidden()) {
 			// 뒤이어 그리는 요소가 이 덮개에 가리지 않도록 당긴 깊이는 그대로 둔다.
-			raise(graphics, 1.0F);
-			graphics.fill(x, y, x + element.width(minecraft), y + element.height(minecraft), HIDDEN_COVER);
+			canvas.raise(1.0F);
+			canvas.fill(x, y, x + element.width(minecraft), y + element.height(minecraft), HIDDEN_COVER);
 		}
 
 		int color = selection.contains(element) ? CafeteriaScreen.ACCENT : pointed ? 0xFFFFFFFF : 0x80FFFFFF;
-		graphics.renderOutline(x - 1, y - 1, element.width(minecraft) + 2, element.height(minecraft) + 2, color);
+		canvas.outline(x - 1, y - 1, element.width(minecraft) + 2, element.height(minecraft) + 2, color);
 	}
 
-	private void renderHandles(GuiGraphics graphics, HudElement element, Handle hovered) {
+	private void renderHandles(Canvas canvas, HudElement element, Handle hovered) {
 		for (int[] corner : corners(element)) {
 			int left = handleLeft(element, corner[0]);
 			int top = handleTop(element, corner[1]);
 			boolean active = element == resizing ? corner[0] == resizeDirectionX && corner[1] == resizeDirectionY
 				: hovered != null && hovered.element() == element && hovered.directionX() == corner[0] && hovered.directionY() == corner[1];
-			graphics.fill(left, top, left + HANDLE_SIZE, top + HANDLE_SIZE, 0xFF000000);
-			graphics.fill(left + 1, top + 1, left + HANDLE_SIZE - 1, top + HANDLE_SIZE - 1, active ? CafeteriaScreen.ACCENT : 0xFFFFFFFF);
+			canvas.fill(left, top, left + HANDLE_SIZE, top + HANDLE_SIZE, 0xFF000000);
+			canvas.fill(left + 1, top + 1, left + HANDLE_SIZE - 1, top + HANDLE_SIZE - 1, active ? CafeteriaScreen.ACCENT : 0xFFFFFFFF);
 		}
 	}
 
-	private void renderHint(GuiGraphics graphics) {
+	private void renderHint(Canvas canvas) {
 		List<Component> lines = hintLines();
 		int hintWidth = 0;
 
@@ -489,10 +485,10 @@ public class HudEditScreen extends Screen {
 			hintWidth = Math.max(hintWidth, font.width(line));
 		}
 
-		graphics.fill(width / 2 - hintWidth / 2 - 6, HINT_TOP, width / 2 + hintWidth / 2 + 6, HINT_TOP + 5 + lines.size() * 11, 0xA0000000);
+		canvas.fill(width / 2 - hintWidth / 2 - 6, HINT_TOP, width / 2 + hintWidth / 2 + 6, HINT_TOP + 5 + lines.size() * 11, 0xA0000000);
 
 		for (int i = 0; i < lines.size(); i++) {
-			graphics.drawCenteredString(font, lines.get(i), width / 2, HINT_TOP + 4 + i * 11, i == 0 ? 0xFFFFFFFF : 0xFFC0C0C0);
+			canvas.centeredText(font, lines.get(i), width / 2, HINT_TOP + 4 + i * 11, i == 0 ? 0xFFFFFFFF : 0xFFC0C0C0);
 		}
 	}
 
@@ -500,7 +496,7 @@ public class HudEditScreen extends Screen {
 	 * 요소(여러 개면 전체를 감싸는 영역) 바로 위에 정보를 보여 준다. 자리가 없으면 아래에 보여 준다.
 	 * 하나면 이름·좌표·크기(숨긴 요소면 숨김도), 여러 개면 선택한 개수.
 	 */
-	private void renderInfo(GuiGraphics graphics, Collection<HudElement> shown) {
+	private void renderInfo(Canvas canvas, Collection<HudElement> shown) {
 		int left = Integer.MAX_VALUE;
 		int top = Integer.MAX_VALUE;
 		int bottom = Integer.MIN_VALUE;
@@ -524,8 +520,8 @@ public class HudEditScreen extends Screen {
 		int infoWidth = font.width(info) + 6;
 		int infoX = Math.max(0, Math.min(left - 1, width - infoWidth));
 		int infoY = top - 13 >= 0 ? top - 13 : bottom + 2;
-		graphics.fill(infoX, infoY, infoX + infoWidth, infoY + 11, 0xE0000000);
-		graphics.drawString(font, info, infoX + 3, infoY + 2, CafeteriaScreen.ACCENT, false);
+		canvas.fill(infoX, infoY, infoX + infoWidth, infoY + 11, 0xE0000000);
+		canvas.text(font, info, infoX + 3, infoY + 2, CafeteriaScreen.ACCENT, false);
 	}
 
 	/** 켜져 있는 요소들. 아래에 그려지는 것부터. */
@@ -614,12 +610,11 @@ public class HudEditScreen extends Screen {
 		int boxBottom = Integer.MIN_VALUE;
 
 		for (Button button : buttons) {
-			if (button.visible) {
+			if (Widgets.visible(button)) {
 				boxLeft = Math.min(boxLeft, button.getX());
 				boxTop = Math.min(boxTop, button.getY());
-				// 1.20.1 의 위젯에는 getRight·getBottom 이 없다.
-				boxRight = Math.max(boxRight, button.getX() + button.getWidth());
-				boxBottom = Math.max(boxBottom, button.getY() + button.getHeight());
+				boxRight = Math.max(boxRight, Widgets.right(button));
+				boxBottom = Math.max(boxBottom, Widgets.bottom(button));
 			}
 		}
 
@@ -703,13 +698,17 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+	protected boolean mouseDown(Click click) {
+		double mouseX = click.x();
+		double mouseY = click.y();
+		// macOS 에서는 Cmd.
+		boolean ctrl = click.control();
 		menuKeyArmed = false;
 
 		if (!options.isEmpty()) {
 			// 펼친 목록 밖을 누르면 목록만 닫는다. 그 자리의 버튼이나 요소까지 눌리지 않는다.
 			if (mouseX >= optionsPanel[0] && mouseX < optionsPanel[0] + optionsPanel[2] && mouseY >= optionsPanel[1] && mouseY < optionsPanel[1] + optionsPanel[3]) {
-				super.mouseClicked(mouseX, mouseY, button);
+				super.mouseDown(click);
 			} else {
 				closeOptions();
 			}
@@ -718,13 +717,13 @@ public class HudEditScreen extends Screen {
 		}
 
 		// 손잡이와 요소를 버튼보다 먼저 잡는다. 다만 버튼 밖에 잡을 곳이 남는 요소는 버튼 아래에 깔려서 겹친 자리는 버튼이 먼저다 (elementAt).
-		boolean onHud = (button == 0 && handleAt(mouseX, mouseY) != null) || elementAt(mouseX, mouseY) != null;
+		boolean onHud = (click.isLeft() && handleAt(mouseX, mouseY) != null) || elementAt(mouseX, mouseY) != null;
 
-		if (!onHud && super.mouseClicked(mouseX, mouseY, button)) {
+		if (!onHud && super.mouseDown(click)) {
 			return true;
 		}
 
-		if (button == 0) {
+		if (click.isLeft()) {
 			// 손잡이는 요소 가장자리에 걸쳐 있어서, 이동이나 박스 선택보다 먼저 확인한다.
 			Handle handle = handleAt(mouseX, mouseY);
 
@@ -736,17 +735,17 @@ public class HudEditScreen extends Screen {
 
 		HudElement element = elementAt(mouseX, mouseY);
 
-		if (button == 0) {
+		if (click.isLeft()) {
 			if (element == null || !element.movable()) {
 				// 옮길 수 없는 요소(채팅)는 끌 수 없다. 그 위에서 끌면 빈 곳처럼 박스 선택이 되고, 끌지 않고 떼면 그 요소만 선택한다.
-				startBoxSelection(mouseX, mouseY);
-				clickSelect = element != null && !hasControlDown() ? element : null;
+				startBoxSelection(mouseX, mouseY, ctrl);
+				clickSelect = element != null && !ctrl ? element : null;
 				return true;
 			}
 
 			collapseOnRelease = false;
 
-			if (hasControlDown()) {
+			if (ctrl) {
 				// Ctrl+클릭: 선택에 넣거나 뺀다. 뺀 요소는 끌지 않는다.
 				if (selection.remove(element)) {
 					return true;
@@ -765,9 +764,9 @@ public class HudEditScreen extends Screen {
 			return true;
 		}
 
-		if (button == 1 && element != null) {
+		if (click.isRight() && element != null) {
 			selectOnly(element);
-			minecraft.setScreen(new ModuleSettingsScreen(this, element.settingsModule()));
+			Game.setScreen(new ModuleSettingsScreen(this, element.settingsModule()));
 			return true;
 		}
 
@@ -817,8 +816,8 @@ public class HudEditScreen extends Screen {
 		resizing.setPosition(minecraft, x, y, width, height);
 	}
 
-	private void startBoxSelection(double mouseX, double mouseY) {
-		if (!hasControlDown()) {
+	private void startBoxSelection(double mouseX, double mouseY, boolean ctrl) {
+		if (!ctrl) {
 			selection.clear();
 		}
 
@@ -879,9 +878,12 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-		if (button != 0) {
-			return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	protected boolean mouseDrag(Click click, double dragX, double dragY) {
+		double mouseX = click.x();
+		double mouseY = click.y();
+
+		if (!click.isLeft()) {
+			return super.mouseDrag(click, dragX, dragY);
 		}
 
 		if (resizing != null || dragging != null) {
@@ -907,7 +909,7 @@ public class HudEditScreen extends Screen {
 		}
 
 		if (dragging == null) {
-			return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+			return super.mouseDrag(click, dragX, dragY);
 		}
 
 		double x = mouseX - grabOffsetX;
@@ -915,7 +917,8 @@ public class HudEditScreen extends Screen {
 		guideX = NO_GUIDE;
 		guideY = NO_GUIDE;
 
-		if (hasShiftDown()) {
+		// 끄는 도중에 Shift 를 바꿔도 따라가도록 지금 상태를 본다 (26.x 의 끌기 이벤트는 누른 때의 조합 키를 싣고 있다).
+		if (Game.shiftDown()) {
 			x = snap(x, dragging.width(minecraft), true);
 			y = snap(y, dragging.height(minecraft), false);
 		}
@@ -1009,14 +1012,14 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public boolean mouseReleased(double mouseX, double mouseY, int button) {
-		if (button == 0 && resizing != null) {
+	protected boolean mouseUp(Click click) {
+		if (click.isLeft() && resizing != null) {
 			resizing = null;
 			history.push(beforeDrag, null, ticks);
 			return true;
 		}
 
-		if (button == 0 && boxSelecting) {
+		if (click.isLeft() && boxSelecting) {
 			if (clickSelect != null && !boxMoved) {
 				selectOnly(clickSelect);
 			}
@@ -1027,7 +1030,7 @@ public class HudEditScreen extends Screen {
 			return true;
 		}
 
-		if (button == 0 && dragging != null) {
+		if (click.isLeft() && dragging != null) {
 			if (!dragMoved && collapseOnRelease) {
 				selectOnly(dragging);
 			}
@@ -1040,16 +1043,16 @@ public class HudEditScreen extends Screen {
 			return true;
 		}
 
-		return super.mouseReleased(mouseX, mouseY, button);
+		return super.mouseUp(click);
 	}
 
 	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
+	protected boolean wheel(double mouseX, double mouseY, double amount) {
 		menuKeyArmed = false;
 		// 끄는 동안의 휠은 끌고 있는 요소의 크기를 바꾼다 (되돌리기에는 끌기와 한 단계다).
 		HudElement hovered = dragging != null ? dragging : elementAt(mouseX, mouseY);
 
-		if (hovered == null || scrollY == 0.0 || resizing != null || boxSelecting || !options.isEmpty()) {
+		if (hovered == null || amount == 0.0 || resizing != null || boxSelecting || !options.isEmpty()) {
 			return false;
 		}
 
@@ -1062,7 +1065,7 @@ public class HudEditScreen extends Screen {
 
 		for (HudElement element : selection) {
 			if (element.resizable()) {
-				element.rescale(minecraft, element.scale.get() + Math.signum(scrollY) * 0.1, width, height);
+				element.rescale(minecraft, element.scale.get() + Math.signum(amount) * 0.1, width, height);
 			}
 		}
 
@@ -1074,10 +1077,10 @@ public class HudEditScreen extends Screen {
 	}
 
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-		// 메뉴 키(오른쪽 Shift)는 맞춤과 10칸씩의 Shift 이기도 하므로, 누를 때가 아니라 다른 것을 하지 않고 뗄 때 닫는다 (keyReleased).
-		if (CafeteriaClient.menuKey.matches(keyCode, scanCode)) {
-			if (KeyState.closesMenu(this, new KeyPress(keyCode, scanCode, modifiers))) {
+	protected boolean keyDown(KeyPress key) {
+		// 메뉴 키(오른쪽 Shift)는 맞춤과 10칸씩의 Shift 이기도 하므로, 누를 때가 아니라 다른 것을 하지 않고 뗄 때 닫는다 (keyUp).
+		if (key.matches(CafeteriaClient.menuKey)) {
+			if (KeyState.closesMenu(this, key)) {
 				menuKeyArmed = dragging == null && resizing == null && !boxSelecting;
 			}
 
@@ -1087,29 +1090,29 @@ public class HudEditScreen extends Screen {
 		menuKeyArmed = false;
 
 		if (!options.isEmpty()) {
-			if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+			if (key.isEscape()) {
 				closeOptions();
 				return true;
 			}
 
 			// 펼친 목록에서는 방향키와 Tab 이 칸을 옮긴다.
-			return super.keyPressed(keyCode, scanCode, modifiers);
+			return super.keyDown(key);
 		}
 
-		if (keyCode == GLFW.GLFW_KEY_H) {
+		if (key.is(Keys.H)) {
 			toggleHint();
 			return true;
 		}
 
-		if (hasControlDown() && (keyCode == GLFW.GLFW_KEY_Z || keyCode == GLFW.GLFW_KEY_Y)) {
+		if (key.control() && (key.is(Keys.Z) || key.is(Keys.Y))) {
 			if (dragging == null && resizing == null && !boxSelecting) {
-				restored(keyCode == GLFW.GLFW_KEY_Y || hasShiftDown() ? history.redo() : history.undo());
+				restored(key.is(Keys.Y) || key.shift() ? history.redo() : history.undo());
 			}
 
 			return true;
 		}
 
-		if (isSelectAll(keyCode)) {
+		if (key.selectAll()) {
 			selection.clear();
 
 			for (HudElement element : enabledElements()) {
@@ -1122,19 +1125,19 @@ public class HudEditScreen extends Screen {
 		}
 
 		if (!selection.isEmpty() && dragging == null && resizing == null) {
-			if (keyCode == GLFW.GLFW_KEY_R) {
+			if (key.is(Keys.R)) {
 				resetPositions();
 				return true;
 			}
 
-			if (keyCode == GLFW.GLFW_KEY_DELETE) {
+			if (key.is(Keys.DELETE)) {
 				removeSelected();
 				return true;
 			}
 
-			int step = hasShiftDown() ? 10 : 1;
-			int deltaX = keyCode == GLFW.GLFW_KEY_LEFT ? -step : keyCode == GLFW.GLFW_KEY_RIGHT ? step : 0;
-			int deltaY = keyCode == GLFW.GLFW_KEY_UP ? -step : keyCode == GLFW.GLFW_KEY_DOWN ? step : 0;
+			int step = key.shift() ? 10 : 1;
+			int deltaX = key.is(Keys.LEFT) ? -step : key.is(Keys.RIGHT) ? step : 0;
+			int deltaY = key.is(Keys.UP) ? -step : key.is(Keys.DOWN) ? step : 0;
 
 			if (deltaX != 0 || deltaY != 0) {
 				Map<HudElement, JsonObject> before = EditHistory.capture(selection);
@@ -1144,23 +1147,23 @@ public class HudEditScreen extends Screen {
 			}
 		}
 
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		return super.keyDown(key);
 	}
 
 	@Override
-	public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
-		if (menuKeyArmed && CafeteriaClient.menuKey.matches(keyCode, scanCode)) {
+	protected boolean keyUp(KeyPress key) {
+		if (menuKeyArmed && key.matches(CafeteriaClient.menuKey)) {
 			onClose();
 			return true;
 		}
 
-		return super.keyReleased(keyCode, scanCode, modifiers);
+		return super.keyUp(key);
 	}
 
 	@Override
 	public void onClose() {
 		ConfigManager.save();
-		minecraft.setScreen(parent);
+		Game.setScreen(parent);
 	}
 
 	/** Esc 메뉴에서 열었으면 그 메뉴처럼 싱글플레이 월드를 멈춰 둔다. 게임에서 메뉴 키로 열었으면 멈추지 않는다. */

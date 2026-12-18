@@ -87,7 +87,7 @@ public final class Modules {
 	public static final KoreanChatModule KOREAN_CHAT = new KoreanChatModule();
 	public static final MacroModule MACRO = new MacroModule();
 	public static final HotbarCycleModule HOTBAR_CYCLE = new HotbarCycleModule();
-	/** 겉날개 스왑 (ElytraSwapModule). 이 판에 없으면(1.20.1) null 이고 아래 목록에도 넣지 않는다 (Features.ELYTRA_SWAP). */
+	/** 겉날개 스왑 (ElytraSwapModule). 이 판에 없으면(1.20.1) null 이고 아래 목록에도 넣지 않는다 (Features.elytraSwap, present). */
 	public static final Module ELYTRA_SWAP = Features.elytraSwap();
 	public static final BackgroundSaverModule BACKGROUND_SAVER = new BackgroundSaverModule();
 	public static final FastPackModule FASTPACK = new FastPackModule();
@@ -130,8 +130,8 @@ public final class Modules {
 	private Modules() {
 	}
 
-	/** null 이 아닌 모듈만 담은 바꿀 수 없는 목록 (List.of 와 같은 종류). */
-	private static List<Module> present(Module... modules) {
+	/** null 이 아닌 모듈만 담은 바꿀 수 없는 목록 (List.of 와 같은 종류). 이 판에 없는 모듈(ELYTRA_SWAP)이 섞인 목록을 만들 때 쓴다. */
+	public static List<Module> present(Module... modules) {
 		List<Module> present = new ArrayList<>();
 
 		for (Module module : modules) {

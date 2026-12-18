@@ -12,4 +12,9 @@ public final class Sounds {
 	public static SimpleSoundInstance bell(float pitch, float volume) {
 		return SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, pitch, volume);
 	}
+
+	/** 바닐라 버튼을 누를 때의 소리. 26.4 에는 높낮이만 받는 forUI 가 없다 (높낮이를 받지 않는 것이 1.0 으로 만든다). */
+	public static SimpleSoundInstance buttonClick() {
+		return SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK);
+	}
 }
