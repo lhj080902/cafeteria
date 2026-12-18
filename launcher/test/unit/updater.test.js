@@ -9,16 +9,17 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const { UpdateManager, createAttemptStore } = require('../../src/main/updater');
 const { tempDir } = require('./helpers');
 
-/** electron-updater 의 autoUpdater 를 흉내 낸 것. script 에 적은 순서대로 이벤트를 낸다. */
+/** electron-updater 의 autoUpdater 를 흉내 낸 것. 확인할 때마다 script 에 적은 순서대로 이벤트를 낸다 (updater.script 를 바꾸면 그 뒤의 확인부터 따른다). */
 function fakeAutoUpdater(script = []) {
   const updater = new EventEmitter();
   updater.checks = 0;
   updater.installed = [];
+  updater.script = script;
   updater.checkForUpdates = async () => {
     updater.checks += 1;
     updater.emit('checking-for-update');
 
-    for (const [event, payload] of script) {
+    for (const [event, payload] of updater.script) {
       if (event === 'throw') {
         throw payload;
       }
@@ -168,12 +169,13 @@ test('오류가 난 뒤에는 다시 확인할 수 있다', async () => {
 });
 
 /**
- * 스스로 설치하는 흐름을 검사할 관리자. world 의 값을 바꾸면 그 뒤로 autoInstall·isBusy·attempts 가 그 값을 따른다.
+ * 스스로 설치하는 흐름을 검사할 관리자. world 의 값을 바꾸면 그 뒤로 autoInstall·isBusy·attempts·mayCheck 와 시계(clock, ms)가 그 값을 따른다.
  * 가짜 타이머는 걸린 것을 timers 에 쌓기만 하고, 테스트가 callback 을 직접 부른다. 지운 것은 cleared 에 쌓인다.
  * world.readError·writeError 에 오류를 넣으면 기록을 읽거나 쓸 때 그 오류를 던진다. log 로 넘어온 인수는 logs 에 쌓인다.
+ * attached 가 false 면 electron-updater 를 붙이지 않고 돌려준다 (런처 창이 막 떴을 때). 테스트가 updates.attach(updater) 로 붙인다.
  */
-function autoManager(overrides = {}) {
-  const world = { canInstall: true, autoInstall: true, busy: false, attempted: null, readError: null, writeError: null, ...overrides };
+function autoManager(overrides = {}, { attached = true } = {}) {
+  const world = { canInstall: true, autoInstall: true, busy: false, attempted: null, readError: null, writeError: null, mayCheck: true, clock: 0, ...overrides };
   const updater = fakeAutoUpdater();
   const states = [];
   const timers = [];
@@ -211,8 +213,14 @@ function autoManager(overrides = {}) {
       clear: (timer) => cleared.push(timer),
     },
     log: (...args) => logs.push(args),
+    mayCheck: () => world.mayCheck,
+    now: () => world.clock,
   });
-  updates.attach(updater);
+
+  if (attached) {
+    updates.attach(updater);
+  }
+
   return { updater, updates, world, states, timers, cleared, logs };
 }
 
@@ -632,4 +640,269 @@ test('기록이 사라져도 한 번 시도한 버전은 이번 실행에서 다
   assert.equal(updates.state.status, 'ready');
   assert.equal(updates.state.auto, 'failed');
   assert.equal(timers.length, 1);
+});
+
+/* ── 켜 둔 동안의 확인: 한 시간마다, 그리고 한 시간 넘게 지난 뒤 런처 창으로 돌아왔을 때 ── */
+
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+/** 새 버전이 없다는 답. */
+const NOTHING_NEW = [['update-not-available', { version: '1.0.0' }]];
+/** 새 버전 9.9.9 를 찾아서 다 받았다는 답. */
+const FOUND = [
+  ['update-available', { version: '9.9.9' }],
+  ['update-downloaded', { version: '9.9.9' }],
+];
+/** 곧 스스로 설치하려고 건 3초 타이머. 켜 둔 동안의 확인에 쓰는 타이머와 같은 목록(timers)에 쌓인다. */
+const installTimers = (timers) => timers.filter((timer) => timer.ms === 3000);
+
+test('한 시간이 지나기 전에는 다시 확인하지 않는다', () => {
+  const { updater, updates, world } = autoManager();
+  updater.script = NOTHING_NEW;
+  updates.check(false);
+  assert.equal(updater.checks, 1);
+
+  world.clock = 59 * MINUTE;
+  updates.checkIfDue();
+  assert.equal(updater.checks, 1, '59분 뒤에 런처 창으로 돌아와도 확인하지 않는다');
+
+  world.clock = HOUR;
+  updates.checkIfDue();
+  assert.equal(updater.checks, 2, '한 시간이 지나면 확인한다');
+});
+
+test('한 시간마다 한 번 확인하고 다음 타이머를 건다', async () => {
+  // main.js 처럼: 런처 창이 뜨면 켤 때의 확인을 청하고 타이머를 건 뒤, 1초 뒤에 electron-updater 를 붙인다.
+  const { updater, updates, world, timers } = autoManager({}, { attached: false });
+  updater.script = NOTHING_NEW;
+  const startup = updates.check(false);
+  updates.startPeriodicChecks();
+  assert.deepEqual(timers.map((timer) => timer.ms), [HOUR]);
+  world.clock = 1000;
+  updates.attach(updater);
+  await startup;
+  assert.equal(updater.checks, 1);
+
+  // 켤 때의 확인은 붙인 때가 아니라 청한 때부터 센다. 그래서 첫 타이머가 울리면 바로 확인한다.
+  world.clock = HOUR;
+  timers[0].callback();
+  assert.equal(updater.checks, 2);
+  assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR], '다음 타이머를 하나 건다');
+
+  world.clock = 2 * HOUR;
+  timers[1].callback();
+  assert.equal(updater.checks, 3);
+  assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR, HOUR]);
+  assert.equal(updates.state.status, 'up-to-date');
+});
+
+test('오래 잠들었다 깨어나도 한 번만 확인한다', () => {
+  // 잠든 사이에 울리지 못한 타이머와, 깨어나서 런처 창으로 돌아온 것(checkIfDue)이 함께 온다. 어느 쪽이 먼저 와도 같다.
+  for (const order of ['타이머가 먼저', '런처 창이 먼저']) {
+    const { updater, updates, world, timers } = autoManager();
+    updater.script = NOTHING_NEW;
+    updates.check(false);
+    updates.startPeriodicChecks();
+
+    world.clock = 8 * HOUR;
+
+    if (order === '타이머가 먼저') {
+      timers[0].callback();
+      updates.checkIfDue();
+    } else {
+      updates.checkIfDue();
+      timers[0].callback();
+    }
+
+    assert.equal(updater.checks, 2, `${order}: 밀린 확인을 몰아서 하지 않는다`);
+    assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR], `${order}: 다음 타이머는 하나이고, 방금 한 확인에서 한 시간 뒤에 울린다`);
+  }
+});
+
+test('PC 의 시계를 되돌려도 한 시간보다 긴 타이머는 걸지 않는다', () => {
+  // setTimeout 은 약 24.8일보다 긴 시간을 받으면 바로 울린다. 남은 시간을 그대로 걸면 울리고 다시 거는 것을 끝없이 되풀이한다.
+  const { updater, updates, world, timers } = autoManager({ clock: 40 * 24 * HOUR });
+  updater.script = NOTHING_NEW;
+  updates.check(false);
+  // 확인한 뒤에 PC 의 시계를 40일 전으로 되돌렸다.
+  world.clock = 0;
+  updates.startPeriodicChecks();
+  timers[0].callback();
+  assert.ok(
+    timers.every((timer) => timer.ms > 0 && timer.ms <= HOUR),
+    `타이머: ${timers.map((timer) => timer.ms).join(', ')}`,
+  );
+});
+
+test('mayCheck 가 거짓이면 확인하지 않고, 참이 된 뒤 checkIfDue 에서 확인한다', () => {
+  const { updater, updates, world, timers } = autoManager();
+  updater.script = NOTHING_NEW;
+  updates.check(false);
+  updates.startPeriodicChecks();
+
+  // 한 시간이 됐을 때 게임이 켜져 있었다: 타이머가 울려도, 런처 창으로 돌아와도 확인하지 않는다. 타이머는 한 시간 뒤에 다시 본다.
+  world.mayCheck = false;
+  world.clock = HOUR;
+  timers[0].callback();
+  updates.checkIfDue();
+  assert.equal(updater.checks, 1);
+  assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR]);
+
+  // 게임을 끄고 런처 창으로 돌아왔다.
+  world.mayCheck = true;
+  world.clock = HOUR + 20 * MINUTE;
+  updates.checkIfDue();
+  assert.equal(updater.checks, 2);
+
+  // 걸려 있던 타이머가 울리면, 방금 한 확인에서 한 시간이 되는 때에 다시 울리게 건다.
+  world.clock = 2 * HOUR;
+  timers[1].callback();
+  assert.equal(updater.checks, 2);
+  assert.equal(timers.at(-1).ms, 20 * MINUTE);
+
+  world.clock = 2 * HOUR + 20 * MINUTE;
+  timers.at(-1).callback();
+  assert.equal(updater.checks, 3);
+  assert.equal(timers.at(-1).ms, HOUR);
+});
+
+test('나중에 찾은 새 버전은 스스로 설치하지 않는다', () => {
+  const ready = {
+    status: 'ready',
+    version: '9.9.9',
+    auto: 'off',
+    message: '새 버전 9.9.9 준비 완료. 런처를 다시 시작하면 설치됩니다.',
+    canInstall: true,
+  };
+
+  for (const how of ['한 시간마다의 확인', '런처 창으로 돌아왔을 때의 확인']) {
+    const { updater, updates, world, timers } = autoManager();
+    updater.script = NOTHING_NEW;
+    updates.check(false);
+    updates.startPeriodicChecks();
+
+    updater.script = FOUND;
+    world.clock = HOUR;
+
+    if (how === '한 시간마다의 확인') {
+      timers[0].callback();
+    } else {
+      updates.checkIfDue();
+    }
+
+    assert.equal(updater.checks, 2, how);
+    // [재시작해서 설치] 가 보이는 ready 이고, 곧 다시 시작한다고 알리지 않는다.
+    assert.deepEqual(updates.state, ready, how);
+
+    // 하던 일이 끝나거나 설정이 바뀌어 다시 판단해도 그대로다.
+    world.busy = true;
+    updates.reconsider();
+    world.busy = false;
+    updates.reconsider();
+    assert.deepEqual(updates.state, ready, how);
+    assert.deepEqual(installTimers(timers), [], `${how}: 곧 설치하려고 타이머를 걸지 않는다`);
+    assert.deepEqual(updater.installed, [], how);
+    assert.equal(world.attempted, null, `${how}: 스스로 설치를 시도한 적이 없다`);
+
+    // 누르면 설치한다.
+    assert.equal(updates.install(), true, how);
+    assert.deepEqual(updater.installed, [[false, true]], how);
+  }
+});
+
+test('켤 때 찾은 새 버전은 지금처럼 스스로 설치한다', async () => {
+  // 붙이기 전에 청한 확인은 켤 때의 확인이다. 런처 창이 막 떠서 초점을 받은 것(checkIfDue)이 켤 때의 확인보다 먼저 와도 같다.
+  const { updater, updates, world, timers } = autoManager({}, { attached: false });
+  updater.script = FOUND;
+  updates.checkIfDue();
+  const startup = updates.check(false);
+  updates.startPeriodicChecks();
+  world.clock = 1000;
+  updates.attach(updater);
+  await startup;
+
+  assert.equal(updater.checks, 1);
+  assert.equal(updates.state.status, 'installing');
+  assert.equal(installTimers(timers).length, 1);
+  installTimers(timers)[0].callback();
+  assert.deepEqual(updater.installed, [[false, true]]);
+  assert.equal(world.attempted, '9.9.9');
+});
+
+test('직접 누른 확인으로 찾은 새 버전은 지금처럼 스스로 설치한다', async () => {
+  const { updater, updates, world, timers } = autoManager();
+  updater.script = NOTHING_NEW;
+  updates.check(false);
+  updates.startPeriodicChecks();
+  // 한 시간 뒤의 확인은 새 버전을 찾지 못했다.
+  world.clock = HOUR;
+  timers[0].callback();
+  assert.equal(updater.checks, 2);
+
+  updater.script = FOUND;
+  world.clock = HOUR + 10 * MINUTE;
+  await updates.check(true);
+  assert.equal(updater.checks, 3);
+  assert.equal(updates.state.status, 'installing');
+  assert.equal(installTimers(timers).length, 1);
+  installTimers(timers)[0].callback();
+  assert.deepEqual(updater.installed, [[false, true]]);
+});
+
+test('나중 확인의 실패는 조용하다', async () => {
+  const { updater, updates, world, states, timers } = autoManager();
+  // 직접 누른 확인이 실패한 것은 알린다. 그 뒤의 나중 확인까지 알리게 되지 않는다.
+  updater.script = [['error', new Error('net::ERR_INTERNET_DISCONNECTED')]];
+  await updates.check(true);
+  assert.equal(updates.state.status, 'error');
+  updates.startPeriodicChecks();
+
+  // 오류 이벤트로 실패한 것도, 이벤트 없이 실패한 것도 안내문 없이 idle 로 돌아가고, 다음 확인은 그대로 한다.
+  const failures = [['error', new Error('net::ERR_INTERNET_DISCONNECTED')], ['throw', new Error('404 릴리스 없음')]];
+
+  for (const [index, failure] of failures.entries()) {
+    updater.script = [failure];
+    const before = states.length;
+    world.clock = (index + 1) * HOUR;
+    timers.at(-1).callback();
+    await sleep(5);
+    assert.equal(updater.checks, index + 2, failure[0]);
+    assert.deepEqual(
+      states.slice(before),
+      [
+        { status: 'checking', canInstall: true },
+        { status: 'idle', canInstall: true },
+      ],
+      failure[0],
+    );
+  }
+
+  updater.script = NOTHING_NEW;
+  world.clock = 3 * HOUR;
+  timers.at(-1).callback();
+  assert.equal(updater.checks, 4);
+  assert.equal(updates.state.status, 'up-to-date');
+});
+
+test('압축본에서 새 버전이 나왔다고 알린 동안에는 나중 확인을 하지 않는다 (인터넷이 끊겨도 그 알림이 남는다)', async () => {
+  const { updater, updates, world, timers } = autoManager({ canInstall: false });
+  updater.script = [['update-available', { version: '9.9.9' }]];
+  await updates.check(false);
+  updates.startPeriodicChecks();
+  assert.equal(updates.state.status, 'available');
+
+  // 그 뒤로 인터넷이 끊겼다. 나중 확인이 나가서 실패하면 idle 이 되어 [받으러 가기] 알림이 사라진다.
+  updater.script = [['error', new Error('net::ERR_INTERNET_DISCONNECTED')]];
+  world.clock = HOUR;
+  timers.at(-1).callback();
+  world.clock = 2 * HOUR;
+  updates.checkIfDue();
+  await sleep(5);
+  assert.equal(updater.checks, 1);
+  assert.equal(updates.state.status, 'available');
+  assert.equal(updates.state.version, '9.9.9');
+
+  // 직접 누른 확인은 지금처럼 나간다.
+  await updates.check(true);
+  assert.equal(updater.checks, 2);
 });

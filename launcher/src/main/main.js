@@ -130,7 +130,8 @@ let loggingIn = false;
 let game = null;
 /**
  * 이번 실행에서 공식 런처를 띄운 적이 있는지. 공식 런처에서 켠 게임은 언제 꺼지는지 런처가 알 수 없어서,
- * 한 번 띄운 뒤로는 런처를 끌 때까지 업데이트를 설치하려고 스스로 다시 시작하지 않는다 (createUpdateManager 의 isBusy).
+ * 한 번 띄운 뒤로는 런처를 끌 때까지 업데이트를 설치하려고 스스로 다시 시작하지 않고(createUpdateManager 의 isBusy)
+ * 켜 둔 동안의 새 버전 확인도 하지 않는다 (mayCheck).
  * 받아 둔 업데이트는 런처를 끌 때 조용히 설치되거나(autoInstallOnAppQuit) 다음에 켰을 때 설치된다.
  */
 let officialLaunched = false;
@@ -365,7 +366,8 @@ const profileImport = profileFlow.createProfileImport({
  * 압축본으로 실행 중이면 새 버전이 있다는 것만 알려 준다.
  * 다 받은 업데이트는 자동 업데이트가 켜져 있고 런처가 하는 일이 없을 때(처리 중인 요청, 플레이 준비, 로그인, 켜져 있는 게임,
  * 가져오기 창에서 요약을 보고 있는 프로필, 설정 페이지의 저장하지 않은 변경 사항이 없고 이번 실행에서 공식 런처를 띄운 적도 없을 때)
- * 스스로 다시 시작해서 설치한다.
+ * 스스로 다시 시작해서 설치한다. 켜 둔 동안의 확인(한 시간마다, 런처 창으로 돌아왔을 때)이 찾은 것은 버튼이나 런처를 끌 때 설치한다.
+ * 켜 둔 동안의 확인은 자동 업데이트가 켜져 있고 게임이 켜져 있거나 플레이를 준비하는 중이 아닐 때만 한다 (공식 런처를 띄운 뒤로는 하지 않는다).
  * electron-updater 는 읽는 데 오래 걸려서 여기서 읽지 않고 런처 창을 보여 준 뒤에 붙인다 (createWindow).
  */
 function createUpdateManager() {
@@ -385,6 +387,7 @@ function createUpdateManager() {
       inFlight.active() > 0 || playing || loggingIn || game !== null || officialLaunched || profileImport.isPending() || unsavedSettings.active(),
     attempts: createAttemptStore(path.join(app.getPath('userData'), 'update-state.json')),
     log: (message, code) => console.error('[update]', message, code),
+    mayCheck: () => settings.get('autoUpdate') && !playing && game === null && !officialLaunched,
   });
 }
 
@@ -558,6 +561,11 @@ function createWindow() {
     if (settings.get('autoUpdate')) {
       updates.check(false);
     }
+
+    // 켜 둔 동안에도 한 시간마다, 그리고 한 시간 넘게 지난 뒤 런처 창으로 돌아오면 새 버전을 다시 확인한다 (updater.js 의 checkIfDue).
+    // 켤 때의 확인을 청한 뒤에 건다 (한 시간은 그 확인을 청한 때부터 센다). electron-updater 는 위의 타이머가 붙일 때까지 읽지 않는다.
+    updates.startPeriodicChecks();
+    window.on('focus', () => updates.checkIfDue());
 
     // 모드의 새 버전은 확인만 해 두고 "내 모드"에 표시한다. 인터넷이 없으면 조용히 넘어간다.
     refreshModUpdatesInBackground();

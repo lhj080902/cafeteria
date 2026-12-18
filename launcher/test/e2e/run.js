@@ -4500,6 +4500,92 @@ async function main() {
       }
     }
 
+    // ── 켜 둔 동안의 새 버전 확인 (installed.js): 자동 업데이트를 끈 채로 켰다가 설정에서 켜고 런처 창으로 돌아오면 한 번 확인한다.
+    //    그때 찾은 새 버전은 [재시작해서 설치] 를 기다리고, 런처가 스스로 다시 시작하지 않는다 (켤 때 찾은 새 버전과 다르다) ──
+    if (!packaged) {
+      const laterDir = path.join(root, 'installed-later-update');
+      const laterSettingsFile = path.join(laterDir, 'user-data', 'settings.json');
+      fs.mkdirSync(path.dirname(laterSettingsFile), { recursive: true });
+      fs.writeFileSync(laterSettingsFile, JSON.stringify({ autoUpdate: false }));
+      const later = await launch({
+        preload: path.join(__dirname, 'installed.js'),
+        env: {
+          CAFETERIA_GAME_DIR: path.join(laterDir, '.cafeteria'),
+          CAFETERIA_DATA_DIR: path.join(laterDir, 'data'),
+          CAFETERIA_USER_DATA: path.join(laterDir, 'user-data'),
+          CAFETERIA_E2E_UPDATE: '9.9.9',
+        },
+      });
+      const laterPage = await later.firstWindow();
+      /** 그 일이 일어날 때까지(길어도 20초) 기다렸다가, 지금까지 일어난 일의 이름들을 차례대로 받는다. */
+      const laterLog = (name) =>
+        later.evaluate(async (_electron, wanted) => {
+          for (let tries = 0; tries < 400 && !globalThis.e2eLog.includes(wanted); tries += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+
+          return [...globalThis.e2eLog];
+        }, name);
+      const count = (events, name) => events.filter((event) => event === name).length;
+
+      try {
+        watchWindow(laterPage);
+        ui = laterPage;
+        const attached = await laterLog('electron-updater');
+        assert.ok(attached.includes('electron-updater'), `런처 창이 뜬 뒤에 electron-updater 를 붙인다 (${attached})`);
+        assert.equal(count(attached, 'check'), 0, '자동 업데이트를 꺼 두었으면 켤 때 확인하지 않는다');
+
+        // 설정 창에서 자동 업데이트를 켜고 닫는다 (닫으면 저장된다).
+        const [laterSettings] = await Promise.all([
+          later.waitForEvent('window', { timeout: 15_000 }),
+          laterPage.locator('#footer-pill [data-page="settings"]').click(),
+        ]);
+        watchWindow(laterSettings);
+        await laterSettings.waitForFunction(() => state.settingsPage.draft !== null && !document.querySelector('#page-settings .settings-body').inert);
+        assert.equal(await laterSettings.locator('#setting-auto-update').isChecked(), false);
+        await laterSettings.locator('#setting-auto-update').check();
+        await Promise.all([
+          laterSettings.waitForEvent('close', { timeout: 15_000 }),
+          laterSettings
+            .locator('.page:not([hidden]) .page-close')
+            .click()
+            .catch((error) => {
+              if (!/Target page, context or browser has been closed/.test(error.message)) {
+                throw error;
+              }
+            }),
+        ]);
+        assert.equal(readJson(laterSettingsFile).autoUpdate, true);
+
+        // 런처 창으로 돌아온다. CI 의 가상 화면에는 창 관리자가 없어서, 운영체제가 초점을 옮겼을 때처럼 런처 창에 focus 를 알린다.
+        // 설정 창이 닫히면서 런처 창이 초점을 받았으면 그때 확인했고, 어느 쪽이든 확인은 한 번이다 (한 시간이 지나야 다시 한다).
+        await later.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()
+            .find((win) => !new URL(win.webContents.getURL()).searchParams.has('page'))
+            .emit('focus'),
+        );
+        const checked = await laterLog('check');
+        assert.equal(count(checked, 'check'), 1, `자동 업데이트를 켜고 런처 창으로 돌아오면 한 번 확인한다 (${checked})`);
+
+        // 받아 둔 새 버전은 [재시작해서 설치] 를 기다린다. 곧 스스로 설치하려 했다면 버튼이 숨고 3초 뒤에 설치했다 (updater.js 의 delayMs).
+        await laterPage.locator('#update-action', { hasText: '재시작해서 설치' }).waitFor({ timeout: 15_000 });
+        assert.equal(await text('#update-text'), '새 버전 9.9.9 준비 완료');
+        await laterPage.waitForTimeout(4000);
+        const settled = await later.evaluate(() => [...globalThis.e2eLog]);
+        assert.equal(count(settled, 'quitAndInstall'), 0, `켜 둔 동안 찾은 새 버전으로는 런처가 스스로 다시 시작하지 않는다 (${settled})`);
+        assert.equal(count(settled, 'check'), 1, '그 뒤로 다시 확인하지 않는다');
+        assert.equal(await laterPage.locator('#update-action').isVisible(), true);
+        assert.equal(await text('#update-text'), '새 버전 9.9.9 준비 완료');
+        await shot('update-found-while-open');
+        assert.deepEqual(consoleErrors.filter((message) => !/Failed to load resource/.test(message)), [], '켜 둔 동안 새 버전을 찾은 런처에도 화면 스크립트 오류가 없어야 한다');
+      } catch (error) {
+        await laterPage.screenshot({ path: path.join(outputDir, 'failure.png') }).catch(() => {});
+        throw error;
+      } finally {
+        await later.close().catch(() => {});
+      }
+    }
+
     console.log(`E2E 통과: 스크린샷 ${step}장 → ${outputDir}`);
   } catch (error) {
     await page.screenshot({ path: path.join(outputDir, 'failure.png') }).catch(() => {});
