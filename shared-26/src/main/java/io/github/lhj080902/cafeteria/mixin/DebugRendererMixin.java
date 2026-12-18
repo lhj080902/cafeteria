@@ -1,6 +1,6 @@
 package io.github.lhj080902.cafeteria.mixin;
 
-import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.HitboxRenderer;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.debug.DebugRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,6 +16,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class DebugRendererMixin {
 	@Inject(method = "emitGizmos(Lnet/minecraft/client/renderer/culling/Frustum;DDDF)V", at = @At("TAIL"))
 	private void cafeteria$emitHitboxes(Frustum frustum, double camX, double camY, double camZ, float partialTick, CallbackInfo ci) {
-		Modules.HITBOX.emitGizmos(frustum, camX, camY, camZ, partialTick);
+		HitboxRenderer.emitGizmos(frustum, camX, camY, camZ, partialTick);
 	}
 }

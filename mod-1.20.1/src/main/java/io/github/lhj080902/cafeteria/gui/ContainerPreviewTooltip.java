@@ -4,8 +4,6 @@ import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
 import net.minecraft.util.Mth;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.ItemStack;
@@ -21,8 +19,6 @@ import java.util.stream.IntStream;
 public record ContainerPreviewTooltip(List<ItemStack> slots, int rows) implements TooltipComponent {
 	/** 격자에 그릴 수 있는 칸 수 (큰 상자 크기). */
 	private static final int MAX_SLOTS = 54;
-	/** NBT 의 칸 번호(Slot)가 가리킬 수 있는 칸 수. 바닐라처럼 부호 없는 바이트로 읽는다. */
-	private static final int SLOT_RANGE = 256;
 	private static final int COLUMNS = 9;
 	private static final int MIN_ROWS = 3;
 	private static final int CELL = 18;
@@ -32,23 +28,15 @@ public record ContainerPreviewTooltip(List<ItemStack> slots, int rows) implement
 	private static int lastY = -1;
 
 	/**
-	 * 내용물을 칸 순서 그대로 담는다. 줄 수는 마지막으로 찬 칸까지 보이는 만큼이고, 셜커 상자 크기(3줄)보다 줄이지 않는다.
-	 * 54번 칸 이후에도 내용물이 있어서 격자에 다 못 그리면 빈 값을 준다.
-	 * 칸 번호는 내용물을 모두 복사해야만 알 수 있으므로, 여기서 한 번 복사한 것으로 칸도 세고 자료도 만든다.
-	 * 1.20.1 은 내용물을 NBT 의 Items 목록(칸 번호 Slot 과 아이템)으로 둔다. 바닐라(ContainerHelper.loadAllItems)와 같은 방법으로 읽고,
-	 * 찬 칸이 하나도 없으면 빈 값을 준다 (1.21.4 의 내용물 구성요소는 빈 아이템을 담지 않아서 부르는 쪽이 미리 걸러 냈다).
+	 * 내용물(칸 번호 순서의 목록, 빈 칸은 빈 아이템. ContainerContents)을 칸 순서 그대로 담는다. 줄 수는 마지막으로 찬 칸까지 보이는 만큼이고,
+	 * 셜커 상자 크기(3줄)보다 줄이지 않는다. 찬 칸이 하나도 없거나, 54번 칸 이후에도 내용물이 있어서 격자에 다 못 그리면 빈 값을 준다.
+	 * 칸 번호는 내용물을 모두 복사해야만 알 수 있으므로, 한 번 복사한 목록으로 칸도 세고 자료도 만든다.
+	 * 1.20.1 의 목록은 NBT 의 칸 번호가 가리킬 수 있는 256 칸이고, 찬 칸이 없는 목록도 올 수 있다 (1.21.4 의 내용물 구성요소는 빈 아이템을 담지 않아서 미리 걸러진다).
 	 */
-	public static Optional<ContainerPreviewTooltip> of(ListTag contents) {
-		ItemStack[] items = new ItemStack[SLOT_RANGE];
+	public static Optional<ContainerPreviewTooltip> of(List<ItemStack> items) {
+		int lastFilled = items.size() - 1;
 
-		for (int i = 0; i < contents.size(); i++) {
-			CompoundTag entry = contents.getCompound(i);
-			items[entry.getByte("Slot") & 255] = ItemStack.of(entry);
-		}
-
-		int lastFilled = items.length - 1;
-
-		while (lastFilled >= 0 && (items[lastFilled] == null || items[lastFilled].isEmpty())) {
+		while (lastFilled >= 0 && items.get(lastFilled).isEmpty()) {
 			lastFilled--;
 		}
 
@@ -57,7 +45,7 @@ public record ContainerPreviewTooltip(List<ItemStack> slots, int rows) implement
 		}
 
 		int rows = MathUtil.clamp(Mth.positiveCeilDiv(lastFilled + 1, COLUMNS), MIN_ROWS, MAX_SLOTS / COLUMNS);
-		List<ItemStack> slots = IntStream.range(0, rows * COLUMNS).mapToObj(slot -> items[slot] != null ? items[slot] : ItemStack.EMPTY).toList();
+		List<ItemStack> slots = IntStream.range(0, rows * COLUMNS).mapToObj(slot -> slot < items.size() ? items.get(slot) : ItemStack.EMPTY).toList();
 		return Optional.of(new ContainerPreviewTooltip(slots, rows));
 	}
 

@@ -1,14 +1,14 @@
 package io.github.lhj080902.cafeteria.module;
 
-import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.systems.RenderSystem;
+import io.github.lhj080902.cafeteria.compat.ContainerContents;
+import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.ItemContainerContents;
-import net.minecraft.world.item.component.TooltipDisplay;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /** 컨테이너 미리보기. Shift 를 누른 채 셜커 상자처럼 내용물이 든 아이템에 커서를 올리면 툴팁에 내용물을 격자로 보여 준다. */
 public class ContainerPreviewModule extends Module {
@@ -29,30 +29,19 @@ public class ContainerPreviewModule extends Module {
 			return Optional.empty();
 		}
 
-		ItemContainerContents contents = stack.get(DataComponents.CONTAINER);
+		// 내용물이 없거나, 서버가 숨긴 아이템이거나, 아직 열지 않은 전리품 상자이면 null 이다 (판마다 읽는 곳이 달라 ContainerContents 가 본다).
+		Supplier<List<ItemStack>> contents = ContainerContents.of(stack);
 
-		if (contents == null || !contents.nonEmptyItems().iterator().hasNext()) {
+		if (contents == null) {
 			return Optional.empty();
 		}
 
-		// 바닐라 꾸러미도 숨김 표시가 있으면 그림을 주지 않는다. 서버가 내용을 숨기려고 붙인 아이템을 드러내지 않는다.
-		TooltipDisplay display = stack.getOrDefault(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay.DEFAULT);
-
-		if (display.hideTooltip() || !display.shows(DataComponents.CONTAINER)) {
-			return Optional.empty();
-		}
-
-		// 아직 열지 않은 전리품 상자는 바닐라의 "???????" 줄을 그대로 둔다.
-		if (stack.has(DataComponents.CONTAINER_LOOT)) {
-			return Optional.empty();
-		}
-
-		if (!RenderSystem.isOnRenderThread() || !Minecraft.getInstance().hasShiftDown()) {
+		if (!RenderSystem.isOnRenderThread() || !Game.shiftDown()) {
 			return Optional.empty();
 		}
 
 		// 격자에 다 못 그리는 내용물이 있으면 빈 값이 온다. 바닐라 글자 툴팁을 그대로 둬서 정보가 사라지지 않게 한다.
-		return ContainerPreviewTooltip.of(contents);
+		return ContainerPreviewTooltip.of(contents.get());
 	}
 
 	/**
