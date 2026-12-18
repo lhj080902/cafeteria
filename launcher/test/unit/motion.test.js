@@ -2,7 +2,7 @@
 
 // 런처의 움직임 규칙 (docs/superpowers/specs/2026-12-18-launcher-tidy-design.md 의 "애니메이션").
 // transform·opacity·색만 움직이고 자리·크기는 움직이지 않는다 (지금 있는 진행 막대의 폭만 예외).
-// 길이는 두 변수(--motion-in, --motion-out)이거나 200ms 이하이고, 움직임을 끈 사람(prefers-reduced-motion: reduce)에게는 두 변수가 0ms 다.
+// 길이는 두 변수(--motion-in, --motion-out)로만 적고(움직이지 않는 0 은 된다), 두 변수는 200ms 이하이며, 움직임을 끈 사람(prefers-reduced-motion: reduce)에게는 둘 다 0ms 다.
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -43,6 +43,12 @@ function parseCss(source) {
 
     if (c === '"' || c === '\'') {
       const end = text.indexOf(c, i + 1);
+
+      // 없으면 indexOf 가 -1 이라 처음부터 다시 읽게 되어 끝나지 않는다.
+      if (end === -1) {
+        throw new Error(`닫는 따옴표(${c})가 없습니다: ${text.slice(i, i + 40)}`);
+      }
+
       buffer += text.slice(i, end + 1);
       i = end;
     } else if (c === '{') {
@@ -134,8 +140,9 @@ function motionProblems(source) {
         if (LAYOUT.test(name) && !allowed) problems.push(`${where}: 자리·크기 속성 ${name}`);
       }
 
+      // 길이는 두 변수로만 적는다. 숫자로 적은 길이는 움직이지 않는 0 만 된다.
       for (const time of times) {
-        if (time.startsWith('var(') ? !MOTION_VARIABLES.includes(time) : milliseconds(time) > LONGEST_MS) {
+        if (time.startsWith('var(') ? !MOTION_VARIABLES.includes(time) : milliseconds(time) !== 0) {
           problems.push(`${where}: 길이 ${time}`);
         }
       }
@@ -159,7 +166,7 @@ function motionVariables(source) {
   return { normal: variables(''), reduced: variables(REDUCED) };
 }
 
-test('검사는 자리·크기를 움직이는 것, 200ms 를 넘는 길이, 모르는 변수 길이를 찾는다', () => {
+test('검사는 자리·크기를 움직이는 것과, 두 변수가 아닌 길이(움직이지 않는 0 은 된다)를 찾는다', () => {
   const source = `
     /* .commented { transition: width 1s; } */
     .a { transition: opacity var(--motion-in) ease-out, height 0.1s; }
@@ -173,17 +180,27 @@ test('검사는 자리·크기를 움직이는 것, 200ms 를 넘는 길이, 모
     .g:hover { transition: none; animation: none; }
     @media (prefers-reduced-motion: reduce) { .h { animation: none; } .i { transition: padding 0.1s; } }
     .j { animation-duration: 0.2s; }
+    .k { transition: transform 150ms ease-out; }
+    .m { transition: opacity 0s; animation-duration: 0ms; }
   `;
 
+  // 200ms 이하여도 숫자로 적은 길이는 규칙 밖이다 (값은 두 변수에만 둔다). 0 은 움직이지 않으므로 된다 (.m).
   assert.deepEqual(motionProblems(source), [
     '.a: 자리·크기 속성 height',
+    '.a: 길이 0.1s',
     '.b: 자리·크기 속성 margin-left',
     '.b: 길이 0.25s',
     '.c: 길이 300ms',
     '@keyframes grow from: 자리·크기 속성 top',
+    '.progress-fill: 길이 0.15s',
     '.d: 자리·크기 속성 all',
+    '.d: 길이 0.1s',
     '.e: 길이 var(--other)',
+    '.f: 길이 120ms',
     '.i: 자리·크기 속성 padding',
+    '.i: 길이 0.1s',
+    '.j: 길이 0.2s',
+    '.k: 길이 150ms',
   ]);
   assert.deepEqual(motionVariables(':root { --motion-in: 160ms; --bg: #000; } @media (prefers-reduced-motion: reduce) { :root { --motion-in: 0ms; } }'), {
     normal: { '--motion-in': '160ms' },
@@ -191,7 +208,12 @@ test('검사는 자리·크기를 움직이는 것, 200ms 를 넘는 길이, 모
   });
 });
 
-test('styles.css 는 자리·크기를 움직이지 않고, 200ms 를 넘는 움직임이 없다', () => {
+test('닫는 따옴표가 없는 CSS 는 멈추지 않고 오류를 낸다', () => {
+  assert.throws(() => motionProblems('.a { content: "a; transition: width 1s; }'), /닫는 따옴표/);
+  assert.throws(() => motionProblems(".a { content: 'a; }"), /닫는 따옴표/);
+});
+
+test('styles.css 는 자리·크기를 움직이지 않고, 움직임 길이는 두 변수로만 적는다', () => {
   const problems = motionProblems(fs.readFileSync(STYLES, 'utf8'));
   assert.deepEqual(problems, [], `움직임 규칙을 어긴 곳이 ${problems.length}곳 있습니다:\n${problems.join('\n')}`);
 });
