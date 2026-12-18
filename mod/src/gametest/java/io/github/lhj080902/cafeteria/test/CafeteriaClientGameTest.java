@@ -4411,7 +4411,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		ElytraSwapStart start = startElytraSwap(context, server);
 		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), Map.of(0, new ItemStack(Items.ELYTRA)));
 		Map<Integer, String> before = serverSwapSlots(server);
-		ElytraSwapModule.Result last = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+		ElytraSwapModule.Result last = context.computeOnClient(minecraft -> ((ElytraSwapModule) Modules.ELYTRA_SWAP).lastResult());
 
 		try (ClickRecorder clicks = new ClickRecorder(context)) {
 			// 1) 인벤토리 화면을 연 채 누름.
@@ -4469,7 +4469,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		full.put(20, new ItemStack(Items.ELYTRA));
 		elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), full);
 		context.runOnClient(minecraft -> minecraft.player.getInventory().selected = 2);
-		ElytraSwapModule.Result last = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+		ElytraSwapModule.Result last = context.computeOnClient(minecraft -> ((ElytraSwapModule) Modules.ELYTRA_SWAP).lastResult());
 		int droppedBefore = itemEntitiesNearPlayer(server);
 
 		try (ClickRecorder clicks = new ClickRecorder(context)) {
@@ -4599,7 +4599,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			input.releaseKey(CafeteriaClient.elytraSwapKey);
 			context.waitTick();
 			Map<Integer, String> afterTick = clientSwapSlots(context);
-			ElytraSwapModule.Result result = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+			ElytraSwapModule.Result result = context.computeOnClient(minecraft -> ((ElytraSwapModule) Modules.ELYTRA_SWAP).lastResult());
 			check(afterTick.equals(initial) && result == ElytraSwapModule.Result.CHESTPLATE,
 				"한 틱에 두 번 눌렀는데 그 틱에 두 번 바꾸지 않았습니다: 클라이언트 " + afterTick + " (처음 " + initial + "), 결과 " + result);
 			// 끝 상태가 처음과 같아서 인벤토리로는 서버가 처리한 때를 알 수 없다. 넉넉히 기다린다.
@@ -4728,7 +4728,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 			elytraSwapItems(context, server, new ItemStack(Items.DIAMOND_CHESTPLATE), items);
 			Map<Integer, String> before = serverSwapSlots(server);
-			ElytraSwapModule.Result last = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+			ElytraSwapModule.Result last = context.computeOnClient(minecraft -> ((ElytraSwapModule) Modules.ELYTRA_SWAP).lastResult());
 			input.pressKey(CafeteriaClient.elytraSwapKey);
 			context.waitTicks(5);
 			checkElytraSwapIgnored(context, server, clicks, before, last, "핫바가 모두 가슴 칸에 입는 물건이나 최대보다 많이 든 묶음인데");
@@ -4761,7 +4761,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitTick();
 
 		try (ClickRecorder clicks = new ClickRecorder(context)) {
-			ElytraSwapModule.Result last = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+			ElytraSwapModule.Result last = context.computeOnClient(minecraft -> ((ElytraSwapModule) Modules.ELYTRA_SWAP).lastResult());
 			// pressKey 는 한 틱을 보내므로 키를 눌렀다 떼기만 하고, 휠과 함께 한 틱을 보낸다.
 			input.scroll(1);
 			input.holdKey(CafeteriaClient.elytraSwapKey);
@@ -4772,7 +4772,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				context.waitTick();
 				int row = context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.row());
 				Map<Integer, String> shown = clientSwapSlots(context);
-				ElytraSwapModule.Result result = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+				ElytraSwapModule.Result result = context.computeOnClient(minecraft -> ((ElytraSwapModule) Modules.ELYTRA_SWAP).lastResult());
 				check(row == 2 && shown.equals(waiting) && result == last, "핫바 빠른 변경 묶음을 보낸 지 " + tick + "틱째인데 겉날개 스왑이 기다리지 않았습니다: 줄 " + row
 					+ ", 클라이언트 " + shown + " (기대 " + waiting + "), 결과 " + result + " (기대 " + last + ")");
 			}
@@ -4780,7 +4780,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			// 10틱째: 미룬 누름을 처리한다.
 			context.waitTick();
 			Map<Integer, String> swapped = clientSwapSlots(context);
-			ElytraSwapModule.Result result = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+			ElytraSwapModule.Result result = context.computeOnClient(minecraft -> ((ElytraSwapModule) Modules.ELYTRA_SWAP).lastResult());
 			check(swapped.equals(expected) && result == ElytraSwapModule.Result.ELYTRA,
 				"핫바 빠른 변경 묶음을 보낸 지 10틱째에 미룬 겉날개 스왑을 하지 않았습니다: 클라이언트 " + swapped + " (기대 " + expected + "), 결과 " + result);
 
@@ -4932,7 +4932,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(clientCarried && serverCarried, when + ": 커서에 물건이 남았습니다 (클라이언트 빔, 서버 빔): " + clientCarried + ", " + serverCarried);
 		int after = server.computeOnServer(minecraftServer -> itemCount(minecraftServer.getPlayerList().getPlayers().get(0).getInventory()));
 		check(after == count, when + ": 물건 개수 합(가슴 칸 포함)이 달라졌습니다: " + count + " → " + after);
-		ElytraSwapModule.Result shownResult = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+		ElytraSwapModule.Result shownResult = context.computeOnClient(minecraft -> ((ElytraSwapModule) Modules.ELYTRA_SWAP).lastResult());
 		check(shownResult == result, when + ": 결과가 다릅니다: " + shownResult + " (기대 " + result + ")");
 		String notice = elytraSwapNotice(context);
 		String wantNotice = switch (result) {
@@ -4950,7 +4950,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		List<String> sent = clicks.take();
 		Map<Integer, String> serverShown = serverSwapSlots(server);
 		Map<Integer, String> clientShown = clientSwapSlots(context);
-		ElytraSwapModule.Result result = context.computeOnClient(minecraft -> Modules.ELYTRA_SWAP.lastResult());
+		ElytraSwapModule.Result result = context.computeOnClient(minecraft -> ((ElytraSwapModule) Modules.ELYTRA_SWAP).lastResult());
 		String notice = elytraSwapNotice(context);
 		check(sent.isEmpty() && serverShown.equals(before) && clientShown.equals(before) && result == last && notice == null,
 			when + " 겉날개 스왑이 동작했습니다: 클릭 " + sent + ", 서버 " + serverShown + ", 클라이언트 " + clientShown + " (처음 " + before + "), 결과 " + result

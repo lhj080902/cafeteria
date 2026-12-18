@@ -26,7 +26,7 @@ public class ChatTimeModule extends Module {
 	public final BooleanSetting brackets = add(new BooleanSetting("chat_time_brackets", true));
 
 	/**
-	 * 시간을 붙인 메시지들. 줄바꿈할 때 시간과 본문을 나눠서, 둘째 줄부터를 본문 첫 글자에 맞춰 들여 쓰는 데 쓴다 (ChatComponentMixin).
+	 * 시간을 붙인 메시지들. 줄바꿈할 때 시간과 본문을 나눠서, 둘째 줄부터를 본문 첫 글자에 맞춰 들여 쓰는 데 쓴다 (1.x 는 ChatComponentMixin, 26.x 는 GuiMessageMixin).
 	 * 같은 객체인지로만 찾고, 채팅창에서 지워진 메시지는 저절로 빠진다.
 	 */
 	private static final Set<Component> DECORATED = Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
@@ -55,7 +55,10 @@ public class ChatTimeModule extends Module {
 		super("chat_time", true);
 	}
 
-	/** 채팅창에 넣을 메시지 내용에 지금 시각을 붙인다. 모듈이 꺼져 있으면 그대로 돌려준다. (1.20.1 의 채팅창은 이때 메시지 객체를 만들지 않아서 내용만 받는다.) */
+	/**
+	 * 채팅창에 넣을 메시지 내용에 지금 시각을 붙인다. 모듈이 꺼져 있으면 받은 내용을 그대로 돌려준다.
+	 * 메시지 객체는 부르는 믹스인(ChatComponentMixin)이 만든다 (판마다 메시지 객체의 모양이 다르고, 1.20.1 의 채팅창은 이때 메시지 객체를 만들지 않는다).
+	 */
 	public Component decorate(Component content) {
 		if (!isEnabled()) {
 			return content;

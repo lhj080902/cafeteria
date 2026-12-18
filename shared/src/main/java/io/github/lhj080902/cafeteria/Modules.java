@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria;
 
+import io.github.lhj080902.cafeteria.compat.Features;
 import io.github.lhj080902.cafeteria.hud.ArmorHud;
 import io.github.lhj080902.cafeteria.hud.BossbarHud;
 import io.github.lhj080902.cafeteria.hud.ChatHud;
@@ -86,6 +87,8 @@ public final class Modules {
 	public static final KoreanChatModule KOREAN_CHAT = new KoreanChatModule();
 	public static final MacroModule MACRO = new MacroModule();
 	public static final HotbarCycleModule HOTBAR_CYCLE = new HotbarCycleModule();
+	/** 겉날개 스왑 (ElytraSwapModule). 이 판에 없으면(1.20.1) null 이고 아래 목록에도 넣지 않는다 (Features.ELYTRA_SWAP). */
+	public static final Module ELYTRA_SWAP = Features.elytraSwap();
 	public static final BackgroundSaverModule BACKGROUND_SAVER = new BackgroundSaverModule();
 	public static final FastPackModule FASTPACK = new FastPackModule();
 
@@ -112,8 +115,8 @@ public final class Modules {
 	 */
 	public static final ChatSearchHud CHAT_SEARCH_BAR = new ChatSearchHud();
 
-	/** 설정 화면의 "기능" 묶음. */
-	public static final List<Module> FEATURES = List.of(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, CHAT_COPY, CHAT_SEARCH, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, HOTBAR_CYCLE, BACKGROUND_SAVER, SERVER_LIST, SATURATION, FASTPACK);
+	/** 설정 화면의 "기능" 묶음. 이 판에 없는 모듈(null)은 넣지 않는다. */
+	public static final List<Module> FEATURES = present(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, CHAT_COPY, CHAT_SEARCH, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, HOTBAR_CYCLE, ELYTRA_SWAP, BACKGROUND_SAVER, SERVER_LIST, SATURATION, FASTPACK);
 	/** 설정 화면의 "HUD" 묶음이자 화면에 그리는 순서. */
 	public static final List<HudElement> HUD = List.of(FPS, CPS, PING, COORDINATES, KEYSTROKES, ARMOR, POTIONS, COMBO, REACH, INVENTORY, CLOCK, TITLE, SCOREBOARD, BOSSBAR, CHAT);
 	public static final List<Module> ALL;
@@ -125,5 +128,18 @@ public final class Modules {
 	}
 
 	private Modules() {
+	}
+
+	/** null 이 아닌 모듈만 담은 바꿀 수 없는 목록 (List.of 와 같은 종류). */
+	private static List<Module> present(Module... modules) {
+		List<Module> present = new ArrayList<>();
+
+		for (Module module : modules) {
+			if (module != null) {
+				present.add(module);
+			}
+		}
+
+		return List.copyOf(present);
 	}
 }

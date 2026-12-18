@@ -1,13 +1,8 @@
 package io.github.lhj080902.cafeteria.module;
 
+import io.github.lhj080902.cafeteria.compat.Game;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ConnectScreen;
-import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.client.multiplayer.resolver.ServerAddress;
-import net.minecraft.network.chat.Component;
 
 /**
  * 게임 중 서버 목록. Esc 메뉴에 "서버 목록" 버튼을 두고, 그 목록에서 서버를 고르면
@@ -28,16 +23,8 @@ public class ServerListModule extends Module {
 			return false;
 		}
 
-		boolean local = minecraft.isLocalServer();
-		minecraft.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
-
-		if (local) {
-			minecraft.disconnectWithSavingScreen();
-		} else {
-			minecraft.disconnectWithProgressScreen();
-		}
-
-		ConnectScreen.startConnecting(new JoinMultiplayerScreen(new TitleScreen()), minecraft, ServerAddress.parseString(server.ip), server, false, null);
+		Game.disconnect();
+		Game.connect(server);
 		return true;
 	}
 }

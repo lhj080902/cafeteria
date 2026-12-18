@@ -1,14 +1,13 @@
 package io.github.lhj080902.cafeteria.module;
 
 import com.mojang.authlib.GameProfile;
+import io.github.lhj080902.cafeteria.compat.Game;
+import io.github.lhj080902.cafeteria.compat.Sounds;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
-import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.StringDecomposer;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import org.apache.commons.lang3.StringUtils;
@@ -167,7 +166,7 @@ public class MentionModule extends Module {
 	 * 서버가 지금 나에게 준 UUID 와도 견준다.
 	 */
 	private static boolean isMe(Minecraft minecraft, GameProfile sender) {
-		return sender.id().equals(minecraft.getUser().getProfileId()) || minecraft.player != null && sender.id().equals(minecraft.player.getUUID());
+		return Game.profileId(sender).equals(minecraft.getUser().getProfileId()) || minecraft.player != null && Game.profileId(sender).equals(minecraft.player.getUUID());
 	}
 
 	/** 켜져 있고 채팅창이 화면에 그려지는지. 채팅 설정이 "숨김"이면 줄이 와도 보이지 않는다. */
@@ -193,7 +192,7 @@ public class MentionModule extends Module {
 		}
 
 		String speaker = StringUtils.substringBetween(text, "<", ">");
-		return minecraft.isBlocked(speaker == null ? Util.NIL_UUID : minecraft.getPlayerSocialManager().getDiscoveredUUID(speaker));
+		return minecraft.isBlocked(speaker == null ? Game.nilUuid() : minecraft.getPlayerSocialManager().getDiscoveredUUID(speaker));
 	}
 
 	/**
@@ -226,6 +225,6 @@ public class MentionModule extends Module {
 	/** 종소리 한 음을 이번에 울릴 때 정한 음량으로 낸다. 화면 조작음처럼 위치 없이 들린다. */
 	private void play(Minecraft minecraft, float pitch) {
 		notes++;
-		minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, pitch, lastVolume));
+		minecraft.getSoundManager().play(Sounds.bell(pitch, lastVolume));
 	}
 }
