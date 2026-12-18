@@ -1,9 +1,13 @@
 package io.github.lhj080902.cafeteria.gui;
 
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.Click;
+import io.github.lhj080902.cafeteria.compat.KeyPress;
+import io.github.lhj080902.cafeteria.compat.Keys;
+import io.github.lhj080902.cafeteria.compat.Widgets;
 import io.github.lhj080902.cafeteria.module.MacroModule;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.components.EditBox;
@@ -12,7 +16,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentUtils;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,7 +24,7 @@ import java.util.List;
  * 매크로 편집 화면. 한 줄에 매크로 하나: [키] [보낼 채팅·명령어] [삭제] (삭제는 한 번 더 눌러야 한다).
  * 키 버튼을 누른 뒤 키를 누르면 그 키로 정해진다. Ctrl·Shift·Alt 를 누른 채 누르면 조작 키처럼 조합(예: Ctrl + F)으로 정해진다.
  * 키 대신 마우스 가운데·엄지 버튼을 눌러도 그 버튼으로 정해진다. 왼쪽·오른쪽 클릭은 기다리기를 그만두고 평소처럼 누른다. Esc 를 누르면 키가 비워진다.
- * 다른 매크로나 게임의 키와 겹치면 세부 설정의 키 버튼처럼 빨갛게 표시한다.
+ * 다른 매크로나 게임의 키와 겹치면 세부 설정의 키 버튼처럼 표시한다 (ModuleSettingsScreen#conflicting).
  * 슬래시(/)로 시작하는 줄은 채팅창처럼 명령어 자동완성이 뜬다 (Tab 으로 고르기, 서버에 접속해 있을 때).
  * 매크로 편집 키(기본 오른쪽 Ctrl)로 게임 중 바로 연다.
  */
@@ -88,7 +91,7 @@ public class MacroScreen extends PanelScreen {
 	@Override
 	protected void initFixed(int left, int right, int titleY, int footerY) {
 		Button add = addRenderableWidget(Button.builder(Component.translatable("cafeteria.macro.add"), button -> {
-			macros().add(new MacroModule.Macro(GLFW.GLFW_KEY_UNKNOWN, ""));
+			macros().add(new MacroModule.Macro(Keys.UNKNOWN, ""));
 			listening = macros().size() - 1;
 			rebuildWidgets();
 			scrollTo(listening);
@@ -106,7 +109,7 @@ public class MacroScreen extends PanelScreen {
 
 			if (i == listening) {
 				shown = Component.literal("> ").append(Component.translatable("cafeteria.macro.press_key")).append(" <").withStyle(ChatFormatting.YELLOW);
-			} else if (macro.key == GLFW.GLFW_KEY_UNKNOWN) {
+			} else if (macro.key == Keys.UNKNOWN) {
 				shown = Component.translatable("cafeteria.macro.no_key");
 			} else {
 				others = Modules.MACRO.conflictsOf(macro);
@@ -140,7 +143,7 @@ public class MacroScreen extends PanelScreen {
 
 	/** 글자를 치는 입력칸이 바뀌면 그 칸에 명령어 자동완성을 새로 붙인다. 명령어 목록은 서버에서 오므로 접속해 있을 때만. */
 	private void followFocus() {
-		EditBox focused = getFocused() instanceof EditBox box && box.visible ? box : null;
+		EditBox focused = getFocused() instanceof EditBox box && Widgets.visible(box) ? box : null;
 
 		if (focused == suggestionsFor) {
 			return;
@@ -179,31 +182,34 @@ public class MacroScreen extends PanelScreen {
 	}
 
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+	protected boolean keyDown(KeyPress key) {
 		followFocus();
 
 		if (listening >= 0) {
+			int keyCode = key.code();
+
 			// Ctrl·Shift·Alt 만 누른 동안은 조합의 나머지 키를 기다린다.
 			if (!MacroModule.isModifierKey(keyCode)) {
-				boolean clear = keyCode == GLFW.GLFW_KEY_ESCAPE;
-				setKey(clear ? GLFW.GLFW_KEY_UNKNOWN : keyCode, false, clear ? 0 : MacroModule.currentModifiers(modifiers));
+				boolean clear = key.isEscape();
+				// 설정 파일(GLFW 값)에 적을 수 없는 키(26.x 의 한/영 LANG1 등)는 1.21.4 에서 이름 없는 키가 왔을 때처럼 키 없음이 된다.
+				setKey(clear || !Keys.savable(keyCode, false) ? Keys.UNKNOWN : keyCode, false, clear ? 0 : MacroModule.currentModifiers(key.modifiers()));
 			}
 
 			return true;
 		}
 
-		if (suggestions != null && suggestions.keyPressed(keyCode, scanCode, modifiers)) {
+		if (suggestions != null && Widgets.suggestionsKeyPressed(suggestions, key)) {
 			return true;
 		}
 
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		return super.keyDown(key);
 	}
 
 	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+	protected boolean mouseDown(Click click) {
 		if (listening >= 0) {
-			if (MacroModule.isMacroMouseButton(button)) {
-				setKey(button, true, MacroModule.currentModifiers(0));
+			if (MacroModule.isMacroMouseButton(click.button())) {
+				setKey(click.button(), true, MacroModule.currentModifiers(0));
 				return true;
 			}
 
@@ -211,38 +217,39 @@ public class MacroScreen extends PanelScreen {
 			listen(-1);
 		}
 
-		if (suggestions != null && suggestions.mouseClicked(mouseX, mouseY, button)) {
+		if (suggestions != null && Widgets.suggestionsClicked(suggestions, click)) {
 			return true;
 		}
 
-		return super.mouseClicked(mouseX, mouseY, button);
+		return super.mouseDown(click);
 	}
 
 	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
-		if (suggestions != null && suggestions.mouseScrolled(scrollY)) {
+	protected boolean wheel(double mouseX, double mouseY, double amount) {
+		if (suggestions != null && suggestions.mouseScrolled(amount)) {
 			return true;
 		}
 
-		return super.mouseScrolled(mouseX, mouseY, scrollY);
+		return super.wheel(mouseX, mouseY, amount);
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-		super.render(graphics, mouseX, mouseY, partialTick);
+	protected void draw(Canvas canvas, int mouseX, int mouseY, float partial) {
+		super.draw(canvas, mouseX, mouseY, partial);
 
 		if (macros().isEmpty()) {
-			graphics.drawCenteredString(font, Component.translatable("cafeteria.macro.empty"), width / 2, rowY(0) + 6, 0xFF808080);
+			canvas.centeredText(font, Component.translatable("cafeteria.macro.empty"), width / 2, rowY(0) + 6, 0xFF808080);
 		}
 
 		followFocus();
 
 		if (suggestions != null) {
 			// 목록이 덮은 줄의 글자가 비치지 않게 채팅창처럼 앞으로 당겨 그린다 (그림자 있는 글자는 바탕보다 조금 앞에 그려진다).
-			graphics.pose().pushPose();
-			graphics.pose().translate(0.0F, 0.0F, 200.0F);
-			suggestions.render(graphics, mouseX, mouseY);
-			graphics.pose().popPose();
+			// 26.x 는 그린 차례대로 쌓이므로 당기지 않아도 위에 그려진다 (Canvas#raise 가 아무것도 하지 않는다).
+			canvas.push();
+			canvas.raise(200.0F);
+			Widgets.drawSuggestions(suggestions, canvas, mouseX, mouseY);
+			canvas.pop();
 		}
 	}
 }

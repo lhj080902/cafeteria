@@ -1,9 +1,10 @@
 package io.github.lhj080902.cafeteria.gui;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.KeyPress;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.module.Module;
@@ -440,13 +441,13 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 	@Override
 	public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		super.renderBackground(graphics, mouseX, mouseY, partialTick);
-		renderPanel(graphics, panelX, panelY, panelWidth, panelHeight);
+		renderPanel(Canvas.of(graphics), panelX, panelY, panelWidth, panelHeight);
 	}
 
 	/** Cafeteria 화면들이 함께 쓰는 짙은 바탕과 위쪽 강조선. */
-	static void renderPanel(GuiGraphics graphics, int x, int y, int width, int height) {
-		graphics.fill(x, y, x + width, y + height, 0xE6141414);
-		graphics.fill(x, y, x + width, y + 2, ACCENT);
+	static void renderPanel(Canvas canvas, int x, int y, int width, int height) {
+		canvas.fill(x, y, x + width, y + height, 0xE6141414);
+		canvas.fill(x, y, x + width, y + 2, ACCENT);
 	}
 
 	@Override
@@ -491,7 +492,7 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 		}
 
 		graphics.disableScissor();
-		bar().render(graphics, scroll);
+		bar().render(Canvas.of(graphics), scroll);
 	}
 
 	/** 제목 아래의 탭 줄. 고른 탭은 강조색 밑줄과 흰 글자, 마우스를 올린 탭은 밝은 바탕. 검색 중에는 결과가 탭과 상관없으므로 강조하지 않는다. */
@@ -678,7 +679,7 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		// 메뉴를 연 키를 다시 누르면 배치 화면까지 모두 닫는다.
-		if (KeyState.closesMenu(this, InputConstants.getKey(keyCode, scanCode))) {
+		if (KeyState.closesMenu(this, new KeyPress(keyCode, scanCode, modifiers))) {
 			ConfigManager.save();
 			minecraft.setScreen(null);
 			return true;

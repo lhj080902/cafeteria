@@ -1,15 +1,17 @@
 package io.github.lhj080902.cafeteria.gui;
 
-import com.mojang.blaze3d.platform.InputConstants;
+import io.github.lhj080902.cafeteria.compat.BaseButton;
+import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.Click;
+import io.github.lhj080902.cafeteria.compat.KeyPress;
+import io.github.lhj080902.cafeteria.compat.Widgets;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import io.github.lhj080902.cafeteria.util.MathUtil;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.InputType;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.InputWithModifiers;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -50,6 +52,12 @@ public class ColorPickerScreen extends PanelScreen {
 	private int pickX;
 	private int pickY;
 	private int square;
+
+	/**
+	 * 지금 초점을 키보드(Tab, 방향키)로 옮겼는지. 초점이 옮겨 갈 때 적어 둔다:
+	 * 26.4 는 Enter 를 누르는 순간 마지막 입력을 키보드로 바꾸므로 Enter 때 물으면 늘 참이다 (네 판이 같은 방법을 쓴다).
+	 */
+	private boolean focusedByKey;
 
 	public ColorPickerScreen(Screen parent, ColorSetting setting) {
 		super(parent, setting.label());
@@ -199,11 +207,11 @@ public class ColorPickerScreen extends PanelScreen {
 	}
 
 	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		double mouseX = event.x();
-		double mouseY = event.y();
+	protected boolean mouseDown(Click click) {
+		double mouseX = click.x();
+		double mouseY = click.y();
 
-		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+		if (click.isLeft()) {
 			if (inside(mouseX, mouseY, pickX, pickY, square, BAR)) {
 				dragging = 1;
 			} else if (inside(mouseX, mouseY, pickX, squareY(), square, square)) {
@@ -217,37 +225,48 @@ public class ColorPickerScreen extends PanelScreen {
 			}
 		}
 
-		return super.mouseClicked(event, doubleClick);
+		return super.mouseDown(click);
 	}
 
 	@Override
-	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+	protected boolean mouseDrag(Click click, double dragX, double dragY) {
 		if (dragging != 0) {
-			pick(event.x(), event.y());
+			pick(click.x(), click.y());
 			return true;
 		}
 
-		return super.mouseDragged(event, dragX, dragY);
+		return super.mouseDrag(click, dragX, dragY);
 	}
 
 	@Override
-	public boolean mouseReleased(MouseButtonEvent event) {
+	protected boolean mouseUp(Click click) {
 		dragging = 0;
-		return super.mouseReleased(event);
+		return super.mouseUp(click);
 	}
 
 	@Override
-	public boolean keyPressed(KeyEvent event) {
+	public void setFocused(GuiEventListener listener) {
+		super.setFocused(listener);
+		focusedByKey = minecraft.getLastInputType().isKeyboard();
+	}
+
+	@Override
+	protected boolean keyDown(KeyPress key) {
 		// Enter 는 [완료]다. 키보드로 다른 버튼까지 간 다음이면 그 버튼을 누른다.
-		if ((event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) && !(getFocused() instanceof Button && minecraft.getLastInputType().isKeyboard())) {
+		if (key.isEnter() && !(getFocused() instanceof Button && focusedByKey)) {
 			if (done.active) {
+				// 마우스로 고르다 Enter 로 마친 것이면 돌아간 화면이 첫 버튼에 초점을 두지 않게 한다 (초점은 다음 Enter 를 받는다).
+				if (!focusedByKey) {
+					minecraft.setLastInputType(InputType.MOUSE);
+				}
+
 				finish();
 			}
 
 			return true;
 		}
 
-		return super.keyPressed(event);
+		return super.keyDown(key);
 	}
 
 	private static boolean inside(double x, double y, int left, int top, int w, int h) {
@@ -270,50 +289,49 @@ public class ColorPickerScreen extends PanelScreen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+	protected void draw(Canvas canvas, int mouseX, int mouseY, float partial) {
+		super.draw(canvas, mouseX, mouseY, partial);
 		int top = squareY();
 
 		// 색상 막대: 한 줄씩 색상을 바꿔 가며 그린다.
 		for (int i = 0; i < square; i++) {
-			graphics.fill(pickX + i, pickY, pickX + i + 1, pickY + BAR, 0xFF000000 | Mth.hsvToRgb((float) i / square, 1.0F, 1.0F));
+			canvas.fill(pickX + i, pickY, pickX + i + 1, pickY + BAR, 0xFF000000 | Mth.hsvToRgb((float) i / square, 1.0F, 1.0F));
 		}
 
 		// 큰 네모: 세로 줄마다 위(밝음)에서 아래(검정)로 이어지는 색. 왼쪽은 하얗게, 오른쪽은 진하게.
 		for (int i = 0; i < square; i++) {
-			graphics.fillGradient(pickX + i, top, pickX + i + 1, top + square, 0xFF000000 | Mth.hsvToRgb(hue, (float) i / (square - 1), 1.0F), 0xFF000000);
+			canvas.fillGradient(pickX + i, top, pickX + i + 1, top + square, 0xFF000000 | Mth.hsvToRgb(hue, (float) i / (square - 1), 1.0F), 0xFF000000);
 		}
 
 		// 지금 고른 곳 표시.
-		graphics.outline(pickX + Math.round(hue * (square - 1)) - 1, pickY - 1, 3, BAR + 2, 0xFFFFFFFF);
-		graphics.outline(pickX + Math.round(saturation * (square - 1)) - 2, top + Math.round((1.0F - brightness) * (square - 1)) - 2, 5, 5, brightness > 0.5F ? 0xFF000000 : 0xFFFFFFFF);
+		canvas.outline(pickX + Math.round(hue * (square - 1)) - 1, pickY - 1, 3, BAR + 2, 0xFFFFFFFF);
+		canvas.outline(pickX + Math.round(saturation * (square - 1)) - 2, top + Math.round((1.0F - brightness) * (square - 1)) - 2, 5, 5, brightness > 0.5F ? 0xFF000000 : 0xFFFFFFFF);
 
 		// 원래 색(왼쪽)과 고른 색(오른쪽).
 		int previewX = codeX() + HEX_WIDTH + GAP;
-		graphics.fill(previewX, pickY, previewX + PREVIEW_WIDTH, pickY + 20, 0xFF000000 | setting.get());
-		graphics.fill(previewX + PREVIEW_WIDTH, pickY, previewX + PREVIEW_WIDTH * 2, pickY + 20, color());
+		canvas.fill(previewX, pickY, previewX + PREVIEW_WIDTH, pickY + 20, 0xFF000000 | setting.get());
+		canvas.fill(previewX + PREVIEW_WIDTH, pickY, previewX + PREVIEW_WIDTH * 2, pickY + 20, color());
 	}
 
 	/** 기본 색상표의 한 칸. 누르면 그 색으로 바꾼다. */
-	private class SwatchButton extends Button {
+	private class SwatchButton extends BaseButton {
 		private final int swatch;
 
 		SwatchButton(int x, int y, int swatch) {
-			super(x, y, SWATCH, SWATCH, Component.empty(), button -> {
-			}, DEFAULT_NARRATION);
+			super(x, y, SWATCH, SWATCH, Component.empty());
 			this.swatch = swatch;
 		}
 
 		@Override
-		public void onPress(InputWithModifiers input) {
+		protected void press() {
 			setColor(swatch);
 			syncHex();
 		}
 
 		@Override
-		protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-			graphics.fill(getX(), getY(), getX() + width, getY() + height, isHoveredOrFocused() ? 0xFFFFFFFF : 0xFF000000);
-			graphics.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1, swatch);
+		protected void drawButton(Canvas canvas, int mouseX, int mouseY) {
+			canvas.fill(getX(), getY(), getX() + width, getY() + height, Widgets.highlighted(this) ? 0xFFFFFFFF : 0xFF000000);
+			canvas.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1, swatch);
 		}
 	}
 }

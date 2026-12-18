@@ -5,6 +5,7 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.KeyPress;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.hud.VanillaHudElement;
@@ -435,7 +436,7 @@ public class HudEditScreen extends Screen {
 		}
 
 		if (!options.isEmpty()) {
-			CafeteriaScreen.renderPanel(graphics, optionsPanel[0], optionsPanel[1], optionsPanel[2], optionsPanel[3]);
+			CafeteriaScreen.renderPanel(Canvas.of(graphics), optionsPanel[0], optionsPanel[1], optionsPanel[2], optionsPanel[3]);
 			options.forEach(option -> option.extractRenderState(graphics));
 		}
 	}
@@ -1073,7 +1074,7 @@ public class HudEditScreen extends Screen {
 
 		// 메뉴 키(오른쪽 Shift)는 맞춤과 10칸씩의 Shift 이기도 하므로, 누를 때가 아니라 다른 것을 하지 않고 뗄 때 닫는다 (keyReleased).
 		if (CafeteriaClient.menuKey.matches(event)) {
-			if (KeyState.closesMenu(this, InputConstants.getKey(event))) {
+			if (KeyState.closesMenu(this, new KeyPress(event))) {
 				menuKeyArmed = dragging == null && resizing == null && !boxSelecting;
 			}
 

@@ -3,6 +3,7 @@ package io.github.lhj080902.cafeteria.mixin;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.KeyPress;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.glfw.GLFW;
@@ -39,7 +40,7 @@ public abstract class KeyboardHandlerMixin {
 				Modules.MACRO.onKeyPressed(minecraft, keyCode, modifiers);
 			}
 
-			if (KeyState.heldPress(minecraft.screen, key)) {
+			if (KeyState.heldPress(minecraft.screen, new KeyPress(keyCode, scanCode, modifiers))) {
 				ci.cancel();
 			}
 		}

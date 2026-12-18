@@ -23,10 +23,29 @@ public final class Canvas {
 	/** 하트와 갑옷 그림의 크기. */
 	private static final int ICON = 9;
 
+	/** 마지막으로 감싼 Canvas (of). 그리는 스레드에서만 쓴다. */
+	private static Canvas last;
+
 	private final GuiGraphics graphics;
 
 	public Canvas(GuiGraphics graphics) {
 		this.graphics = graphics;
+	}
+
+	/**
+	 * 이 그리기 객체를 감싼 Canvas. 바로 앞에 감싼 것과 같은 그리기 객체면 그 Canvas 를 다시 준다.
+	 * 바닐라는 한 프레임의 화면과 위젯에 같은 그리기 객체를 넘기므로, 화면·위젯이 그릴 때마다 불러도 프레임마다 하나만 만든다.
+	 * 그리는 스레드에서만 부른다.
+	 */
+	public static Canvas of(GuiGraphics graphics) {
+		Canvas canvas = last;
+
+		if (canvas == null || canvas.graphics != graphics) {
+			canvas = new Canvas(graphics);
+			last = canvas;
+		}
+
+		return canvas;
 	}
 
 	/** 감싼 바닐라 그리기 객체. compat 과 믹스인만 부른다. */

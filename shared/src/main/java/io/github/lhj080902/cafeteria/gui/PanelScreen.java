@@ -1,15 +1,17 @@
 package io.github.lhj080902.cafeteria.gui;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.KeyState;
+import io.github.lhj080902.cafeteria.compat.BaseScreen;
+import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.Click;
+import io.github.lhj080902.cafeteria.compat.Game;
+import io.github.lhj080902.cafeteria.compat.KeyPress;
+import io.github.lhj080902.cafeteria.compat.Widgets;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.util.MathUtil;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
@@ -19,9 +21,9 @@ import java.util.Map;
 
 /**
  * 세부·매크로·색 화면의 공통 틀. 목록 화면과 같은 짙은 바탕에 위에서부터 제목, 줄바꿈한 설명, 줄로 나눈 본문, 아래에 고정된 버튼 줄이 있다.
- * 본문이 길면 줄 단위로 굴러간다. 보이지 않는 줄의 위젯은 감춰 두므로(visible) 그려지지도 눌리지도 않는다.
+ * 본문이 길면 줄 단위로 굴러간다. 보이지 않는 줄의 위젯은 감춰 두므로(Widgets.setVisible) 그려지지도 눌리지도 않는다.
  */
-public abstract class PanelScreen extends Screen implements PanelStyled {
+public abstract class PanelScreen extends BaseScreen implements PanelStyled {
 	protected static final int PADDING = 8;
 	protected static final int GAP = 8;
 	/** 본문 한 줄: 높이 20 인 위젯과 틈. */
@@ -111,11 +113,11 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 		scroll = MathUtil.clamp(value, 0.0, Math.max(0, rows - visibleRows));
 		body.forEach((widget, row) -> {
 			int y = rowY(row);
-			widget.setVisible(y >= 0);
+			Widgets.setVisible(widget, y >= 0);
 			widget.setY(y);
 		});
 
-		if (getFocused() instanceof AbstractWidget focused && !focused.isVisible()) {
+		if (getFocused() instanceof AbstractWidget focused && !Widgets.visible(focused)) {
 			setFocused(null);
 		}
 	}
@@ -126,21 +128,21 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 	}
 
 	@Override
-	public void extractBackground(GuiGraphicsExtractor graphics) {
-		super.extractBackground(graphics);
-		CafeteriaScreen.renderPanel(graphics, panelX, panelY, panelWidth, panelHeight);
+	protected void drawBackground(Canvas canvas, int mouseX, int mouseY, float partial) {
+		super.drawBackground(canvas, mouseX, mouseY, partial);
+		CafeteriaScreen.renderPanel(canvas, panelX, panelY, panelWidth, panelHeight);
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		super.extractRenderState(graphics);
-		graphics.text(font, CafeteriaScreen.ellipsize(font, title.getString(), titleWidth()), panelX + PADDING, panelY + 11, 0xFFFFFFFF);
+	protected void draw(Canvas canvas, int mouseX, int mouseY, float partial) {
+		super.draw(canvas, mouseX, mouseY, partial);
+		canvas.text(font, CafeteriaScreen.ellipsize(font, title.getString(), titleWidth()), panelX + PADDING, panelY + 11, 0xFFFFFFFF);
 
 		for (int i = 0; i < descriptionLines.size(); i++) {
-			graphics.text(font, descriptionLines.get(i), panelX + PADDING, panelY + DESCRIPTION_TOP + i * DESCRIPTION_LINE, 0xFF9A9A9A, false);
+			canvas.text(font, descriptionLines.get(i), panelX + PADDING, panelY + DESCRIPTION_TOP + i * DESCRIPTION_LINE, 0xFF9A9A9A, false);
 		}
 
-		scrollBar().render(graphics, scroll);
+		scrollBar().render(canvas, scroll);
 	}
 
 	/** 제목이 쓸 수 있는 폭. 제목 줄 오른쪽에 버튼을 둔 화면은 그만큼 줄인다. */
@@ -177,45 +179,45 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 	}
 
 	@Override
-	public boolean keyPressed(KeyEvent event) {
-		if (KeyState.closesMenu(this, InputConstants.getKey(event))) {
+	protected boolean keyDown(KeyPress key) {
+		if (KeyState.closesMenu(this, key)) {
 			ConfigManager.save();
-			minecraft.gui.setScreen(null);
+			Game.setScreen(null);
 			return true;
 		}
 
-		return super.keyPressed(event);
+		return super.keyDown(key);
 	}
 
 	/** 빈 곳을 누르면 초점을 푼다. 바닐라는 그대로 두는데, 글자칸에 초점이 남으면 메뉴 키로 닫히지 않는다 (KeyState#closesMenu). */
 	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (getChildAt(event.x(), event.y()).isEmpty()) {
+	protected boolean mouseDown(Click click) {
+		if (getChildAt(click.x(), click.y()).isEmpty()) {
 			setFocused(null);
 		}
 
-		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && scrollBar().press(event.x(), event.y(), scroll)) {
-			scrollTo(scrollBar.scrollAt(event.y()));
+		if (click.isLeft() && scrollBar().press(click.x(), click.y(), scroll)) {
+			scrollTo(scrollBar.scrollAt(click.y()));
 			return true;
 		}
 
-		return super.mouseClicked(event, doubleClick);
+		return super.mouseDown(click);
 	}
 
 	@Override
-	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+	protected boolean mouseDrag(Click click, double dragX, double dragY) {
 		if (scrollBar.dragging()) {
-			scrollTo(scrollBar.scrollAt(event.y()));
+			scrollTo(scrollBar.scrollAt(click.y()));
 			return true;
 		}
 
-		return super.mouseDragged(event, dragX, dragY);
+		return super.mouseDrag(click, dragX, dragY);
 	}
 
 	@Override
-	public boolean mouseReleased(MouseButtonEvent event) {
+	protected boolean mouseUp(Click click) {
 		scrollBar.release();
-		return super.mouseReleased(event);
+		return super.mouseUp(click);
 	}
 
 	/**
@@ -223,15 +225,15 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 	 * 제목 줄의 스위치는 휠을 받지 않는다 (바닐라의 CycleButton 은 휠로도 바뀐다).
 	 */
 	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+	protected boolean wheel(double mouseX, double mouseY, double amount) {
 		if (rows > visibleRows) {
-			scrollTo(scroll - scrollY);
+			scrollTo(scroll - amount);
 			return true;
 		}
 
 		for (AbstractWidget widget : body.keySet()) {
 			if (widget.isMouseOver(mouseX, mouseY)) {
-				return widget.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+				return passWheel(widget, mouseX, mouseY, amount);
 			}
 		}
 
@@ -241,7 +243,7 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 	@Override
 	public void onClose() {
 		ConfigManager.save();
-		minecraft.gui.setScreen(parent);
+		Game.setScreen(parent);
 	}
 
 	/** Esc 메뉴에서 열었으면 그 메뉴처럼 싱글플레이 월드를 멈춰 둔다. 게임에서 메뉴 키로 열었으면 멈추지 않는다. */

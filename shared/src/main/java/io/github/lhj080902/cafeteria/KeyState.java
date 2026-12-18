@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.compat.Game;
+import io.github.lhj080902.cafeteria.compat.KeyPress;
 import io.github.lhj080902.cafeteria.compat.Keys;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import io.github.lhj080902.cafeteria.gui.PanelStyled;
@@ -63,8 +64,8 @@ public final class KeyState {
 	 * Cafeteria 화면에 넘기지 않을 입력인지: 누르고 있어서 되풀이된 Enter·Space. 새로 누른 것이 아니므로, 키 버튼을 누른 Enter 가 그대로 키가 되거나
 	 * 앞 화면에서 누르던 Enter 가 바뀐 화면의 버튼을 누르면 안 된다. 글자칸에 치는 빈칸은 글자 입력으로 따로 오므로 그대로 들어간다.
 	 */
-	public static boolean heldPress(Screen screen, InputConstants.Key key) {
-		return repeating && isSelection(key) && (screen instanceof PanelStyled || screen instanceof HudEditScreen);
+	public static boolean heldPress(Screen screen, KeyPress key) {
+		return repeating && isSelection(key.key()) && (screen instanceof PanelStyled || screen instanceof HudEditScreen);
 	}
 
 	/** 바닐라가 버튼을 누르는 키로 보는 Enter, Space, 숫자판 Enter 인지 (1.x 의 CommonInputs.selected, 26.x 의 KeyEvent.isSelection 과 같다). */
@@ -76,8 +77,8 @@ public final class KeyState {
 	 * Cafeteria 화면의 keyPressed 에서, 이 입력이 화면을 닫는 메뉴 키인지. 글자칸에 초점이 있으면 글자를 치는 중이고(오른쪽 Shift+ㅂ = ㅃ),
 	 * 되풀이된 입력은 새로 누른 것이 아니므로(게임에서 메뉴를 연 키를 아직 누르고 있는 것) 닫지 않는다.
 	 */
-	public static boolean closesMenu(Screen screen, InputConstants.Key key) {
-		return !repeating && !(screen.getFocused() instanceof EditBox) && Keys.matches(CafeteriaClient.menuKey, key);
+	public static boolean closesMenu(Screen screen, KeyPress key) {
+		return !repeating && !(screen.getFocused() instanceof EditBox) && Keys.matches(CafeteriaClient.menuKey, key.key());
 	}
 
 	/**

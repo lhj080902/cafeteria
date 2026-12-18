@@ -1,6 +1,6 @@
 package io.github.lhj080902.cafeteria.gui;
 
-import net.minecraft.client.gui.GuiGraphics;
+import io.github.lhj080902.cafeteria.compat.Canvas;
 
 /** 패널 오른쪽 여백의 세로 스크롤 막대. 막대를 끌거나 막대 밖의 길을 누르면 그리로 간다. 스크롤의 단위(픽셀, 줄)는 화면이 정한다. */
 final class ScrollBar {
@@ -34,14 +34,14 @@ final class ScrollBar {
 		return new int[] {right - WIDTH - 1, top + (int) Math.round((track - height) * scroll / max), WIDTH, height};
 	}
 
-	void render(GuiGraphics graphics, double scroll) {
+	void render(Canvas canvas, double scroll) {
 		if (max <= 0) {
 			return;
 		}
 
 		int[] thumb = thumb(scroll);
-		graphics.fill(thumb[0], top, thumb[0] + WIDTH, bottom, 0x40FFFFFF);
-		graphics.fill(thumb[0], thumb[1], thumb[0] + WIDTH, thumb[1] + thumb[3], CafeteriaScreen.ACCENT);
+		canvas.fill(thumb[0], top, thumb[0] + WIDTH, bottom, 0x40FFFFFF);
+		canvas.fill(thumb[0], thumb[1], thumb[0] + WIDTH, thumb[1] + thumb[3], CafeteriaScreen.ACCENT);
 	}
 
 	/** 막대의 길을 눌렀으면 끌기를 시작하고 참. 막대를 누르면 누른 곳을 잡고, 막대 밖을 누르면 막대의 가운데가 커서로 온다. */

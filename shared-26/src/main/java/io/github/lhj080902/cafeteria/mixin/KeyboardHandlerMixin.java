@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.mixin;
 
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.KeyPress;
 import io.github.lhj080902.cafeteria.util.KeyCodes;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
@@ -35,7 +36,7 @@ public abstract class KeyboardHandlerMixin {
 				Modules.MACRO.onKeyPressed(minecraft, event.key(), KeyCodes.glfwModifiers(event.modifiers()));
 			}
 
-			if (KeyState.heldPress(minecraft.gui.screen(), key)) {
+			if (KeyState.heldPress(minecraft.gui.screen(), new KeyPress(event))) {
 				ci.cancel();
 			}
 		}

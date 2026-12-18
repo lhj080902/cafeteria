@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.util.KeyCodes;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.sdl.SDLMouse;
@@ -30,6 +31,8 @@ public final class Keys {
 	public static final int DELETE = InputConstants.KEY_DELETE;
 	public static final int BACKSPACE = InputConstants.KEY_BACKSPACE;
 	public static final int F = InputConstants.KEY_F;
+	public static final int H = InputConstants.KEY_H;
+	public static final int R = InputConstants.KEY_R;
 	public static final int Y = InputConstants.KEY_Y;
 	public static final int Z = InputConstants.KEY_Z;
 	public static final int LEFT_SHIFT = InputConstants.KEY_LSHIFT;
@@ -51,6 +54,8 @@ public final class Keys {
 	public static final int MOD_SHIFT = KeyCodes.GLFW_MOD_SHIFT;
 	public static final int MOD_CONTROL = KeyCodes.GLFW_MOD_CONTROL;
 	public static final int MOD_ALT = KeyCodes.GLFW_MOD_ALT;
+	/** 다른 키와 겹치는 키를 [ ] 로 감쌀 때의 색. 이 판의 바닐라 조작 설정과 같다 (26.x 는 노랑, 그 안의 키 이름은 흰색). */
+	public static final ChatFormatting CONFLICT = ChatFormatting.YELLOW;
 
 	private Keys() {
 	}
@@ -105,6 +110,11 @@ public final class Keys {
 	/** 매크로로 쓸 수 없는 마우스 버튼(왼쪽·오른쪽, 못 읽은 버튼)을 매크로가 어떤 키로 둘지. 26.x 는 키 없음으로 둔다 (그대로 두면 버튼 번호가 키보드 키로 읽힌다). */
 	public static int unusableMouseKey(int button) {
 		return InputConstants.UNKNOWN.getValue();
+	}
+
+	/** 이 키를 설정 파일(GLFW 값)에 적을 수 있는지. 1.21.4 에 없는 키(예: 한/영 LANG1)는 적을 수 없다. */
+	public static boolean savable(int code, boolean mouse) {
+		return KeyCodes.hasGlfw(code, mouse);
 	}
 
 	/** 설정 파일에 적을 키 값: 1.21.4 와 같은 GLFW 값. 키 없음과 1.21.4 에 없는 키는 -1 이다. */

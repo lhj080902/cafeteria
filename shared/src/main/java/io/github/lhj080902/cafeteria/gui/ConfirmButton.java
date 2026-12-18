@@ -1,10 +1,10 @@
 package io.github.lhj080902.cafeteria.gui;
 
-import net.minecraft.client.gui.components.Button;
+import io.github.lhj080902.cafeteria.compat.BaseButton;
 import net.minecraft.network.chat.Component;
 
 /** 한 번 더 눌러야 일하는 버튼. 처음 누르면 3초 동안 글자가 바뀌고, 그동안 다시 누르면 일한다. PanelScreen 이 틱을 센다. */
-class ConfirmButton extends Button {
+class ConfirmButton extends BaseButton {
 	private static final int CONFIRM_TICKS = 60;
 
 	private final Component label;
@@ -14,15 +14,14 @@ class ConfirmButton extends Button {
 	private int ticksLeft;
 
 	ConfirmButton(int x, int y, int width, int height, Component label, Component again, Runnable action) {
-		super(x, y, width, height, label, button -> {
-		}, DEFAULT_NARRATION);
+		super(x, y, width, height, label);
 		this.label = label;
 		this.again = again;
 		this.action = action;
 	}
 
 	@Override
-	public void onPress() {
+	protected void press() {
 		if (ticksLeft == 0) {
 			ticksLeft = CONFIRM_TICKS;
 			setMessage(again);

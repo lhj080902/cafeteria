@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.compat;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.glfw.GLFW;
@@ -24,6 +25,8 @@ public final class Keys {
 	public static final int DELETE = GLFW.GLFW_KEY_DELETE;
 	public static final int BACKSPACE = GLFW.GLFW_KEY_BACKSPACE;
 	public static final int F = GLFW.GLFW_KEY_F;
+	public static final int H = GLFW.GLFW_KEY_H;
+	public static final int R = GLFW.GLFW_KEY_R;
 	public static final int Y = GLFW.GLFW_KEY_Y;
 	public static final int Z = GLFW.GLFW_KEY_Z;
 	public static final int LEFT_SHIFT = GLFW.GLFW_KEY_LEFT_SHIFT;
@@ -45,6 +48,8 @@ public final class Keys {
 	public static final int MOD_SHIFT = GLFW.GLFW_MOD_SHIFT;
 	public static final int MOD_CONTROL = GLFW.GLFW_MOD_CONTROL;
 	public static final int MOD_ALT = GLFW.GLFW_MOD_ALT;
+	/** 다른 키와 겹치는 키를 [ ] 로 감쌀 때의 색. 이 판의 바닐라 조작 설정과 같다 (1.x 는 빨강). */
+	public static final ChatFormatting CONFLICT = ChatFormatting.RED;
 
 	private Keys() {
 	}
@@ -99,6 +104,11 @@ public final class Keys {
 	/** 매크로로 쓸 수 없는 마우스 버튼(왼쪽·오른쪽, 못 읽은 버튼)을 매크로가 어떤 키로 둘지. 1.x 는 그 번호를 그대로 둔다 (키보드 키로 읽힌다). */
 	public static int unusableMouseKey(int button) {
 		return button;
+	}
+
+	/** 이 키를 설정 파일(GLFW 값)에 적을 수 있는지. 1.x 의 키 번호는 GLFW 값이라 언제나 적을 수 있다. */
+	public static boolean savable(int code, boolean mouse) {
+		return true;
 	}
 
 	/** 설정 파일에 적을 키 값. 파일의 값은 언제나 GLFW 값이라서 1.x 는 그대로다. */
