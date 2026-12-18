@@ -4812,8 +4812,12 @@ function bindSettingsEvents() {
   $('#client-settings-export').addEventListener('click', () =>
     shareClientSettings(api.exportClientSettings, (result) => `Cafeteria 설정을 내보냈습니다. (모듈 ${result.modules}개)`),
   );
+  // 가져오기는 그 프로필의 설정 파일을 바꾸므로, 끝나면(가져왔든 실패했든) 매크로 안내를 다시 확인한다. 가져오는 도중의 확인
+  // (물음 창이 닫히며 오는 focus)은 메인이 파일을 쓰기 전의 내용을 읽을 수 있다. shareClientSettings 는 거절하지 않는다.
   $('#client-settings-import').addEventListener('click', () =>
-    shareClientSettings(api.importClientSettings, () => 'Cafeteria 설정을 가져왔습니다. 다음에 게임을 켜면 적용됩니다.'),
+    shareClientSettings(api.importClientSettings, () => 'Cafeteria 설정을 가져왔습니다. 다음에 게임을 켜면 적용됩니다.').finally(() =>
+      checkSettingsMacros(),
+    ),
   );
 
   $('#setting-repair').addEventListener('click', (event) => repairInstall(event.currentTarget));

@@ -3829,6 +3829,29 @@ async function main() {
     await backToSettings(clientSettings);
     await macroNotice.waitFor({ state: 'hidden' });
 
+    // 이 창에서 매크로 문구가 든 설정 파일을 가져오면 창으로 돌아오지 않아도(focus 없이) 가져오기가 끝나는 대로 안내가 나오고,
+    // 문구가 없는 설정을 다시 가져오면 사라진다. (가져오는 도중에 물음 창이 닫히며 오는 focus 는 파일을 쓰기 전의 내용을 읽을 수 있다)
+    const macroSettingsFile = path.join(shareDir, 'e2e-macro.cafeteria-settings');
+    fs.writeFileSync(macroSettingsFile, JSON.stringify({ ...readJson(sharedSettingsFile), settings: macroClientSettings }));
+    const importSettingsFile = async (file, expected) => {
+      await answerDialogs({ open: file, message: 0 });
+      await settingsWindow.locator('#client-settings-import').click();
+      await waitForText('.toast.success', 'Cafeteria 설정을 가져왔습니다. 다음에 게임을 켜면 적용됩니다.');
+      assert.deepEqual(await takeDialogCalls(), [
+        { kind: 'open', title: '가져올 Cafeteria 설정 파일 선택', filters: ['Cafeteria 설정', '모든 파일 (*.*)'] },
+        { kind: 'message', message: 'Cafeteria 설정을 가져올까요?' },
+      ]);
+      assert.deepEqual(readJson(clientSettingsFile), expected);
+    };
+    await importSettingsFile(macroSettingsFile, macroClientSettings);
+    await macroNotice.waitFor({ timeout: 10_000 });
+    assert.equal(await macroNotice.innerText(), macroNoticeText);
+    await shot('settings-share-macros-imported');
+    await toastGone();
+    await importSettingsFile(sharedSettingsFile, clientSettings);
+    await macroNotice.waitFor({ state: 'hidden', timeout: 10_000 });
+    await toastGone();
+
     // ── 설정: 게임이 켜져 있을 때는 설정을 가져오지 않는다 ──
     // 게임이 켜져 있는 동안 Cafeteria 모드가 갱신하는 표지 파일을 방금 시각으로 만들어 둔다.
     const runningMarker = path.join(profileDir, 'config', 'cafeteria.running');
