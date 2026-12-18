@@ -461,6 +461,15 @@ async function main() {
     return target;
   };
   /**
+   * openPage 를 거치지 않고 다른 런처(다시 켠 런처, 설치한 런처)에서 연 설정 창이 초안을 만들어 컨트롤을 풀 때까지 기다린다.
+   * 창이 뜬 직후에는 app.js 가 아직 돌지 않아 state 가 없고, waitForFunction 은 그 ReferenceError 로 다시 시도하지 않고 바로 실패한다.
+   * 그래서 openPage 처럼 app.js 가 보이게 하는 #page-settings 를 먼저 기다린다.
+   */
+  const settingsDraftReady = async (target) => {
+    await target.locator('#page-settings').waitFor();
+    await target.waitForFunction(() => state.settingsPage.draft !== null && !document.querySelector('#page-settings .settings-body').inert);
+  };
+  /**
    * 페이지 창을 닫는 동작(close)을 하고 창이 정말 닫힐 때까지 기다린 뒤, 도우미를 런처 창으로 되돌린다. 창이 닫히는 것이 클릭을
    * 마무리하는 것보다 빠르면 클릭이 "닫혔다"는 오류로 끝나므로 그 오류 하나만 넘긴다 (맨 끝의 런처 창 닫기와 같다).
    */
@@ -4322,7 +4331,7 @@ async function main() {
       // (이 런처에서는 폴더를 여는 함수를 바꿔치기하지 않았으므로 누르지 않는다.)
       const [goneSettings] = await Promise.all([again.waitForEvent('window', { timeout: 15_000 }), home.locator('#footer-pill [data-page="settings"]').click()]);
       watchWindow(goneSettings);
-      await goneSettings.waitForFunction(() => state.settingsPage.draft !== null && !document.querySelector('#page-settings .settings-body').inert);
+      await settingsDraftReady(goneSettings);
       assert.deepEqual(
         await goneSettings.locator('#settings-folders .setting-control .button').evaluateAll((buttons) => buttons.map((button) => [button.id, button.disabled, button.title])),
         [
@@ -4453,7 +4462,7 @@ async function main() {
             installedPage.locator('#footer-pill [data-page="settings"]').click(),
           ]);
           watchWindow(installedSettings);
-          await installedSettings.waitForFunction(() => state.settingsPage.draft !== null && !document.querySelector('#page-settings .settings-body').inert);
+          await settingsDraftReady(installedSettings);
           const launcherRow = installedSettings.locator('#setting-launcher-row');
           assert.equal(await installedSettings.locator('#setting-launch-mode .segment.active').getAttribute('data-launch-mode'), 'direct');
           assert.equal(await launcherRow.isHidden(), true, '바로 실행이면 공식 런처 위치 줄이 없다');
@@ -4541,7 +4550,7 @@ async function main() {
           laterPage.locator('#footer-pill [data-page="settings"]').click(),
         ]);
         watchWindow(laterSettings);
-        await laterSettings.waitForFunction(() => state.settingsPage.draft !== null && !document.querySelector('#page-settings .settings-body').inert);
+        await settingsDraftReady(laterSettings);
         assert.equal(await laterSettings.locator('#setting-auto-update').isChecked(), false);
         await laterSettings.locator('#setting-auto-update').check();
         await Promise.all([
