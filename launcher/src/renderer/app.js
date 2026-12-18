@@ -80,6 +80,8 @@ const state = {
   shownCards: null,
   /** 열린 메뉴(#popup-menu, openMenu): anchor 는 그것을 연 버튼, top 은 열 때 그 버튼의 화면 위치 (버튼이 움직이면 닫는다). 닫혀 있으면 null. */
   menu: null,
+  /** 목록을 펼친 프로필 선택 칸 (createProfilePicker 가 만든 것). 한 번에 하나만 펼친다. 닫혀 있으면 null. */
+  picker: null,
   /**
    * 새 프로필·편집 창: editing 은 고치는 프로필의 id(새 프로필이면 null), loader 는 고른 로더, javaPath 는 고치는 프로필의 Java 경로,
    * autoName 은 이름을 손대지 않아서 버전·로더를 따라 바꾸는지, optiFineRequestId 는 옵티파인 상태를 마지막으로 물은 번호(늦게 온 옛 응답을 버린다).
@@ -271,6 +273,8 @@ function setChip(node, text, kind) {
 /* ── 화면 전환 ─────────────────────────────────── */
 
 function showView(name) {
+  // 펼쳐 둔 메뉴와 프로필 목록은 닫는다 (떠나는 탭에 남지 않게).
+  closePopups();
   // 탭은 스크롤 칸 하나를 함께 쓴다. 떠나는 탭의 자리를 적어 두고, 돌아오면 그 자리에서 이어 본다.
   const content = $('.content');
   state.scrolled[document.querySelector('.view.active').id] = content.scrollTop;
@@ -825,7 +829,7 @@ function noModsReason(profile) {
   return modless ? modless.mods : '';
 }
 
-/** 고른 프로필을 따르는 런처 창의 화면: 홈의 안내와 프로필 고르기, 프로필 탭의 카드, 내 모드·모드 찾기의 프로필 줄. */
+/** 고른 프로필을 따르는 런처 창의 화면: 홈의 안내, 프로필 선택 칸(홈, 내 모드, 모드 찾기), 프로필 탭의 카드, 내 모드·모드 찾기의 안내. */
 function renderProfiles() {
   const { profile, profiles } = state.info;
   const shown = profile ? `${profile.id}:${profile.loader}` : '';
@@ -844,7 +848,11 @@ function renderProfiles() {
   $('#home-fresh-profile').hidden = !(profile && profile.fresh && profiles.length > 1);
   // 프로필이 그것 하나뿐이면 처음 쓰는 사람이다: 다른 클라이언트에서 쓰던 설정을 가져올 수 있다고 알려 준다.
   $('#home-first-profile').hidden = !(profile && profile.fresh && profiles.length === 1);
-  renderProfilePicker();
+
+  for (const picker of profilePickers) {
+    picker.render();
+  }
+
   renderProfileCards();
   renderModsProfile();
 }
@@ -856,7 +864,9 @@ function renderProfiles() {
 function profileSwitched() {
   setNotice(null);
   state.playMessageFor = null;
-  Object.assign(state.mods, { list: null, query: '', shown: null });
+  // 앞 프로필의 모드 목록을 묻던 요청은 늦게 와도 버린다 (번호가 shownId 보다 작다). 새로 묻는 요청은 이보다 큰 번호를 받는다.
+  state.mods.requestId += 1;
+  Object.assign(state.mods, { list: null, query: '', shown: null, shownId: state.mods.requestId });
   $('#mods-query').value = '';
   setModsFilter('all');
   $('#mods-list').replaceChildren();
@@ -872,14 +882,11 @@ function profileSwitched() {
   }
 }
 
-/** 내 모드·모드 찾기 머리글의 프로필 줄. 모드를 쓰지 않는 프로필이면 목록과 검색칸 대신 안내와 [Fabric 으로 변경] 을 보인다. */
+/** 내 모드·모드 찾기의 안내. 모드를 쓰지 않는 프로필이면 목록과 검색칸 대신 안내와 [Fabric 으로 변경] 을 보인다. */
 function renderModsProfile() {
-  const { profile } = state.info;
-  const label = profile ? `프로필: ${profile.name} (${profileKind(profile)})` : '';
-  const reason = noModsReason(profile);
+  const reason = noModsReason(state.info.profile);
 
   for (const view of ['mods', 'browse']) {
-    $(`#${view}-profile-label`).textContent = label;
     $(`#${view}-vanilla-text`).textContent = reason;
     $(`#${view}-vanilla-notice`).hidden = !reason;
   }
@@ -910,62 +917,121 @@ async function switchToFabric(button) {
   }
 }
 
-/** 홈의 프로필 고르기 버튼과 위로 펼쳐지는 목록. 목록 아래에는 "프로필 관리"(프로필 탭으로)와 "새 프로필"이 있다. */
-function renderProfilePicker() {
-  const { profile, profiles } = state.info;
-  $('#profile-picker-name').textContent = profile ? profile.name : '프로필 없음';
-  $('#profile-picker-kind').textContent = profile ? profileKind(profile) : '';
+/** 프로필 선택 칸들 (홈, 내 모드, 모드 찾기). bindProfileScreens 가 만들고 renderProfiles 가 다시 그린다. */
+const profilePickers = [];
 
-  const items = profiles.map((item) => {
-    const chosen = Boolean(profile) && item.id === profile.id;
-    const button = el(
-      'button',
-      {
-        className: 'profile-menu-item',
-        attrs: { type: 'button', role: 'menuitemradio', 'aria-checked': String(chosen), 'data-profile-id': item.id },
-        on: { click: () => chooseProfile(item.id) },
-      },
-      [el('span', { className: 'profile-menu-name', text: item.name }), el('span', { className: 'profile-menu-kind', text: profileKind(item) })],
-    );
-    // 폴더를 찾을 수 없는 프로필로는 플레이할 수 없으므로 고르지 않는다.
-    button.disabled = item.unavailable && !chosen;
-    return button;
-  });
-  /** 목록을 닫고 프로필 탭으로 가는 칸. */
-  const toProfiles = (id, text, then = () => {}) => {
-    const press = () => {
-      setProfileMenuOpen(false);
-      showView('profiles');
-      then();
+/**
+ * 프로필 선택 칸: host 안의 버튼(.profile-picker)을 누르면 목록(.profile-menu)이 펼쳐지고, 목록에서 누른 프로필이 선택된다 (chooseProfile).
+ * 목록 아래에는 "프로필 관리"(프로필 탭으로)와 "새 프로필"이 있다. opens 는 목록이 펼쳐지는 쪽이다 ('up' 은 버튼 위, 'down' 은 아래).
+ * 바깥을 누르거나 Esc 를 누르거나 탭을 바꾸거나 창이 포커스를 잃으면 닫힌다 (bindPopupMenu, showView).
+ */
+function createProfilePicker(host, { opens }) {
+  const button = host.querySelector('.profile-picker');
+  const menu = host.querySelector('.profile-menu');
+  const picker = { host, button, render, setOpen };
+  /** 목록을 마지막으로 만든 값. 그대로면 다시 만들지 않는다 (펼쳐 둔 동안 상태가 새로 와도 키보드 포커스가 그 항목에 남는다). */
+  let listed = null;
+  host.dataset.opens = opens;
+  host.querySelector('.profile-picker-arrow').textContent = opens === 'up' ? '▴' : '▾';
+
+  function render() {
+    const { profile, profiles } = state.info;
+    const name = host.querySelector('.profile-picker-name');
+    name.textContent = profile ? profile.name : '프로필 없음';
+    // 긴 이름은 … 로 잘리므로 전체 이름은 마우스를 올리면 보인다.
+    name.title = profile ? profile.name : '';
+    host.querySelector('.profile-picker-kind').textContent = profile ? profileKind(profile) : '';
+    const shown = JSON.stringify([profile && profile.id, profiles.map((item) => [item.id, item.name, profileKind(item)])]);
+
+    if (shown === listed) {
+      return;
+    }
+
+    listed = shown;
+    const items = profiles.map((item) => {
+      const chosen = Boolean(profile) && item.id === profile.id;
+      const choice = el(
+        'button',
+        {
+          className: 'profile-menu-item',
+          attrs: { type: 'button', role: 'menuitemradio', 'aria-checked': String(chosen), 'data-profile-id': item.id },
+          on: { click: () => chooseProfile(item.id) },
+        },
+        [el('span', { className: 'profile-menu-name', text: item.name }), el('span', { className: 'profile-menu-kind', text: profileKind(item) })],
+      );
+      // 폴더를 찾을 수 없는 프로필로는 플레이할 수 없으므로 선택하지 않는다.
+      choice.disabled = item.unavailable && !chosen;
+      return choice;
+    });
+    /** 목록을 닫고 프로필 탭으로 가는 칸. */
+    const toProfiles = (action, text, then = () => {}) => {
+      const press = () => {
+        setOpen(false);
+        showView('profiles');
+        then();
+      };
+      return el('button', { className: 'profile-menu-item', text, attrs: { type: 'button', role: 'menuitem', 'data-action': action }, on: { click: press } });
     };
-    return el('button', { className: 'profile-menu-item', text, attrs: { type: 'button', role: 'menuitem', id }, on: { click: press } });
-  };
 
-  $('#profile-menu').replaceChildren(
-    el('div', { className: 'profile-menu-list', attrs: { role: 'group' } }, items),
-    el('div', { className: 'profile-menu-separator', attrs: { role: 'separator' } }),
-    toProfiles('profile-manage', '프로필 관리'),
-    toProfiles('profile-menu-new', '새 프로필', () => openProfileDialog(null)),
-  );
+    menu.replaceChildren(
+      el('div', { className: 'profile-menu-list', attrs: { role: 'group' } }, items),
+      el('div', { className: 'profile-menu-separator', attrs: { role: 'separator' } }),
+      toProfiles('manage', '프로필 관리'),
+      toProfiles('new', '새 프로필', () => openProfileDialog(null)),
+    );
+  }
+
+  /** 목록을 펼치거나 닫는다. 방향키로 바로 고를 수 있게 펼치면 선택한 프로필로, 그 안에서 닫으면 칸의 버튼으로 키보드 포커스를 옮긴다. */
+  function setOpen(open) {
+    const leaving = !open && menu.contains(document.activeElement);
+    menu.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+
+    if (open) {
+      state.picker = picker;
+      (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.profile-menu-item')).focus();
+      return;
+    }
+
+    if (state.picker === picker) {
+      state.picker = null;
+    }
+
+    if (leaving) {
+      button.focus();
+    }
+  }
+
+  button.addEventListener('click', () => setOpen(menu.hidden));
+  // 위·아래 방향키로 옮겨 다닌다. Enter 는 버튼이라 그대로 눌린다.
+  menu.addEventListener('keydown', (event) => moveMenuFocus(event, menu.querySelectorAll('.profile-menu-item:not(:disabled)')));
+  return picker;
 }
 
-/** 프로필 목록을 펼치거나 닫는다. 방향키로 바로 고를 수 있게 펼치면 고른 프로필로, 그 안에서 닫으면 고르기 버튼으로 키보드 포커스를 옮긴다. */
-function setProfileMenuOpen(open) {
-  const menu = $('#profile-menu');
-  const leaving = !open && menu.contains(document.activeElement);
-  menu.hidden = !open;
-  $('#profile-picker').setAttribute('aria-expanded', String(open));
+/** 메뉴([⋯] 메뉴, 프로필 선택 칸의 목록) 안에서 위·아래 방향키로 옮겨 다닌다. 끝에서 처음으로 돌고, items 에 없는 항목(막힌 항목)은 건너뛴다. */
+function moveMenuFocus(event, items) {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
 
-  if (open) {
-    (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.profile-menu-item')).focus();
-  } else if (leaving) {
-    $('#profile-picker').focus();
+  if (step) {
+    event.preventDefault();
+    const list = [...items];
+    list[(list.indexOf(document.activeElement) + step + list.length) % list.length]?.focus();
   }
 }
 
-/** 프로필을 고른다 (홈의 목록, 프로필 탭의 카드). 메인이 돌려준 새 상태로 다시 그린다. */
+/** 열린 [⋯] 메뉴와 펼친 프로필 목록을 닫는다 (탭을 바꿀 때, 창이 포커스를 잃을 때). 키보드 포커스가 그 안에 있었으면 연 버튼으로 돌려준다. */
+function closePopups() {
+  if (state.menu && $('#popup-menu').contains(document.activeElement)) {
+    state.menu.anchor.focus();
+  }
+
+  closeMenu();
+  state.picker?.setOpen(false);
+}
+
+/** 프로필을 고른다 (프로필 선택 칸의 목록, 프로필 탭의 카드). 메인이 돌려준 새 상태로 다시 그린다. */
 async function chooseProfile(id) {
-  setProfileMenuOpen(false);
+  state.picker?.setOpen(false);
 
   if (state.info.profile && state.info.profile.id === id) {
     return;
@@ -1004,7 +1070,7 @@ const MENU_MARGIN = 8;
 /**
  * anchor(누른 버튼) 아래에 메뉴(#popup-menu)를 연다. 아래에 자리가 없으면 위에 연다. 메뉴는 한 번에 하나라서 다른 버튼에서 열면 그리로 옮겨 가고,
  * 같은 버튼을 다시 누르면 닫힌다. items 는 { action, text, run, danger?, disabled? } 이고 null 은 줄이다.
- * 항목을 누르거나 바깥을 누르거나 Esc 를 누르면 닫히고, 항목과 Esc 는 키보드 포커스를 anchor 로 돌려준다 (bindProfileScreens).
+ * 항목을 누르거나 바깥을 누르거나 Esc 를 누르면 닫히고, 항목과 Esc 는 키보드 포커스를 anchor 로 돌려준다 (bindPopupMenu).
  */
 function openMenu(anchor, items) {
   const menu = $('#popup-menu');
@@ -1103,13 +1169,15 @@ function renderProfileCards() {
  * 폴더를 찾을 수 없는 프로필은 선택·플레이와 메뉴의 다른 항목을 막는다 (목록에서 제거는 된다).
  */
 function profileCard(profile, selected, several) {
+  // 카드가 state.info 의 값을 더 보이게 되면 그 값을 renderProfileCards 의 shown 에도 넣는다 (shown 이 그대로면 카드를 다시 그리지 않는다).
   const { unavailable } = profile;
   const blocked = playBlocked(profile);
   const play = el('button', { className: 'button primary profile-play', text: '플레이', attrs: { type: 'button' }, on: { click: () => playProfile(profile.id) } });
   play.disabled = blocked !== '' || state.info.game.running;
   play.title = blocked;
-  const name = el('button', { className: 'profile-card-name', attrs: { type: 'button', title: profile.name }, on: { click: () => chooseProfile(profile.id) } }, [
-    el('span', { text: profile.name }),
+  // 전체 이름(title)은 잘리는 이름 글에 단다. 버튼은 카드 전체로 늘어나 있어서 버튼에 달면 카드의 빈 곳에서도 뜬다.
+  const name = el('button', { className: 'profile-card-name', attrs: { type: 'button' }, on: { click: () => chooseProfile(profile.id) } }, [
+    el('span', { text: profile.name, attrs: { title: profile.name } }),
   ]);
   name.disabled = selected || unavailable;
   const more = el('button', {
@@ -1706,53 +1774,42 @@ async function runSettingsRestore(event) {
   }
 }
 
-/** 홈의 프로필 고르기, 프로필 탭, 새 프로필·편집 창, 클라이언트 설정 가져오기 창, 내 모드·모드 찾기의 [Fabric 으로 변경]. */
-function bindProfileScreens() {
-  // 프로필 고르기: 누르면 목록이 위로 펼쳐진다. 바깥을 누르거나 Esc 를 누르면 닫힌다.
-  $('#profile-picker').addEventListener('click', () => setProfileMenuOpen($('#profile-menu').hidden));
-  document.addEventListener('click', (event) => {
-    if (!$('#profile-menu').hidden && !$('#profile-picker-wrap').contains(event.target)) {
-      setProfileMenuOpen(false);
-    }
-  });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !$('#profile-menu').hidden) {
-      setProfileMenuOpen(false);
-      $('#profile-picker').focus();
-    }
-  });
-  // 위·아래 방향키로 옮겨 다닌다 (끝에서 처음으로 돈다). 고를 수 없는 프로필은 건너뛴다. Enter 는 버튼이라 그대로 눌린다.
-  $('#profile-menu').addEventListener('keydown', (event) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-
-    if (step) {
-      event.preventDefault();
-      const items = [...document.querySelectorAll('#profile-menu .profile-menu-item:not(:disabled)')];
-      items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
-    }
-  });
-  // 카드의 [⋯] 메뉴 (openMenu): 바깥을 누르면 닫힌다. Esc 는 닫고 메뉴를 연 버튼으로 키보드 포커스를 돌려준다.
+/**
+ * [⋯] 메뉴(#popup-menu, openMenu)와 프로필 선택 칸의 목록(createProfilePicker)을 닫는 때. 바깥을 누르면 닫히고, Esc 는 닫고 연 버튼으로
+ * 키보드 포커스를 돌려준다. 창이 포커스를 잃으면 둘 다 닫는다 (closePopups). bindEvents 가 한 번 부른다.
+ */
+function bindPopupMenu() {
   document.addEventListener('click', (event) => {
     if (state.menu && !$('#popup-menu').contains(event.target) && !state.menu.anchor.contains(event.target)) {
       closeMenu();
     }
+
+    if (state.picker && !state.picker.host.contains(event.target)) {
+      state.picker.setOpen(false);
+    }
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && state.menu) {
+    if (event.key !== 'Escape') {
+      return;
+    }
+
+    if (state.menu) {
       const { anchor } = state.menu;
       closeMenu();
       anchor.focus();
     }
-  });
-  // 위·아래 방향키는 홈의 프로필 목록과 같다 (끝에서 처음으로 돌고, 막힌 항목은 건너뛴다). Tab 은 메뉴를 닫고 메뉴를 연 버튼에서 이어 간다.
-  $('#popup-menu').addEventListener('keydown', (event) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
 
-    if (step) {
-      event.preventDefault();
-      const items = [...document.querySelectorAll('#popup-menu .popup-menu-item:not(:disabled)')];
-      items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
-    } else if (event.key === 'Tab') {
+    if (state.picker) {
+      const { button } = state.picker;
+      state.picker.setOpen(false);
+      button.focus();
+    }
+  });
+  // 위·아래 방향키는 프로필 선택 칸의 목록과 같다 (moveMenuFocus). Tab 은 메뉴를 닫고 메뉴를 연 버튼에서 이어 간다.
+  $('#popup-menu').addEventListener('keydown', (event) => {
+    moveMenuFocus(event, document.querySelectorAll('#popup-menu .popup-menu-item:not(:disabled)'));
+
+    if (event.key === 'Tab' && state.menu) {
       const { anchor } = state.menu;
       closeMenu();
       anchor.focus();
@@ -1769,6 +1826,17 @@ function bindProfileScreens() {
     true,
   );
   window.addEventListener('resize', () => closeMenu());
+  window.addEventListener('blur', () => closePopups());
+}
+
+/** 프로필 선택 칸(홈, 내 모드, 모드 찾기), 프로필 탭, 새 프로필·편집 창, 클라이언트 설정 가져오기 창, 내 모드·모드 찾기의 [Fabric 으로 변경]. */
+function bindProfileScreens() {
+  // 프로필 선택 칸: 홈은 플레이 버튼 왼쪽에서 위로, 내 모드와 모드 찾기는 제목 아래에서 아래로 펼쳐진다.
+  profilePickers.push(
+    createProfilePicker($('#profile-picker-wrap'), { opens: 'up' }),
+    createProfilePicker($('#mods-profile-picker'), { opens: 'down' }),
+    createProfilePicker($('#browse-profile-picker'), { opens: 'down' }),
+  );
   $('#home-import-settings').addEventListener('click', (event) => openSettingsImport(state.info.profile, event.currentTarget));
   $('#home-first-import').addEventListener('click', () => openPage('settings', { section: 'settings-import' }));
   $('#home-show-profiles').addEventListener('click', () => showView('profiles'));
@@ -4274,6 +4342,7 @@ function bindEvents() {
   });
   // 프로필이 바뀌면(만들기·이름·로더·Java·고르기·지우기·설정 가져오기·플레이) 홈, 프로필 탭, 내 모드·모드 찾기를 다시 그린다 (renderState).
   api.onProfilesChanged(() => refreshState().catch(showError));
+  bindPopupMenu();
   bindProfileScreens();
 
   $('#home-patchnote-all').addEventListener('click', () => openPage('patchnotes'));

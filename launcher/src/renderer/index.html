@@ -120,14 +120,14 @@
             <div id="play-message">플레이를 누르면 공식 런처가 열립니다.</div>
             <div class="progress" id="play-progress" hidden><div class="progress-fill" id="play-progress-fill"></div></div>
           </div>
-          <!-- 프로필 고르기: 누르면 목록이 위로 펼쳐진다. 목록은 app.js 가 채운다. -->
+          <!-- 프로필 선택 칸: 누르면 목록이 위로 펼쳐진다. 화살표와 목록은 app.js 가 채운다 (createProfilePicker). -->
           <div id="profile-picker-wrap" class="profile-picker-wrap">
             <button id="profile-picker" type="button" class="profile-picker" aria-haspopup="menu" aria-expanded="false" aria-controls="profile-menu">
               <span class="profile-picker-text">
-                <strong id="profile-picker-name"></strong>
-                <span id="profile-picker-kind"></span>
+                <strong id="profile-picker-name" class="profile-picker-name"></strong>
+                <span id="profile-picker-kind" class="profile-picker-kind"></span>
               </span>
-              <span class="profile-picker-arrow" aria-hidden="true">&#x25B4;</span>
+              <span class="profile-picker-arrow" aria-hidden="true"></span>
             </button>
             <div id="profile-menu" class="profile-menu" role="menu" aria-label="프로필" hidden></div>
           </div>
@@ -153,8 +153,18 @@
       <section id="view-mods" class="view">
         <div class="view-header wrap">
           <div>
-            <p id="mods-profile-label" class="view-profile"></p>
             <h1>내 모드</h1>
+            <!-- 프로필 선택 칸: 홈의 것과 같고 목록은 아래로 펼쳐진다. 화살표와 목록은 app.js 가 채운다 (createProfilePicker). -->
+            <div id="mods-profile-picker" class="profile-picker-wrap">
+              <button type="button" class="profile-picker" aria-haspopup="menu" aria-expanded="false" aria-controls="mods-profile-menu">
+                <span class="profile-picker-text">
+                  <strong class="profile-picker-name"></strong>
+                  <span class="profile-picker-kind"></span>
+                </span>
+                <span class="profile-picker-arrow" aria-hidden="true"></span>
+              </button>
+              <div id="mods-profile-menu" class="profile-menu" role="menu" aria-label="프로필" hidden></div>
+            </div>
             <p class="muted" title="모드팩 파일(.cafeteria-profile)을 끌어다 놓으면 모드팩을 가져옵니다.">jar 파일을 끌어다 놓아도 추가됩니다.</p>
           </div>
           <div class="actions">
@@ -197,8 +207,18 @@
       <section id="view-browse" class="view">
         <div class="view-header">
           <div>
-            <p id="browse-profile-label" class="view-profile"></p>
             <h1>모드 찾기</h1>
+            <!-- 프로필 선택 칸: 홈의 것과 같고 목록은 아래로 펼쳐진다. 화살표와 목록은 app.js 가 채운다 (createProfilePicker). -->
+            <div id="browse-profile-picker" class="profile-picker-wrap">
+              <button type="button" class="profile-picker" aria-haspopup="menu" aria-expanded="false" aria-controls="browse-profile-menu">
+                <span class="profile-picker-text">
+                  <strong class="profile-picker-name"></strong>
+                  <span class="profile-picker-kind"></span>
+                </span>
+                <span class="profile-picker-arrow" aria-hidden="true"></span>
+              </button>
+              <div id="browse-profile-menu" class="profile-menu" role="menu" aria-label="프로필" hidden></div>
+            </div>
             <p id="browse-subtitle" class="muted">Minecraft · Fabric 모드</p>
           </div>
           <div class="segmented" role="tablist" aria-label="모드 사이트">

@@ -737,6 +737,8 @@ async function main() {
       const right = card.getBoundingClientRect().right;
       return {
         name: card.querySelector('.profile-card-name').textContent,
+        // 전체 이름은 잘리는 이름 글에만 뜬다 (카드 전체로 늘어난 이름 버튼에 달면 카드의 빈 곳에서도 뜬다).
+        titles: [card.querySelector('.profile-card-name').title, card.querySelector('.profile-card-name > span').title],
         content: [content.scrollWidth, content.clientWidth],
         card: [card.scrollWidth, card.clientWidth],
         // 선택됨 표시와 두 버튼은 카드 안에 있다 (밀려나지 않는다).
@@ -744,6 +746,7 @@ async function main() {
       };
     });
     assert.equal(longCard.name, longName);
+    assert.deepEqual(longCard.titles, ['', longName]);
     assert.equal(longCard.content[0], longCard.content[1], `920x600 에서 본문이 옆으로 넘친다: ${JSON.stringify(longCard)}`);
     assert.equal(longCard.card[0], longCard.card[1], `920x600 에서 카드가 옆으로 넘친다: ${JSON.stringify(longCard)}`);
     assert.deepEqual(longCard.pushedOut, []);
@@ -872,12 +875,14 @@ async function main() {
     await page.locator('#profile-picker').click();
     const profileMenu = page.locator('#profile-menu');
     await profileMenu.waitFor();
+    // 목록은 펼쳐지며 나타난다. 자리를 재고 스크린샷을 찍기 전에 다 펼쳐지기를 기다린다.
+    await profileMenu.evaluate((menu) => Promise.all(menu.getAnimations().map((animation) => animation.finished)).then(() => true));
     assert.equal(await clickable(`#profile-menu [data-profile-id="${vanillaProfile.id}"]`), true, '펼친 프로필 목록은 알림 위에 있다');
     await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
     assert.deepEqual(await profileMenu.locator('[data-profile-id] .profile-menu-name').allInnerTexts(), ['1.21.4 Fabric', '26.3 바닐라']);
     assert.deepEqual(await profileMenu.locator('[data-profile-id] .profile-menu-kind').allInnerTexts(), ['1.21.4 · Fabric', '26.3 · 바닐라']);
     assert.equal(await profileMenu.locator('[aria-checked="true"]').getAttribute('data-profile-id'), firstProfile.id, '고른 프로필에 표시');
-    assert.equal(await profileMenu.locator('#profile-manage').isVisible(), true);
+    assert.equal(await profileMenu.locator('[data-action="manage"]').isVisible(), true);
     const menuBox = await profileMenu.boundingBox();
     const pickerBox = await page.locator('#profile-picker').boundingBox();
     assert.ok(menuBox.y + menuBox.height <= pickerBox.y + 0.5, '목록은 고르기 버튼 위로 펼쳐진다');
@@ -939,14 +944,16 @@ async function main() {
     assert.equal(await page.locator('#mods-switch-fabric').isVisible(), true);
     assert.equal(await page.locator('#mods-list').isHidden(), true, '목록 대신 안내가 보인다');
     assert.equal(await page.locator('#mods-tools').isHidden(), true, '찾을 목록이 없으면 검색 줄도 없다');
-    assert.equal(await text('#mods-profile-label'), '프로필: 26.3 바닐라 (26.3 · 바닐라)');
+    /** 프로필 선택 칸(홈 #profile-picker-wrap, 내 모드 #mods-profile-picker, 모드 찾기 #browse-profile-picker)에 보이는 이름과 `버전 · 로더`. */
+    const pickerShows = async (host) => [await text(`${host} .profile-picker-name`), await text(`${host} .profile-picker-kind`)];
+    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['26.3 바닐라', '26.3 · 바닐라'], '모드를 쓰지 않는 프로필이어도 선택 칸은 있다');
     const modsHeaderButtons = () =>
       page.locator('#view-mods .view-header .actions button').evaluateAll((buttons) => buttons.filter((button) => !button.hidden).map((button) => button.id));
     assert.deepEqual(await modsHeaderButtons(), ['mods-open-folder'], '모드를 쓰는 프로필에서만 되는 머리글 버튼은 숨긴다 (폴더 열기는 남는다)');
     await shot('mods-vanilla-profile');
     await nav('browse');
     await page.locator('#browse-vanilla-notice').waitFor();
-    assert.equal(await text('#browse-profile-label'), '프로필: 26.3 바닐라 (26.3 · 바닐라)');
+    assert.deepEqual(await pickerShows('#browse-profile-picker'), ['26.3 바닐라', '26.3 · 바닐라']);
     assert.equal(await page.locator('#browse-results .row').count(), 0, '바닐라 프로필이면 모드를 찾지 않는다');
 
     // ── 홈: 새 프로필에 다른 프로필의 설정 가져오기 (원본 1.21.4, 조작키만) ──
@@ -1460,7 +1467,7 @@ async function main() {
     await page.locator('#mods-vanilla-notice').waitFor({ state: 'hidden' });
     const switched = readJson(path.join(optiFineDir, 'cafeteria-profile.json'));
     assert.deepEqual([switched.loader, switched.name], ['fabric', '1.21.4 Fabric 2'], '런처가 지은 이름은 로더를 따라간다');
-    assert.equal(await text('#mods-profile-label'), '프로필: 1.21.4 Fabric 2 (1.21.4 · Fabric)');
+    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['1.21.4 Fabric 2', '1.21.4 · Fabric']);
     assert.equal(await page.locator('#mods-list').evaluate((list) => list.hidden), false);
     assert.deepEqual(await modsHeaderButtons(), ['profile-export', 'profile-import', 'mods-check-updates', 'mods-open-folder', 'mods-add']);
     await shot('mods-switched-fabric');
@@ -2926,6 +2933,304 @@ async function main() {
     await overlapRow.locator('.button.danger').click();
     await overlapRow.waitFor({ state: 'detached' });
     assert.equal(fs.existsSync(path.join(modsDir, 'fastpack-1.0.0.jar.disabled')), false);
+    await toastGone();
+
+    // ── 내 모드·모드 찾기의 프로필 선택 칸: 그 화면을 떠나지 않고 다른 프로필을 선택한다. 선택은 런처 전체에서 하나다 (홈의 선택도 바뀐다) ──
+    // 이 구간에서만 쓰는 프로필 둘(모드 하나가 든 26.3 Fabric, 1.21.4 바닐라)을 만들고 끝에서 지운다.
+    const pickerFabric = await makeProfile('26.3 Fabric', '26.3', 'fabric');
+    const pickerVanilla = await makeProfile('1.21.4 바닐라', '1.21.4', 'vanilla');
+    const pickerModFile = 'picker-mod-1.0.jar';
+    const pickerModJar = new AdmZip();
+    pickerModJar.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ schemaVersion: 1, id: 'picker-mod', name: '26.3 프로필의 모드', version: '1.0' })));
+    fs.mkdirSync(path.join(profileFolder(pickerFabric.id), 'mods'), { recursive: true });
+    pickerModJar.writeZip(path.join(profileFolder(pickerFabric.id), 'mods', pickerModFile));
+    const homePicker = page.locator('#profile-picker-wrap');
+    const modsPicker = page.locator('#mods-profile-picker');
+    const browsePicker = page.locator('#browse-profile-picker');
+    /** 선택 칸을 눌러 목록을 펼치고 다 펼쳐질 때까지 기다린다. */
+    const openPicker = async (picker) => {
+      await picker.locator('.profile-picker').click();
+      await picker.locator('.profile-menu').waitFor();
+      await picker.locator('.profile-menu').evaluate((menu) => Promise.all(menu.getAnimations().map((animation) => animation.finished)).then(() => true));
+    };
+    /** 선택 칸의 목록에서 프로필을 선택한다. 선택하면 목록은 닫힌다. */
+    const pickProfile = async (picker, id) => {
+      await openPicker(picker);
+      await picker.locator(`.profile-menu [data-profile-id="${id}"]`).click();
+      await picker.locator('.profile-menu').waitFor({ state: 'hidden' });
+    };
+    await nav('mods');
+    await modRow(bundledMod).waitFor();
+    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['1.21.4 Fabric', '1.21.4 · Fabric']);
+    await openPicker(modsPicker);
+    // 홈과 같은 목록이 칸 아래로 펼쳐지고, 선택한 프로필에 표시가 있다.
+    const menuNames = (picker) => picker.locator('.profile-menu [data-profile-id] .profile-menu-name').allInnerTexts();
+    assert.deepEqual(await menuNames(modsPicker), ['1.21.4 Fabric', '1.20.1 바닐라', '26.3 Fabric', '1.21.4 바닐라']);
+    assert.deepEqual(await menuNames(homePicker), await menuNames(modsPicker), '홈과 같은 목록이다');
+    assert.deepEqual(await modsPicker.locator('.profile-menu [data-action]').allInnerTexts(), ['프로필 관리', '새 프로필']);
+    assert.equal(await modsPicker.locator('.profile-menu [aria-checked="true"]').getAttribute('data-profile-id'), firstProfile.id);
+    const downBoxes = [await modsPicker.locator('.profile-picker').boundingBox(), await modsPicker.locator('.profile-menu').boundingBox()];
+    assert.ok(downBoxes[1].y >= downBoxes[0].y + downBoxes[0].height, `목록은 칸 아래로 펼쳐진다: ${JSON.stringify(downBoxes)}`);
+    await shot('mods-profile-picker');
+    await modsPicker.locator(`.profile-menu [data-profile-id="${pickerFabric.id}"]`).click();
+    await modRow(pickerModFile).waitFor();
+    assert.equal(await modsPicker.locator('.profile-menu').isHidden(), true);
+    assert.equal(await page.locator('#view-mods.active').count(), 1, '내 모드를 떠나지 않는다');
+    assert.deepEqual(await shownMods(), [pickerModFile], '선택한 프로필의 모드만 보인다');
+    assert.equal(readJson(profilesIndex).selected, pickerFabric.id);
+    await versionLabel('26.3 · Fabric');
+    assert.deepEqual(await pickerShows('#profile-picker-wrap'), ['26.3 Fabric', '26.3 · Fabric'], '홈의 선택도 같다');
+    await shot('mods-picked-profile');
+
+    // 바닐라 프로필을 선택하면 목록 대신 안내가 나온다. 선택 칸은 그대로 있어서 다시 Fabric 프로필로 돌아올 수 있다.
+    await pickProfile(modsPicker, pickerVanilla.id);
+    await page.locator('#mods-vanilla-notice').waitFor();
+    assert.equal(await page.locator('#mods-list').isHidden(), true);
+    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['1.21.4 바닐라', '1.21.4 · 바닐라']);
+    await pickProfile(modsPicker, firstProfile.id);
+    await page.locator('#mods-vanilla-notice').waitFor({ state: 'hidden' });
+    await modRow(bundledMod).waitFor();
+    assert.equal(readJson(profilesIndex).selected, firstProfile.id);
+
+    // 검색칸의 글과 걸러 보기는 프로필을 바꾸면 비워진다.
+    await page.locator('#mods-query').fill('cafeteria');
+    await filterMods('켜짐');
+    assert.deepEqual(await shownMods(), [bundledMod]);
+    await pickProfile(modsPicker, pickerFabric.id);
+    await modRow(pickerModFile).waitFor();
+    assert.equal(await page.locator('#mods-query').inputValue(), '');
+    assert.equal(await page.locator('#mods-filter .segment.active').getAttribute('data-filter'), 'all');
+
+    // 모드 목록을 받는 사이에 프로필을 바꾸면, 늦게 온 앞 프로필의 목록은 새 프로필 아래에 잠깐도 보이지 않는다.
+    // 메인의 답을 붙잡아 두었다가(진짜 처리기는 바로 부르고 답만 늦춘다) 앞 프로필(26.3 Fabric)의 것부터 놓아준다.
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = ipcMain._invokeHandlers;
+      const list = handlers.get('mods:list');
+      const held = { answers: [], holding: true };
+      globalThis.e2eHeldLists = held;
+      handlers.set('mods:list', async (...args) => {
+        const answer = await list(...args);
+
+        if (held.holding) {
+          await new Promise((release) => held.answers.push({ files: answer.ok ? answer.data.map((mod) => mod.fileName) : [], release }));
+        }
+
+        return answer;
+      });
+      // fileName 이 든 답만 놓아준다.
+      held.releaseWith = (fileName) => {
+        for (const answer of held.answers.filter((item) => item.files.includes(fileName))) {
+          held.answers.splice(held.answers.indexOf(answer), 1);
+          answer.release();
+        }
+      };
+      held.restore = () => {
+        held.holding = false;
+        handlers.set('mods:list', list);
+        held.answers.splice(0).forEach((answer) => answer.release());
+      };
+    });
+    /** 붙잡아 둔 모드 목록 가운데 fileName 이 든 것이 생길 때까지 기다린다. */
+    const untilHeld = async (fileName) => {
+      for (let tries = 0; tries < 200; tries += 1) {
+        if (await app.evaluate((name) => globalThis.e2eHeldLists.answers.some((answer) => answer.files.includes(name)), fileName)) {
+          return;
+        }
+
+        await page.waitForTimeout(50);
+      }
+
+      assert.fail(`${fileName} 이 든 모드 목록을 묻지 않았다`);
+    };
+    await nav('mods');
+    await untilHeld(pickerModFile);
+    await pickProfile(modsPicker, firstProfile.id);
+    await versionLabel('1.21.4 · Fabric');
+    await untilHeld(bundledMod);
+    await page.locator('#mods-list').evaluate((list) => {
+      globalThis.e2eSeenMods = [];
+      new MutationObserver(() => globalThis.e2eSeenMods.push(...[...list.querySelectorAll('.row-meta')].map((meta) => meta.textContent))).observe(list, {
+        childList: true,
+        subtree: true,
+      });
+    });
+    await app.evaluate((name) => globalThis.e2eHeldLists.releaseWith(name), pickerModFile);
+    await page.waitForTimeout(500);
+    await app.evaluate(() => globalThis.e2eHeldLists.restore());
+    await modRow(bundledMod).waitFor();
+    assert.deepEqual((await page.evaluate(() => globalThis.e2eSeenMods)).filter((meta) => meta.includes(pickerModFile)), [], '앞 프로필의 모드가 새 프로필 아래에 보였다');
+
+    // ── 모드 찾기의 선택 칸: 선택하면 그 프로필의 버전으로 다시 찾는다 ──
+    // 그 전에 처음 프로필(1.21.4 Fabric)에서 [설치] 를 누르고 메인의 답을 붙잡아 둔다 (진짜 처리기는 바로 부르고 답만 늦춘다).
+    // 프로필을 바꾼 뒤 놓아주면 모드는 처음 프로필의 mods 에만 들어가고, 새 프로필의 찾은 목록과 [설치] 는 그대로다.
+    await nav('browse');
+    await page.locator('#browse-query').fill('');
+    await page.locator('#browse-form button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('#browse-results .row').length === 20, null, { timeout: 60_000 });
+    const firstJars = () => modFiles(firstProfile.id).filter((name) => name.endsWith('.jar'));
+    const pickerJars = () => modFiles(pickerFabric.id).filter((name) => name.endsWith('.jar'));
+    const jarsBefore = firstJars();
+    const heldProject = await page.locator('#browse-results .row .button.primary', { hasText: /^설치$/ }).first().getAttribute('data-project-id');
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = ipcMain._invokeHandlers;
+      const install = handlers.get('browse:install');
+      const held = { calls: 0 };
+      held.answered = new Promise((resolve) => {
+        held.release = resolve;
+      });
+      globalThis.e2eHeldInstall = held;
+      handlers.set('browse:install', async (...args) => {
+        held.calls += 1;
+        const answer = install(...args);
+        await held.answered;
+        return answer;
+      });
+      held.restore = () => {
+        handlers.set('browse:install', install);
+        held.release();
+      };
+    });
+    await page.locator(`#browse-results .button.primary[data-project-id="${heldProject}"]`).click();
+
+    for (let tries = 0; tries < 200 && (await app.evaluate(() => globalThis.e2eHeldInstall.calls)) === 0; tries += 1) {
+      await page.waitForTimeout(50);
+    }
+
+    assert.equal(await app.evaluate(() => globalThis.e2eHeldInstall.calls), 1, '[설치] 를 누르면 메인에 묻는다');
+    await page.evaluate(() => document.querySelectorAll('#browse-results .row').forEach((row) => Object.assign(row, { e2eOld: true })));
+    await pickProfile(browsePicker, pickerFabric.id);
+    assert.equal(await page.locator('#view-browse.active').count(), 1, '모드 찾기를 떠나지 않는다');
+    await waitForText('#browse-subtitle', 'Minecraft 26.3 · Fabric 모드');
+    assert.equal(await text('#browse-subtitle'), 'Minecraft 26.3 · Fabric 모드');
+    assert.deepEqual(await pickerShows('#browse-profile-picker'), ['26.3 Fabric', '26.3 · Fabric']);
+    // 26.3 으로 다시 찾은 목록이 다 올 때까지 기다린다 (앞 목록의 줄은 남지 않는다).
+    await page.waitForFunction(
+      () => {
+        const rows = [...document.querySelectorAll('#browse-results .row')];
+        return rows.length > 0 && !rows.some((row) => row.e2eOld) && !document.querySelector('#browse-results .empty');
+      },
+      null,
+      { timeout: 60_000 },
+    );
+    const browseRows = () =>
+      page.locator('#browse-results .row').evaluateAll((rows) =>
+        rows.map((row) => [row.querySelector('.row-title').textContent, row.querySelector('.button.primary').textContent, row.querySelector('.button.primary').disabled]),
+      );
+    const rowsBefore = await browseRows();
+    await shot('browse-picked-profile');
+    await app.evaluate(() => globalThis.e2eHeldInstall.restore());
+    await page.locator('.toast.success', { hasText: '설치 완료' }).first().waitFor({ timeout: 120_000 });
+    assert.deepEqual(await browseRows(), rowsBefore, '새 프로필의 찾은 목록과 [설치] 는 그대로다');
+    const newJars = firstJars().filter((name) => !jarsBefore.includes(name));
+    assert.ok(newJars.length > 0, '받은 모드는 처음 프로필(1.21.4 Fabric)의 mods 에 들어간다');
+    assert.deepEqual(pickerJars(), [pickerModFile], '새 프로필(26.3 Fabric)의 mods 에는 들어가지 않는다');
+    await nav('mods');
+    await modRow(pickerModFile).waitFor();
+    assert.deepEqual(await shownMods(), [pickerModFile], '새 프로필의 내 모드에도 없다');
+    await toastGone();
+
+    // ── 이름이 32자인 프로필을 선택해도 가장 작은 창(920x600)에서 선택 칸이 줄을 넘지 않는다. 이름은 … 로 잘리고 전체는 title 로 보인다 ──
+    const renamedPicked = await page.evaluate(([id, next]) => window.cafeteria.updateProfile(id, { name: next }), [pickerFabric.id, longName]);
+    assert.equal(renamedPicked.ok, true, JSON.stringify(renamedPicked));
+    await page.evaluate(() => refreshState());
+    const pickerSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await resizeWindow(920, 600);
+
+    for (const [view, host] of [['home', '#profile-picker-wrap'], ['mods', '#mods-profile-picker'], ['browse', '#browse-profile-picker']]) {
+      await nav(view);
+      await page.locator(`#view-${view}.active`).waitFor();
+      const fit = await page.locator(host).evaluate((wrap) => {
+        const name = wrap.querySelector('.profile-picker-name');
+        const box = wrap.querySelector('.profile-picker').getBoundingClientRect();
+        const row = wrap.closest('.view-header, .play-bar').getBoundingClientRect();
+        const content = document.querySelector('.content');
+        const lines = document.createRange();
+        lines.selectNodeContents(name);
+        return {
+          name: name.textContent,
+          title: name.title,
+          cut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
+          oneLine: new Set([...lines.getClientRects()].map((line) => Math.round(line.top))).size === 1,
+          inRow: box.left >= row.left - 0.5 && box.right <= row.right + 0.5,
+          overflow: content.scrollWidth > content.clientWidth,
+        };
+      });
+      assert.deepEqual(fit, { name: longName, title: longName, cut: true, oneLine: true, inRow: true, overflow: false }, `${view} 의 선택 칸 (920x600)`);
+    }
+
+    await shot('browse-picker-long-name');
+    await resizeWindow(...pickerSize);
+
+    // ── 선택 칸과 [⋯] 메뉴는 연 채 다른 탭으로 가거나 창이 포커스를 잃으면(다른 창으로 가면) 닫힌다 ──
+    // 탭 이름을 누르면 바깥 누르기로도 닫히므로, 누르지 않고 탭이 바뀌는 경우는 showView 를 바로 불러 본다.
+    await nav('mods');
+    await openPicker(modsPicker);
+    assert.equal(await modsPicker.locator('.profile-picker').getAttribute('aria-expanded'), 'true');
+    await nav('browse');
+    await page.locator('#view-browse.active').waitFor();
+    assert.equal(await modsPicker.locator('.profile-menu').isHidden(), true, '다른 탭으로 가면 닫힌다');
+    assert.equal(await modsPicker.locator('.profile-picker').getAttribute('aria-expanded'), 'false');
+    await openPicker(browsePicker);
+    await page.evaluate(() => showView('mods'));
+    assert.equal(await browsePicker.locator('.profile-menu').isHidden(), true, '누르지 않고 탭이 바뀌어도 닫힌다');
+    await openPicker(modsPicker);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    assert.equal(await modsPicker.locator('.profile-menu').isHidden(), true, '창이 포커스를 잃으면 닫힌다');
+    await nav('profiles');
+    await openCardMenu(firstProfile.id);
+    await page.evaluate(() => showView('home'));
+    assert.equal(await popupMenu.isHidden(), true, '[⋯] 메뉴도 탭이 바뀌면 닫힌다');
+    await nav('profiles');
+    await openCardMenu(firstProfile.id);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    assert.equal(await popupMenu.isHidden(), true, '[⋯] 메뉴도 창이 포커스를 잃으면 닫힌다');
+
+    // ── 선택 칸을 열어 둔 동안 상태 알림이 와서 화면을 다시 그려도 키보드 포커스가 그 항목에 남는다 (홈, 내 모드) ──
+    const sendToLauncher = (channel) =>
+      app.evaluate(
+        ({ BrowserWindow }, name) =>
+          BrowserWindow.getAllWindows()
+            .find((win) => !new URL(win.webContents.getURL()).searchParams.has('page'))
+            .webContents.send(name),
+        channel,
+      );
+
+    for (const [view, picker] of [['home', homePicker], ['mods', modsPicker]]) {
+      await nav(view);
+      await page.locator(`#view-${view}.active`).waitFor();
+      // 탭을 열 때 받는 상태가 먼저 다 오게 한다.
+      await page.evaluate(() => refreshState());
+      await picker.locator('.profile-picker').focus();
+      await page.keyboard.press('Enter');
+      await picker.locator('.profile-menu').waitFor();
+      await page.keyboard.press('ArrowDown');
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.profileId), pickerVanilla.id, `${view}: 방향키로 다음 프로필로 간다`);
+      await watchText('#version-label');
+      await sendToLauncher('profiles-changed');
+      await page.waitForFunction(() => globalThis.e2eTexts.length > 0);
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.profileId), pickerVanilla.id, `${view}: 상태가 와서 다시 그려도 키보드 포커스가 남는다`);
+      assert.equal(await picker.locator('.profile-menu').isVisible(), true);
+      await page.keyboard.press('Escape');
+      await picker.locator('.profile-menu').waitFor({ state: 'hidden' });
+      assert.equal(await picker.locator('.profile-picker').evaluate((button) => document.activeElement === button), true, `${view}: Esc 로 닫으면 칸으로 포커스가 돌아온다`);
+    }
+
+    // 이 구간에서 만든 프로필과 받은 모드를 치우고 1.21.4 Fabric 으로 돌아간다.
+    for (const name of newJars) {
+      fs.rmSync(path.join(modsDir, name));
+    }
+
+    await page.evaluate((id) => window.cafeteria.selectProfile(id), firstProfile.id);
+
+    for (const created of [pickerFabric, pickerVanilla]) {
+      const folder = profileFolder(created.id);
+      const removed = await page.evaluate((id) => window.cafeteria.removeProfile(id), created.id);
+      assert.equal(removed.ok, true, JSON.stringify(removed));
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+
+    await takeTrashed();
+    await versionLabel('1.21.4 · Fabric');
     await toastGone();
 
     // ── 설정 가져오기 (설정 창 안의 섹션. 왼쪽 목차를 누르면 그 섹션으로 스크롤한다) ──

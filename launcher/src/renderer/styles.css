@@ -471,7 +471,7 @@ input:focus-visible {
   margin: 0 0 14px;
 }
 
-/* 플레이 버튼 왼쪽의 프로필 고르기. 목록은 버튼 위로 펼쳐진다. */
+/* 프로필 선택 칸 (createProfilePicker): 홈의 플레이 버튼 왼쪽, 내 모드·모드 찾기의 제목 아래. 홈의 목록은 버튼 위로, 나머지는 아래로 펼쳐진다 (data-opens). */
 .profile-picker-wrap {
   position: relative;
   flex: none;
@@ -545,6 +545,38 @@ input:focus-visible {
   border-radius: 12px;
   background: var(--bg-raised);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  /* [⋯] 메뉴처럼 버튼 쪽 모서리에서 펼쳐진다 (popup-menu-in). */
+  transform-origin: left bottom;
+  animation: popup-menu-in var(--motion-in) ease-out;
+}
+
+.profile-picker-wrap[data-opens="down"] .profile-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+  transform-origin: left top;
+}
+
+/* 내 모드·모드 찾기 머리글의 선택 칸은 한 줄이다 (이름 옆에 `버전 · 로더`). 긴 이름은 … 로 잘린다. */
+.view-header .profile-picker-wrap {
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px 0 6px;
+}
+
+.view-header .profile-picker {
+  width: 300px;
+  max-width: 100%;
+  padding: 6px 12px;
+}
+
+.view-header .profile-picker-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.view-header .profile-picker-kind {
+  flex: none;
 }
 
 .profile-menu-list {
@@ -773,14 +805,6 @@ input:focus-visible {
   height: 1px;
   margin: 6px 4px;
   background: var(--border);
-}
-
-/* 내 모드·모드 찾기 머리글 위의 프로필 줄 */
-.view-profile {
-  margin: 0 0 4px;
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 600;
 }
 
 /* 설정 창: 고른 프로필에 일하는 항목의 대상 프로필 */
