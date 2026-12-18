@@ -656,18 +656,18 @@ const FOUND = [
 /** 곧 스스로 설치하려고 건 3초 타이머. 켜 둔 동안의 확인에 쓰는 타이머와 같은 목록(timers)에 쌓인다. */
 const installTimers = (timers) => timers.filter((timer) => timer.ms === 3000);
 
-test('한 시간이 지나기 전에는 다시 확인하지 않는다', () => {
+test('한 시간이 지나기 전에는 다시 확인하지 않는다', async () => {
   const { updater, updates, world } = autoManager();
   updater.script = NOTHING_NEW;
   updates.check(false);
   assert.equal(updater.checks, 1);
 
   world.clock = 59 * MINUTE;
-  updates.checkIfDue();
+  await updates.checkIfDue();
   assert.equal(updater.checks, 1, '59분 뒤에 런처 창으로 돌아와도 확인하지 않는다');
 
   world.clock = HOUR;
-  updates.checkIfDue();
+  await updates.checkIfDue();
   assert.equal(updater.checks, 2, '한 시간이 지나면 확인한다');
 });
 
@@ -685,19 +685,19 @@ test('한 시간마다 한 번 확인하고 다음 타이머를 건다', async (
 
   // 켤 때의 확인은 붙인 때가 아니라 청한 때부터 센다. 그래서 첫 타이머가 울리면 바로 확인한다.
   world.clock = HOUR;
-  timers[0].callback();
+  await timers[0].callback();
   assert.equal(updater.checks, 2);
   assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR], '다음 타이머를 하나 건다');
 
   world.clock = 2 * HOUR;
-  timers[1].callback();
+  await timers[1].callback();
   assert.equal(updater.checks, 3);
   assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR, HOUR]);
   assert.equal(updates.state.status, 'up-to-date');
 });
 
-test('오래 잠들었다 깨어나도 한 번만 확인한다', () => {
-  // 잠든 사이에 울리지 못한 타이머와, 깨어나서 런처 창으로 돌아온 것(checkIfDue)이 함께 온다. 어느 쪽이 먼저 와도 같다.
+test('오래 잠들었다 깨어나도 한 번만 확인한다', async () => {
+  // 잠든 사이에 울리지 못한 타이머와, 깨어나서 런처 창으로 돌아온 것(checkIfDue)이 함께 온다 (mayCheck 의 답을 함께 기다린다). 어느 쪽이 먼저 와도 같다.
   for (const order of ['타이머가 먼저', '런처 창이 먼저']) {
     const { updater, updates, world, timers } = autoManager();
     updater.script = NOTHING_NEW;
@@ -707,11 +707,9 @@ test('오래 잠들었다 깨어나도 한 번만 확인한다', () => {
     world.clock = 8 * HOUR;
 
     if (order === '타이머가 먼저') {
-      timers[0].callback();
-      updates.checkIfDue();
+      await Promise.all([timers[0].callback(), updates.checkIfDue()]);
     } else {
-      updates.checkIfDue();
-      timers[0].callback();
+      await Promise.all([updates.checkIfDue(), timers[0].callback()]);
     }
 
     assert.equal(updater.checks, 2, `${order}: 밀린 확인을 몰아서 하지 않는다`);
@@ -719,7 +717,7 @@ test('오래 잠들었다 깨어나도 한 번만 확인한다', () => {
   }
 });
 
-test('PC 의 시계를 되돌려도 한 시간보다 긴 타이머는 걸지 않는다', () => {
+test('PC 의 시계를 되돌려도 한 시간보다 긴 타이머는 걸지 않는다', async () => {
   // setTimeout 은 약 24.8일보다 긴 시간을 받으면 바로 울린다. 남은 시간을 그대로 걸면 울리고 다시 거는 것을 끝없이 되풀이한다.
   const { updater, updates, world, timers } = autoManager({ clock: 40 * 24 * HOUR });
   updater.script = NOTHING_NEW;
@@ -727,14 +725,15 @@ test('PC 의 시계를 되돌려도 한 시간보다 긴 타이머는 걸지 않
   // 확인한 뒤에 PC 의 시계를 40일 전으로 되돌렸다.
   world.clock = 0;
   updates.startPeriodicChecks();
-  timers[0].callback();
+  await timers[0].callback();
+  assert.equal(timers.length, 2, '울린 뒤에 다음 타이머를 건다');
   assert.ok(
     timers.every((timer) => timer.ms > 0 && timer.ms <= HOUR),
     `타이머: ${timers.map((timer) => timer.ms).join(', ')}`,
   );
 });
 
-test('mayCheck 가 거짓이면 확인하지 않고, 참이 된 뒤 checkIfDue 에서 확인한다', () => {
+test('mayCheck 가 거짓이면 확인하지 않고, 참이 된 뒤 checkIfDue 에서 확인한다', async () => {
   const { updater, updates, world, timers } = autoManager();
   updater.script = NOTHING_NEW;
   updates.check(false);
@@ -743,30 +742,86 @@ test('mayCheck 가 거짓이면 확인하지 않고, 참이 된 뒤 checkIfDue �
   // 한 시간이 됐을 때 게임이 켜져 있었다: 타이머가 울려도, 런처 창으로 돌아와도 확인하지 않는다. 타이머는 한 시간 뒤에 다시 본다.
   world.mayCheck = false;
   world.clock = HOUR;
-  timers[0].callback();
-  updates.checkIfDue();
+  await timers[0].callback();
+  await updates.checkIfDue();
   assert.equal(updater.checks, 1);
   assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR]);
 
   // 게임을 끄고 런처 창으로 돌아왔다.
   world.mayCheck = true;
   world.clock = HOUR + 20 * MINUTE;
-  updates.checkIfDue();
+  await updates.checkIfDue();
   assert.equal(updater.checks, 2);
 
   // 걸려 있던 타이머가 울리면, 방금 한 확인에서 한 시간이 되는 때에 다시 울리게 건다.
   world.clock = 2 * HOUR;
-  timers[1].callback();
+  await timers[1].callback();
   assert.equal(updater.checks, 2);
   assert.equal(timers.at(-1).ms, 20 * MINUTE);
 
   world.clock = 2 * HOUR + 20 * MINUTE;
-  timers.at(-1).callback();
+  await timers.at(-1).callback();
   assert.equal(updater.checks, 3);
   assert.equal(timers.at(-1).ms, HOUR);
 });
 
-test('나중에 찾은 새 버전은 스스로 설치하지 않는다', () => {
+test('mayCheck 가 Promise 로 거짓이라고 답하면 확인하지 않는다 (게임 실행 표지로만 아는 게임)', async () => {
+  // main.js 의 mayCheck 는 모든 프로필 폴더의 게임 실행 표지를 읽고 답한다 (런처를 다시 켠 뒤에도 켜져 있는 게임).
+  const { updater, updates, world, timers } = autoManager();
+  updater.script = NOTHING_NEW;
+  updates.check(false);
+  updates.startPeriodicChecks();
+
+  world.mayCheck = Promise.resolve(false);
+  world.clock = HOUR;
+  await timers[0].callback();
+  await updates.checkIfDue();
+  assert.equal(updater.checks, 1, '게임이 켜져 있으면 타이머가 울려도, 런처 창으로 돌아와도 확인하지 않는다');
+  assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR], '타이머는 한 시간 뒤에 다시 본다');
+
+  world.mayCheck = Promise.resolve(true);
+  await updates.checkIfDue();
+  assert.equal(updater.checks, 2, '게임이 꺼졌다고 답하면 확인한다');
+});
+
+test('타이머와 런처 창으로 돌아온 것이 함께 mayCheck 의 답을 기다려도, 답을 들은 뒤에 한 번만 확인한다', async () => {
+  const { updater, updates, world, timers } = autoManager();
+  updater.script = NOTHING_NEW;
+  updates.check(false);
+  updates.startPeriodicChecks();
+
+  // 게임 실행 표지를 읽는 동안 타이머가 울리고 런처 창으로도 돌아왔다.
+  let answer;
+  world.mayCheck = new Promise((resolve) => {
+    answer = resolve;
+  });
+  world.clock = HOUR;
+  const together = [timers[0].callback(), updates.checkIfDue()];
+  await sleep(5);
+  assert.equal(updater.checks, 1, '답을 듣기 전에는 확인하지 않는다');
+
+  answer(true);
+  await Promise.all(together);
+  assert.equal(updater.checks, 2, '둘이 함께 와도 한 번만 확인한다');
+  assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR], '다음 타이머는 하나이고, 방금 한 확인에서 한 시간 뒤에 울린다');
+});
+
+test('PC 의 시계를 되돌려 마지막 확인이 한 시간보다 먼 앞날이 되면, 지금 확인할 때로 본다', async () => {
+  const { updater, updates, world } = autoManager({ clock: 40 * 24 * HOUR });
+  updater.script = NOTHING_NEW;
+  updates.check(false);
+  // 확인한 뒤에 PC 의 시계를 40일 전으로 되돌렸다. 남은 시간만 보면 40일 넘게 확인하지 않는다.
+  world.clock = 0;
+  await updates.checkIfDue();
+  assert.equal(updater.checks, 2);
+
+  // 방금 한 확인부터 다시 한 시간을 센다.
+  world.clock = 59 * MINUTE;
+  await updates.checkIfDue();
+  assert.equal(updater.checks, 2);
+});
+
+test('나중에 찾은 새 버전은 스스로 설치하지 않는다', async () => {
   const ready = {
     status: 'ready',
     version: '9.9.9',
@@ -785,9 +840,9 @@ test('나중에 찾은 새 버전은 스스로 설치하지 않는다', () => {
     world.clock = HOUR;
 
     if (how === '한 시간마다의 확인') {
-      timers[0].callback();
+      await timers[0].callback();
     } else {
-      updates.checkIfDue();
+      await updates.checkIfDue();
     }
 
     assert.equal(updater.checks, 2, how);
@@ -814,7 +869,7 @@ test('켤 때 찾은 새 버전은 지금처럼 스스로 설치한다', async (
   // 붙이기 전에 청한 확인은 켤 때의 확인이다. 런처 창이 막 떠서 초점을 받은 것(checkIfDue)이 켤 때의 확인보다 먼저 와도 같다.
   const { updater, updates, world, timers } = autoManager({}, { attached: false });
   updater.script = FOUND;
-  updates.checkIfDue();
+  await updates.checkIfDue();
   const startup = updates.check(false);
   updates.startPeriodicChecks();
   world.clock = 1000;
@@ -836,7 +891,7 @@ test('직접 누른 확인으로 찾은 새 버전은 지금처럼 스스로 설
   updates.startPeriodicChecks();
   // 한 시간 뒤의 확인은 새 버전을 찾지 못했다.
   world.clock = HOUR;
-  timers[0].callback();
+  await timers[0].callback();
   assert.equal(updater.checks, 2);
 
   updater.script = FOUND;
@@ -864,7 +919,7 @@ test('나중 확인의 실패는 조용하다', async () => {
     updater.script = [failure];
     const before = states.length;
     world.clock = (index + 1) * HOUR;
-    timers.at(-1).callback();
+    await timers.at(-1).callback();
     await sleep(5);
     assert.equal(updater.checks, index + 2, failure[0]);
     assert.deepEqual(
@@ -879,7 +934,7 @@ test('나중 확인의 실패는 조용하다', async () => {
 
   updater.script = NOTHING_NEW;
   world.clock = 3 * HOUR;
-  timers.at(-1).callback();
+  await timers.at(-1).callback();
   assert.equal(updater.checks, 4);
   assert.equal(updates.state.status, 'up-to-date');
 });
@@ -894,9 +949,9 @@ test('압축본에서 새 버전이 나왔다고 알린 동안에는 나중 확�
   // 그 뒤로 인터넷이 끊겼다. 나중 확인이 나가서 실패하면 idle 이 되어 [받으러 가기] 알림이 사라진다.
   updater.script = [['error', new Error('net::ERR_INTERNET_DISCONNECTED')]];
   world.clock = HOUR;
-  timers.at(-1).callback();
+  await timers.at(-1).callback();
   world.clock = 2 * HOUR;
-  updates.checkIfDue();
+  await updates.checkIfDue();
   await sleep(5);
   assert.equal(updater.checks, 1);
   assert.equal(updates.state.status, 'available');

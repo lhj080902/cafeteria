@@ -367,7 +367,8 @@ const profileImport = profileFlow.createProfileImport({
  * 다 받은 업데이트는 자동 업데이트가 켜져 있고 런처가 하는 일이 없을 때(처리 중인 요청, 플레이 준비, 로그인, 켜져 있는 게임,
  * 가져오기 창에서 요약을 보고 있는 프로필, 설정 페이지의 저장하지 않은 변경 사항이 없고 이번 실행에서 공식 런처를 띄운 적도 없을 때)
  * 스스로 다시 시작해서 설치한다. 켜 둔 동안의 확인(한 시간마다, 런처 창으로 돌아왔을 때)이 찾은 것은 버튼이나 런처를 끌 때 설치한다.
- * 켜 둔 동안의 확인은 자동 업데이트가 켜져 있고 게임이 켜져 있거나 플레이를 준비하는 중이 아닐 때만 한다 (공식 런처를 띄운 뒤로는 하지 않는다).
+ * 켜 둔 동안의 확인은 자동 업데이트가 켜져 있고 게임이 켜져 있거나(런처가 띄운 게임, 모든 프로필 폴더의 게임 실행 표지) 플레이를 준비하는 중이
+ * 아닐 때만 한다 (공식 런처를 띄운 뒤로는 하지 않는다).
  * electron-updater 는 읽는 데 오래 걸려서 여기서 읽지 않고 런처 창을 보여 준 뒤에 붙인다 (createWindow).
  */
 function createUpdateManager() {
@@ -387,7 +388,8 @@ function createUpdateManager() {
       inFlight.active() > 0 || playing || loggingIn || game !== null || officialLaunched || profileImport.isPending() || unsavedSettings.active(),
     attempts: createAttemptStore(path.join(app.getPath('userData'), 'update-state.json')),
     log: (message, code) => console.error('[update]', message, code),
-    mayCheck: () => settings.get('autoUpdate') && !playing && game === null && !officialLaunched,
+    // 런처가 띄우지 않은 게임(런처를 다시 켠 뒤에도 켜져 있는 게임 등)은 프로필 폴더마다의 게임 실행 표지로만 안다 (isGameRunning).
+    mayCheck: async () => settings.get('autoUpdate') && !playing && game === null && !officialLaunched && !(await isGameRunning()),
   });
 }
 

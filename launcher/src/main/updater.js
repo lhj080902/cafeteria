@@ -63,7 +63,9 @@ class UpdateManager {
    * @param {(message: string, code: string | undefined) => void} [options.log] 시도 기록을 읽거나 쓰지 못해 스스로 설치하지 않게 됐을 때 남길 곳.
    *   짧은 안내문과 오류 코드만 넘긴다 (경로나 운영체제가 준 오류 글은 넘기지 않는다)
    * @param {number} [options.checkIntervalMs] 켜 둔 동안 새 버전을 다시 확인하는 간격 (startPeriodicChecks, checkIfDue)
-   * @param {() => boolean} [options.mayCheck] 켜 둔 동안의 확인을 지금 해도 되는지 (main.js: 자동 업데이트가 켜져 있고 게임이 꺼져 있을 때)
+   * @param {() => boolean | Promise<boolean>} [options.mayCheck] 켜 둔 동안의 확인을 지금 해도 되는지 (main.js: 자동 업데이트가 켜져 있고,
+   *   플레이를 준비하는 중이 아니고, 이번 실행에서 공식 런처를 띄운 적이 없고(officialLaunched), 런처가 띄운 게임도 모든 프로필 폴더의
+   *   게임 실행 표지로 아는 게임도 꺼져 있을 때. 표지 파일을 읽어야 해서 Promise 로 답한다)
    * @param {() => number} [options.now] 지금 시각(ms). 잠든 동안도 시간이 가야 해서 벽시계(Date.now)를 쓴다
    */
   constructor({
@@ -223,13 +225,24 @@ class UpdateManager {
   }
 
   /**
-   * 켜 둔 동안의 확인: 마지막으로 확인을 청한 뒤 checkIntervalMs 가 지났고 지금 해도 되면(mayCheck) 확인한다.
-   * 한 시간마다의 타이머(startPeriodicChecks)와 main.js(런처 창으로 돌아왔을 때)가 부른다. 둘이 함께 와도 한 번만 확인한다.
-   * 이 확인이 찾은 새 버전으로는 스스로 다시 시작하지 않고(laterCheck), 실패는 켤 때의 확인처럼 알리지 않는다.
+   * 켜 둔 동안의 확인을 할 때가 됐는지: 마지막으로 확인을 청한 뒤 checkIntervalMs 가 지났다. PC 의 시계를 되돌려 남은 시간이
+   * checkIntervalMs 보다 길어졌으면(마지막 확인이 앞날이 됐다) 그때까지 기다리지 않고 할 때가 된 것으로 본다.
    * 압축본에서 새 버전이 나왔다고 알린 동안('available')에는 하지 않는다: 실패하면 idle 이 되어 그 알림이 사라진다.
    */
-  checkIfDue() {
-    if (this.state.status !== 'available' && this.untilDue() <= 0 && this.mayCheck()) {
+  isDue() {
+    const left = this.untilDue();
+    return this.state.status !== 'available' && (left <= 0 || left > this.checkIntervalMs);
+  }
+
+  /**
+   * 켜 둔 동안의 확인: 할 때가 됐고(isDue) 지금 해도 되면(mayCheck) 확인한다.
+   * 한 시간마다의 타이머(startPeriodicChecks)와 main.js(런처 창으로 돌아왔을 때)가 부른다. 둘이 함께 와도 한 번만 확인한다:
+   * mayCheck 의 답을 기다리는 동안 다른 쪽이 먼저 확인했으면 할 때가 지나갔으므로, 답을 들은 뒤에 한 번 더 본다.
+   * 이 확인이 찾은 새 버전으로는 스스로 다시 시작하지 않고(laterCheck), 실패는 켤 때의 확인처럼 알리지 않는다.
+   * @returns {Promise<void>} 확인을 청했거나 하지 않기로 정하면 끝난다 (확인이 끝나기를 기다리지는 않는다)
+   */
+  async checkIfDue() {
+    if (this.isDue() && (await this.mayCheck()) && this.isDue()) {
       this.check(false, true);
     }
   }
@@ -243,8 +256,9 @@ class UpdateManager {
     const left = this.untilDue();
 
     this.timers.set(
-      () => {
-        this.checkIfDue();
+      // 다음 타이머는 이번 확인을 청한 뒤에 건다 (한 시간은 그때부터 센다).
+      async () => {
+        await this.checkIfDue();
         this.startPeriodicChecks();
       },
       // 시계를 되돌려 남은 시간이 한 시간보다 길어져도 한 시간을 넘게 걸지 않는다 (setTimeout 은 약 24.8일이 넘으면 바로 울린다).
