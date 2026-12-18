@@ -1,12 +1,12 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -68,25 +68,25 @@ public class KeystrokesHud extends HudElement {
 		return keys;
 	}
 
-	/** 바탕을 모두 그린 다음 글자를 모두 그린다. 키마다 번갈아 그리면 그리기 호출이 2번이 아니라 13번 나간다. */
+	/** 바탕을 모두 그린 다음 글자를 모두 그린다. 키마다 번갈아 그리면 1.x 는 그리기 호출이 2번이 아니라 13번 나간다 (26.x 는 겹치지 않는 것끼리 게임이 모아서 그린다). */
 	@Override
-	protected void draw(GuiGraphics graphics, Minecraft minecraft) {
+	protected void draw(Canvas canvas, Minecraft minecraft) {
 		Font font = minecraft.font;
 		List<Key> keys = keys(minecraft.options);
 
 		for (Key key : keys) {
-			graphics.fill(key.x(), key.y(), key.x() + key.width(), key.y() + KEY, background(key.down()));
+			canvas.fill(key.x(), key.y(), key.x() + key.width(), key.y() + KEY, background(key.down()));
 		}
 
 		if (spaceBar.get()) {
 			int y = contentHeight(minecraft) - SPACE_HEIGHT;
 			boolean down = minecraft.options.keyJump.isDown();
-			graphics.fill(0, y, WIDTH, y + SPACE_HEIGHT, background(down));
-			graphics.fill(WIDTH / 2 - 14, y + SPACE_HEIGHT / 2 - 1, WIDTH / 2 + 14, y + SPACE_HEIGHT / 2 + 1, foreground(down));
+			canvas.fill(0, y, WIDTH, y + SPACE_HEIGHT, background(down));
+			canvas.fill(WIDTH / 2 - 14, y + SPACE_HEIGHT / 2 - 1, WIDTH / 2 + 14, y + SPACE_HEIGHT / 2 + 1, foreground(down));
 		}
 
 		for (Key key : keys) {
-			graphics.drawString(font, key.label(), key.x() + (key.width() - font.width(key.label())) / 2 + 1, key.y() + (KEY - font.lineHeight) / 2 + 1, foreground(key.down()), false);
+			canvas.text(font, key.label(), key.x() + (key.width() - font.width(key.label())) / 2 + 1, key.y() + (KEY - font.lineHeight) / 2 + 1, foreground(key.down()), false);
 		}
 	}
 

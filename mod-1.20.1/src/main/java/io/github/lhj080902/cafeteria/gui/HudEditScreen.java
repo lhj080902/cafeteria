@@ -5,6 +5,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.hud.VanillaHudElement;
@@ -372,6 +373,7 @@ public class HudEditScreen extends Screen {
 		options.forEach(option -> option.visible = true);
 		selection.removeIf(element -> !element.isSwitchedOn());
 		List<HudElement> elements = enabledElements();
+		Canvas canvas = new Canvas(graphics);
 		// 목록을 펼친 동안 마우스는 그 목록의 것이다.
 		boolean pointing = !busy && options.isEmpty();
 		// 안내, 요소, 버튼, 손잡이·이름표, 목록 순서로 층마다 앞으로 당긴다. 같은 깊이에 그리면 그림자 있는 글자와 아이템이 나중에 그린 바탕을 뚫고 나온다.
@@ -382,7 +384,7 @@ public class HudEditScreen extends Screen {
 		// 버튼 밖에 잡을 곳이 남는 요소는 버튼 아래에, 남지 않는 요소는 버튼 위에 그린다. 누를 때의 차례와 같다 (elementAt).
 		for (HudElement element : elements) {
 			if (!aboveButtons(element)) {
-				renderElement(graphics, element, pointing && reachable(element, mouseX, mouseY));
+				renderElement(graphics, canvas, element, pointing && reachable(element, mouseX, mouseY));
 			}
 		}
 
@@ -392,7 +394,7 @@ public class HudEditScreen extends Screen {
 
 		for (HudElement element : elements) {
 			if (aboveButtons(element)) {
-				renderElement(graphics, element, pointing && reachable(element, mouseX, mouseY));
+				renderElement(graphics, canvas, element, pointing && reachable(element, mouseX, mouseY));
 			}
 		}
 
@@ -453,8 +455,8 @@ public class HudEditScreen extends Screen {
 	}
 
 	/** 요소와 그 테두리 (선택: 강조색, 마우스를 올림: 흰색, 그 밖: 반투명 흰색). */
-	private void renderElement(GuiGraphics graphics, HudElement element, boolean pointed) {
-		element.render(graphics, minecraft);
+	private void renderElement(GuiGraphics graphics, Canvas canvas, HudElement element, boolean pointed) {
+		element.render(canvas, minecraft);
 		int x = element.x(minecraft, width);
 		int y = element.y(minecraft, height);
 

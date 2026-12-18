@@ -2,11 +2,11 @@ package io.github.lhj080902.cafeteria.hud;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
 import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
 
 /**
  * 화면에 떠 있는 HUD 요소. 위치는 "화면에서 요소 크기를 뺀 여유 공간"에 대한 비율(0~1)로 저장해서
@@ -63,7 +63,7 @@ public abstract class HudElement extends Module {
 	protected abstract int contentHeight(Minecraft minecraft);
 
 	/** (0, 0)을 왼쪽 위로 해서 내용을 그린다. 위치·배율은 render() 가 이미 적용해 둔다. */
-	protected abstract void draw(GuiGraphics graphics, Minecraft minecraft);
+	protected abstract void draw(Canvas canvas, Minecraft minecraft);
 
 	/** 배율을 곱하기 전의 크기. 편집 화면이 꼭짓점을 끈 거리로 배율을 구할 때 쓴다. */
 	public int baseWidth(Minecraft minecraft) {
@@ -153,13 +153,14 @@ public abstract class HudElement extends Module {
 		anchorY = defaultAnchorY;
 	}
 
-	public final void render(GuiGraphics graphics, Minecraft minecraft) {
+	public final void render(Canvas canvas, Minecraft minecraft) {
 		float factor = scale.asFloat();
-		graphics.pose().pushPose();
-		graphics.pose().translate(x(minecraft, graphics.guiWidth()), y(minecraft, graphics.guiHeight()), 0.0F);
-		graphics.pose().scale(factor, factor, 1.0F);
-		draw(graphics, minecraft);
-		graphics.pose().popPose();
+		canvas.push();
+		canvas.translate(x(minecraft, canvas.width()), y(minecraft, canvas.height()));
+		canvas.scale(factor);
+		// 1.20.1 의 GuiGraphics 는 네모나 글자 하나마다 그리기 호출을 낸다. 요소 하나는 모아 두었다가 그리는 종류가 바뀔 때만 낸다 (1.21.4 처럼. Canvas.batch).
+		canvas.batch(() -> draw(canvas, minecraft));
+		canvas.pop();
 	}
 
 	@Override

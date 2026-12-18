@@ -1,8 +1,8 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
 /** 화면 가운데에 크게 뜨는 타이틀과 부제목. 둘을 한 덩어리로 옮기고 크기를 바꾼다. */
@@ -10,7 +10,7 @@ public class TitleHud extends VanillaHudElement {
 	/** 바닐라가 타이틀과 부제목에 거는 배율. */
 	private static final int TITLE_SCALE = 4;
 	private static final int SUBTITLE_SCALE = 2;
-	/** 바닐라(GuiGraphicsExtractor.textWithBackdrop)가 글자 둘레로 넓혀 까는 배경의 폭 (배율을 걸기 전 기준). */
+	/** 바닐라(1.21.4 는 GuiGraphics.drawStringWithBackdrop, 1.20.1 은 Gui.drawBackdrop, 26.x 는 GuiGraphicsExtractor.textWithBackdrop)가 글자 둘레로 넓혀 까는 배경의 폭 (배율을 걸기 전 기준). */
 	private static final int BACKDROP_MARGIN = 2;
 
 	public TitleHud() {
@@ -18,10 +18,10 @@ public class TitleHud extends VanillaHudElement {
 	}
 
 	/** 믹스인이 바닐라가 타이틀을 그리기 직전에 부른다. 돌려주는 값의 뜻은 {@link VanillaHudElement#begin} 과 같다. */
-	public boolean begin(GuiGraphicsExtractor graphics, Component title, Component subtitle) {
-		int screenWidth = graphics.guiWidth();
-		int screenHeight = graphics.guiHeight();
-		return begin(graphics, () -> {
+	public boolean begin(Canvas canvas, Component title, Component subtitle) {
+		int screenWidth = canvas.width();
+		int screenHeight = canvas.height();
+		return begin(canvas, () -> {
 			Minecraft minecraft = Minecraft.getInstance();
 			return box(minecraft.font, title, subtitle, screenWidth, screenHeight, hasBackdrop(minecraft));
 		});
@@ -33,7 +33,7 @@ public class TitleHud extends VanillaHudElement {
 	}
 
 	/**
-	 * 바닐라(Hud.extractTitle)가 타이틀과 부제목을 그리는 상자 {x, y, 너비, 높이}.
+	 * 바닐라(1.x 는 Gui.renderTitle, 26.x 는 Hud.extractTitle)가 타이틀과 부제목을 그리는 상자 {x, y, 너비, 높이}.
 	 * 타이틀은 화면 가운데에서 4배로 (-너비/2, -10) 에, 부제목은 2배로 (-너비/2, 5) 에 그린다. 글자 높이는 9.
 	 * backdrop 이 true 면 글자 뒤에 까는 배경(글자 둘레로 2씩 넓다)까지 넣는다. 이때는 부제목이 빈 글자여도 배경은 그려진다.
 	 */
@@ -71,20 +71,20 @@ public class TitleHud extends VanillaHudElement {
 	}
 
 	@Override
-	protected void drawSample(GuiGraphicsExtractor graphics, Minecraft minecraft) {
+	protected void drawSample(Canvas canvas, Minecraft minecraft) {
 		Font font = minecraft.font;
 		Component title = sampleTitle();
 		Component subtitle = sampleSubtitle();
-		graphics.pose().pushMatrix();
-		graphics.pose().translate(graphics.guiWidth() / 2, graphics.guiHeight() / 2);
-		graphics.pose().pushMatrix();
-		graphics.pose().scale(TITLE_SCALE, TITLE_SCALE);
-		graphics.textWithBackdrop(font, title, -font.width(title) / 2, -10, font.width(title), 0xFFFFFFFF);
-		graphics.pose().popMatrix();
-		graphics.pose().pushMatrix();
-		graphics.pose().scale(SUBTITLE_SCALE, SUBTITLE_SCALE);
-		graphics.textWithBackdrop(font, subtitle, -font.width(subtitle) / 2, 5, font.width(subtitle), 0xFFFFFFFF);
-		graphics.pose().popMatrix();
-		graphics.pose().popMatrix();
+		canvas.push();
+		canvas.translate(canvas.width() / 2, canvas.height() / 2);
+		canvas.push();
+		canvas.scale(TITLE_SCALE);
+		canvas.textWithBackdrop(font, title, -font.width(title) / 2, -10, font.width(title), 0xFFFFFFFF);
+		canvas.pop();
+		canvas.push();
+		canvas.scale(SUBTITLE_SCALE);
+		canvas.textWithBackdrop(font, subtitle, -font.width(subtitle) / 2, 5, font.width(subtitle), 0xFFFFFFFF);
+		canvas.pop();
+		canvas.pop();
 	}
 }

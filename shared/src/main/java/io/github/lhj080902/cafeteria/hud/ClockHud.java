@@ -1,9 +1,9 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.module.ModuleAction;
 import io.github.lhj080902.cafeteria.module.setting.TextSetting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 
@@ -119,17 +119,17 @@ public class ClockHud extends TextHudElement {
 
 	/** 줄마다 가운데 맞춰 그린다. */
 	@Override
-	protected void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
+	protected void draw(Canvas canvas, Minecraft minecraft) {
 		List<String> lines = lines(LocalDateTime.now());
 		int width = contentWidth(minecraft);
 
 		if (background.get()) {
-			graphics.fill(0, 0, width, contentHeight(minecraft), 0x80000000);
+			canvas.fill(0, 0, width, contentHeight(minecraft), 0x80000000);
 		}
 
 		for (int i = 0; i < lines.size(); i++) {
 			String line = lines.get(i);
-			graphics.text(minecraft.font, line, (width - minecraft.font.width(line)) / 2, PADDING + i * (minecraft.font.lineHeight + 1), textColor.get() | 0xFF000000, shadow.get());
+			canvas.text(minecraft.font, line, (width - minecraft.font.width(line)) / 2, PADDING + i * (minecraft.font.lineHeight + 1), textColor.get() | 0xFF000000, shadow.get());
 		}
 	}
 

@@ -2,9 +2,10 @@ package io.github.lhj080902.cafeteria.hud;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
 
 import java.util.function.Supplier;
 
@@ -45,15 +46,15 @@ public abstract class VanillaHudElement extends HudElement {
 	 *
 	 * @return 변환을 걸었으면 true. 이때는 부른 쪽이 바닐라 그리기가 끝난 뒤(예외로 끝나도) popPose 를 해야 한다.
 	 */
-	public final boolean begin(GuiGraphics graphics, Supplier<int[]> box) {
+	public final boolean begin(Canvas canvas, Supplier<int[]> box) {
 		if (!isSwitchedOn()) {
 			return false;
 		}
 
 		liveSource = box;
 		live = null;
-		liveScreenWidth = graphics.guiWidth();
-		liveScreenHeight = graphics.guiHeight();
+		liveScreenWidth = canvas.width();
+		liveScreenHeight = canvas.height();
 		liveFrame = HudRenderer.frame();
 
 		// 전체 스위치가 꺼져 있으면 바닐라 그대로 둔다. 내용은 적어 둬서 배치 화면이 실제 내용 위에 예시를 겹쳐 그리지 않게 한다 (isLive).
@@ -64,9 +65,9 @@ public abstract class VanillaHudElement extends HudElement {
 		Box current = live();
 		Minecraft minecraft = Minecraft.getInstance();
 		float factor = scale.asFloat();
-		graphics.pose().pushPose();
-		graphics.pose().translate(x(minecraft, graphics.guiWidth()) - current.x() * factor, y(minecraft, graphics.guiHeight()) - current.y() * factor, 0.0F);
-		graphics.pose().scale(factor, factor, 1.0F);
+		canvas.push();
+		canvas.translate(x(minecraft, canvas.width()) - current.x() * factor, y(minecraft, canvas.height()) - current.y() * factor);
+		canvas.scale(factor);
 		return true;
 	}
 
@@ -90,7 +91,7 @@ public abstract class VanillaHudElement extends HudElement {
 	 * 전체 스위치가 꺼져 있으면 바닐라 자리에 그리므로, 손대지 않은 요소만 그렇다.
 	 */
 	public final boolean isLive(Minecraft minecraft) {
-		return liveSource != null && (isEnabled() || untouched()) && minecraft.level != null && !minecraft.options.hideGui && liveFrame >= HudRenderer.frame() - 1;
+		return liveSource != null && (isEnabled() || untouched()) && minecraft.level != null && !Game.hudHidden() && liveFrame >= HudRenderer.frame() - 1;
 	}
 
 	/** 바닐라가 더는 그리지 않는 내용(사라진 타이틀, 나간 월드의 스코어보드)을 붙잡고 있지 않는다. */
@@ -111,7 +112,7 @@ public abstract class VanillaHudElement extends HudElement {
 	protected abstract int[] sampleBox(Minecraft minecraft, int screenWidth, int screenHeight);
 
 	/** 예시 내용을 바닐라가 그리는 자리(화면 좌표)에 그대로 그린다. 상자의 왼쪽 위로 옮기는 일은 이 클래스가 한다. */
-	protected abstract void drawSample(GuiGraphics graphics, Minecraft minecraft);
+	protected abstract void drawSample(Canvas canvas, Minecraft minecraft);
 
 	/** 지금 기준이 되는 상자: 화면에 떠 있으면 그 내용, 아니면 예시. */
 	private Box box(Minecraft minecraft) {
@@ -215,16 +216,16 @@ public abstract class VanillaHudElement extends HudElement {
 
 	/** 편집 화면이 부른다. 실제 내용은 바닐라가 이미 그렸으므로, 내용이 없을 때만 예시를 그린다. */
 	@Override
-	protected final void draw(GuiGraphics graphics, Minecraft minecraft) {
+	protected final void draw(Canvas canvas, Minecraft minecraft) {
 		if (isLive(minecraft)) {
 			return;
 		}
 
 		Box box = box(minecraft);
-		graphics.pose().pushPose();
-		graphics.pose().translate(-box.x(), -box.y(), 0.0F);
-		drawSample(graphics, minecraft);
-		graphics.pose().popPose();
+		canvas.push();
+		canvas.translate(-box.x(), -box.y());
+		drawSample(canvas, minecraft);
+		canvas.pop();
 	}
 
 	@Override

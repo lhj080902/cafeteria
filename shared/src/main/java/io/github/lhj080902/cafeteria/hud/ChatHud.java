@@ -1,8 +1,9 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -88,13 +89,13 @@ public class ChatHud extends HudElement {
 
 	/** 편집 화면에서만 불린다. 채팅창 자리를 옅게 칠하고, 글자 크기를 가늠할 수 있게 예시 한 줄을 맨 위에 적는다. */
 	@Override
-	protected void draw(GuiGraphics graphics, Minecraft minecraft) {
+	protected void draw(Canvas canvas, Minecraft minecraft) {
 		float textScale = (float) vanillaScale(minecraft);
-		graphics.fill(0, 0, contentWidth(minecraft), contentHeight(minecraft), 0x40000000);
-		graphics.pose().pushPose();
-		graphics.pose().scale(textScale, textScale, 1.0F);
-		graphics.drawString(minecraft.font, Component.translatable("cafeteria.hud.sample.chat"), 4, 1, 0xFFFFFFFF);
-		graphics.pose().popPose();
+		canvas.fill(0, 0, contentWidth(minecraft), contentHeight(minecraft), 0x40000000);
+		canvas.push();
+		canvas.scale(textScale);
+		canvas.text(minecraft.font, Component.translatable("cafeteria.hud.sample.chat"), 4, 1, 0xFFFFFFFF);
+		canvas.pop();
 	}
 
 	/**
@@ -105,12 +106,12 @@ public class ChatHud extends HudElement {
 	public void tick(Minecraft minecraft) {
 		double factor = factor();
 
-		if (factor == applied || dragging(minecraft.screen)) {
+		if (factor == applied || dragging(Game.screen())) {
 			return;
 		}
 
 		applied = factor;
-		minecraft.gui.getChat().rescaleChat();
+		Game.chat().rescaleChat();
 	}
 
 	private static boolean dragging(Screen screen) {

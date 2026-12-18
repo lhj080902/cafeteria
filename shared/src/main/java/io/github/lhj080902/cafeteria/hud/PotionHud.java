@@ -1,12 +1,11 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.Effects;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -55,15 +54,15 @@ public class PotionHud extends HudElement {
 
 		// 위치 편집 화면에서는 효과가 없어도 예시를 보여 줘서 자리를 잡을 수 있게 한다.
 		if (effects.isEmpty() && isEditing()) {
-			effects.add(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 45 * 20, 0));
-			effects.add(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 90 * 20, 1));
+			effects.add(Effects.strength(45 * 20, 0));
+			effects.add(Effects.speed(90 * 20, 1));
 		}
 
 		return effects;
 	}
 
 	private static String name(MobEffectInstance effect) {
-		String name = effect.getEffect().value().getDisplayName().getString();
+		String name = Effects.name(effect).getString();
 		int level = effect.getAmplifier() + 1;
 
 		if (level > 1) {
@@ -112,7 +111,7 @@ public class PotionHud extends HudElement {
 	}
 
 	@Override
-	protected void draw(GuiGraphics graphics, Minecraft minecraft) {
+	protected void draw(Canvas canvas, Minecraft minecraft) {
 		List<MobEffectInstance> effects = effects(minecraft);
 
 		if (effects.isEmpty()) {
@@ -120,16 +119,16 @@ public class PotionHud extends HudElement {
 		}
 
 		if (background.get()) {
-			graphics.fill(0, 0, contentWidth(minecraft), contentHeight(minecraft), 0x80000000);
+			canvas.fill(0, 0, contentWidth(minecraft), contentHeight(minecraft), 0x80000000);
 		}
 
 		int color = textColor.get() | 0xFF000000;
 		int y = PADDING;
 
-		// 아이콘을 모두 그린 다음 글자를 모두 그린다. 줄마다 번갈아 그리면 줄 수만큼 그리기 호출이 더 나간다.
+		// 아이콘을 모두 그린 다음 글자를 모두 그린다. 줄마다 번갈아 그리면 1.x 는 줄 수만큼 그리기 호출이 더 나간다 (26.x 는 겹치지 않는 것끼리 게임이 모아서 그린다).
 		if (icons.get()) {
 			for (MobEffectInstance effect : effects) {
-				graphics.blitSprite(RenderType::guiTextured, minecraft.getMobEffectTextures().get(effect.getEffect()), PADDING, y, ICON, ICON);
+				canvas.effectIcon(effect, PADDING, y, ICON);
 				y += ICON_ROW;
 			}
 
@@ -141,12 +140,12 @@ public class PotionHud extends HudElement {
 
 			if (icons.get()) {
 				int textX = PADDING + ICON + ICON_GAP;
-				graphics.drawString(minecraft.font, name(effect), textX, y + 1, color, shadow.get());
-				graphics.drawString(minecraft.font, time(effect), textX, y + 10, endingSoon ? ENDING_SOON_COLOR : 0xFFC0C0C0, shadow.get());
+				canvas.text(minecraft.font, name(effect), textX, y + 1, color, shadow.get());
+				canvas.text(minecraft.font, time(effect), textX, y + 10, endingSoon ? ENDING_SOON_COLOR : 0xFFC0C0C0, shadow.get());
 			} else {
 				String name = name(effect) + "  ";
-				graphics.drawString(minecraft.font, name, PADDING, y, color, shadow.get());
-				graphics.drawString(minecraft.font, time(effect), PADDING + minecraft.font.width(name), y, endingSoon ? ENDING_SOON_COLOR : color, shadow.get());
+				canvas.text(minecraft.font, name, PADDING, y, color, shadow.get());
+				canvas.text(minecraft.font, time(effect), PADDING + minecraft.font.width(name), y, endingSoon ? ENDING_SOON_COLOR : color, shadow.get());
 			}
 
 			y += rowHeight();

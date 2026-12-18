@@ -9,6 +9,7 @@ import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.util.MathUtil;
 import io.github.lhj080902.cafeteria.RunningMarker;
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.fastpack.FastPackState;
@@ -8075,7 +8076,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			GuiGraphicsExtractor graphics = new GuiGraphicsExtractor(minecraft, new GuiRenderState(), 0, 0);
 			StringBuilder problems = new StringBuilder();
 
-			if (Modules.SCOREBOARD.begin(graphics, box) || calls[0] != 0) {
+			if (Modules.SCOREBOARD.begin(new Canvas(graphics), box) || calls[0] != 0) {
 				problems.append("손대지 않은 상태인데 그리기 직전에 상자를 구했습니다 (" + calls[0] + "번). ");
 			}
 
@@ -8088,7 +8089,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			}
 
 			Modules.SCOREBOARD.scale.set(1.5);
-			boolean transformed = Modules.SCOREBOARD.begin(graphics, box);
+			boolean transformed = Modules.SCOREBOARD.begin(new Canvas(graphics), box);
 
 			if (transformed) {
 				graphics.pose().popMatrix();

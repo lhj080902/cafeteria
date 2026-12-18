@@ -3,6 +3,7 @@ package io.github.lhj080902.cafeteria.mixin;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.BossHealthOverlay;
 import net.minecraft.client.gui.components.LerpingBossEvent;
@@ -29,7 +30,7 @@ public abstract class BossHealthOverlayMixin {
 			return;
 		}
 
-		boolean transformed = !events.isEmpty() && Modules.BOSSBAR.begin(graphics, events.values());
+		boolean transformed = !events.isEmpty() && Modules.BOSSBAR.begin(new Canvas(graphics), events.values());
 
 		try {
 			original.call(graphics);

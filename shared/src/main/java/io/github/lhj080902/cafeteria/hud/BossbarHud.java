@@ -1,9 +1,9 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.BossEvent;
 
@@ -31,10 +31,10 @@ public class BossbarHud extends VanillaHudElement {
 	}
 
 	/** 믹스인이 바닐라가 보스바를 그리기 직전에 부른다. 돌려주는 값의 뜻은 {@link VanillaHudElement#begin} 과 같다. */
-	public boolean begin(GuiGraphicsExtractor graphics, Collection<? extends BossEvent> events) {
-		int screenWidth = graphics.guiWidth();
-		int screenHeight = graphics.guiHeight();
-		return begin(graphics, () -> box(Minecraft.getInstance().font, events, screenWidth, screenHeight));
+	public boolean begin(Canvas canvas, Collection<? extends BossEvent> events) {
+		int screenWidth = canvas.width();
+		int screenHeight = canvas.height();
+		return begin(canvas, () -> box(Minecraft.getInstance().font, events, screenWidth, screenHeight));
 	}
 
 	/**
@@ -77,12 +77,12 @@ public class BossbarHud extends VanillaHudElement {
 	}
 
 	@Override
-	protected void drawSample(GuiGraphicsExtractor graphics, Minecraft minecraft) {
+	protected void drawSample(Canvas canvas, Minecraft minecraft) {
 		Component name = sampleName();
-		int center = graphics.guiWidth() / 2;
+		int center = canvas.width() / 2;
 		int barX = center - BAR_WIDTH / 2;
-		graphics.fill(barX, FIRST_BAR_Y, barX + BAR_WIDTH, FIRST_BAR_Y + BAR_HEIGHT, 0xFF4A0A3C);
-		graphics.fill(barX, FIRST_BAR_Y, barX + BAR_WIDTH * 3 / 5, FIRST_BAR_Y + BAR_HEIGHT, 0xFFEC00B8);
-		graphics.text(minecraft.font, name, center - minecraft.font.width(name) / 2, FIRST_BAR_Y - NAME_HEIGHT, 0xFFFFFFFF);
+		canvas.fill(barX, FIRST_BAR_Y, barX + BAR_WIDTH, FIRST_BAR_Y + BAR_HEIGHT, 0xFF4A0A3C);
+		canvas.fill(barX, FIRST_BAR_Y, barX + BAR_WIDTH * 3 / 5, FIRST_BAR_Y + BAR_HEIGHT, 0xFFEC00B8);
+		canvas.text(minecraft.font, name, center - minecraft.font.width(name) / 2, FIRST_BAR_Y - NAME_HEIGHT, 0xFFFFFFFF);
 	}
 }

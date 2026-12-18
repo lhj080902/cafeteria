@@ -1,8 +1,8 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -68,22 +68,22 @@ public class InventoryHud extends HudElement {
 	}
 
 	@Override
-	protected void draw(GuiGraphics graphics, Minecraft minecraft) {
+	protected void draw(Canvas canvas, Minecraft minecraft) {
 		List<ItemStack> items = items(minecraft);
 
-		// 칸 바탕, 아이템, 개수를 종류끼리 모아서 그린다. 칸마다 번갈아 그리면 그리는 종류가 81번 바뀐다.
+		// 칸 바탕, 아이템, 개수를 종류끼리 모아서 그린다. 칸마다 번갈아 그리면 1.x 는 그리는 종류가 81번 바뀐다 (26.x 는 겹치지 않는 것끼리 게임이 모아서 그린다).
 		if (background.get()) {
 			for (int index = 0; index < COLUMNS * ROWS; index++) {
-				graphics.fill(slotX(index), slotY(index), slotX(index) + 16, slotY(index) + 16, 0x80000000);
+				canvas.fill(slotX(index), slotY(index), slotX(index) + 16, slotY(index) + 16, 0x80000000);
 			}
 		}
 
 		for (int index = 0; index < items.size(); index++) {
-			graphics.renderItem(items.get(index), slotX(index), slotY(index));
+			canvas.item(items.get(index), slotX(index), slotY(index));
 		}
 
 		for (int index = 0; index < items.size(); index++) {
-			graphics.renderItemDecorations(minecraft.font, items.get(index), slotX(index), slotY(index));
+			canvas.itemDecorations(minecraft.font, items.get(index), slotX(index), slotY(index), null);
 		}
 	}
 }

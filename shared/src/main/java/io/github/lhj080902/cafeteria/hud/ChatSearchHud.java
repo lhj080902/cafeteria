@@ -2,10 +2,10 @@ package io.github.lhj080902.cafeteria.hud;
 
 import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.gui.ChatSearchBar;
 import io.github.lhj080902.cafeteria.module.Module;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -86,7 +86,7 @@ public class ChatSearchHud extends HudElement {
 
 	/** 배치 화면에서만 불린다. 비어 있는 검색칸의 모습을 그린다. */
 	@Override
-	protected void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
-		ChatSearchBar.drawPreview(graphics, minecraft);
+	protected void draw(Canvas canvas, Minecraft minecraft) {
+		ChatSearchBar.drawPreview(canvas, minecraft);
 	}
 }

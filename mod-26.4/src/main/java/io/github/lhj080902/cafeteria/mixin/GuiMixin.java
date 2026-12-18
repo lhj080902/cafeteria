@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Hud;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -37,7 +38,7 @@ public abstract class GuiMixin {
 	 */
 	@WrapMethod(method = "extractTitle", require = 0)
 	private void cafeteria$placeTitle(GuiGraphicsExtractor graphics, Operation<Void> original) {
-		boolean transformed = title != null && titleTime > 0 && Modules.TITLE.begin(graphics, title, subtitle);
+		boolean transformed = title != null && titleTime > 0 && Modules.TITLE.begin(new Canvas(graphics), title, subtitle);
 
 		try {
 			original.call(graphics);
@@ -55,7 +56,7 @@ public abstract class GuiMixin {
 			return;
 		}
 
-		boolean transformed = Modules.SCOREBOARD.begin(graphics, objective);
+		boolean transformed = Modules.SCOREBOARD.begin(new Canvas(graphics), objective);
 
 		try {
 			original.call(graphics, objective);

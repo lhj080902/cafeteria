@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.gui;
 
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -62,19 +63,19 @@ public class ChatSearchBar extends EditBox {
 	 * 안내 글은 채팅 화면의 입력칸과 같은 자리(손잡이 오른쪽 1, 위에서 2)에 그린다. 배경은 검색 중에 개수가 나오는 오른쪽 자리까지
 	 * 칠해서, 배치 화면에서 잡히는 영역(자리를 잡을 때 쓰는 전체 폭 WIDTH)이 그대로 보이게 한다.
 	 */
-	public static void drawPreview(GuiGraphics graphics, Minecraft minecraft) {
-		graphics.fill(0, 0, WIDTH, HEIGHT, minecraft.options.getBackgroundColor(Integer.MIN_VALUE));
-		drawGrip(graphics, 0, 0, GRIP_COLOR);
-		graphics.drawString(minecraft.font, hint(), HANDLE_WIDTH + 1, 2, 0xFFFFFFFF);
+	public static void drawPreview(Canvas canvas, Minecraft minecraft) {
+		canvas.fill(0, 0, WIDTH, HEIGHT, minecraft.options.getBackgroundColor(Integer.MIN_VALUE));
+		drawGrip(canvas, 0, 0, GRIP_COLOR);
+		canvas.text(minecraft.font, hint(), HANDLE_WIDTH + 1, 2, 0xFFFFFFFF);
 	}
 
 	/** 손잡이: 점 두 줄. */
-	private static void drawGrip(GuiGraphics graphics, int left, int top, int color) {
+	private static void drawGrip(Canvas canvas, int left, int top, int color) {
 		for (int row = 0; row < 3; row++) {
 			for (int column = 0; column < 2; column++) {
 				int x = left + 2 + column * 3;
 				int y = top + 3 + row * 3;
-				graphics.fill(x, y, x + 2, y + 2, color);
+				canvas.fill(x, y, x + 2, y + 2, color);
 			}
 		}
 	}
@@ -159,7 +160,7 @@ public class ChatSearchBar extends EditBox {
 		graphics.fill(left, top, fieldRight(), top + HEIGHT, background);
 		// 손잡이: 끄는 중이거나 마우스를 올리면 밝게.
 		boolean hovered = mouseX >= left && mouseX < left + HANDLE_WIDTH && mouseY >= top && mouseY < top + HEIGHT;
-		drawGrip(graphics, left, top, grab != null || hovered ? 0xFFFFFFFF : GRIP_COLOR);
+		drawGrip(new Canvas(graphics), left, top, grab != null || hovered ? 0xFFFFFFFF : GRIP_COLOR);
 		super.renderWidget(graphics, mouseX, mouseY, partialTick);
 
 		if (count != null) {

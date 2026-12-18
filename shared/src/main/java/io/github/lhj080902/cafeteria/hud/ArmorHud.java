@@ -1,10 +1,10 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import io.github.lhj080902.cafeteria.module.setting.ModeSetting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -106,20 +106,20 @@ public class ArmorHud extends HudElement {
 	}
 
 	@Override
-	protected void draw(GuiGraphicsExtractor graphics, Minecraft minecraft) {
+	protected void draw(Canvas canvas, Minecraft minecraft) {
 		List<ItemStack> items = items(minecraft);
 
 		if (background.get() && !items.isEmpty()) {
-			graphics.fill(-2, -2, contentWidth(minecraft), contentHeight(minecraft) + 2, 0x80000000);
+			canvas.fill(-2, -2, contentWidth(minecraft), contentHeight(minecraft) + 2, 0x80000000);
 		}
 
-		// 아이템을 모두 그린 다음 글자를 모두 그린다. 1.21.4 와 같은 순서다. 26.x 는 겹치지 않는 것끼리 게임이 모아서 그린다.
+		// 아이템을 모두 그린 다음 글자를 모두 그린다. 줄마다 번갈아 그리면 1.x 는 줄 수만큼 그리기 호출이 더 나간다 (26.x 는 겹치지 않는 것끼리 게임이 모아서 그린다).
 		for (int i = 0; i < items.size(); i++) {
-			graphics.item(items.get(i), 0, i * ROW);
+			canvas.item(items.get(i), 0, i * ROW);
 		}
 
 		for (int i = 0; i < items.size(); i++) {
-			graphics.text(minecraft.font, label(items.get(i)), TEXT_X, i * ROW + 4, color(items.get(i)));
+			canvas.text(minecraft.font, label(items.get(i)), TEXT_X, i * ROW + 4, color(items.get(i)));
 		}
 	}
 }
