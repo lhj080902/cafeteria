@@ -47,7 +47,7 @@ def main() -> None:
     branding.mkdir(exist_ok=True)
     icon.resize((512, 512), Image.LANCZOS).save(branding / "icon.png")
     icon.resize((256, 256), Image.LANCZOS).save(branding / "icon.ico", sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)])
-    mod_icon = ROOT / "mod" / "src" / "main" / "resources" / "assets" / "cafeteria" / "icon.png"
+    mod_icon = ROOT / "shared" / "src" / "main" / "resources" / "assets" / "cafeteria" / "icon.png"
     mod_icon.parent.mkdir(parents=True, exist_ok=True)
     icon.resize((128, 128), Image.LANCZOS).save(mod_icon)
 
