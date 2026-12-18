@@ -3,6 +3,7 @@ package io.github.lhj080902.cafeteria;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.WorldToScreen;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
@@ -100,12 +101,12 @@ public class CafeteriaClient implements ClientModInitializer {
 			// 채팅보다 위 레이어에 그려서 채팅 글자와 배경이 HUD 를 가리지 않게 한다. (Tab 플레이어 목록보다는 아래)
 			layers.attachLayerAfter(IdentifiedLayer.CHAT, ResourceLocation.fromNamespaceAndPath(MOD_ID, "hud"), (graphics, deltaTracker) -> HudRenderer.render(new Canvas(graphics)));
 			// 체력바는 바닐라 HUD 의 맨 앞 단계보다 먼저 그린다. 월드보다는 앞이고 조준선·핫바·채팅보다는 뒤다. F1 로 HUD 를 숨기면 같이 숨는다.
-			layers.attachLayerBefore(IdentifiedLayer.MISC_OVERLAYS, ResourceLocation.fromNamespaceAndPath(MOD_ID, "health_bar"), HealthBarRenderer::render);
+			layers.attachLayerBefore(IdentifiedLayer.MISC_OVERLAYS, ResourceLocation.fromNamespaceAndPath(MOD_ID, "health_bar"), (graphics, deltaTracker) -> HealthBarRenderer.render(new Canvas(graphics), new WorldToScreen.PartialTicks(deltaTracker)));
 			// 핫바 빠른 변경의 줄 표시는 핫바 바로 다음 층이다. 핫바 층의 조건을 물려받아 F1 이면 그리지 않는다.
 			layers.attachLayerAfter(IdentifiedLayer.HOTBAR_AND_BARS, ResourceLocation.fromNamespaceAndPath(MOD_ID, "hotbar_cycle"), (graphics, deltaTracker) -> Modules.HOTBAR_CYCLE.renderIndicator(new Canvas(graphics)));
 		});
 		// 체력바가 머리 위 지점을 화면 좌표로 옮길 때 쓸, 그 프레임의 행렬과 카메라 위치를 받아 둔다.
-		WorldRenderEvents.END.register(HealthBarRenderer::captureFrame);
+		WorldRenderEvents.END.register(WorldToScreen::captureFrame);
 		// 스크린샷 안내의 [복사] 버튼이 실행하는 명령어: /cafeteria screenshot copy <파일 이름>
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
 			ClientCommandManager.literal("cafeteria").then(ClientCommandManager.literal("screenshot").then(ClientCommandManager.literal("copy").then(

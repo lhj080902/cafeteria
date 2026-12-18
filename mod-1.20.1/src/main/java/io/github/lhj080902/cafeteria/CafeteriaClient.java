@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import io.github.lhj080902.cafeteria.compat.WorldToScreen;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
@@ -10,7 +11,6 @@ import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.hud.CombatTracker;
 import io.github.lhj080902.cafeteria.hud.HudLayers;
 import io.github.lhj080902.cafeteria.module.Module;
-import io.github.lhj080902.cafeteria.render.HealthBarRenderer;
 import io.github.lhj080902.cafeteria.util.ScreenshotClipboard;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
@@ -94,7 +94,7 @@ public class CafeteriaClient implements ClientModInitializer {
 		// 이 콜백은 그 자리의 주입이 다른 모드와 겹쳐 붙지 않은 층만 대신 그린다 (HudLayers).
 		HudRenderCallback.EVENT.register(HudLayers::fallback);
 		// 체력바가 머리 위 지점을 화면 좌표로 옮길 때 쓸, 그 프레임의 행렬과 카메라 위치를 받아 둔다.
-		WorldRenderEvents.END.register(HealthBarRenderer::captureFrame);
+		WorldRenderEvents.END.register(WorldToScreen::captureFrame);
 		// 스크린샷 안내의 [복사] 버튼이 실행하는 명령어: /cafeteria screenshot copy <파일 이름>
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
 			ClientCommandManager.literal("cafeteria").then(ClientCommandManager.literal("screenshot").then(ClientCommandManager.literal("copy").then(

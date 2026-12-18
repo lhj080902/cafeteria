@@ -1,18 +1,14 @@
 package io.github.lhj080902.cafeteria.render;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.WorldToScreen;
 import io.github.lhj080902.cafeteria.module.HealthBarModule;
 import io.github.lhj080902.cafeteria.util.MathUtil;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -20,21 +16,17 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Matrix4f;
-import org.joml.Vector4f;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
 /**
- * 체력바를 그린다. 월드 안에 그리지 않고, 머리 위 기준점을 화면 좌표로 옮겨서 HUD 단계에서 2D 로 그린다.
+ * 체력바를 그린다. 월드 안에 그리지 않고, 머리 위 기준점을 화면 좌표로 옮겨서(WorldToScreen) HUD 단계에서 2D 로 그린다.
  * 월드 안에 그려지는 것(바닐라 이름표, 서버가 띄운 글자 표시 엔티티)은 모두 그 전에 끝나므로 어떤 칭호보다도 앞에 보인다.
  * 틱과 프레임은 모두 렌더 스레드에서 돌기 때문에 여기 있는 상태는 그 스레드에서만 읽고 쓴다.
  */
 public final class HealthBarRenderer {
-	/** 카메라 앞쪽으로 이보다 가까운 기준점은 그리지 않는다 (바닐라가 월드를 그리기 시작하는 거리). */
-	private static final float MIN_DEPTH = 0.05F;
 	/** 바닐라 이름표의 글자 크기: 1픽셀이 0.025블록. */
 	private static final float BLOCKS_PER_PIXEL = 0.025F;
 	/** 바닐라가 웅크린 상대의 이름표를 숨기기 시작하는 거리. */
@@ -43,11 +35,12 @@ public final class HealthBarRenderer {
 	 * 체력바 하나가 차지하는 깊이(z). 가까운 체력바일수록 이만큼씩 앞에 그린다.
 	 * 바닐라는 그림자 있는 글자에서 그림자를 그 깊이(0)에, 본 글자를 0.03 앞에 그린다. 취소선과 밑줄은 그림자를 0.01, 본 줄을 0.04 앞에 그린다 (뒤로 가는 것은 없다).
 	 * 그 폭(0 부터 0.04 까지)보다 넉넉히 커야 가까운 체력바의 배경과 바가 먼 체력바의 글자를 덮는다.
+	 * 26.x 는 깊이 없이 그린 차례대로 쌓으므로 쓰이지 않는다 (Canvas.raise).
 	 */
 	private static final float Z_STEP = 0.1F;
 	/**
-	 * 깊이를 따로 주는 체력바의 수. 다 써도 0.1 x 999 + 0.04 로 100 을 넘지 않는다. 1.20.1 에서는 HudLayers 가 체력바를 200 뒤에서부터 그리므로,
-	 * 가장 앞의 체력바도 바닐라 HUD 가운데 가장 뒤에 그리는 핫바 바탕(90 뒤)에 닿지 않는다.
+	 * 깊이를 따로 주는 체력바의 수. 다 써도 0.1 x 999 + 0.04 로 100 을 넘지 않아서, 1.21.4 에서는 200 앞에 있는 다음 HUD 층에 닿지 않는다.
+	 * 1.20.1 에서는 HudLayers 가 체력바를 200 뒤에서부터 그리므로, 가장 앞의 체력바도 바닐라 HUD 가운데 가장 뒤에 그리는 핫바 바탕(90 뒤)에 닿지 않는다.
 	 * 체력바가 이보다 많으면 넘는 만큼의 가장 먼 것들이 맨 뒤 깊이를 같이 쓴다. 게임 테스트가 그 경우를 만들 때도 쓴다.
 	 */
 	public static final int MAX_LAYERS = 1000;
@@ -67,21 +60,7 @@ public final class HealthBarRenderer {
 	private static final int TEXT_COLOR = 0xFFFFFFFF;
 	private static final int BAR_BACKGROUND = 0xFF2B2B2B;
 	private static final int ABSORPTION_COLOR = 0xFFFFD24A;
-	/**
-	 * 1.20.1 에는 GUI 스프라이트가 없어서 바닐라 1.20.1 의 HUD 처럼 icons.png 에서 잘라 그린다 (하트 바탕, 꽉 찬 하트, 꽉 찬 갑옷의 왼쪽 위 좌표).
-	 * 1.21.4 의 hud/heart/container, hud/heart/full, hud/armor_full 스프라이트와 같은 그림이다.
-	 */
-	private static final ResourceLocation GUI_ICONS = new ResourceLocation("textures/gui/icons.png");
-	private static final int HEART_CONTAINER_U = 16;
-	private static final int HEART_FULL_U = 52;
-	private static final int HEART_V = 0;
-	private static final int ARMOR_FULL_U = 34;
-	private static final int ARMOR_V = 9;
 
-	/** 마지막으로 월드를 그린 프레임의 행렬과 카메라 위치. 카메라 위치가 null 이면 아직 받은 적이 없다. */
-	private static final Matrix4f POSITION_MATRIX = new Matrix4f();
-	private static final Matrix4f PROJECTION_MATRIX = new Matrix4f();
-	private static Vec3 cameraPosition;
 	/** 마지막 틱에 고른 대상(엔티티 id)과 그때의 월드. id 는 그 월드 안에서만 같은 엔티티를 가리킨다. */
 	private static List<Integer> targets = List.of();
 	private static ClientLevel targetLevel;
@@ -106,28 +85,16 @@ public final class HealthBarRenderer {
 		return lastDrawn;
 	}
 
-	/**
-	 * 월드를 그릴 때 쓴 행렬과 카메라 위치를 받아 둔다. 화면 흔들림과 줌까지 들어 있는 실제 값이다.
-	 * 행렬 객체는 다음 프레임에 다시 쓰일 수 있어서 값을 복사해 둔다. 카메라 위치(Vec3)는 바뀌지 않는 값이라 그대로 둔다.
-	 */
-	public static void captureFrame(WorldRenderContext context) {
-		// 1.20.1 의 WorldRenderContext 에는 positionMatrix 가 없다. 월드를 그릴 때 받은 행렬 스택의 맨 위(카메라 회전)가 같은 행렬이다.
-		POSITION_MATRIX.set(context.matrixStack().last().pose());
-		PROJECTION_MATRIX.set(context.projectionMatrix());
-		cameraPosition = context.camera().getPosition();
-	}
-
 	/** 체력바를 띄울 대상을 고른다. 블록 광선을 쏘는 시야 판정이 들어 있어서 프레임마다가 아니라 틱마다 한 번만 한다. */
 	public static void updateTargets(Minecraft minecraft) {
 		ClientLevel level = minecraft.level;
-		Camera camera = minecraft.gameRenderer.getMainCamera();
+		Vec3 eye = WorldToScreen.eye();
 
-		if (level == null || minecraft.player == null || !camera.isInitialized()) {
+		if (level == null || minecraft.player == null || eye == null) {
 			forgetTargets();
 			return;
 		}
 
-		Vec3 eye = camera.getPosition();
 		double range = Modules.HEALTH_BAR.distance.get();
 		List<Integer> visible = new ArrayList<>();
 
@@ -188,14 +155,13 @@ public final class HealthBarRenderer {
 	/**
 	 * 체력바의 기준점(이름 줄의 위쪽 가운데). 바닐라 이름표의 글자와 같은 자리에 높이 조정을 더한 곳이다.
 	 * 이름 아래에 점수가 있으면 바닐라 이름은 이보다 위로 올라가는데, 그 차이는 높이 조정 설정으로 맞춘다.
-	 * 1.20.1 에는 이름표 부착점(EntityAttachment)이 없다. 바닐라 1.20.1 의 이름표는 발밑 가운데에서 getNameTagOffsetY()(높이 + 0.5) 위에 글자의 위쪽 끝을 둔다.
 	 */
 	private static Vec3 anchor(LivingEntity entity, float partialTick) {
-		return entity.getPosition(partialTick).add(0.0, entity.getNameTagOffsetY() + Modules.HEALTH_BAR.offset.get(), 0.0);
+		return WorldToScreen.anchor(entity, partialTick, Modules.HEALTH_BAR.offset.get());
 	}
 
-	/** HUD 단계에서 프레임마다 불린다. F1 로 HUD 를 숨기면 불리지 않는다. partialTick 은 바닐라가 이 프레임에 엔티티를 그린 보간 값이다. */
-	public static void render(GuiGraphics graphics, float partialTick) {
+	/** HUD 단계에서 프레임마다 불린다. F1 로 HUD 를 숨기면 불리지 않는다. partialTicks 는 바닐라가 이 프레임에 엔티티를 그린 보간 값이다. */
+	public static void render(Canvas canvas, WorldToScreen.PartialTicks partialTicks) {
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
 		lastDrawn = List.of();
@@ -207,7 +173,7 @@ public final class HealthBarRenderer {
 		}
 
 		// 다른 월드에서 고른 id 는 이 월드에서 엉뚱한 엔티티를 가리킨다. 행렬을 아직 받지 못한 프레임에도 그리지 않는다.
-		if (level == null || level != targetLevel || cameraPosition == null) {
+		if (level == null || level != targetLevel || !WorldToScreen.ready()) {
 			return;
 		}
 
@@ -217,8 +183,8 @@ public final class HealthBarRenderer {
 			// 대상을 고른 뒤(지난 틱)에 죽었거나 사라졌을 수 있다.
 			if (level.getEntity(id) instanceof LivingEntity entity && entity.isAlive()) {
 				// 바닐라가 엔티티를 그릴 때와 같은 보간 값을 써서 움직이는 상대의 머리 위를 그대로 따라간다.
-				// (1.20.1 에는 틱 속도 조절과 멈춘 엔티티가 없어서 모든 엔티티가 같은 보간 값을 쓴다.)
-				Projected point = project(entity, partialTick, graphics.guiWidth(), graphics.guiHeight());
+				float partialTick = partialTicks.of(level, entity);
+				Projected point = project(entity, partialTick, canvas.width(), canvas.height());
 
 				if (point != null) {
 					points.add(point);
@@ -227,14 +193,16 @@ public final class HealthBarRenderer {
 		}
 
 		// 먼 것부터 그리되 가까운 것일수록 한 단계씩 앞(z)에 그려서, 겹치면 가까운 것이 위에 오게 한다.
-		// 순서만으로는 안 된다: GUI 는 깊이 검사를 하고 그림자 있는 글자는 본 글자가 조금 앞에 그려지므로,
+		// 1.x 는 순서만으로는 안 된다: GUI 는 깊이 검사를 하고 그림자 있는 글자는 본 글자가 조금 앞에 그려지므로,
 		// 모두 같은 깊이에 그리면 먼 체력바의 글자가 가까운 체력바의 배경과 바를 뚫고 보인다.
+		// 26.x 의 GUI 는 깊이 검사를 하지 않고, 나중에 낸 것을 겹치는 앞의 것보다 위 층에 넣는다 (GuiRenderState).
+		// 그래서 그리는 순서만으로 가까운 체력바의 배경과 바가 먼 체력바의 글자까지 덮는다 (깊이는 Canvas.raise 가 버린다).
 		points.sort(Comparator.comparingDouble(Projected::depth).reversed());
 		int shared = Math.max(0, points.size() - MAX_LAYERS);
 		List<Drawn> drawn = new ArrayList<>();
 
 		for (int index = 0; index < points.size(); index++) {
-			drawn.add(draw(graphics, minecraft.font, points.get(index), Math.max(0, index - shared) * Z_STEP));
+			drawn.add(draw(canvas, minecraft.font, points.get(index), Math.max(0, index - shared) * Z_STEP));
 		}
 
 		lastDrawn = List.copyOf(drawn);
@@ -242,23 +210,17 @@ public final class HealthBarRenderer {
 
 	/** 기준점을 화면 좌표로 옮긴다. 카메라 뒤에 있거나 카메라에 붙어 있으면 null. */
 	private static Projected project(LivingEntity entity, float partialTick, int guiWidth, int guiHeight) {
-		Vec3 relative = anchor(entity, partialTick).subtract(cameraPosition);
-		Vector4f clip = new Vector4f((float) relative.x, (float) relative.y, (float) relative.z, 1.0F).mul(POSITION_MATRIX).mul(PROJECTION_MATRIX);
+		WorldToScreen.Point point = WorldToScreen.project(anchor(entity, partialTick), guiWidth, guiHeight);
 
-		// w 는 카메라 앞쪽으로의 거리다. 0 보다 작으면 카메라 뒤인데 그대로 나누면 화면 반대편에 뒤집혀 나오고, 0 이면 나눌 수 없다.
-		if (clip.w <= MIN_DEPTH) {
+		if (point == null) {
 			return null;
 		}
 
-		float x = (clip.x / clip.w + 1.0F) / 2.0F * guiWidth;
-		float y = (1.0F - clip.y / clip.w) / 2.0F * guiHeight;
-		// 그 거리에서 1블록이 차지하는 GUI 픽셀 수. 바닐라 이름표처럼 멀수록 작아지고 줌을 하면 같이 커진다.
-		float blockPixels = guiHeight / 2.0F * PROJECTION_MATRIX.m11() / clip.w;
-		return new Projected(entity, x, y, blockPixels * BLOCKS_PER_PIXEL * Modules.HEALTH_BAR.scale.asFloat(), clip.w);
+		return new Projected(entity, point.x(), point.y(), point.blockPixels() * BLOCKS_PER_PIXEL * Modules.HEALTH_BAR.scale.asFloat(), point.depth());
 	}
 
 	/** 기준점을 위쪽 가운데로 해서 이름 줄과 체력 줄을 깊이 z 에 그리고, 그린 자리를 돌려준다. */
-	private static Drawn draw(GuiGraphics graphics, Font font, Projected point, float z) {
+	private static Drawn draw(Canvas canvas, Font font, Projected point, float z) {
 		HealthBarModule module = Modules.HEALTH_BAR;
 		LivingEntity entity = point.entity();
 		float maxHealth = entity.getMaxHealth();
@@ -286,51 +248,44 @@ public final class HealthBarRenderer {
 		float rowLeft = (width - rowWidth) / 2.0F;
 		float scale = point.scale();
 
-		PoseStack pose = graphics.pose();
-		pose.pushPose();
-		pose.translate(point.x(), point.y(), z);
-		pose.scale(scale, scale, 1.0F);
+		canvas.push();
+		canvas.translate(point.x(), point.y());
+		canvas.raise(z);
+		canvas.scale(scale);
 		// 여기부터 (0, 0) 은 내용의 왼쪽 위다.
-		pose.translate(-width / 2.0F, 0.0F, 0.0F);
+		canvas.translate(-width / 2.0F, 0.0F);
 
 		if (margin > 0) {
-			graphics.fill(-margin, top - margin, width + margin, bottom + margin, BACKGROUND);
+			canvas.fill(-margin, top - margin, width + margin, bottom + margin, BACKGROUND);
 		}
 
 		if (name != null) {
-			pose.pushPose();
-			pose.translate((width - nameWidth) / 2.0F, 0.0F, 0.0F);
-			graphics.drawString(font, name, 0, 0, TEXT_COLOR, true);
-			pose.popPose();
+			canvas.push();
+			canvas.translate((width - nameWidth) / 2.0F, 0.0F);
+			canvas.text(font, name, 0, 0, TEXT_COLOR, true);
+			canvas.pop();
 		}
 
-		pose.translate(rowLeft, ROW_Y, 0.0F);
-		// 1.20.1 의 blit 은 섞기를 켜지 않는다 (1.21.4 의 guiTextured 는 늘 섞는다). 바닐라 1.20.1 이 하트를 그릴 때처럼 켜고 그려서,
-		// 리소스팩 아이콘의 반투명한 가장자리가 불투명하게 나오지 않게 한다.
-		RenderSystem.enableBlend();
-		graphics.blit(GUI_ICONS, 0, 0, HEART_CONTAINER_U, HEART_V, ICON, ICON);
-		graphics.blit(GUI_ICONS, 0, 0, HEART_FULL_U, HEART_V, ICON, ICON);
-		RenderSystem.disableBlend();
+		canvas.translate(rowLeft, ROW_Y);
+		canvas.heartIcon(0, 0);
 
 		if (number != null) {
-			graphics.drawString(font, number, ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
+			canvas.text(font, number, ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
 		}
 
-		graphics.fill(barX, BAR_Y, barX + BAR_WIDTH, BAR_Y + BAR_HEIGHT, BAR_BACKGROUND);
-		graphics.fill(barX, BAR_Y, barX + filled, BAR_Y + BAR_HEIGHT, fillColor(ratio));
+		canvas.fill(barX, BAR_Y, barX + BAR_WIDTH, BAR_Y + BAR_HEIGHT, BAR_BACKGROUND);
+		canvas.fill(barX, BAR_Y, barX + filled, BAR_Y + BAR_HEIGHT, fillColor(ratio));
 
 		if (absorbed > 0) {
-			graphics.fill(barX, BAR_Y, barX + absorbed, BAR_Y + 1, ABSORPTION_COLOR);
+			canvas.fill(barX, BAR_Y, barX + absorbed, BAR_Y + 1, ABSORPTION_COLOR);
 		}
 
 		if (armor != null) {
-			RenderSystem.enableBlend();
-			graphics.blit(GUI_ICONS, armorX, 0, ARMOR_FULL_U, ARMOR_V, ICON, ICON);
-			RenderSystem.disableBlend();
-			graphics.drawString(font, armor, armorX + ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
+			canvas.armorIcon(armorX, 0);
+			canvas.text(font, armor, armorX + ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
 		}
 
-		pose.popPose();
+		canvas.pop();
 
 		float left = point.x() - (width / 2.0F + margin) * scale;
 		float barLeft = point.x() + (rowLeft + barX - width / 2.0F) * scale;

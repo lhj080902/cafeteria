@@ -5,6 +5,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.item.ItemStack;
@@ -15,6 +16,13 @@ import net.minecraft.world.item.ItemStack;
  * 그리는 곳(HUD 층, 화면, 믹스인)마다 한 프레임에 하나 만들어 넘겨 준다. 요소나 그리기마다 만들지 않는다.
  */
 public final class Canvas {
+	/** 체력바의 하트(바탕과 꽉 찬 하트)와 갑옷 그림 (heartIcon, armorIcon). */
+	private static final Identifier HEART_CONTAINER = Identifier.withDefaultNamespace("hud/heart/container");
+	private static final Identifier HEART_FULL = Identifier.withDefaultNamespace("hud/heart/full");
+	private static final Identifier ARMOR_FULL = Identifier.withDefaultNamespace("hud/armor_full");
+	/** 하트와 갑옷 그림의 크기. */
+	private static final int ICON = 9;
+
 	private final GuiGraphicsExtractor graphics;
 
 	public Canvas(GuiGraphicsExtractor graphics) {
@@ -103,6 +111,17 @@ public final class Canvas {
 	/** 효과 아이콘 (바닐라가 화면 오른쪽 위에 그리는 그림)을 size×size 로 그린다. */
 	public void effectIcon(MobEffectInstance effect, int x, int y, int size) {
 		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Hud.getMobEffectSprite(effect.getEffect()), x, y, size, size);
+	}
+
+	/** 하트 바탕 위에 꽉 찬 하트 (9×9, 바닐라 HUD 의 체력 하트와 같은 그림). */
+	public void heartIcon(int x, int y) {
+		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_CONTAINER, x, y, ICON, ICON);
+		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_FULL, x, y, ICON, ICON);
+	}
+
+	/** 꽉 찬 갑옷 (9×9, 바닐라 HUD 의 방어도와 같은 그림). */
+	public void armorIcon(int x, int y) {
+		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, ARMOR_FULL, x, y, ICON, ICON);
 	}
 
 	public void push() {

@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -18,6 +19,18 @@ import net.minecraft.world.item.ItemStack;
 public final class Canvas {
 	/** 바닐라(1.21.4 의 drawStringWithBackdrop, 1.20.1 은 Gui.drawBackdrop)가 글자 둘레로 넓혀 까는 배경의 폭. */
 	private static final int BACKDROP_MARGIN = 2;
+	/**
+	 * 체력바의 하트와 갑옷 그림 (heartIcon, armorIcon). 1.20.1 에는 GUI 스프라이트가 없어서 바닐라 1.20.1 의 HUD 처럼 icons.png 에서 잘라 그린다
+	 * (하트 바탕, 꽉 찬 하트, 꽉 찬 갑옷의 왼쪽 위 좌표). 1.21.4 의 hud/heart/container, hud/heart/full, hud/armor_full 스프라이트와 같은 그림이다.
+	 */
+	private static final ResourceLocation GUI_ICONS = new ResourceLocation("textures/gui/icons.png");
+	private static final int HEART_CONTAINER_U = 16;
+	private static final int HEART_FULL_U = 52;
+	private static final int HEART_V = 0;
+	private static final int ARMOR_FULL_U = 34;
+	private static final int ARMOR_V = 9;
+	/** 하트와 갑옷 그림의 크기. */
+	private static final int ICON = 9;
 
 	private final GuiGraphics graphics;
 
@@ -123,6 +136,25 @@ public final class Canvas {
 		graphics.flush();
 		RenderSystem.enableBlend();
 		graphics.blit(x, y, 0, size, size, Minecraft.getInstance().getMobEffectTextures().get(effect.getEffect()));
+		RenderSystem.disableBlend();
+	}
+
+	/**
+	 * 하트 바탕 위에 꽉 찬 하트 (9×9, 바닐라 HUD 의 체력 하트와 같은 그림).
+	 * 1.20.1 의 blit 은 섞기를 켜지 않는다 (1.21.4 의 guiTextured 는 늘 섞는다). 바닐라 1.20.1 이 하트를 그릴 때처럼 켜고 그려서,
+	 * 리소스팩 아이콘의 반투명한 가장자리가 불투명하게 나오지 않게 한다. 체력바는 모아 그리지 않으므로(batch 밖) effectIcon 과 달리 먼저 내보낼 것이 없다.
+	 */
+	public void heartIcon(int x, int y) {
+		RenderSystem.enableBlend();
+		graphics.blit(GUI_ICONS, x, y, HEART_CONTAINER_U, HEART_V, ICON, ICON);
+		graphics.blit(GUI_ICONS, x, y, HEART_FULL_U, HEART_V, ICON, ICON);
+		RenderSystem.disableBlend();
+	}
+
+	/** 꽉 찬 갑옷 (9×9, 바닐라 HUD 의 방어도와 같은 그림). 섞기는 heartIcon 과 같다. */
+	public void armorIcon(int x, int y) {
+		RenderSystem.enableBlend();
+		graphics.blit(GUI_ICONS, x, y, ARMOR_FULL_U, ARMOR_V, ICON, ICON);
 		RenderSystem.disableBlend();
 	}
 

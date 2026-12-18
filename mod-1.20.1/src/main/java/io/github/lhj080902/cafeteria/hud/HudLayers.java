@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.hud;
 
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.compat.Canvas;
+import io.github.lhj080902.cafeteria.compat.WorldToScreen;
 import io.github.lhj080902.cafeteria.render.HealthBarRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -97,7 +98,7 @@ public final class HudLayers {
 	private static void drawHealthBars(GuiGraphics graphics, float partialTick) {
 		graphics.pose().pushPose();
 		graphics.pose().translate(0.0F, 0.0F, -LAYER_DEPTH);
-		HealthBarRenderer.render(graphics, partialTick);
+		HealthBarRenderer.render(new Canvas(graphics), new WorldToScreen.PartialTicks(partialTick));
 		graphics.pose().popPose();
 	}
 
