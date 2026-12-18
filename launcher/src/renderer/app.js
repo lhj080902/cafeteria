@@ -895,10 +895,24 @@ function renderModsProfile() {
   renderModsTools();
   $('#browse-form').hidden = Boolean(reason);
 
-  // 모드를 쓰는 프로필에서만 되는 머리글 버튼도 숨긴다 (눌러도 메인이 거절한다). 폴더 열기는 바닐라에서도 된다.
-  for (const id of ['#profile-export', '#profile-import', '#mods-check-updates', '#mods-add']) {
+  // 모드를 쓰는 프로필에서만 되는 머리글 버튼도 숨긴다 (눌러도 메인이 거절한다). [⋯] 는 남는다 (모드 폴더 열기는 바닐라에서도 된다).
+  for (const id of ['#mods-check-updates', '#mods-add']) {
     $(id).hidden = Boolean(reason);
   }
+}
+
+/**
+ * 내 모드 머리글의 [⋯] 메뉴: 모드 폴더 열기, 모드팩 내보내기, 모드팩 가져오기 (modpack 은 bindProfileEvents 가 돌려준 함수들).
+ * 모드를 쓰지 않는 프로필(바닐라·옵티파인)에서는 모드 폴더 열기만 있다 (모드팩은 메인이 거절한다).
+ */
+function openModsMenu(anchor, modpack) {
+  const items = [{ action: 'folder', text: '모드 폴더 열기', run: () => unwrap(api.openModsFolder()).catch(showError) }];
+
+  if (!noModsReason(state.info.profile)) {
+    items.push({ action: 'export', text: '모드팩 내보내기', run: modpack.openExport }, { action: 'import', text: '모드팩 가져오기', run: modpack.openImport });
+  }
+
+  openMenu(anchor, items);
 }
 
 /** 바닐라·옵티파인 프로필의 로더를 Fabric 으로 바꾼다 (내 모드·모드 찾기의 안내). 바뀐 프로필은 profiles-changed 알림으로 다시 그린다. */
@@ -931,6 +945,8 @@ function createProfilePicker(host, { opens }) {
   const picker = { host, button, render, setOpen };
   /** 목록을 마지막으로 만든 값. 그대로면 다시 만들지 않는다 (펼쳐 둔 동안 상태가 새로 와도 키보드 포커스가 그 항목에 남는다). */
   let listed = null;
+  /** 내 모드·모드 찾기 머리글의 한 줄짜리 칸인지 (홈의 칸은 아니다). */
+  const inHeader = Boolean(host.closest('.view-header'));
   host.dataset.opens = opens;
   host.querySelector('.profile-picker-arrow').textContent = opens === 'up' ? '▴' : '▾';
 
@@ -940,7 +956,10 @@ function createProfilePicker(host, { opens }) {
     name.textContent = profile ? profile.name : '프로필 없음';
     // 긴 이름은 … 로 잘리므로 전체 이름은 마우스를 올리면 보인다.
     name.title = profile ? profile.name : '';
-    host.querySelector('.profile-picker-kind').textContent = profile ? profileKind(profile) : '';
+    // 머리글의 칸은 이름이 `1.21.4 Fabric` 처럼 버전과 로더를 이미 말하면 `버전 · 로더` 를 뺀다 (프로필 카드와 같다). 홈의 칸과 펼친 목록은 늘 적는다.
+    const kind = host.querySelector('.profile-picker-kind');
+    kind.textContent = profile && !(inHeader && hasDefaultName(profile)) ? profileKind(profile) : '';
+    kind.hidden = kind.textContent === '';
     const shown = JSON.stringify([profile && profile.id, profiles.map((item) => [item.id, item.name, profileKind(item)])]);
 
     if (shown === listed) {
@@ -1923,7 +1942,8 @@ async function refreshMods({ quiet = false } = {}) {
   try {
     mods = await unwrap(api.listMods());
   } catch (error) {
-    if (!quiet) {
+    // 그사이 다른 프로필을 골랐으면 떠난 프로필의 목록을 묻던 요청이 실패해도 알리지 않는다 (새 프로필 아래에 오류 알림이 남는다).
+    if (!quiet && requestId >= state.mods.shownId) {
       showError(error);
     }
 
@@ -1955,12 +1975,20 @@ function visibleToSwitch(enabled) {
   return visibleMods().filter((mod) => mod.enabled !== enabled && !mod.builtin && !mod.superseded);
 }
 
-/** 찾기 줄: 모드를 쓰는 프로필에 모드가 하나라도 있을 때만 보인다. */
+/**
+ * 찾기 줄: 모드를 쓰는 프로필에 모드가 하나라도 있을 때만 보인다. 한꺼번에 끄고 켜는 버튼은 바꿀 것이 없으면 막히고,
+ * 검색하거나 걸러 보는 동안에는 몇 개가 바뀌는지 적는다 (`3개 모두 끄기`).
+ */
 function renderModsTools() {
-  const { list } = state.mods;
+  const { list, query, filter } = state.mods;
   $('#mods-tools').hidden = Boolean(noModsReason(state.info.profile)) || !list || list.length === 0;
-  $('#mods-disable-visible').disabled = visibleToSwitch(false).length === 0;
-  $('#mods-enable-visible').disabled = visibleToSwitch(true).length === 0;
+  const narrowed = query.trim() !== '' || filter !== 'all';
+
+  for (const [id, enabled, label] of [['#mods-disable-visible', false, '모두 끄기'], ['#mods-enable-visible', true, '모두 켜기']]) {
+    const count = visibleToSwitch(enabled).length;
+    $(id).disabled = count === 0;
+    $(id).textContent = narrowed && count > 0 ? `${count}개 ${label}` : label;
+  }
 }
 
 function setModsFilter(filter) {
@@ -2032,7 +2060,9 @@ async function setModsEnabled(fileNames, enabled, { undoable = false } = {}) {
     showError(error);
   }
 
-  refreshMods();
+  // 목록을 다시 읽지 못해도(그 오류는 알린다) 두 버튼은 받아 둔 목록대로 다시 눌린다.
+  await refreshMods();
+  renderModsTools();
 }
 
 /** 홈의 안내에서 꺼 둔 Cafeteria 모드를 다시 켠다. */
@@ -2057,29 +2087,48 @@ async function enableCafeteria() {
 
 /* ── 모드 업데이트 ─────────────────────────────── */
 
-/** 사이드바의 숫자 표시와 "내 모드" 위쪽의 업데이트 안내를 그린다. */
+/** 업데이트 확인 결과의 첫 마디. "모두 최신 버전입니다" 는 모든 모드를 확인했을 때만 쓴다 (확인하지 못한 모드가 있으면 "확인한 모드는"). */
+function modUpdatesHeadline({ updates, checked, unknown, notes }) {
+  if (updates.length > 0) {
+    return `업데이트 ${updates.length}개`;
+  }
+
+  if (checked === 0) {
+    return '확인할 수 있는 모드가 없습니다';
+  }
+
+  return unknown.length + notes.length > 0 ? '확인한 모드는 모두 최신 버전입니다' : '모두 최신 버전입니다';
+}
+
+/**
+ * 사이드바의 숫자 표시와 "내 모드" 위쪽의 업데이트 줄을 그린다. 줄은 한 줄이다: 첫 마디 뒤에 확인하지 못한 모드의 수를 ` · ` 로 잇고,
+ * 이름과 까닭은 마우스를 올리면 보인다. 모두 확인했고 업데이트가 없으면 줄은 없다 (확인했을 때 알림만 뜬다).
+ */
 function renderModUpdates() {
   const { updates, unknown, notes, checkedAt } = state.modUpdates;
   const badge = $('#mods-update-badge');
   badge.hidden = updates.length === 0;
   badge.textContent = String(updates.length);
 
-  const lines = [...notes];
-  // 확인할 수 없는 모드의 이름은 마우스를 올리면 보인다.
-  const titles = [...notes];
+  const parts = [];
+  const titles = [];
 
   if (unknown.length > 0) {
-    const line = `직접 추가한 모드 ${unknown.length}개는 확인할 수 없습니다`;
-    lines.push(line);
-    titles.push(`${line}: ${unknown.join(', ')}`);
+    const part = `직접 추가한 모드 ${unknown.length}개는 확인할 수 없습니다`;
+    parts.push(part);
+    titles.push(`${part}: ${unknown.join(', ')}`);
   }
 
-  const bar = $('#mods-update-bar');
+  // 확인하다 실패했거나 CurseForge API 키가 있어야 확인할 수 있는 모드. 까닭(notes)은 모드마다 하나씩 온다.
+  if (notes.length > 0) {
+    parts.push(`모드 ${notes.length}개는 확인하지 못했습니다`);
+    titles.push(...notes);
+  }
+
   const note = $('#mods-update-note');
-  bar.hidden = checkedAt === null || (updates.length === 0 && lines.length === 0);
-  bar.classList.toggle('compact', updates.length === 0);
-  $('#mods-update-summary').textContent = updates.length > 0 ? `업데이트 ${updates.length}개` : '모두 최신 버전입니다';
-  note.textContent = lines.join('\n');
+  $('#mods-update-bar').hidden = checkedAt === null || (updates.length === 0 && parts.length === 0);
+  $('#mods-update-summary').textContent = modUpdatesHeadline(state.modUpdates);
+  note.textContent = parts.map((part) => ` · ${part}`).join('');
   note.title = titles.join('\n');
   $('#mods-update-all').hidden = updates.length === 0;
 }
@@ -2092,8 +2141,12 @@ async function checkModUpdates() {
   try {
     state.modUpdates = await unwrap(api.checkModUpdates());
     renderModUpdates();
-    const { updates } = state.modUpdates;
-    toast(updates.length > 0 ? `업데이트할 모드가 ${updates.length}개 있습니다.` : '모두 최신 버전입니다.', updates.length > 0 ? 'info' : 'success');
+    const { updates, checked } = state.modUpdates;
+    // 확인할 수 있는 모드가 없었으면 성공 알림이 아니다.
+    toast(
+      updates.length > 0 ? `업데이트할 모드가 ${updates.length}개 있습니다.` : `${modUpdatesHeadline(state.modUpdates)}.`,
+      updates.length > 0 || checked === 0 ? 'info' : 'success',
+    );
   } catch (error) {
     showError(error);
   } finally {
@@ -2572,7 +2625,10 @@ function renderProfileSummary(profile) {
   $('#profile-import-progress-fill').style.width = '0';
 }
 
-/** 프로필 내보내기·가져오기 창을 연결한다. 끌어다 놓은 프로필 파일을 가져오기로 보내는 함수를 돌려준다. */
+/**
+ * 모드팩 내보내기·가져오기 창을 연결한다. 내 모드의 [⋯] 메뉴가 부르는 두 창을 여는 함수(openExport, openImport)와
+ * 끌어다 놓은 모드팩 파일을 가져오기로 보내는 함수(drop)를 돌려준다.
+ */
 function bindProfileEvents() {
   const exportDialog = $('#profile-export-dialog');
   const importDialog = $('#profile-import-dialog');
@@ -2593,7 +2649,6 @@ function bindProfileEvents() {
   }
 
   // 내보내기
-  $('#profile-export').addEventListener('click', () => exportDialog.showModal());
   $('#profile-export-cancel').addEventListener('click', () => exportDialog.close());
   $('#profile-export-form').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -2632,16 +2687,16 @@ function bindProfileEvents() {
     }
   });
 
-  // 가져오기. 버튼(대화상자로 고르기)과 끌어다 놓기(아래에서 돌려주는 함수) 모두 여기로 온다.
+  /** 가져올 모드팩 파일을 고르거나 읽는 중인지. */
+  let choosing = false;
+  // 가져오기. [⋯] 의 모드팩 가져오기(대화상자로 고르기)와 끌어다 놓기(아래에서 돌려주는 drop) 모두 여기로 온다.
   const startImport = async (choose) => {
-    const button = $('#profile-import');
-
     // 이미 고르는 중이거나 요약을 보고 있으면 겹쳐 시작하지 않는다.
-    if (button.disabled || importDialog.open) {
+    if (choosing || importDialog.open) {
       return;
     }
 
-    button.disabled = true;
+    choosing = true;
 
     try {
       const profile = await unwrap(choose());
@@ -2655,11 +2710,9 @@ function bindProfileEvents() {
     } catch (error) {
       showError(error);
     } finally {
-      button.disabled = false;
+      choosing = false;
     }
   };
-
-  $('#profile-import').addEventListener('click', () => startImport(() => api.chooseProfile()));
 
   /** 끌어다 놓은 프로필 파일. 경로가 아니라 내용을 읽어서 보낸다 (메인 프로세스가 대화상자로 고른 파일과 같게 검사한다). */
   const dropProfile = (file) => {
@@ -2711,7 +2764,7 @@ function bindProfileEvents() {
     }
   });
 
-  return dropProfile;
+  return { openExport: () => exportDialog.showModal(), openImport: () => startImport(() => api.chooseProfile()), drop: dropProfile };
 }
 
 /* ── 스크린샷 ─────────────────────────────────── */
@@ -4408,7 +4461,6 @@ function bindEvents() {
   $('#mods-check-updates').addEventListener('click', checkModUpdates);
   $('#mods-update-all').addEventListener('click', updateAllMods);
   $('#mods-add').addEventListener('click', () => addMods(api.addModFiles()));
-  $('#mods-open-folder').addEventListener('click', () => unwrap(api.openModsFolder()).catch(showError));
   $('#mods-query').addEventListener('input', () => {
     state.mods.query = $('#mods-query').value;
     renderMods();
@@ -4436,7 +4488,8 @@ function bindEvents() {
       field.select();
     }
   });
-  const dropProfile = bindProfileEvents();
+  const modpack = bindProfileEvents();
+  $('#mods-menu').addEventListener('click', (event) => openModsMenu(event.currentTarget, modpack));
 
   const modsView = $('#view-mods');
   const overlay = $('#drop-overlay');
@@ -4468,7 +4521,7 @@ function bindEvents() {
     if (profiles.length > 1) {
       toast('모드팩은 한 번에 하나만 가져올 수 있습니다.', 'error');
     } else if (profiles.length === 1) {
-      dropProfile(profiles[0]);
+      modpack.drop(profiles[0]);
     }
   });
 

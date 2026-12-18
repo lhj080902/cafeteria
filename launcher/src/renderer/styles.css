@@ -1652,34 +1652,17 @@ body:not(.page-window):has(#view-home.active) .toasts {
   background: rgba(242, 166, 90, 0.08);
 }
 
+/* 한 줄이다: 첫 마디(업데이트 N개 등) 뒤에 확인하지 못한 모드의 수. 넘치면 … 로 잘리고, 이름과 까닭은 #mods-update-note 의 title 로 보인다. */
 .update-bar-text {
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  gap: 3px;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .update-bar-text .muted {
   font-size: 12px;
-  white-space: pre-line;
-}
-
-/* 새 버전이 없을 때는 한 줄로 줄인다. 잘린 글은 title 로 보인다. */
-.update-bar.compact .update-bar-text {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.update-bar.compact strong {
-  flex: none;
-}
-
-.update-bar.compact .muted {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .chip.update {

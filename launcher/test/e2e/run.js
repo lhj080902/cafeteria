@@ -944,16 +944,36 @@ async function main() {
     assert.equal(await page.locator('#mods-switch-fabric').isVisible(), true);
     assert.equal(await page.locator('#mods-list').isHidden(), true, '목록 대신 안내가 보인다');
     assert.equal(await page.locator('#mods-tools').isHidden(), true, '찾을 목록이 없으면 검색 줄도 없다');
-    /** 프로필 선택 칸(홈 #profile-picker-wrap, 내 모드 #mods-profile-picker, 모드 찾기 #browse-profile-picker)에 보이는 이름과 `버전 · 로더`. */
+    /**
+     * 프로필 선택 칸(홈 #profile-picker-wrap, 내 모드 #mods-profile-picker, 모드 찾기 #browse-profile-picker)에 보이는 이름과 `버전 · 로더`.
+     * 내 모드·모드 찾기의 닫힌 칸은 이름이 버전과 로더를 이미 말하면(`26.3 바닐라`) `버전 · 로더` 를 빼고 '' 다 (프로필 카드와 같다). 홈의 칸은 늘 있다.
+     */
     const pickerShows = async (host) => [await text(`${host} .profile-picker-name`), await text(`${host} .profile-picker-kind`)];
-    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['26.3 바닐라', '26.3 · 바닐라'], '모드를 쓰지 않는 프로필이어도 선택 칸은 있다');
+    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['26.3 바닐라', ''], '모드를 쓰지 않는 프로필이어도 선택 칸은 있다');
     const modsHeaderButtons = () =>
       page.locator('#view-mods .view-header .actions button').evaluateAll((buttons) => buttons.filter((button) => !button.hidden).map((button) => button.id));
-    assert.deepEqual(await modsHeaderButtons(), ['mods-open-folder'], '모드를 쓰는 프로필에서만 되는 머리글 버튼은 숨긴다 (폴더 열기는 남는다)');
+    /** 내 모드 머리글의 [⋯] 를 눌러 메뉴를 열고 다 펼쳐질 때까지 기다린다. 항목의 차례는 cardMenuTexts 로 읽는다 (메뉴는 카드의 [⋯] 와 같은 #popup-menu). */
+    const openModsMenu = async () => {
+      await page.locator('#mods-menu').click();
+      await popupMenu.waitFor();
+      await popupMenu.evaluate((menu) => Promise.all(menu.getAnimations().map((animation) => animation.finished)).then(() => true));
+    };
+    /** 내 모드 머리글의 [⋯] 메뉴에서 항목(data-action: folder, export, import)을 누른다. 누르면 메뉴는 닫힌다. */
+    const modsMenu = async (action) => {
+      await openModsMenu();
+      await popupMenu.locator(`[data-action="${action}"]`).click();
+      await popupMenu.waitFor({ state: 'hidden' });
+    };
+    // 모드를 쓰는 프로필에서만 되는 머리글 버튼은 숨긴다. [⋯] 는 남고, 메뉴에는 바닐라에서도 되는 모드 폴더 열기만 있다.
+    assert.deepEqual(await modsHeaderButtons(), ['mods-menu']);
+    await openModsMenu();
+    assert.deepEqual(await cardMenuTexts(), ['모드 폴더 열기']);
+    await page.keyboard.press('Escape');
+    await popupMenu.waitFor({ state: 'hidden' });
     await shot('mods-vanilla-profile');
     await nav('browse');
     await page.locator('#browse-vanilla-notice').waitFor();
-    assert.deepEqual(await pickerShows('#browse-profile-picker'), ['26.3 바닐라', '26.3 · 바닐라']);
+    assert.deepEqual(await pickerShows('#browse-profile-picker'), ['26.3 바닐라', '']);
     assert.equal(await page.locator('#browse-results .row').count(), 0, '바닐라 프로필이면 모드를 찾지 않는다');
 
     // ── 홈: 새 프로필에 다른 프로필의 설정 가져오기 (원본 1.21.4, 조작키만) ──
@@ -1284,7 +1304,7 @@ async function main() {
     await page.evaluate((id) => window.cafeteria.selectProfile(id), newerTarget.id);
     await nav('mods');
     await answerDialogs({ open: crossBundle });
-    await page.locator('#profile-import').click();
+    await modsMenu('import');
     const crossDialog = page.locator('#profile-import-dialog');
     await crossDialog.waitFor();
     await takeDialogCalls();
@@ -1459,7 +1479,10 @@ async function main() {
     await profileDialog.waitFor({ state: 'hidden' });
     await nav('mods');
     await waitForText('#mods-vanilla-notice', '옵티파인 프로필에서는 모드를 사용할 수 없습니다');
-    assert.deepEqual(await modsHeaderButtons(), ['mods-open-folder']);
+    assert.deepEqual(await modsHeaderButtons(), ['mods-menu']);
+    // [⋯] → 모드 폴더 열기는 모드를 쓰지 않는 프로필에서도 그 프로필의 mods 폴더를 연다.
+    await modsMenu('folder');
+    assert.deepEqual(await takeOpened(), [path.join(optiFineDir, 'mods')]);
 
     // ── 내 모드의 [Fabric 으로 변경]: 고른 프로필(옵티파인)의 로더가 Fabric 이 되고, 안내 대신 모드 목록과 머리글 버튼이 보인다 ──
     await page.locator('#mods-switch-fabric').click();
@@ -1467,9 +1490,16 @@ async function main() {
     await page.locator('#mods-vanilla-notice').waitFor({ state: 'hidden' });
     const switched = readJson(path.join(optiFineDir, 'cafeteria-profile.json'));
     assert.deepEqual([switched.loader, switched.name], ['fabric', '1.21.4 Fabric 2'], '런처가 지은 이름은 로더를 따라간다');
-    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['1.21.4 Fabric 2', '1.21.4 · Fabric']);
+    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['1.21.4 Fabric 2', '']);
     assert.equal(await page.locator('#mods-list').evaluate((list) => list.hidden), false);
-    assert.deepEqual(await modsHeaderButtons(), ['profile-export', 'profile-import', 'mods-check-updates', 'mods-open-folder', 'mods-add']);
+    // 머리글에는 자주 쓰는 버튼만 보인다: [모드 추가](주 버튼), [업데이트 확인], [⋯]. 나머지는 [⋯] 메뉴에 있다.
+    assert.deepEqual(await modsHeaderButtons(), ['mods-add', 'mods-check-updates', 'mods-menu']);
+    assert.equal(await page.locator('#view-mods .view-header .actions .button.primary').getAttribute('id'), 'mods-add');
+    await openModsMenu();
+    assert.deepEqual(await cardMenuTexts(), ['모드 폴더 열기', '모드팩 내보내기', '모드팩 가져오기']);
+    await page.keyboard.press('Escape');
+    await popupMenu.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#mods-menu').evaluate((button) => document.activeElement === button), true, 'Esc 로 닫으면 [⋯] 로 포커스가 돌아온다');
     await shot('mods-switched-fabric');
     await toastGone();
 
@@ -2434,8 +2464,13 @@ async function main() {
     await page.locator('#mods-check-updates').click();
     await waitForText('.toast', '업데이트할 모드가 2개 있습니다.');
     assert.equal(await text('#mods-update-badge'), '2');
-    assert.equal(await text('#mods-update-summary'), '업데이트 2개');
-    assert.match(await text('#mods-update-note'), /직접 추가한 모드 1개는 확인할 수 없습니다/);
+    /** 내 모드 위쪽의 업데이트 줄에 보이는 글 (한 줄: 첫 마디와, 확인하지 못한 모드가 있으면 ` · ` 뒤에 그 수) 과 그 줄의 높이. */
+    const updateBar = () =>
+      page.locator('#mods-update-bar .update-bar-text').evaluate((node) => [node.innerText.replace(/\s+/g, ' ').trim(), node.getBoundingClientRect().height]);
+    const [foundText, foundHeight] = await updateBar();
+    assert.equal(foundText, '업데이트 2개 · 직접 추가한 모드 1개는 확인할 수 없습니다');
+    assert.ok(foundHeight > 0 && foundHeight <= 24, `업데이트 줄은 한 줄이다 (${foundHeight}px)`);
+    assert.equal(await page.locator('#mods-update-all').isVisible(), true);
     assert.match(await page.locator('#mods-update-note').getAttribute('title'), /직접 추가한 모드 1개는 확인할 수 없습니다: 내가 만든 모드/, '이름은 마우스를 올리면 보인다');
     const [sodiumOld, lithiumOld] = outdated;
     const outdatedRow = page.locator('#mods-list .row').filter({ hasText: sodiumOld.oldFile });
@@ -2479,13 +2514,40 @@ async function main() {
     await page.locator('#mods-update-badge').waitFor({ state: 'hidden' });
     assert.equal(fs.existsSync(path.join(modsDir, lithiumOld.oldFile)), false, '예전 Lithium 파일은 지워진다');
     assert.ok(fs.existsSync(path.join(modsDir, lithiumOld.newestFile)), '새 Lithium 파일이 있어야 한다');
-    assert.equal(await text('#mods-update-summary'), '모두 최신 버전입니다');
+    // 직접 추가한 모드는 확인하지 못했으므로 "모두 최신 버전입니다" 라고만 하지 않는다.
+    assert.equal((await updateBar())[0], '확인한 모드는 모두 최신 버전입니다 · 직접 추가한 모드 1개는 확인할 수 없습니다');
     assert.equal(await page.locator('#mods-list .chip.update').count(), 0);
     await toastGone();
     await shot('mods-updated');
     fs.rmSync(path.join(modsDir, krypton));
     await comeBack();
     await modRow(krypton).waitFor({ state: 'detached' });
+    // 다시 확인해도 업데이트가 없으면 알림도 같은 말이다.
+    await page.locator('#mods-check-updates').click();
+    await waitForText('.toast', '확인한 모드는 모두 최신 버전입니다.');
+    await toastGone();
+    // 메인의 확인 결과가 다를 때의 업데이트 줄 (결과를 바꿔 넣어 그려 보고 되돌린다). 모두 확인했고 업데이트가 없으면 줄은 없다 (알림만 뜬다).
+    // 확인할 수 있는 모드가 없거나 확인하다 실패한 모드가 있으면 그 수를 적고, 자세한 것은 마우스를 올리면 보인다.
+    const barFor = (result) =>
+      page.evaluate((next) => {
+        const saved = state.modUpdates;
+        state.modUpdates = { updates: [], checkedAt: Date.now(), ...next };
+        renderModUpdates();
+        const bar = document.querySelector('#mods-update-bar');
+        const shown = bar.hidden ? null : [bar.querySelector('.update-bar-text').innerText.replace(/\s+/g, ' ').trim(), document.querySelector('#mods-update-note').title];
+        state.modUpdates = saved;
+        renderModUpdates();
+        return shown;
+      }, result);
+    assert.equal(await barFor({ checked: 2, unknown: [], notes: [] }), null);
+    assert.deepEqual(await barFor({ checked: 0, unknown: ['가 모드', '나 모드'], notes: [] }), [
+      '확인할 수 있는 모드가 없습니다 · 직접 추가한 모드 2개는 확인할 수 없습니다',
+      '직접 추가한 모드 2개는 확인할 수 없습니다: 가 모드, 나 모드',
+    ]);
+    assert.deepEqual(await barFor({ checked: 1, unknown: [], notes: ['"다 모드"의 새 버전을 확인하지 못했습니다: 끊김'] }), [
+      '확인한 모드는 모두 최신 버전입니다 · 모드 1개는 확인하지 못했습니다',
+      '"다 모드"의 새 버전을 확인하지 못했습니다: 끊김',
+    ]);
 
     // 사이트에 없는 모드는 새 jar 를 넣으면 예전 파일과 바뀐다
     const newerLocalJar = path.join(root, 'my-local-mod-0.2.jar');
@@ -2522,9 +2584,14 @@ async function main() {
     await modsQuery.fill('없는 모드');
     assert.equal(await text('#mods-list'), '조건에 맞는 모드가 없습니다');
     await shot('mods-search-empty');
+    /** 찾기 줄의 한꺼번에 끄고 켜는 두 버튼: [글, 막혔는지]. 검색하거나 걸러 보는 동안에는 몇 개가 바뀌는지 적는다 (기본 모드는 세지 않는다). */
+    const bulkButtons = () =>
+      page.evaluate(() => ['#mods-disable-visible', '#mods-enable-visible'].map((id) => [document.querySelector(id).textContent, document.querySelector(id).disabled]));
     await modsQuery.fill('bulk');
+    assert.deepEqual(await bulkButtons(), [['3개 모두 끄기', false], ['모두 켜기', true]], '검색하는 동안에는 몇 개를 끄는지 적고, 켤 것이 없으면 막혀 있다');
     await modRow('bulk-c-1.0.jar').locator('.switch').click();
     await page.locator('#mods-list .row.disabled').waitFor();
+    assert.deepEqual(await bulkButtons(), [['2개 모두 끄기', false], ['1개 모두 켜기', false]]);
     await filterMods('꺼짐');
     assert.deepEqual(await shownMods(), ['bulk-c-1.0.jar.disabled']);
     await filterMods('켜짐');
@@ -2538,13 +2605,33 @@ async function main() {
     await waitForText('.toast', '모드 2개를 껐습니다');
     assert.deepEqual(enabledMods(), enabledBefore.filter((name) => !name.startsWith('bulk-')));
     await page.waitForFunction(() => document.querySelectorAll('#mods-list .row.disabled').length === 3);
+    assert.deepEqual(await bulkButtons(), [['모두 끄기', true], ['3개 모두 켜기', false]], '끌 것이 없으면 막혀 있고 몇 개인지 적지 않는다');
     await shot('mods-disabled-visible');
     await page.locator('.toast .button', { hasText: '되돌리기' }).click();
     await waitForText('.toast', '모드 2개를 켰습니다');
     assert.deepEqual(enabledMods(), enabledBefore, '방금 끈 것만 다시 켠다');
+    await page.waitForFunction(() => document.querySelectorAll('#mods-list .row.disabled').length === 1);
     await toastGone();
-    // 그사이 없어진 파일은 실패로 알리고 나머지를 끈다.
+    // 바꾼 뒤 목록을 다시 읽지 못해도(오류를 알린다) 두 버튼은 받아 둔 목록대로 다시 눌린다. 목록을 묻는 다음 요청 하나만 실패로 답하게 한다.
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = ipcMain._invokeHandlers;
+      const list = handlers.get('mods:list');
+      handlers.set('mods:list', async () => {
+        handlers.set('mods:list', list);
+        return { ok: false, error: { code: 'E2E_LIST', message: '모드 목록을 읽지 못했습니다 (E2E)' } };
+      });
+    });
+    await page.locator('#mods-disable-visible').click();
+    await waitForText('.toast.error', '모드 목록을 읽지 못했습니다 (E2E)');
+    assert.deepEqual(await bulkButtons(), [['2개 모두 끄기', false], ['1개 모두 켜기', false]], '목록을 다시 읽지 못해도 두 버튼은 다시 눌린다');
+    await page.locator('.toast .button', { hasText: '되돌리기' }).click();
+    await waitForText('.toast', '모드 2개를 켰습니다');
+    assert.deepEqual(enabledMods(), enabledBefore);
+    await page.waitForFunction(() => document.querySelectorAll('#mods-list .row.disabled').length === 1);
+    await toastGone();
+    // 검색도 걸러 보기도 없으면 몇 개인지 적지 않는다. 그사이 없어진 파일은 실패로 알리고 나머지를 끈다.
     await modsQuery.fill('');
+    assert.deepEqual(await bulkButtons(), [['모두 끄기', false], ['모두 켜기', false]]);
     fs.rmSync(path.join(modsDir, 'bulk-b-1.0.jar'));
     await page.locator('#mods-disable-visible').click();
     await waitForText('.toast.error', '묶음 나');
@@ -2552,11 +2639,18 @@ async function main() {
     await page.locator('.toast .button', { hasText: '되돌리기' }).click();
     await waitForText('.toast', '개를 켰습니다');
     assert.deepEqual(enabledMods(), enabledBefore.filter((name) => name !== 'bulk-b-1.0.jar'));
-    // 켜기도 한꺼번에 된다.
+    // 켜기도 한꺼번에 된다: 꺼짐으로 걸러 보면 몇 개를 켜는지 적고, 누르면 꺼 둔 그 둘만 켠다. 다 켜면 켤 것도 끌 것도 없어서 둘 다 막힌다.
+    await page.waitForFunction(() => document.querySelectorAll('#mods-list .row.disabled').length === 1);
+    await modRow('bulk-a-1.0.jar').locator('.switch').click();
+    await page.waitForFunction(() => document.querySelectorAll('#mods-list .row.disabled').length === 2);
     await filterMods('꺼짐');
+    assert.deepEqual((await shownMods()).sort(), ['bulk-a-1.0.jar.disabled', 'bulk-c-1.0.jar.disabled']);
+    assert.deepEqual(await bulkButtons(), [['모두 끄기', true], ['2개 모두 켜기', false]]);
     await page.locator('#mods-enable-visible').click();
-    await waitForText('.toast', '모드 1개를 켰습니다');
-    assert.ok(enabledMods().includes('bulk-c-1.0.jar'));
+    await waitForText('.toast', '모드 2개를 켰습니다');
+    assert.deepEqual(enabledMods(), [...enabledBefore.filter((name) => name !== 'bulk-b-1.0.jar'), 'bulk-c-1.0.jar'].sort(), '꺼 둔 둘만 켠다');
+    await waitForText('#mods-list', '조건에 맞는 모드가 없습니다');
+    assert.deepEqual(await bulkButtons(), [['모두 끄기', true], ['모두 켜기', true]]);
     await filterMods('전체');
 
     // ── 내 모드: 다른 버전용 모드와 Fabric 모드가 아닌 파일은 넣되 알려 준다 ──
@@ -2603,8 +2697,16 @@ async function main() {
     assert.equal(await page.evaluate(() => document.activeElement.id), 'browse-query');
     await nav('mods');
 
-    // ── 내 모드: 가장 작은 창(920×600)에서도 위쪽 버튼 다섯 개가 창 안에 있다 ──
+    // ── 내 모드: 가장 작은 창(920×600)에서 이름이 32자인 프로필이고 찾기 줄이 `12개 모두 끄기` 여도 머리와 찾기 줄이 잘리지 않는다 ──
     await toastGone();
+    // 켜 둔 모드를 12개로 채운다 (지금 켜 둔 직접 추가한 모드는 Sodium, Lithium, 내가 만든 모드 셋이다).
+    const fillers = Array.from({ length: 9 }, (_, index) => `filler-${index + 1}-1.0.jar`);
+    fillers.forEach((fileName, index) => putModJar(fileName, { id: `filler-${index + 1}`, name: `채우기 모드 ${index + 1}`, version: '1.0' }));
+    await comeBack();
+    await modRow(fillers[8]).waitFor();
+    await renameFirst(longName);
+    await filterMods('켜짐');
+    assert.deepEqual(await bulkButtons(), [['12개 모두 끄기', false], ['모두 켜기', true]], '기본 모드(Cafeteria, Fabric API)는 세지 않는다');
     const fullSize = await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()
         .find((win) => !new URL(win.webContents.getURL()).searchParams.has('page'))
@@ -2612,32 +2714,44 @@ async function main() {
     );
     await resizeWindow(920, 600);
     assert.deepEqual(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMinimumSize()), [920, 600], '이보다 작게는 줄일 수 없다');
+    /** 요소가 줄(row) 안에 있는지, 글이 잘렸는지 (scrollWidth 가 보이는 폭보다 크다). */
+    const fits = (selector, rowSelector) =>
+      page.evaluate(
+        ([itemSelector, rowOf]) =>
+          [...document.querySelectorAll(itemSelector)]
+            .filter((node) => !node.hidden)
+            .map((node) => {
+              const box = node.getBoundingClientRect();
+              const row = node.closest(rowOf).getBoundingClientRect();
+              return { id: node.id, text: node.textContent, inRow: box.left >= row.left - 0.5 && box.right <= row.right + 0.5, cut: node.scrollWidth > node.clientWidth };
+            }),
+        [selector, rowSelector],
+      );
+    assert.deepEqual(await fits('#view-mods .view-header .actions .button', '.view-header'), [
+      { id: 'mods-add', text: '모드 추가', inRow: true, cut: false },
+      { id: 'mods-check-updates', text: '업데이트 확인', inRow: true, cut: false },
+      { id: 'mods-menu', text: '⋯', inRow: true, cut: false },
+    ]);
     const header = await page.locator('#view-mods .view-header').evaluate((node) => {
-      const box = (element) => {
-        const { left, right, width } = element.getBoundingClientRect();
-        return { left, right, width };
-      };
       const content = node.closest('.content');
-
+      const name = node.querySelector('.profile-picker-name');
       return {
-        row: box(node),
-        title: box(node.firstElementChild),
-        buttons: [...node.querySelectorAll('.actions .button')].map((button) => ({ id: button.id, ...box(button) })),
+        title: node.firstElementChild.getBoundingClientRect().width,
+        // 머리글은 한 줄이다: 버튼이 제목 옆에 있다 (설명 아래로 내려가지 않는다).
+        oneRow: node.querySelector('.actions').getBoundingClientRect().top < node.querySelector('.profile-picker').getBoundingClientRect().top,
+        name: [name.textContent, name.title],
         overflow: content.scrollWidth - content.clientWidth,
       };
     });
-    assert.deepEqual(
-      header.buttons.map((button) => button.id),
-      ['profile-export', 'profile-import', 'mods-check-updates', 'mods-open-folder', 'mods-add'],
-    );
-
-    for (const button of header.buttons) {
-      assert.ok(button.left >= header.row.left - 0.5 && button.right <= header.row.right + 0.5, `#${button.id} 버튼이 버튼 줄 밖으로 나가면 안 된다`);
-    }
-
+    assert.deepEqual(header.name, [longName, longName], '긴 이름은 잘리고 전체는 마우스를 올리면 보인다');
     assert.ok(header.overflow <= 0, '화면이 가로로 넘치면 안 된다');
-    assert.ok(header.title.width >= 320, '버튼에 밀려 제목과 설명이 좁아지면 안 된다');
-    // 새 버전이 없다는 안내는 한 줄이고, 모드는 세 줄 넘게 보인다.
+    assert.ok(header.title >= 320, '버튼에 밀려 제목과 설명이 좁아지면 안 된다');
+    assert.equal(header.oneRow, true, '버튼 셋은 제목 옆에 들어간다');
+    assert.deepEqual(await fits('#mods-tools .button', '#mods-tools'), [
+      { id: 'mods-disable-visible', text: '12개 모두 끄기', inRow: true, cut: false },
+      { id: 'mods-enable-visible', text: '모두 켜기', inRow: true, cut: false },
+    ]);
+    // 업데이트 줄은 한 줄이고, 모드는 세 줄 넘게 보인다.
     const modsAtMinimum = await page.evaluate(() => {
       const fileInput = document.querySelector('#e2e-files');
       // 검사가 화면 맨 아래에 붙인 것이라 잴 때는 치운다.
@@ -2653,7 +2767,7 @@ async function main() {
       fileInput.hidden = false;
       return result;
     });
-    assert.ok(modsAtMinimum.noticeHeight > 0 && modsAtMinimum.noticeHeight <= 24, `새 버전이 없다는 안내는 한 줄이다 (${modsAtMinimum.noticeHeight}px)`);
+    assert.ok(modsAtMinimum.noticeHeight > 0 && modsAtMinimum.noticeHeight <= 24, `업데이트 줄은 한 줄이다 (${modsAtMinimum.noticeHeight}px)`);
     assert.ok(modsAtMinimum.rows >= 3, `모드가 셋 이상 보여야 한다 (${modsAtMinimum.rows}줄)`);
     assert.ok(modsAtMinimum.queryWidth >= 140 && modsAtMinimum.toolsOverflow <= 0, '검색칸이 좁아지거나 줄이 넘치면 안 된다');
     assert.deepEqual(await coveredByToasts('#mods-list .row-actions > *'), [], '알림이 쌓여 있어도 맨 아래까지 내리면 마지막 줄의 버튼을 누를 수 있다');
@@ -2661,6 +2775,16 @@ async function main() {
     await page.locator('#view-mods').evaluate((view) => view.parentElement.scrollTo(0, 0));
     await shot('mods-minimum-window');
     await resizeWindow(...fullSize);
+    // 채운 모드와 이름을 되돌린다.
+    await filterMods('전체');
+
+    for (const fileName of fillers) {
+      fs.rmSync(path.join(modsDir, fileName));
+    }
+
+    await comeBack();
+    await modRow(fillers[8]).waitFor({ state: 'detached' });
+    await renameFirst('1.21.4 Fabric');
 
     // ── 내 모드: 프로필 내보내기 ──
     // 지금 켜 둔 모드는 Modrinth 에 있는 것 둘(Sodium, Lithium)과 어느 사이트에도 없는 직접 만든 모드 하나다.
@@ -2673,7 +2797,7 @@ async function main() {
     await answerDialogs({ save: profileFile });
     const beforeExport = gameFilesNow();
     const openExportDialog = async () => {
-      await page.locator('#profile-export').click();
+      await modsMenu('export');
       await exportDialog.waitFor();
     };
     /** 내보내기 창을 내보내지 않고 닫았을 때: 저장할 곳을 묻지 않았고, 아무것도 만들거나 바꾸지 않았다. */
@@ -2760,7 +2884,7 @@ async function main() {
     const summaryRows = importDialog.locator('#profile-import-mods .row');
     const summaryRow = (fileName) => summaryRows.filter({ hasText: fileName });
     const openImportDialog = async () => {
-      await page.locator('#profile-import').click();
+      await modsMenu('import');
       await importDialog.waitFor();
       // 받은 파일의 확장자가 바뀌었어도 고를 수 있게 "모든 파일"도 있다 (모드팩이 먼저).
       assert.deepEqual(await takeDialogCalls(), [{ kind: 'open', title: '가져올 모드팩 파일 선택', filters: ['Cafeteria 모드팩', '모든 파일 (*.*)'] }]);
@@ -2961,7 +3085,7 @@ async function main() {
     };
     await nav('mods');
     await modRow(bundledMod).waitFor();
-    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['1.21.4 Fabric', '1.21.4 · Fabric']);
+    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['1.21.4 Fabric', ''], '이름이 버전과 로더를 말하면 닫힌 칸에는 `버전 · 로더` 가 없다');
     await openPicker(modsPicker);
     // 홈과 같은 목록이 칸 아래로 펼쳐지고, 선택한 프로필에 표시가 있다.
     const menuNames = (picker) => picker.locator('.profile-menu [data-profile-id] .profile-menu-name').allInnerTexts();
@@ -2986,7 +3110,7 @@ async function main() {
     await pickProfile(modsPicker, pickerVanilla.id);
     await page.locator('#mods-vanilla-notice').waitFor();
     assert.equal(await page.locator('#mods-list').isHidden(), true);
-    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['1.21.4 바닐라', '1.21.4 · 바닐라']);
+    assert.deepEqual(await pickerShows('#mods-profile-picker'), ['1.21.4 바닐라', '']);
     await pickProfile(modsPicker, firstProfile.id);
     await page.locator('#mods-vanilla-notice').waitFor({ state: 'hidden' });
     await modRow(bundledMod).waitFor();
@@ -3080,6 +3204,40 @@ async function main() {
     await modRow(bundledMod).waitFor();
     assert.deepEqual((await page.evaluate(() => globalThis.e2eSeenMods)).filter((seen) => seen.includes(pickerModFile)), [], '앞 프로필의 모드가 새 프로필 아래에 보였다');
 
+    // 앞 프로필의 목록 요청이 늦게 실패해도 새 프로필 아래에 오류 알림이 남지 않는다 (그 프로필은 이미 떠났다).
+    // 목록을 묻는 다음 요청 하나(처음 프로필의 것)만 붙잡았다가, 다른 프로필을 선택해 그 목록이 보인 뒤에 실패로 답한다.
+    await toastGone();
+    await nav('home');
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = ipcMain._invokeHandlers;
+      const list = handlers.get('mods:list');
+      const late = {};
+      const asked = new Promise((resolve) => {
+        late.found = resolve;
+      });
+      handlers.set('mods:list', async () => {
+        handlers.set('mods:list', list);
+        await new Promise((release) => {
+          late.release = release;
+          late.found(true);
+        });
+        return { ok: false, error: { code: 'E2E_LATE_LIST', message: '앞 프로필의 모드 목록을 읽지 못했습니다 (E2E)' } };
+      });
+      // 붙잡힐 때까지 기다린다. 30초 안에 묻지 않으면 false.
+      late.untilAsked = () => Promise.race([asked, new Promise((resolve) => setTimeout(() => resolve(false), 30_000))]);
+      globalThis.e2eLateList = late;
+    });
+    await nav('mods');
+    assert.equal(await app.evaluate(() => globalThis.e2eLateList.untilAsked()), true, '내 모드를 열면 목록을 묻는다');
+    await pickProfile(modsPicker, pickerFabric.id);
+    await modRow(pickerModFile).waitFor();
+    await app.evaluate(() => globalThis.e2eLateList.release());
+    // 놓아준 답은 이 요청의 답보다 먼저 화면에 닿는다.
+    await page.evaluate(() => window.cafeteria.getState());
+    assert.equal(await page.locator('.toast.error').count(), 0, '떠난 프로필의 목록 요청이 늦게 실패해도 알리지 않는다');
+    await pickProfile(modsPicker, firstProfile.id);
+    await modRow(bundledMod).waitFor();
+
     // ── 모드 찾기의 선택 칸: 선택하면 그 프로필의 버전으로 다시 찾는다 ──
     // 그 전에 처음 프로필(1.21.4 Fabric)에서 [설치] 를 누르고 메인의 답을 붙잡아 둔다 (진짜 처리기는 바로 부르고 답만 늦춘다).
     // 프로필을 바꾼 뒤 놓아주면 모드는 처음 프로필의 mods 에만 들어가고, 새 프로필의 찾은 목록과 [설치] 는 그대로다.
@@ -3132,7 +3290,7 @@ async function main() {
     assert.equal(await page.locator('#view-browse.active').count(), 1, '모드 찾기를 떠나지 않는다');
     await waitForText('#browse-subtitle', 'Minecraft 26.3 · Fabric 모드');
     assert.equal(await text('#browse-subtitle'), 'Minecraft 26.3 · Fabric 모드');
-    assert.deepEqual(await pickerShows('#browse-profile-picker'), ['26.3 Fabric', '26.3 · Fabric']);
+    assert.deepEqual(await pickerShows('#browse-profile-picker'), ['26.3 Fabric', '']);
     // 26.3 으로 다시 찾은 목록이 다 올 때까지 기다린다 (앞 목록의 줄은 남지 않는다).
     await page.waitForFunction(
       () => {
@@ -3163,6 +3321,7 @@ async function main() {
     const renamedPicked = await page.evaluate(([id, next]) => window.cafeteria.updateProfile(id, { name: next }), [pickerFabric.id, longName]);
     assert.equal(renamedPicked.ok, true, JSON.stringify(renamedPicked));
     await page.evaluate(() => refreshState());
+    assert.deepEqual(await pickerShows('#mods-profile-picker'), [longName, '26.3 · Fabric'], '이름이 버전과 로더를 말하지 않으면 닫힌 칸에도 `버전 · 로더` 가 있다');
     const pickerSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
     await resizeWindow(920, 600);
 

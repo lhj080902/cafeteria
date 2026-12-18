@@ -167,12 +167,11 @@
             </div>
             <p class="muted" title="모드팩 파일(.cafeteria-profile)을 끌어다 놓으면 모드팩을 가져옵니다.">jar 파일을 끌어다 놓아도 추가됩니다.</p>
           </div>
+          <!-- 자주 쓰는 버튼만 보인다. 모드 폴더 열기와 모드팩 내보내기·가져오기는 [⋯] 메뉴에 있다 (app.js 의 openModsMenu). -->
           <div class="actions">
-            <button id="profile-export" type="button" class="button">모드팩 내보내기</button>
-            <button id="profile-import" type="button" class="button">모드팩 가져오기</button>
-            <button id="mods-check-updates" type="button" class="button">업데이트 확인</button>
-            <button id="mods-open-folder" type="button" class="button">모드 폴더 열기</button>
             <button id="mods-add" type="button" class="button primary">모드 추가</button>
+            <button id="mods-check-updates" type="button" class="button">업데이트 확인</button>
+            <button id="mods-menu" type="button" class="button" title="더 보기" aria-label="더 보기" aria-haspopup="menu" aria-controls="popup-menu" aria-expanded="false">⋯</button>
           </div>
         </div>
         <div id="mods-update-bar" class="update-bar" hidden>
@@ -187,10 +186,10 @@
           <span id="mods-vanilla-text"></span>
           <button id="mods-switch-fabric" type="button" class="button primary">Fabric 으로 변경</button>
         </div>
-        <!-- 찾기, 골라 보기, 보이는 모드 한꺼번에 켜고 끄기. 모드가 있을 때만 보인다. -->
+        <!-- 찾기, 걸러 보기, 목록에 나온 모드 한꺼번에 켜고 끄기 (검색하거나 걸러 보는 동안에는 몇 개인지 적는다). 모드가 있을 때만 보인다. -->
         <div id="mods-tools" class="mods-tools" hidden>
           <input id="mods-query" type="search" placeholder="모드 검색" aria-label="모드 검색" autocomplete="off" spellcheck="false">
-          <div id="mods-filter" class="segmented" role="group" aria-label="보일 모드">
+          <div id="mods-filter" class="segmented" role="group" aria-label="보기: 전체·켜짐·꺼짐·업데이트">
             <button type="button" class="segment active" data-filter="all" aria-pressed="true">전체</button>
             <button type="button" class="segment" data-filter="on" aria-pressed="false">켜짐</button>
             <button type="button" class="segment" data-filter="off" aria-pressed="false">꺼짐</button>
