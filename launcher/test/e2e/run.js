@@ -59,6 +59,12 @@ const legacyGameFiles = {
 /** 게임이 저장해 둔 것처럼 넣어 둘 Cafeteria 설정과, 그것과 구별되는 다른 설정 */
 const clientSettings = { modules: { zoom: { enabled: true, settings: { zoom_factor: 6 } }, fps: { enabled: false, x: 4, y: 8 }, fullbright: { enabled: true } } };
 const otherClientSettings = { modules: { zoom: { enabled: false, settings: { zoom_factor: 3 } } } };
+/** 매크로에 문구를 적어 둔 Cafeteria 설정 (게임이 저장하는 모양). 이 설정을 내보내려 하면 매크로 안내가 나온다. */
+const macroClientSettings = {
+  modules: { ...clientSettings.modules, macro: { enabled: true, settings: {}, macros: [{ key: 71, modifiers: 0, text: '' }, { key: 72, modifiers: 0, text: '/login e2e-password' }] } },
+};
+/** 매크로 안내 (설정 창의 Cafeteria 설정 내보내기 옆, 모드팩 내보내기 창) */
+const macroNoticeText = '매크로 문구도 함께 저장됩니다. 비밀번호가 들어 있지 않은지 확인하세요.';
 
 // E2E 의 프로필은 1.21.4 Fabric 이라 그 버전의 jar 를 고른다 (resources/mods 에는 네 버전의 jar 가 있다).
 const bundledMod = fs.readdirSync(path.join(launcherDir, 'resources', 'mods')).find((name) => /^cafeteria-client-.*\+1\.21\.4\.jar$/.test(name));
@@ -794,9 +800,13 @@ async function main() {
     const shareWindow = await openPage('settings');
     assert.equal(await shareWindow.locator('#client-settings-export').isDisabled(), false, '1.21.4 Fabric 은 Cafeteria 설정을 주고받을 수 있다');
     assert.equal(await shareWindow.locator('#client-settings-blocked').isHidden(), true);
-    // 고른 프로필에 일하는 항목(설정 가져오기, Cafeteria 설정 공유, 설치 복구, 로그 폴더)에는 적용할 프로필을 적는다.
+    // 고른 프로필에 일하는 항목에는 그 프로필을 적는다 (화면 차례: 로그 폴더, 설정 가져오기, Cafeteria 설정 공유, 설치 복구).
+    // 그 프로필에 무언가를 적용하는 항목(설정 가져오기, 설치 복구)만 "적용할 프로필"이고, 여는 것·내보내는 것이 있는 항목은 "프로필"이다.
+    // 프로필 폴더 줄은 설명에 이름을 적는다.
     const settingTargets = () => shareWindow.locator('.setting-profile').allInnerTexts();
-    assert.deepEqual(await settingTargets(), Array(4).fill('적용할 프로필: 1.21.4 Fabric'));
+    const profileFolderText = () => shareWindow.locator('#setting-profile-folder-text').innerText();
+    assert.deepEqual(await settingTargets(), ['프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric', '프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric']);
+    assert.equal(await profileFolderText(), '‘1.21.4 Fabric’의 모드, 월드, 스크린샷');
     ui = page;
     await nav('home');
     assert.equal(await text('#profile-picker-name'), '1.21.4 Fabric');
@@ -929,7 +939,12 @@ async function main() {
     await shot('home-vanilla-profile');
     await shareWindow.waitForFunction(() => document.querySelector('#client-settings-export').disabled);
     assert.equal(await shareWindow.locator('#client-settings-import').isDisabled(), true);
-    assert.deepEqual(await settingTargets(), Array(4).fill('적용할 프로필: 26.3 바닐라'), '다른 프로필을 고르면 적용할 프로필 줄도 따라 바뀐다');
+    assert.deepEqual(
+      await settingTargets(),
+      ['프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라', '프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라'],
+      '다른 프로필을 고르면 프로필 줄도 따라 바뀐다',
+    );
+    assert.equal(await profileFolderText(), '‘26.3 바닐라’의 모드, 월드, 스크린샷');
     assert.match(await shareWindow.locator('#client-settings-blocked').innerText(), /26\.3 바닐라.*Cafeteria 모드가 없어서/);
     ui = shareWindow;
     await shareWindow.locator('.settings-toc [data-section="settings-share"]').click();
@@ -2823,6 +2838,23 @@ async function main() {
     await page.keyboard.press('Escape');
     await assertNothingExported('Esc');
 
+    // 매크로에 문구를 적어 둔 설정이면 "Cafeteria 설정 포함" 이 켜져 있는 동안만 매크로 안내가 보인다. 문구가 없으면(위의 창) 안내도 없다.
+    const exportMacros = page.locator('#profile-export-macros');
+    assert.equal(await exportMacros.isHidden(), true, '매크로 문구가 없으면 안내가 없다');
+    fs.writeFileSync(clientSettingsFile, JSON.stringify(macroClientSettings));
+    await openExportDialog();
+    await exportMacros.waitFor();
+    assert.equal(await exportMacros.innerText(), macroNoticeText);
+    await shot('profile-export-macros');
+    await page.locator('#profile-export-settings').uncheck();
+    assert.equal(await exportMacros.isHidden(), true, 'Cafeteria 설정을 빼면 매크로 안내도 사라진다');
+    await page.locator('#profile-export-settings').check();
+    assert.equal(await exportMacros.isVisible(), true, '다시 넣으면 안내도 다시 보인다');
+    await page.keyboard.press('Escape');
+    await exportDialog.waitFor({ state: 'hidden' });
+    fs.writeFileSync(clientSettingsFile, JSON.stringify(clientSettings));
+    assert.deepEqual(await takeDialogCalls(), [], '창을 닫기만 했으니 저장할 곳을 묻지 않는다');
+
     // 내보내기: Modrinth 에 있는 모드는 해시만 적히고, 없는 모드는 파일째 들어간다. Cafeteria 설정도 같이 들어간다.
     await openExportDialog();
     await page.locator('#profile-export-name').fill(profileName);
@@ -3442,7 +3474,9 @@ async function main() {
       return app.evaluate(() => globalThis.e2eImportFinds);
     };
     let settingsWindow = await openPage('settings');
-    assert.deepEqual(await settingsWindow.locator('.settings-toc .toc-item').allInnerTexts(), ['게임', '런처', '설정 가져오기', '공유', 'CurseForge', '업데이트', '관리']);
+    assert.deepEqual(await settingsWindow.locator('.settings-toc .toc-item').allInnerTexts(), ['게임', '런처', '폴더', '설정 가져오기', '공유', 'CurseForge', '업데이트', '관리']);
+    // 바로 실행을 지원하지 않는 환경(Linux)은 공식 런처로 실행하므로 공식 런처 위치 줄이 보인다 (바로 실행일 때 숨는 것은 아래의 설치한 런처 검사).
+    assert.equal(await settingsWindow.locator('#setting-launcher-row').isVisible(), true, '공식 런처로 실행하면 공식 런처 위치 줄이 보인다');
     assert.equal(await findsAfterGoingTo('settings-game'), 0, '설정 창을 열기만 해서는 PC 의 폴더를 훑지 않는다');
     assert.equal(await findsAfterGoingTo('settings-curseforge'), 0, '지나쳐 가기만 해도 훑지 않는다');
     assert.equal(await findsAfterGoingTo('settings-import'), 1, '설정 가져오기가 보이면 찾는다');
@@ -3494,6 +3528,43 @@ async function main() {
     await toastGone();
     // 다른 클라이언트 가져오기가 남긴 백업은 뒤의 설정 공유 검사(백업이 없는 상태에서 시작)와 섞이지 않게 치운다.
     fs.rmSync(backupsDir, { recursive: true });
+
+    // ── 설정: 폴더. 세 [열기] 는 차례로 런처 폴더(게임 폴더), 선택한 프로필의 폴더, 그 프로필의 로그 폴더를 연다 ──
+    // (가져올 설정을 찾는 검사가 끝난 뒤에 간다. 폴더 섹션 바로 아래가 설정 가져오기라 먼저 가면 찾기가 시작된다.)
+    await settingsWindow.locator('.settings-toc [data-section="settings-folders"]').click();
+    await sectionInView('settings-folders');
+    assert.deepEqual(await settingsWindow.locator('#settings-folders .setting-text > strong').allInnerTexts(), ['런처 폴더', '프로필 폴더', '로그 폴더']);
+    assert.deepEqual(await settingsWindow.locator('#settings-folders .setting-text > .muted').allInnerTexts(), [
+      '프로필과 게임 파일이 있는 폴더',
+      '‘1.21.4 Fabric’의 모드, 월드, 스크린샷',
+      '게임이 꺼졌을 때 원인을 확인하는 기록',
+    ]);
+    assert.deepEqual(await settingsWindow.locator('#settings-folders .setting-profile').allInnerTexts(), ['프로필: 1.21.4 Fabric']);
+    /** 설정 창의 버튼을 누르고 메인이 연 폴더들을 받는다. */
+    const openedBy = async (selector) => {
+      await settingsWindow.locator(selector).click();
+      return takeOpened();
+    };
+    assert.deepEqual(await openedBy('#setting-open-launcher-folder'), [gameDir]);
+    assert.deepEqual(await openedBy('#setting-open-profile-folder'), [profileDir]);
+    assert.deepEqual(await openedBy('#setting-open-logs'), [path.join(profileDir, 'logs')]);
+    assert.equal(await settingsWindow.locator('#settings-manage #setting-open-logs').count(), 0, '로그 폴더는 관리에서 폴더로 옮겼다');
+    await shot('settings-folders');
+    // 가장 작은 설정 창에서도 세 [열기] 가 잘리지 않는다.
+    const foldersSize = await settingsWindow.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await resizeWindow(720, 500, settingsWindow);
+    await settingsWindow.locator('.settings-toc [data-section="settings-folders"]').click();
+    await sectionInView('settings-folders');
+    const folderButtonsOut = await settingsWindow.locator('#settings-folders .setting-control .button').evaluateAll((buttons) => {
+      const scroller = document.querySelector('#settings-scroll').getBoundingClientRect();
+      return buttons.filter((button) => {
+        const box = button.getBoundingClientRect();
+        return box.width === 0 || box.left < scroller.left || box.right > scroller.right;
+      }).length;
+    });
+    assert.equal(folderButtonsOut, 0, '720x500 에서도 [열기] 가 스크롤 칸 안에 있다');
+    await shot('settings-folders-minimum-window');
+    await resizeWindow(...foldersSize, settingsWindow);
     // 가져오기는 누르는 즉시 끝난다. 바꾼 설정이 없으므로 닫아도 settings.json 은 그대로다.
     const settingsBeforeClose = fs.readFileSync(settingsFile, 'utf8');
     await closePageWindow(settingsWindow, () => settingsWindow.locator('.page:not([hidden]) .page-close').click());
@@ -3720,6 +3791,43 @@ async function main() {
     assert.deepEqual(readJson(clientSettingsFile), clientSettings);
     assert.deepEqual(latestBackedUpSettings(), otherClientSettings, '바뀌어 있던 설정은 백업으로 남는다');
     await toastGone();
+
+    // ── 설정: 매크로에 문구를 적어 둔 설정이면 Cafeteria 설정 내보내기 옆에 매크로 안내가 나온다 ──
+    // 설정 창은 창으로 돌아올 때 다시 확인한다 (그사이 게임에서 매크로를 적었을 수 있다). 게임이 설정을 저장하고 돌아온 것처럼 한다.
+    const macroNotice = settingsWindow.locator('#client-settings-macros');
+    const backToSettings = (settings) => {
+      fs.writeFileSync(clientSettingsFile, JSON.stringify(settings));
+      return settingsWindow.evaluate(() => window.dispatchEvent(new Event('focus')));
+    };
+    await backToSettings(clientSettings);
+    await settingsWindow.waitForTimeout(300);
+    assert.equal(await macroNotice.isHidden(), true, '매크로 문구가 없으면 안내가 없다');
+    await backToSettings(macroClientSettings);
+    await macroNotice.waitFor();
+    assert.equal(await macroNotice.innerText(), macroNoticeText);
+    await shot('settings-share-macros');
+    // 보안 안내라 가장 작은 설정 창에서도 잘리거나 버튼 밑으로 들어가지 않는다 (줄을 바꿔 다 보인다).
+    const shareSize = await settingsWindow.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await resizeWindow(720, 500, settingsWindow);
+    await settingsWindow.locator('.settings-toc [data-section="settings-share"]').click();
+    await sectionInView('settings-share');
+    const macroLayout = await macroNotice.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const lines = [...range.getClientRects()];
+      const scroller = document.querySelector('#settings-scroll');
+      return {
+        clipped: node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight,
+        right: Math.max(...lines.map((line) => line.right)),
+        controlsLeft: node.closest('.setting').querySelector('.setting-control').getBoundingClientRect().left,
+        sideways: scroller.scrollWidth - scroller.clientWidth,
+      };
+    });
+    assert.ok(!macroLayout.clipped && macroLayout.right <= macroLayout.controlsLeft && macroLayout.sideways <= 0, `720x500 에서도 매크로 안내가 다 보인다 (${JSON.stringify(macroLayout)})`);
+    await shot('settings-share-macros-minimum-window');
+    await resizeWindow(...shareSize, settingsWindow);
+    await backToSettings(clientSettings);
+    await macroNotice.waitFor({ state: 'hidden' });
 
     // ── 설정: 게임이 켜져 있을 때는 설정을 가져오지 않는다 ──
     // 게임이 켜져 있는 동안 Cafeteria 모드가 갱신하는 표지 파일을 방금 시각으로 만들어 둔다.
@@ -4187,6 +4295,37 @@ async function main() {
       );
       await shot('home-profile-folder-missing');
 
+      // 설정 창의 폴더: 런처 폴더는 열 수 있고, 선택한 프로필의 폴더와 로그 폴더만 막히며 그 까닭을 단다.
+      // (이 런처에서는 폴더를 여는 함수를 바꿔치기하지 않았으므로 누르지 않는다.)
+      const [goneSettings] = await Promise.all([again.waitForEvent('window', { timeout: 15_000 }), home.locator('#footer-pill [data-page="settings"]').click()]);
+      watchWindow(goneSettings);
+      await goneSettings.waitForFunction(() => state.settingsPage.draft !== null && !document.querySelector('#page-settings .settings-body').inert);
+      assert.deepEqual(
+        await goneSettings.locator('#settings-folders .setting-control .button').evaluateAll((buttons) => buttons.map((button) => [button.id, button.disabled, button.title])),
+        [
+          ['setting-open-launcher-folder', false, ''],
+          ['setting-open-profile-folder', true, goneText],
+          ['setting-open-logs', true, goneText],
+        ],
+      );
+      assert.equal(await goneSettings.locator('#setting-profile-folder-text').innerText(), '‘mc’의 모드, 월드, 스크린샷');
+      ui = goneSettings;
+      await goneSettings.locator('.settings-toc [data-section="settings-folders"]').click();
+      await sectionInView('settings-folders');
+      await shot('settings-folders-profile-missing');
+      await Promise.all([
+        goneSettings.waitForEvent('close', { timeout: 15_000 }),
+        goneSettings
+          .locator('.page:not([hidden]) .page-close')
+          .click()
+          .catch((error) => {
+            if (!/Target page, context or browser has been closed/.test(error.message)) {
+              throw error;
+            }
+          }),
+      ]);
+      ui = home;
+
       // [프로필 보기] 는 프로필 탭으로 간다. 카드의 [플레이] 는 막혀 있고, [⋯] 메뉴에서는 목록에서 제거만 된다.
       await home.locator('#home-show-profiles').click();
       const goneCard = home.locator(`#profiles-list .profile-card[data-profile-id="${goneId}"]`);
@@ -4283,6 +4422,43 @@ async function main() {
           assert.deepEqual([played.ok, played.error.code], [false, 'NETWORK']);
           assert.equal((await happened('refresh')).filter((name) => name === 'refresh').length, 1, '플레이가 로그인을 다시 갱신하지 않는다');
           assert.equal(await text('#account-name'), 'E2E_Player');
+
+          // 바로 실행을 지원하는 런처에서는 "공식 Minecraft 런처 위치" 줄이 실행 방식이 공식 런처로 실행일 때만 보인다.
+          // 저장하기 전에도 초안에서 바꾸는 즉시 따라 바뀌고, 바로 실행으로 되돌리면 다시 숨는다.
+          const [installedSettings] = await Promise.all([
+            installed.waitForEvent('window', { timeout: 15_000 }),
+            installedPage.locator('#footer-pill [data-page="settings"]').click(),
+          ]);
+          watchWindow(installedSettings);
+          await installedSettings.waitForFunction(() => state.settingsPage.draft !== null && !document.querySelector('#page-settings .settings-body').inert);
+          const launcherRow = installedSettings.locator('#setting-launcher-row');
+          assert.equal(await installedSettings.locator('#setting-launch-mode .segment.active').getAttribute('data-launch-mode'), 'direct');
+          assert.equal(await launcherRow.isHidden(), true, '바로 실행이면 공식 런처 위치 줄이 없다');
+          assert.equal(
+            await installedSettings.locator('#settings-launcher .setting:not([hidden])').last().evaluate((row) => getComputedStyle(row).borderBottomWidth),
+            '0px',
+            '숨은 줄 앞의 줄은 섹션의 마지막 줄처럼 아래 구분선이 없다',
+          );
+          await installedSettings.locator('#setting-launch-mode [data-launch-mode="official"]').click();
+          assert.equal(await launcherRow.isVisible(), true, '공식 런처로 실행을 선택하면 저장하기 전에도 보인다');
+          ui = installedSettings;
+          await installedSettings.locator('.settings-toc [data-section="settings-launcher"]').click();
+          await sectionInView('settings-launcher');
+          await shot('settings-launcher-row-official');
+          await installedSettings.locator('#setting-launch-mode [data-launch-mode="direct"]').click();
+          assert.equal(await launcherRow.isHidden(), true, '바로 실행으로 되돌리면 다시 숨는다');
+          await Promise.all([
+            installedSettings.waitForEvent('close', { timeout: 15_000 }),
+            installedSettings
+              .locator('.page:not([hidden]) .page-close')
+              .click()
+              .catch((error) => {
+                if (!/Target page, context or browser has been closed/.test(error.message)) {
+                  throw error;
+                }
+              }),
+          ]);
+          ui = installedPage;
         } else {
           await waitForText('#account-name', '다시 로그인해 주세요');
           assert.equal(await installedPage.locator('#account-login').isVisible(), true);

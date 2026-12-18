@@ -10,6 +10,7 @@ const {
   applyClientSettings,
   exportClientSettings,
   exportFlow,
+  hasMacroText,
   importFlow,
   readClientSettingsFile,
   validateClientSettings,
@@ -346,6 +347,105 @@ test('가져오기 흐름: 확인하면 설정을 바꾸고 예전 설정을 백
   const [entry] = await listBackups(gameDir);
   assert.equal(entry.kind, 'settings-file');
   assert.equal(fs.readFileSync(path.join(gameDir, '.cafeteria-backups', entry.id, 'files', 'config', 'cafeteria.json'), 'utf8'), OLD);
+});
+
+/**
+ * 게임이 저장하는 모양의 Cafeteria 설정: 매크로 모듈(MacroModule.toJson)과 다른 모듈 하나. macros 는 매크로마다의 항목이고,
+ * 글만 주면 키를 붙인 매크로가 된다.
+ */
+function macroSettings(macros, { enabled = true } = {}) {
+  return {
+    enabled: true,
+    hinted: true,
+    modules: {
+      zoom: { enabled: true, settings: { zoom_factor: 6 } },
+      macro: { enabled, settings: {}, macros: macros.map((macro, index) => (typeof macro === 'string' ? { key: 71 + index, modifiers: 0, text: macro } : macro)) },
+    },
+  };
+}
+
+/** 게임 폴더마다 cafeteria.json 의 내용(글자 그대로)을 넣고 hasMacroText 의 답을 이름별로 모은다. 던지면 그 자리에서 실패한다. */
+async function macroAnswers(t, cases) {
+  const answers = {};
+
+  for (const [name, content] of Object.entries(cases)) {
+    const gameDir = tempDir(t);
+    writeGameSettings(gameDir, typeof content === 'string' ? content : JSON.stringify(content));
+    answers[name] = await hasMacroText(gameDir);
+  }
+
+  return answers;
+}
+
+test('매크로 글이 있으면 참', async (t) => {
+  const answers = await macroAnswers(t, {
+    '글 하나': macroSettings(['/login 1234']),
+    '빈 매크로 뒤에 글': macroSettings(['', '   ', '안녕하세요']),
+    '앞뒤에 빈칸이 있는 글': macroSettings([' /spawn ']),
+    // 꺼 둔 매크로 모듈도 내보내는 설정에는 글이 그대로 들어간다.
+    '매크로 모듈을 꺼 둠': macroSettings(['/home'], { enabled: false }),
+    '마우스 버튼 매크로': macroSettings([{ key: 3, mouse: true, modifiers: 2, text: 'gg' }]),
+    // 게임은 글자가 아닌 값도 글로 읽어 보낸다 (MacroModule.fromJson 의 getAsString).
+    '숫자로 적힌 글': macroSettings([{ key: 71, modifiers: 0, text: 1234 }]),
+  });
+
+  assert.deepEqual(answers, {
+    '글 하나': true,
+    '빈 매크로 뒤에 글': true,
+    '앞뒤에 빈칸이 있는 글': true,
+    '매크로 모듈을 꺼 둠': true,
+    '마우스 버튼 매크로': true,
+    '숫자로 적힌 글': true,
+  });
+});
+
+test('매크로가 비어 있거나 빈칸뿐이면 거짓', async (t) => {
+  const answers = await macroAnswers(t, {
+    '매크로 모듈 없음': SAMPLE,
+    '매크로 목록 없음': { modules: { macro: { enabled: true, settings: {} } } },
+    '매크로 0개': macroSettings([]),
+    '글이 모두 빈칸': macroSettings(['', ' ', '\t\n', '\u3000']),
+    '글이 없거나 null 이거나 객체': macroSettings([{ key: 71, modifiers: 0 }, { key: 72, modifiers: 0, text: null }, { key: 73, modifiers: 0, text: { a: 'b' } }]),
+    '항목이 객체가 아님': macroSettings([null, 7, ['/login 1234']]),
+  });
+
+  assert.deepEqual(answers, {
+    '매크로 모듈 없음': false,
+    '매크로 목록 없음': false,
+    '매크로 0개': false,
+    '글이 모두 빈칸': false,
+    '글이 없거나 null 이거나 객체': false,
+    '항목이 객체가 아님': false,
+  });
+});
+
+test('파일이 없거나 깨졌으면 거짓', async (t) => {
+  // 게임 폴더도, config 폴더도 없다.
+  assert.equal(await hasMacroText(path.join(tempDir(t), '없는 폴더')), false);
+  assert.equal(await hasMacroText(tempDir(t)), false);
+
+  // cafeteria.json 자리에 폴더가 있어 읽을 수 없다.
+  const unreadable = tempDir(t);
+  fs.mkdirSync(settingsFile(unreadable), { recursive: true });
+  assert.equal(await hasMacroText(unreadable), false);
+
+  const answers = await macroAnswers(t, {
+    'JSON 이 아님': '{ 깨진 파일 "text": "/login 1234"',
+    'JSON 이 null': 'null',
+    'JSON 이 배열': '[{"modules":{"macro":{"macros":[{"text":"/login 1234"}]}}}]',
+    'modules 가 배열': '{"modules":[{"macro":{"macros":[{"text":"/login 1234"}]}}]}',
+    '매크로 모듈이 글자': '{"modules":{"macro":"/login 1234"}}',
+    '매크로 목록이 배열이 아님': '{"modules":{"macro":{"macros":{"0":{"text":"/login 1234"}}}}}',
+  });
+
+  assert.deepEqual(answers, {
+    'JSON 이 아님': false,
+    'JSON 이 null': false,
+    'JSON 이 배열': false,
+    'modules 가 배열': false,
+    '매크로 모듈이 글자': false,
+    '매크로 목록이 배열이 아님': false,
+  });
 });
 
 test('validateClientSettings 는 객체가 아닌 값을 거절한다', () => {

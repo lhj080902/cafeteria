@@ -194,6 +194,29 @@ test('목록의 요청은 모두 main.js 에 처리기가 있다', () => {
   }
 });
 
+test('설정 창은 폴더(런처 폴더, 프로필 폴더)를 열고 매크로가 있는지 물을 수 있다. 다른 페이지 창은 보낼 수 없다', () => {
+  const channels = ['launcher:openFolder', 'profiles:openFolder', 'clientSettings:hasMacros'];
+  const { pages } = manager();
+  const settings = pages.open('settings');
+  const others = [pages.open('screenshots'), pages.open('patchnotes')];
+
+  for (const channel of channels) {
+    assert.equal(pages.allows(settings.webContents, channel), true, channel);
+
+    for (const win of others) {
+      assert.equal(pages.allows(win.webContents, channel), false, `${pages.pageOf(win.webContents)}: ${channel}`);
+    }
+  }
+
+  // 화면은 preload.js 가 내놓은 것만 부를 수 있다.
+  const preload = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'preload.js'), 'utf8');
+  const exposed = new Set([...preload.matchAll(/invoke\('([^']+)'/g)].map((match) => match[1]));
+
+  for (const channel of channels) {
+    assert.ok(exposed.has(channel), `${channel} 을 preload.js 가 내놓지 않는다`);
+  }
+});
+
 test('옵티파인 요청(상태, 받는 곳 열기, 받은 파일 고르기)은 런처 창만 보낼 수 있고 main.js 와 preload.js 에 있다', () => {
   const channels = ['optifine:status', 'optifine:openDownloads', 'optifine:chooseFile'];
   const { pages } = manager();

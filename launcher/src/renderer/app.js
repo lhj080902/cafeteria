@@ -49,8 +49,9 @@ const state = {
    * 설정 페이지: saved 는 마지막으로 저장된 값(메인 프로세스가 들고 있는 값), draft 는 화면에서 고치는 초안.
    * curseforgeClear 는 "키 삭제"를 눌러 둔 것, saving 은 저장하는 중이면 그 작업.
    * reportedDirty 는 저장하지 않은 변경 사항이 있는지 메인에 마지막으로 알린 값이다 (바뀔 때만 알린다).
+   * macroProfile 은 문구를 적은 매크로가 있다고 마지막으로 답을 받은 프로필의 id(없으면 null), macroRequestId 는 마지막으로 물은 번호다 (checkSettingsMacros).
    */
-  settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null, reportedDirty: false },
+  settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null, reportedDirty: false, macroProfile: null, macroRequestId: 0 },
   /** 창을 닫는 중이면 그 작업 (설정 창은 저장한 뒤에 닫는다). closeApproved 는 닫기로 정해져서 beforeunload 가 다시 막지 않는다는 뜻이다. */
   closing: null,
   closeApproved: false,
@@ -2649,6 +2650,25 @@ function bindProfileEvents() {
   }
 
   // 내보내기
+  /** 창을 열 때 물은 답: 고른 프로필의 Cafeteria 설정에 문구를 적은 매크로가 있는지. */
+  let exportMacros = false;
+  /** 매크로 안내는 매크로에 문구가 있고 "Cafeteria 설정 포함"을 켰을 때만 보인다. */
+  const renderExportMacros = () => {
+    $('#profile-export-macros').hidden = !(exportMacros && $('#profile-export-settings').checked);
+  };
+  /** 내보내기 창을 연다. 창이 뜰 때 매크로 안내가 이미 맞게 보이도록 먼저 묻는다 (묻지 못하면 안내 없이 연다). */
+  const openExport = async () => {
+    const { profile } = state.info;
+    const found = profile ? await profileHasMacros(profile.id) : false;
+
+    if (!exportDialog.open) {
+      exportMacros = found;
+      renderExportMacros();
+      exportDialog.showModal();
+    }
+  };
+
+  $('#profile-export-settings').addEventListener('change', renderExportMacros);
   $('#profile-export-cancel').addEventListener('click', () => exportDialog.close());
   $('#profile-export-form').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -2764,7 +2784,7 @@ function bindProfileEvents() {
     }
   });
 
-  return { openExport: () => exportDialog.showModal(), openImport: () => startImport(() => api.chooseProfile()), drop: dropProfile };
+  return { openExport, openImport: () => startImport(() => api.chooseProfile()), drop: dropProfile };
 }
 
 /* ── 스크린샷 ─────────────────────────────────── */
@@ -3561,6 +3581,8 @@ function renderSettingsDraft() {
   $('#setting-close').checked = draft.closeOnLaunch;
   $('#setting-auto-update').checked = draft.autoUpdate;
   $('#setting-mod-update-check').checked = draft.modUpdateCheck;
+  // 공식 Minecraft 런처 위치는 공식 런처로 실행할 때만 쓴다. 저장하기 전에도 초안의 실행 방식을 따른다.
+  $('#setting-launcher-row').hidden = mode !== 'official';
   $('#setting-launcher-path').textContent = draft.launcherPath || '자동으로 찾기';
   renderSettingsTargets();
   renderSettingsLocks();
@@ -3575,28 +3597,70 @@ function renderMemory() {
   $('#setting-memory-warning').hidden = memoryGb <= state.info.totalMemoryGb / 2;
 }
 
-/** 고른 프로필에 일하는 항목(다른 클라이언트 설정 가져오기, Cafeteria 설정 공유, 설치 복구, 로그 폴더) 옆에 그 프로필을 적는다. */
+/**
+ * 고른 프로필에 일하는 항목(로그 폴더, 다른 클라이언트 설정 가져오기, Cafeteria 설정 공유, 설치 복구) 옆에 그 프로필을 적는다.
+ * 그 프로필에 무언가를 적용하는 항목(data-applies: 설정 가져오기, 설치 복구)은 "적용할 프로필", 여는 것·내보내는 것이 있는 항목은 "프로필"이다.
+ * 프로필 폴더 줄은 설명에 이름을 적는다.
+ */
 function renderSettingsTargets() {
   const { profile } = state.info;
-  const target = profile ? `적용할 프로필: ${profile.name}` : '적용할 프로필: 없음';
+  const name = profile ? profile.name : '없음';
 
   for (const node of document.querySelectorAll('#page-settings .setting-profile')) {
-    node.textContent = target;
+    node.textContent = `${node.hasAttribute('data-applies') ? '적용할 프로필' : '프로필'}: ${name}`;
   }
+
+  $('#setting-profile-folder-text').textContent = profile ? `‘${profile.name}’의 모드, 월드, 스크린샷` : '선택한 프로필의 모드, 월드, 스크린샷';
 }
 
 /**
- * 설정 창에서 막아야 하는 버튼을 막고, Cafeteria 설정 공유를 막았으면 그 까닭을 적는다.
- * data-needs-saved 는 저장하지 않은 설정에 기대는 버튼, data-needs-cafeteria 는 고른 프로필에 Cafeteria 모드가 있어야 하는 버튼이다.
+ * 설정 창에서 막아야 하는 버튼을 막고, Cafeteria 설정 공유를 막았으면 그 까닭을, 내보낼 수 있으면 매크로 안내를 적는다.
+ * data-needs-saved 는 저장하지 않은 설정에 기대는 버튼, data-needs-cafeteria 는 고른 프로필에 Cafeteria 모드가 있어야 하는 버튼,
+ * data-needs-profile-folder 는 고른 프로필의 폴더가 있어야 하는 버튼(프로필 폴더, 로그 폴더)이다.
  */
 function renderSettingsLocks() {
-  for (const button of document.querySelectorAll('#page-settings [data-needs-saved], #page-settings [data-needs-cafeteria]')) {
+  for (const button of document.querySelectorAll('#page-settings [data-needs-saved], #page-settings [data-needs-cafeteria], #page-settings [data-needs-profile-folder]')) {
     renderButtonLock(button);
   }
 
   const reason = noCafeteriaReason();
   $('#client-settings-blocked').hidden = !reason;
   $('#client-settings-blocked').textContent = reason;
+  // 매크로 안내는 내보낼 수 있고, 지금 프로필에 문구를 적은 매크로가 있다는 답을 받았을 때만 보인다 (checkSettingsMacros).
+  $('#client-settings-macros').hidden = Boolean(reason) || state.settingsPage.macroProfile !== state.info.profile.id;
+}
+
+/** 그 프로필의 Cafeteria 설정에 문구를 적은 매크로가 있는지. 묻지 못하면 false (안내만 빠지고 내보내기는 막지 않는다). */
+function profileHasMacros(profileId) {
+  return unwrap(api.hasMacros(profileId)).catch(() => false);
+}
+
+/**
+ * 고른 프로필에 문구를 적은 매크로가 있는지 메인에 묻고 설정 창의 매크로 안내를 다시 그린다. 설정 창을 열 때, 프로필이 바뀔 때,
+ * 창으로 돌아올 때(그사이 게임에서 매크로를 적거나 지웠을 수 있다) 묻는다. 늦게 온 옛 답은 버린다.
+ */
+async function checkSettingsMacros() {
+  const page = state.settingsPage;
+  const { profile } = state.info;
+  const requestId = ++page.macroRequestId;
+  // Cafeteria 설정을 내보낼 수 없는 프로필(바닐라, 폴더를 찾을 수 없음 등)이면 묻지 않는다. 안내 대신 그 까닭이 보인다.
+  const found = !noCafeteriaReason() && (await profileHasMacros(profile.id));
+
+  if (requestId === page.macroRequestId) {
+    page.macroProfile = found ? profile.id : null;
+    renderSettingsLocks();
+  }
+}
+
+/** 고른 프로필의 폴더를 열 수 없으면 그 까닭(프로필을 준비하지 못함, 폴더를 찾을 수 없음), 열 수 있으면 ''. */
+function noProfileFolderReason() {
+  const { profile } = state.info;
+
+  if (!profile) {
+    return '프로필을 준비하지 못해서 폴더를 열 수 없습니다.';
+  }
+
+  return profile.unavailable ? profileNote(profile) : '';
 }
 
 /** 고른 프로필로 Cafeteria 설정을 파일로 주고받을 수 없으면 그 까닭(바닐라, 옵티파인, 준비 중인 버전, 폴더를 찾을 수 없음), 있으면 ''. */
@@ -3631,10 +3695,11 @@ function unsavedReason(button) {
   return '';
 }
 
-/** 버튼을 막아야 하는 까닭 (Cafeteria 가 없는 프로필, 저장하지 않은 설정). 막을 까닭이 없으면 ''. */
+/** 버튼을 막아야 하는 까닭 (프로필 폴더를 찾을 수 없음, Cafeteria 가 없는 프로필, 저장하지 않은 설정). 막을 까닭이 없으면 ''. */
 function lockReason(button) {
+  const folder = button.hasAttribute('data-needs-profile-folder') ? noProfileFolderReason() : '';
   const cafeteria = button.hasAttribute('data-needs-cafeteria') ? noCafeteriaReason() : '';
-  return cafeteria || (button.dataset.needsSaved ? unsavedReason(button) : '');
+  return folder || cafeteria || (button.dataset.needsSaved ? unsavedReason(button) : '');
 }
 
 /** 버튼을 막거나 푼다. 자기 일을 하는 중(data-busy)이어도 막아 둔다. */
@@ -4687,6 +4752,10 @@ function bindSettingsEvents() {
   $('#setting-close').addEventListener('change', (event) => setDraft('closeOnLaunch', event.target.checked));
   $('#setting-auto-update').addEventListener('change', (event) => setDraft('autoUpdate', event.target.checked));
   $('#setting-mod-update-check').addEventListener('change', (event) => setDraft('modUpdateCheck', event.target.checked));
+
+  // 폴더: 누르는 즉시 연다 (초안과 상관없음). 프로필은 id 로만 가리키고, 열 폴더는 메인이 정한다.
+  $('#setting-open-launcher-folder').addEventListener('click', () => unwrap(api.openLauncherFolder()).catch(showError));
+  $('#setting-open-profile-folder').addEventListener('click', () => unwrap(api.openProfileFolder(state.info.profile.id)).catch(showError));
   $('#setting-open-logs').addEventListener('click', () => unwrap(api.openLogsFolder()).catch(showError));
 
   for (const button of document.querySelectorAll('.settings-toc [data-section]')) {
@@ -4836,18 +4905,25 @@ function bindPageWindowEvents() {
     api.onUpdateState(renderUpdate);
     // 설정 창이 열려 있는데 다른 섹션으로 가라는 요청이 오면(모드 찾기의 "설정에서 키 넣기") 그 섹션을 보여 준다.
     api.onPageSection((section) => scrollSettingsTo(section, true));
-    // 런처 창에서 다른 프로필을 고르면(이름·로더를 바꾸면) 대상 프로필 줄을 고치고 Cafeteria 설정 공유 버튼을 그 프로필에 맞춰 막거나 푼다.
-    // 초안이 생기기 전이면 초안을 만들 때 그린다.
+    // 런처 창에서 다른 프로필을 고르면(이름·로더를 바꾸면) 프로필 줄을 고치고, 폴더·Cafeteria 설정 공유 버튼을 그 프로필에 맞춰 막거나 풀고,
+    // 매크로 안내를 그 프로필로 다시 확인한다. 초안이 생기기 전이면 초안을 만들 때 그린다.
     api.onProfilesChanged(() =>
       refreshState()
         .then(() => {
           if (state.settingsPage.draft !== null) {
             renderSettingsTargets();
             renderSettingsLocks();
+            checkSettingsMacros();
           }
         })
         .catch(showError),
     );
+    // 창으로 돌아오면 매크로 안내를 다시 확인한다 (그사이 게임에서 매크로를 적거나 지웠을 수 있다).
+    window.addEventListener('focus', () => {
+      if (state.settingsPage.draft !== null) {
+        checkSettingsMacros();
+      }
+    });
     bindSettingsEvents();
   } else if (PAGE_WINDOW === 'screenshots') {
     bindScreenshotEvents();
@@ -4884,6 +4960,7 @@ async function startPageWindow() {
 
     startSettingsDraft();
     lockSettingsPage(false);
+    checkSettingsMacros();
     const section = new URLSearchParams(location.search).get('section');
     scrollSettingsTo(section && document.getElementById(section) ? section : null, false);
     loadImportSourcesOnceShown();

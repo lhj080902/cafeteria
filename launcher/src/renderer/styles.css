@@ -819,7 +819,7 @@ input:focus-visible {
   margin: 0 0 8px;
 }
 
-/* 설정 창의 주황색 안내: Cafeteria 설정 공유를 막은 까닭, 메모리를 많이 줄 때 */
+/* 설정 창의 주황색 안내: Cafeteria 설정 공유를 막은 까닭, 매크로 문구도 내보낸다는 안내, 메모리를 많이 줄 때. 줄을 바꿔 다 보인다 (자르지 않는다). */
 .setting-blocked {
   margin-top: 4px;
   color: var(--accent);
@@ -1332,7 +1332,8 @@ input::placeholder {
   gap: 10px;
 }
 
-.settings-section .setting:last-child {
+/* 섹션의 마지막으로 보이는 줄에는 구분선이 없다 (뒤에 숨은 줄이 있어도. 바로 실행일 때의 공식 런처 위치 줄). */
+.settings-section .setting:not(:has(~ .setting:not([hidden]))) {
   border-bottom: 0;
 }
 
@@ -1757,6 +1758,11 @@ body:not(.page-window):has(#view-home.active) .toasts {
 
 .dialog .notice {
   margin-top: 0;
+}
+
+/* 창 안의 주황색 안내 한 줄 (모드팩 내보내기의 매크로 안내). 줄을 바꿔 다 보인다. */
+.dialog-warning {
+  color: var(--accent);
 }
 
 /* 경고에 붙는 파일 이름들. 많으면 이 칸 안에서 스크롤한다. */

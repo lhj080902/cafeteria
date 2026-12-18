@@ -124,6 +124,29 @@ async function exportClientSettings({ gameDir, filePath, appVersion }) {
 }
 
 /**
+ * 그 게임 폴더의 Cafeteria 설정에 문구를 적은 매크로가 있는지. 설정을 내보내는 곳(설정 창, 모드팩 내보내기)이 매크로 안내를 보일지 정한다.
+ * 게임(MacroModule)처럼 글자·숫자·참거짓 값을 글로 읽고, 빈칸뿐인 글은 없는 것으로 본다.
+ * 파일이 없거나 읽지 못하거나 모양이 다르면 false 이고, 던지지 않는다.
+ *
+ * @param {string} gameDir 프로필 폴더
+ * @returns {Promise<boolean>}
+ */
+async function hasMacroText(gameDir) {
+  let macros;
+
+  try {
+    macros = JSON.parse(await fsp.readFile(settingsPath(gameDir), 'utf8'))?.modules?.macro?.macros;
+  } catch {
+    return false;
+  }
+
+  return (
+    Array.isArray(macros) &&
+    macros.some((macro) => isPlainObject(macro) && ['string', 'number', 'boolean'].includes(typeof macro.text) && String(macro.text).trim() !== '')
+  );
+}
+
+/**
  * 내보낸 설정 파일을 읽어 그 안의 Cafeteria 설정을 돌려준다. 남에게 받은 파일이므로 크기와 형식을 먼저 확인한다.
  *
  * @param {string} filePath
@@ -243,6 +266,7 @@ module.exports = {
   withoutPersonalValues,
   mergeReceivedSettings,
   exportClientSettings,
+  hasMacroText,
   readClientSettingsFile,
   applyClientSettings,
   exportFlow,

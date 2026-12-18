@@ -7,7 +7,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { AccountManager } = require('./account');
-const { SETTINGS_EXTENSION, exportFlow, importFlow } = require('./client-settings');
+const { SETTINGS_EXTENSION, exportFlow, hasMacroText, importFlow } = require('./client-settings');
 const { listBackups, restoreBackup } = require('./settings-backups');
 const { EXTERNAL_HOSTS, LOADER_VERSION, OPTIFINE, RELEASES_URL, SUPPORTED_MINECRAFT, USER_AGENT, VERSIONS } = require('./constants');
 const { LauncherError, unexpectedMessage, withoutPaths } = require('./errors');
@@ -1025,11 +1025,21 @@ function registerHandlers() {
   );
   handle('game:removeProfile', () => exclusive(() => installer.removeProfile(paths.minecraftDir())));
 
-  // 로그 폴더는 고른 프로필의 것 (프로필 폴더 열기는 프로필 탭의 profiles:openFolder). 파일 시스템 오류의 문구에는 경로가 들어 있다 (withoutPaths).
+  // 로그 폴더는 고른 프로필의 것 (프로필 폴더 열기는 profiles:openFolder). 파일 시스템 오류의 문구에는 경로가 들어 있다 (withoutPaths).
   handle('game:openLogs', async () => {
     const directory = path.join(assertAvailable(selectedProfile()).dir, 'logs');
 
     await withoutPaths('FOLDER_OPEN_FAILED', '로그 폴더를 열지 못했습니다.', async () => {
+      await fsp.mkdir(directory, { recursive: true });
+      await shell.openPath(directory);
+    });
+  });
+
+  // 런처 폴더: 프로필(profiles/)과 게임 파일이 있는 폴더. 경로는 메인이 정하고 화면에서 받지 않는다.
+  handle('launcher:openFolder', async () => {
+    const directory = paths.defaultGameDir();
+
+    await withoutPaths('FOLDER_OPEN_FAILED', '런처 폴더를 열지 못했습니다.', async () => {
       await fsp.mkdir(directory, { recursive: true });
       await shell.openPath(directory);
     });
@@ -1257,6 +1267,20 @@ function registerHandlers() {
       },
     }),
   );
+
+  // 매크로 안내(Cafeteria 설정 내보내기, 모드팩 내보내기)를 보일지. 화면은 프로필을 id 로만 가리키고, 읽는 파일은 그 프로필 폴더의
+  // config/cafeteria.json 하나다. 프로필이 없거나 폴더를 찾을 수 없거나 읽지 못하면 false (안내만 빠진다. 던지지 않는다).
+  handle('clientSettings:hasMacros', async (id) => {
+    let profile;
+
+    try {
+      profile = requestedProfile(id);
+    } catch {
+      return false;
+    }
+
+    return !profile.unavailable && hasMacroText(profile.dir);
+  });
 
   handle('clientSettings:import', () => {
     const profile = cafeteriaProfile();

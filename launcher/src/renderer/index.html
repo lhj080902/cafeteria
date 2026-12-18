@@ -354,6 +354,7 @@
         <nav class="settings-toc" aria-label="설정 목차">
           <button type="button" class="toc-item" data-section="settings-game">게임</button>
           <button type="button" class="toc-item" data-section="settings-launcher">런처</button>
+          <button type="button" class="toc-item" data-section="settings-folders">폴더</button>
           <button type="button" class="toc-item" data-section="settings-import">설정 가져오기</button>
           <button type="button" class="toc-item" data-section="settings-share">공유</button>
           <button type="button" class="toc-item" data-section="settings-curseforge">CurseForge</button>
@@ -425,9 +426,10 @@
               </div>
             </div>
 
-            <div class="setting">
+            <!-- 실행 방식이 "공식 런처로 실행"일 때만 보인다 (초안을 따른다. app.js 의 renderSettingsDraft) -->
+            <div id="setting-launcher-row" class="setting">
               <div class="setting-text">
-                <strong>공식 Minecraft 런처 위치 (공식 런처로 실행할 때)</strong>
+                <strong>공식 Minecraft 런처 위치</strong>
                 <span id="setting-launcher-path" class="muted path"></span>
               </div>
               <div class="setting-control">
@@ -437,11 +439,47 @@
             </div>
           </section>
 
+          <!-- 폴더: 누르는 즉시 연다 (초안과 상관없음). 프로필은 id 로만 가리키고 경로는 메인이 정한다. -->
+          <section id="settings-folders" class="settings-section">
+            <h2>폴더</h2>
+
+            <div class="setting">
+              <div class="setting-text">
+                <strong>런처 폴더</strong>
+                <span class="muted">프로필과 게임 파일이 있는 폴더</span>
+              </div>
+              <div class="setting-control">
+                <button id="setting-open-launcher-folder" type="button" class="button">열기</button>
+              </div>
+            </div>
+
+            <div class="setting">
+              <div class="setting-text">
+                <strong>프로필 폴더</strong>
+                <span id="setting-profile-folder-text" class="muted"></span>
+              </div>
+              <div class="setting-control">
+                <button id="setting-open-profile-folder" type="button" class="button" data-needs-profile-folder>열기</button>
+              </div>
+            </div>
+
+            <div class="setting">
+              <div class="setting-text">
+                <strong>로그 폴더</strong>
+                <span class="muted">게임이 꺼졌을 때 원인을 확인하는 기록</span>
+                <span class="setting-profile"></span>
+              </div>
+              <div class="setting-control">
+                <button id="setting-open-logs" type="button" class="button" data-needs-profile-folder>열기</button>
+              </div>
+            </div>
+          </section>
+
           <!-- 설정 가져오기: 누르는 즉시 가져온다 (초안·이 창의 [변경 취소]와 상관없음. 바꾸기 전 설정은 프로필의 [이전 설정으로 되돌리기]). -->
           <section id="settings-import" class="settings-section">
             <h2>설정 가져오기</h2>
-            <!-- 고른 프로필에 일하는 항목에는 적용할 프로필을 적는다 (app.js 의 renderSettingsTargets) -->
-            <p class="setting-profile"></p>
+            <!-- 고른 프로필에 일하는 항목에는 그 프로필을 적는다. 그 프로필에 적용하는 항목(data-applies)은 "적용할 프로필" (app.js 의 renderSettingsTargets) -->
+            <p class="setting-profile" data-applies></p>
             <div class="settings-import-head">
               <p class="muted">루나 클라이언트나 기본 마인크래프트의 설정을 가져옵니다. 누르면 바로 적용됩니다.</p>
               <div class="actions">
@@ -462,6 +500,8 @@
                 <span class="muted">게임 안의 Cafeteria 설정과 HUD 위치를 파일로 저장하거나 불러옵니다.</span>
                 <span class="setting-profile"></span>
                 <span id="client-settings-blocked" class="setting-blocked" hidden></span>
+                <!-- 문구를 적은 매크로가 있는 프로필에서만 보인다 (app.js 의 checkSettingsMacros) -->
+                <span id="client-settings-macros" class="setting-blocked" hidden>매크로 문구도 함께 저장됩니다. 비밀번호가 들어 있지 않은지 확인하세요.</span>
               </div>
               <div class="setting-control">
                 <button id="client-settings-export" type="button" class="button" data-needs-cafeteria>내보내기</button>
@@ -519,21 +559,10 @@
               <div class="setting-text">
                 <strong>설치 복구</strong>
                 <span class="muted">게임이 실행되지 않을 때 게임 파일을 다시 설치합니다. 모드와 월드는 유지됩니다.</span>
-                <span class="setting-profile"></span>
+                <span class="setting-profile" data-applies></span>
               </div>
               <div class="setting-control">
                 <button id="setting-repair" type="button" class="button" data-needs-saved="launchMode">복구</button>
-              </div>
-            </div>
-
-            <div class="setting">
-              <div class="setting-text">
-                <strong>로그 폴더</strong>
-                <span class="muted">게임이 튕겼을 때 원인을 확인할 수 있는 기록(latest.log)이 들어 있습니다.</span>
-                <span class="setting-profile"></span>
-              </div>
-              <div class="setting-control">
-                <button id="setting-open-logs" type="button" class="button">열기</button>
               </div>
             </div>
 
@@ -570,6 +599,8 @@
         <input id="profile-export-name" type="text" maxlength="60" value="내 모드팩" autocomplete="off" spellcheck="false">
       </label>
       <label class="dialog-check"><input id="profile-export-settings" type="checkbox" checked><span>Cafeteria 설정 포함</span></label>
+      <!-- 문구를 적은 매크로가 있는 프로필에서 "Cafeteria 설정 포함"을 켰을 때만 보인다 (app.js 의 bindProfileEvents) -->
+      <p id="profile-export-macros" class="dialog-warning" hidden>매크로 문구도 함께 저장됩니다. 비밀번호가 들어 있지 않은지 확인하세요.</p>
       <p class="muted">Modrinth 에 없는 모드는 파일이 그대로 포함됩니다. 공유해도 되는 모드인지 확인하세요.</p>
       <div class="dialog-actions">
         <button id="profile-export-cancel" type="button" class="button">취소</button>
