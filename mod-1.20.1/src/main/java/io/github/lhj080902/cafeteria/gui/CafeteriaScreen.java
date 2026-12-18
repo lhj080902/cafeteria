@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
@@ -674,7 +675,7 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		// 메뉴를 연 키를 다시 누르면 배치 화면까지 모두 닫는다.
-		if (KeyState.closesMenu(this, keyCode, scanCode)) {
+		if (KeyState.closesMenu(this, InputConstants.getKey(keyCode, scanCode))) {
 			ConfigManager.save();
 			minecraft.setScreen(null);
 			return true;

@@ -1,16 +1,14 @@
 package io.github.lhj080902.cafeteria.module;
 
-import io.github.lhj080902.cafeteria.util.KeyCodes;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
-import io.github.lhj080902.cafeteria.KeyState;
+import io.github.lhj080902.cafeteria.compat.Game;
+import io.github.lhj080902.cafeteria.compat.Keys;
 import io.github.lhj080902.cafeteria.gui.MacroScreen;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.input.InputQuirks;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -30,12 +28,12 @@ public class MacroModule extends Module {
 	public static final int MAX_LENGTH = 256;
 
 	/** 조합 키로 보는 수정 키: Ctrl, Shift, Alt. */
-	public static final int MODIFIER_MASK = KeyCodes.GLFW_MOD_CONTROL | KeyCodes.GLFW_MOD_SHIFT | KeyCodes.GLFW_MOD_ALT;
+	public static final int MODIFIER_MASK = Keys.MOD_CONTROL | Keys.MOD_SHIFT | Keys.MOD_ALT;
 
 	/**
-	 * key 는 26.3 키 값(SDL 스캔코드, 정하지 않았으면 InputConstants.UNKNOWN), mouse 가 참이면 SDL 마우스 버튼 번호(InputConstants.MOUSE_BUTTON_*)다.
-	 * modifiers 는 함께 누를 Ctrl·Shift·Alt 로, 설정 파일과 같은 GLFW 비트(KeyCodes.GLFW_MOD_*)다.
-	 * 설정 파일에는 key 를 1.21.4 와 같은 GLFW 값으로 적는다 (toJson·fromJson 이 KeyCodes 로 바꾼다).
+	 * key 는 이 판의 키 번호(1.x 는 GLFW 키 번호, 26.x 는 SDL 스캔코드. 정하지 않았으면 Keys.UNKNOWN), mouse 가 참이면 이 판의 마우스 버튼 번호(Keys.MOUSE_*)다.
+	 * modifiers 는 함께 누를 Ctrl·Shift·Alt 로, 설정 파일과 같은 GLFW 비트(Keys.MOD_*)다.
+	 * 설정 파일에는 key 를 1.21.4 와 같은 GLFW 값으로 적는다 (toJson·fromJson 이 Keys.toSaved·fromSaved 로 바꾼다).
 	 */
 	public static final class Macro {
 		public int key;
@@ -52,9 +50,9 @@ public class MacroModule extends Module {
 		}
 
 		public Macro(int key, boolean mouse, int modifiers, String text) {
-			// 매크로로 쓸 수 없는 마우스 버튼(왼쪽·오른쪽, 못 읽은 버튼)은 키 없음으로 둔다. 그대로 두면 버튼 번호가 키보드 키로 읽힌다.
+			// 매크로로 쓸 수 없는 마우스 버튼(왼쪽·오른쪽, 못 읽은 버튼)은 키보드 키가 된다. 26.x 는 키 없음으로 둔다 (Keys.unusableMouseKey).
 			boolean usable = !mouse || isMacroMouseButton(key);
-			this.key = usable ? key : InputConstants.UNKNOWN.getValue();
+			this.key = usable ? key : Keys.unusableMouseKey(key);
 			this.mouse = mouse && usable;
 			this.modifiers = modifiers & MODIFIER_MASK;
 			this.text = text;
@@ -64,15 +62,15 @@ public class MacroModule extends Module {
 		public Component keyName() {
 			MutableComponent name = Component.empty();
 
-			if ((modifiers & KeyCodes.GLFW_MOD_CONTROL) != 0) {
+			if ((modifiers & Keys.MOD_CONTROL) != 0) {
 				name.append("Ctrl + ");
 			}
 
-			if ((modifiers & KeyCodes.GLFW_MOD_SHIFT) != 0) {
+			if ((modifiers & Keys.MOD_SHIFT) != 0) {
 				name.append("Shift + ");
 			}
 
-			if ((modifiers & KeyCodes.GLFW_MOD_ALT) != 0) {
+			if ((modifiers & Keys.MOD_ALT) != 0) {
 				name.append("Alt + ");
 			}
 
@@ -80,20 +78,20 @@ public class MacroModule extends Module {
 		}
 
 		private InputConstants.Key inputKey() {
-			return (mouse ? InputConstants.Type.MOUSE : InputConstants.Type.KEYBOARD).getOrCreate(key);
+			return mouse ? Keys.mouse(key) : Keys.keyboard(key);
 		}
 	}
 
-	/** 매크로로 쓸 수 있는 마우스 버튼: 가운데와 엄지 버튼 등(4~8번). 왼쪽·오른쪽 버튼은 공격·사용과 겹쳐서 쓰지 않는다. */
+	/** 매크로로 쓸 수 있는 마우스 버튼: 가운데와 엄지 버튼 등(넷째~여덟째 버튼). 왼쪽·오른쪽 버튼은 공격·사용과 겹쳐서 쓰지 않는다. */
 	public static boolean isMacroMouseButton(int button) {
-		return button == InputConstants.MOUSE_BUTTON_MIDDLE || (button >= InputConstants.MOUSE_BUTTON_4 && button <= InputConstants.MOUSE_BUTTON_8);
+		return button == Keys.MOUSE_MIDDLE || (button >= Keys.MOUSE_4 && button <= Keys.MOUSE_8);
 	}
 
 	/** 수정 키(Ctrl·Shift·Alt) 자체인지. 이 키들은 조합의 일부라서 혼자서는 매크로 키가 되지 않는다. */
 	public static boolean isModifierKey(int keyCode) {
-		return keyCode == InputConstants.KEY_LCONTROL || keyCode == InputConstants.KEY_RCONTROL
-			|| keyCode == InputConstants.KEY_LSHIFT || keyCode == InputConstants.KEY_RSHIFT
-			|| keyCode == InputConstants.KEY_LALT || keyCode == InputConstants.KEY_RALT;
+		return keyCode == Keys.LEFT_CONTROL || keyCode == Keys.RIGHT_CONTROL
+			|| keyCode == Keys.LEFT_SHIFT || keyCode == Keys.RIGHT_SHIFT
+			|| keyCode == Keys.LEFT_ALT || keyCode == Keys.RIGHT_ALT;
 	}
 
 	/**
@@ -103,19 +101,17 @@ public class MacroModule extends Module {
 	public static int currentModifiers(int modifiers) {
 		int result = modifiers & MODIFIER_MASK;
 
-		// Ctrl 은 바닐라 편집 단축키와 같은 키로 본다: macOS 에서는 Cmd (1.21.4 의 Screen.hasControlDown 과 같다).
-		if (InputQuirks.REPLACE_CTRL_KEY_WITH_CMD_KEY
-			? InputConstants.isKeyDown(InputConstants.KEY_LGUI) || InputConstants.isKeyDown(InputConstants.KEY_RGUI)
-			: Minecraft.getInstance().hasControlDown()) {
-			result |= KeyCodes.GLFW_MOD_CONTROL;
+		// Ctrl 은 바닐라 편집 단축키와 같은 키로 본다: macOS 에서는 Cmd (Game.controlDown).
+		if (Game.controlDown()) {
+			result |= Keys.MOD_CONTROL;
 		}
 
-		if (Minecraft.getInstance().hasShiftDown()) {
-			result |= KeyCodes.GLFW_MOD_SHIFT;
+		if (Game.shiftDown()) {
+			result |= Keys.MOD_SHIFT;
 		}
 
-		if (Minecraft.getInstance().hasAltDown()) {
-			result |= KeyCodes.GLFW_MOD_ALT;
+		if (Game.altDown()) {
+			result |= Keys.MOD_ALT;
 		}
 
 		return result;
@@ -141,7 +137,7 @@ public class MacroModule extends Module {
 	public List<Component> conflictsOf(Macro macro) {
 		List<Component> others = new ArrayList<>();
 
-		if (macro.key == InputConstants.UNKNOWN.getValue()) {
+		if (macro.key == Keys.UNKNOWN) {
 			return others;
 		}
 
@@ -153,7 +149,7 @@ public class MacroModule extends Module {
 
 		if (macro.modifiers == 0) {
 			for (KeyMapping mapping : Minecraft.getInstance().options.keyMappings) {
-				if (KeyMappingHelper.getBoundKeyOf(mapping).equals(macro.inputKey()) && !KeyState.isDebugCombo(mapping)) {
+				if (Keys.bound(mapping).equals(macro.inputKey()) && !Keys.isDebugCombo(mapping)) {
 					others.add(Component.translatable(mapping.getName()));
 				}
 			}
@@ -164,7 +160,7 @@ public class MacroModule extends Module {
 
 	@Override
 	public List<ModuleAction> actions() {
-		return List.of(new ModuleAction("macro_edit", () -> Minecraft.getInstance().gui.setScreen(new MacroScreen(Minecraft.getInstance().gui.screen()))));
+		return List.of(new ModuleAction("macro_edit", () -> Game.setScreen(new MacroScreen(Game.screen()))));
 	}
 
 	@Override
@@ -174,7 +170,7 @@ public class MacroModule extends Module {
 
 	/** 키를 눌렀다 (KeyboardHandlerMixin 이 부른다). 게임 중이면 그 키와 Ctrl·Shift·Alt 조합이 정확히 맞는 매크로를 모두 보낸다. */
 	public void onKeyPressed(Minecraft minecraft, int keyCode, int modifiers) {
-		if (!isEnabled() || keyCode == InputConstants.UNKNOWN.getValue() || isModifierKey(keyCode) || minecraft.player == null || minecraft.gui.screen() != null) {
+		if (!isEnabled() || keyCode == Keys.UNKNOWN || isModifierKey(keyCode) || minecraft.player == null || Game.screen() != null) {
 			return;
 		}
 
@@ -189,7 +185,7 @@ public class MacroModule extends Module {
 
 	/** 마우스 버튼을 눌렀다 (MouseHandlerMixin 이 부른다). 게임 중이면 그 버튼과 Ctrl·Shift·Alt 조합이 맞는 매크로를 모두 보낸다. */
 	public void onMousePressed(Minecraft minecraft, int button, int modifiers) {
-		if (!isEnabled() || !isMacroMouseButton(button) || minecraft.player == null || minecraft.gui.screen() != null) {
+		if (!isEnabled() || !isMacroMouseButton(button) || minecraft.player == null || Game.screen() != null) {
 			return;
 		}
 
@@ -229,7 +225,7 @@ public class MacroModule extends Module {
 		for (Macro macro : macros) {
 			JsonObject entry = new JsonObject();
 			// 파일에는 1.21.4 와 같은 GLFW 값을 적는다. 키 없음과 1.21.4 에 없는 키는 -1 이다.
-			entry.addProperty("key", KeyCodes.toGlfw(macro.key, macro.mouse));
+			entry.addProperty("key", Keys.toSaved(macro.key, macro.mouse));
 
 			if (macro.mouse) {
 				entry.addProperty("mouse", true);
@@ -264,12 +260,13 @@ public class MacroModule extends Module {
 			JsonElement text = entry.get("text");
 			JsonElement mods = entry.get("modifiers");
 			int modifiers = mods != null && mods.isJsonPrimitive() && mods.getAsJsonPrimitive().isNumber() ? mods.getAsInt() : 0;
-			int glfw = key != null && key.isJsonPrimitive() && key.getAsJsonPrimitive().isNumber() ? key.getAsInt() : KeyCodes.GLFW_UNKNOWN;
+			// 파일의 키 없음은 GLFW 의 -1 (GLFW_KEY_UNKNOWN) 이다.
+			int saved = key != null && key.isJsonPrimitive() && key.getAsJsonPrimitive().isNumber() ? key.getAsInt() : -1;
 			JsonElement mouse = entry.get("mouse");
 			boolean isMouse = mouse != null && mouse.isJsonPrimitive() && mouse.getAsJsonPrimitive().isBoolean() && mouse.getAsBoolean();
-			// 파일의 키는 1.21.4 와 같은 GLFW 값이다. 26.3 값으로 바꾸고, 26.3 에 없는 키는 키 없음이 된다.
-			// 매크로로 쓸 수 없는 마우스 버튼은 Macro 생성자가 키 없음으로 바꾼다.
-			int code = KeyCodes.fromGlfw(glfw, isMouse);
+			// 파일의 키는 1.21.4 와 같은 GLFW 값이다. 이 판의 키 번호로 바꾸고, 이 판에 없는 키는 키 없음이 된다 (26.x).
+			// 매크로로 쓸 수 없는 마우스 버튼은 Macro 생성자가 바꾼다.
+			int code = Keys.fromSaved(saved, isMouse);
 			String value = text != null && text.isJsonPrimitive() ? text.getAsString() : "";
 			macros.add(new Macro(code, isMouse, modifiers, value.length() > MAX_LENGTH ? value.substring(0, MAX_LENGTH) : value));
 		}

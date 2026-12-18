@@ -1,6 +1,7 @@
 package io.github.lhj080902.cafeteria.gui;
 
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.Modules;
@@ -1071,7 +1072,7 @@ public class HudEditScreen extends Screen {
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		// 메뉴 키(오른쪽 Shift)는 맞춤과 10칸씩의 Shift 이기도 하므로, 누를 때가 아니라 다른 것을 하지 않고 뗄 때 닫는다 (keyReleased).
 		if (CafeteriaClient.menuKey.matches(keyCode, scanCode)) {
-			if (KeyState.closesMenu(this, keyCode, scanCode)) {
+			if (KeyState.closesMenu(this, InputConstants.getKey(keyCode, scanCode))) {
 				menuKeyArmed = dragging == null && resizing == null && !boxSelecting;
 			}
 

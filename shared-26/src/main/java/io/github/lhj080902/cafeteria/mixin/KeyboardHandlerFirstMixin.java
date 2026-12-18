@@ -35,7 +35,7 @@ public abstract class KeyboardHandlerFirstMixin {
 			return;
 		}
 
-		boolean toggleKey = Modules.KOREAN_CHAT.isEnabled() && KoreanChatModule.isToggleKey(event);
+		boolean toggleKey = Modules.KOREAN_CHAT.isEnabled() && KoreanChatModule.isToggleKey(InputConstants.getKey(event));
 
 		if (toggleKey && action == InputConstants.PRESS) {
 			Modules.KOREAN_CHAT.toggleKorean();

@@ -24,7 +24,8 @@ public abstract class KeyboardHandlerMixin {
 	@Inject(method = "keyPress(JILnet/minecraft/client/input/KeyEvent;)V", at = @At("HEAD"), cancellable = true)
 	private void cafeteria$trackKey(long window, int action, KeyEvent event, CallbackInfo ci) {
 		if (window == minecraft.getWindow().handle()) {
-			KeyState.onKeyEvent(event.key(), action);
+			InputConstants.Key key = InputConstants.getKey(event);
+			KeyState.onKeyEvent(key, action);
 
 			// 한/영 전환은 다른 모드보다 먼저 받아야 해서 KeyboardHandlerFirstMixin 이 한다.
 
@@ -34,7 +35,7 @@ public abstract class KeyboardHandlerMixin {
 				Modules.MACRO.onKeyPressed(minecraft, event.key(), KeyCodes.glfwModifiers(event.modifiers()));
 			}
 
-			if (KeyState.heldPress(minecraft.gui.screen(), event)) {
+			if (KeyState.heldPress(minecraft.gui.screen(), key)) {
 				ci.cancel();
 			}
 		}

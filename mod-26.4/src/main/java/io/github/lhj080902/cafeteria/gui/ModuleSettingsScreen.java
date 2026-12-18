@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.gui;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.KeyState;
+import io.github.lhj080902.cafeteria.compat.Keys;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.module.MacroModule;
 import io.github.lhj080902.cafeteria.module.Module;
@@ -193,7 +194,7 @@ public class ModuleSettingsScreen extends PanelScreen {
 		} else {
 			// 같은 키를 쓰는 다른 키 설정의 이름을 모두 적는다. 프리룩·핫바 빠른 변경은 둘 다 켜져 있을 때만 (KeyState#overlapAllowed).
 			for (KeyMapping other : minecraft.options.keyMappings) {
-				if (other != key && key.same(other) && !KeyState.overlapAllowed(key, other) && !KeyState.isDebugCombo(other)) {
+				if (other != key && key.same(other) && !KeyState.overlapAllowed(key, other) && !Keys.isDebugCombo(other)) {
 					if (conflict) {
 						others.append(", ");
 					}

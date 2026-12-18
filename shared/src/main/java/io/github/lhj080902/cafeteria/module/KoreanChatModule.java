@@ -1,5 +1,8 @@
 package io.github.lhj080902.cafeteria.module;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import io.github.lhj080902.cafeteria.compat.Game;
+import io.github.lhj080902.cafeteria.compat.Keys;
 import io.github.lhj080902.cafeteria.util.ImeControl;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
@@ -7,11 +10,10 @@ import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * 한글 채팅 (Korean Chat Patch 와 같은 방식). 영문 자판 그대로 두벌식으로 한글을 친다.
- * 한/영 키(오른쪽 Alt)는 게임 어디서든(채팅창이 닫혀 있어도) Cafeteria 가 받아서 한글·영문을 바꾼다 (KeyboardHandlerMixin).
+ * 한/영 키(오른쪽 Alt, 또는 따로 오는 한/영 키 신호: isToggleKey)는 게임 어디서든(채팅창이 닫혀 있어도) Cafeteria 가 받아서 한글·영문을 바꾼다 (KeyboardHandlerFirstMixin).
  * 켜져 있는 동안은 게임 창에서 윈도우 입력기를 꺼 두므로(ImeControl), 한/영 키를 눌러도 WASD 등 조작이 그대로 먹는다.
  * 조합은 HangulComposer, 입력창 연결과 입력칸 오른쪽 끝의 한/A 표시는 EditBoxMixin 이 한다.
  * 입력칸을 EditBox 없이 직접 만든 모드 화면에서는 Cafeteria 가 조합할 수 없어서 윈도우 입력기를 다시 켜서 맡긴다 (usesWindowsIme).
@@ -49,7 +51,7 @@ public class KoreanChatModule extends Module {
 
 		// 윈도우 입력기에 맡긴 화면이면 입력기도 같은 상태로 맞춘다 (입력기가 같은 키로 스스로 바꿨어도 결과는 같다).
 		if (delegated) {
-			long window = Minecraft.getInstance().getWindow().getWindow();
+			long window = Game.window();
 			ImeControl.setKorean(window, korean);
 			imeKorean = ImeControl.isKorean(window);
 		}
@@ -66,8 +68,8 @@ public class KoreanChatModule extends Module {
 	 */
 	@Override
 	public void tick(Minecraft minecraft) {
-		long window = minecraft.getWindow().getWindow();
-		boolean ime = isEnabled() && usesWindowsIme(minecraft.screen);
+		long window = Game.window();
+		boolean ime = isEnabled() && usesWindowsIme(Game.screen());
 		ImeControl.setDisabled(window, isEnabled() && !ime);
 
 		if (ime && !delegated) {
@@ -113,12 +115,12 @@ public class KoreanChatModule extends Module {
 		return !(focused instanceof EditBox);
 	}
 
-	/** 한/영 전환 키인지: 오른쪽 Alt(한/영 키), 또는 한/영 키가 스캔코드로만 오는 자판 (0x72, 0xF2 와 확장 키 표시가 붙은 값). */
-	public static boolean isToggleKey(int keyCode, int scanCode, int modifiers) {
-		if (keyCode == GLFW.GLFW_KEY_RIGHT_ALT) {
-			return true;
-		}
-
-		return keyCode == GLFW.GLFW_KEY_UNKNOWN && (scanCode == 0x72 || scanCode == 0xF2 || scanCode == 0x172 || scanCode == 0x1F2);
+	/**
+	 * 한/영 전환 키인지: 오른쪽 Alt(한/영 키), 또는 판마다 한/영 키로 따로 오는 신호 (Keys.isHangulKey).
+	 * 1.x(GLFW)는 한/영 키가 이름 없는 키의 스캔코드(0x72, 0xF2 와 확장 키 표시가 붙은 값)로만 오는 자판이 있어서 그것도 본다.
+	 * 26.x(SDL)는 한/영 키로 오는 LANG1 을 본다. SDL 이 이름 없는 키로 넘기는 확장 0xF2(원래 값 0xE072)는 SDLEventHandlerMixin 이 LANG1 로 바꿔 넘긴다.
+	 */
+	public static boolean isToggleKey(InputConstants.Key key) {
+		return key.equals(Keys.keyboard(Keys.RIGHT_ALT)) || Keys.isHangulKey(key);
 	}
 }

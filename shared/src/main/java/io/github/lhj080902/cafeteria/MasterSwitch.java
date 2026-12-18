@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria;
 
+import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.module.Module;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -28,7 +29,7 @@ public final class MasterSwitch {
 
 		if (!value) {
 			// 끄면 검색칸도 없어지므로, 채팅창에 검색 결과만 남지 않게 검색을 먼저 푼다.
-			Modules.CHAT_SEARCH.setQuery(minecraft.gui.hud.getChat(), "");
+			Modules.CHAT_SEARCH.setQuery(Game.chat(), "");
 		}
 
 		for (Module module : Modules.ALL) {
@@ -70,7 +71,7 @@ public final class MasterSwitch {
 		}
 
 		if (pressed) {
-			minecraft.gui.hud.setOverlayMessage(Component.translatable("cafeteria.message.master_off"), false);
+			Game.overlayMessage(Component.translatable("cafeteria.message.master_off"));
 		}
 	}
 }

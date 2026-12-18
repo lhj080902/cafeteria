@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.mixin;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.KoreanChatModule;
 import io.github.lhj080902.cafeteria.util.HangulComposer;
@@ -74,7 +75,7 @@ public abstract class EditBoxMixin {
 		}
 
 		// 한/영 키는 KeyboardHandlerMixin 이 먼저 받아 바꿨다. 입력창에서는 다른 일에 쓰이지 않게 여기서 끝낸다.
-		if (KoreanChatModule.isToggleKey(keyCode, scanCode, modifiers)) {
+		if (KoreanChatModule.isToggleKey(InputConstants.getKey(keyCode, scanCode))) {
 			cafeteria$composer.reset();
 			cir.setReturnValue(true);
 			return;

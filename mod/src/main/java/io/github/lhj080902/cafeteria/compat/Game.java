@@ -115,6 +115,11 @@ public final class Game {
 		ConnectScreen.startConnecting(new JoinMultiplayerScreen(new TitleScreen()), Minecraft.getInstance(), ServerAddress.parseString(server.ip), server, false, null);
 	}
 
+	/** 게임 창의 GLFW 창 핸들. */
+	public static long window() {
+		return Minecraft.getInstance().getWindow().getWindow();
+	}
+
 	/** 게임의 밀리초 시계 (Util.getMillis). */
 	public static long millis() {
 		return Util.getMillis();

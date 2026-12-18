@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.mixin;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.module.KoreanChatModule;
@@ -33,7 +34,7 @@ public abstract class KeyboardHandlerFirstMixin {
 			return;
 		}
 
-		boolean toggleKey = Modules.KOREAN_CHAT.isEnabled() && KoreanChatModule.isToggleKey(keyCode, scanCode, modifiers);
+		boolean toggleKey = Modules.KOREAN_CHAT.isEnabled() && KoreanChatModule.isToggleKey(InputConstants.getKey(keyCode, scanCode));
 
 		if (toggleKey && action == GLFW.GLFW_PRESS) {
 			Modules.KOREAN_CHAT.toggleKorean();

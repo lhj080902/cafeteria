@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.util.MathUtil;
@@ -175,7 +176,7 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-		if (KeyState.closesMenu(this, keyCode, scanCode)) {
+		if (KeyState.closesMenu(this, InputConstants.getKey(keyCode, scanCode))) {
 			ConfigManager.save();
 			minecraft.setScreen(null);
 			return true;

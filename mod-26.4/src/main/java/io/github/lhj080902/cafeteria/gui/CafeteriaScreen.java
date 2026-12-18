@@ -686,7 +686,7 @@ public class CafeteriaScreen extends Screen implements PanelStyled {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		// 메뉴를 연 키를 다시 누르면 배치 화면까지 모두 닫는다.
-		if (KeyState.closesMenu(this, event)) {
+		if (KeyState.closesMenu(this, InputConstants.getKey(event))) {
 			ConfigManager.save();
 			minecraft.gui.setScreen(null);
 			return true;

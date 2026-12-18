@@ -1071,7 +1071,7 @@ public class HudEditScreen extends Screen {
 
 		// 메뉴 키(오른쪽 Shift)는 맞춤과 10칸씩의 Shift 이기도 하므로, 누를 때가 아니라 다른 것을 하지 않고 뗄 때 닫는다 (keyReleased).
 		if (CafeteriaClient.menuKey.matches(event)) {
-			if (KeyState.closesMenu(this, event)) {
+			if (KeyState.closesMenu(this, InputConstants.getKey(event))) {
 				menuKeyArmed = dragging == null && resizing == null && !boxSelecting;
 			}
 

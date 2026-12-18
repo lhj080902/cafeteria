@@ -178,7 +178,7 @@ public abstract class PanelScreen extends Screen implements PanelStyled {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		if (KeyState.closesMenu(this, event)) {
+		if (KeyState.closesMenu(this, InputConstants.getKey(event))) {
 			ConfigManager.save();
 			minecraft.gui.setScreen(null);
 			return true;
