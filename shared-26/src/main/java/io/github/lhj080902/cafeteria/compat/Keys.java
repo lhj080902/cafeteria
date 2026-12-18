@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
 import org.lwjgl.sdl.SDLMouse;
 import org.lwjgl.sdl.SDLScancode;
 
@@ -30,7 +31,9 @@ public final class Keys {
 	public static final int SPACE = InputConstants.KEY_SPACE;
 	public static final int DELETE = InputConstants.KEY_DELETE;
 	public static final int BACKSPACE = InputConstants.KEY_BACKSPACE;
+	public static final int C = InputConstants.KEY_C;
 	public static final int F = InputConstants.KEY_F;
+	public static final int G = InputConstants.KEY_G;
 	public static final int H = InputConstants.KEY_H;
 	public static final int R = InputConstants.KEY_R;
 	public static final int Y = InputConstants.KEY_Y;
@@ -56,6 +59,9 @@ public final class Keys {
 	public static final int MOD_ALT = KeyCodes.GLFW_MOD_ALT;
 	/** 다른 키와 겹치는 키를 [ ] 로 감쌀 때의 색. 이 판의 바닐라 조작 설정과 같다 (26.x 는 노랑, 그 안의 키 이름은 흰색). */
 	public static final ChatFormatting CONFLICT = ChatFormatting.YELLOW;
+
+	/** 조작 설정 화면의 Cafeteria Client 묶음. 화면에 보이는 이름은 번역 키 key.category.cafeteria.main. registerCategory 가 만든다. */
+	private static KeyMapping.Category category;
 
 	private Keys() {
 	}
@@ -127,8 +133,16 @@ public final class Keys {
 		return KeyCodes.fromGlfw(saved, mouse);
 	}
 
+	/**
+	 * 조작 설정 화면의 Cafeteria Client 묶음을 만든다. CafeteriaClient 가 처음 쓰일 때 한 번 부른다.
+	 * 26.x 의 묶음은 만든 차례대로 화면에 놓여서, 묶음을 만드는 때는 예전(CafeteriaClient 의 static 필드)과 같아야 한다.
+	 */
+	public static void registerCategory() {
+		category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(CafeteriaClient.MOD_ID, "main"));
+	}
+
 	/** 키 설정을 만들어 조작 설정의 Cafeteria Client 묶음에 넣는다. */
 	public static KeyMapping register(String name, int code) {
-		return KeyMappingHelper.registerKeyMapping(new KeyMapping(name, InputConstants.Type.KEYBOARD, code, CafeteriaClient.KEY_CATEGORY));
+		return KeyMappingHelper.registerKeyMapping(new KeyMapping(name, InputConstants.Type.KEYBOARD, code, category));
 	}
 }

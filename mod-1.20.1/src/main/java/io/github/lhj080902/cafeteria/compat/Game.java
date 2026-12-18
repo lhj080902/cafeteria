@@ -2,8 +2,10 @@ package io.github.lhj080902.cafeteria.compat;
 
 import com.mojang.authlib.GameProfile;
 import io.github.lhj080902.cafeteria.mixin.PauseScreenAccessor;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
@@ -40,6 +42,11 @@ public final class Game {
 	/** Esc 메뉴가 버튼 묶음을 보여 주는지 (F3+Esc 로 연 멈춤 화면은 버튼이 없다). 1.20.1 의 PauseScreen 에는 showsPauseMenu 가 없어서 그 필드를 읽는다. */
 	public static boolean showsPauseMenu(PauseScreen screen) {
 		return ((PauseScreenAccessor) screen).cafeteria$showPauseMenu();
+	}
+
+	/** 화면에 붙은 위젯 목록 (Fabric API 의 Screens). 이 목록에 더하면 화면에 붙는다. */
+	public static List<AbstractWidget> buttons(Screen screen) {
+		return Screens.getButtons(screen);
 	}
 
 	/** 리소스를 읽는 화면(Overlay)이 덮고 있는지. */

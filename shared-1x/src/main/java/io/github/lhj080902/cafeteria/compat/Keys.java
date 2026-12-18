@@ -24,7 +24,9 @@ public final class Keys {
 	public static final int SPACE = GLFW.GLFW_KEY_SPACE;
 	public static final int DELETE = GLFW.GLFW_KEY_DELETE;
 	public static final int BACKSPACE = GLFW.GLFW_KEY_BACKSPACE;
+	public static final int C = GLFW.GLFW_KEY_C;
 	public static final int F = GLFW.GLFW_KEY_F;
+	public static final int G = GLFW.GLFW_KEY_G;
 	public static final int H = GLFW.GLFW_KEY_H;
 	public static final int R = GLFW.GLFW_KEY_R;
 	public static final int Y = GLFW.GLFW_KEY_Y;
@@ -119,6 +121,10 @@ public final class Keys {
 	/** 설정 파일의 키 값(GLFW)을 이 판의 키 번호로. 1.x 는 그대로다. */
 	public static int fromSaved(int saved, boolean mouse) {
 		return saved;
+	}
+
+	/** 조작 설정 화면의 Cafeteria Client 묶음을 만든다. 1.x 의 묶음은 키 설정에 적는 이름(key.categories.cafeteria)이라서 미리 만들 것이 없다. */
+	public static void registerCategory() {
 	}
 
 	/** 키 설정을 만들어 조작 설정의 Cafeteria Client 묶음에 넣는다. */
