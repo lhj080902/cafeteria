@@ -879,6 +879,7 @@ async function main() {
      * 홈에서 프로필 탭으로 갔다가, 카드의 [⋯] 메뉴를 열고 Esc 로 닫고, 홈으로 돌아와 프로필 선택 칸을 열고 닫고, 새 프로필 창과 알림을 열고 닫으며
      * 그때 계산된 움직임 길이를 잰다. 여닫는 것과 재는 것을 한 번에 해서 움직이는 중에 잰다. 닫은 것이 사라지는 동안의 모습도 돌려준다
      * (length: 길이, property: 움직이는 속성, pointer: 누를 수 있는지, shown: 아직 보이는지. 문서에서 이미 빠졌으면 length 는 null).
+     * 대화상자는 닫은 바로 그때(close() 와 같은 evaluate 안에서) 안이 키보드 포커스를 받는지(interactivity)도 잰다.
      */
     const measureMotion = () =>
       page.evaluate(() => {
@@ -908,7 +909,12 @@ async function main() {
         openProfileDialog(null);
         result.dialogOpen = [css(dialog).transitionDuration, css(dialog, '::backdrop').transitionDuration];
         dialog.close();
-        result.dialogClose = { ...leaving(dialog, css(dialog).display !== 'none'), backdrop: [css(dialog, '::backdrop').transitionDuration, css(dialog, '::backdrop').pointerEvents] };
+        result.inertSupported = CSS.supports('interactivity', 'inert');
+        result.dialogClose = {
+          ...leaving(dialog, css(dialog).display !== 'none'),
+          interactivity: css(dialog).interactivity,
+          backdrop: [css(dialog, '::backdrop').transitionDuration, css(dialog, '::backdrop').pointerEvents],
+        };
         document.querySelector('#toasts').replaceChildren();
         toast('움직임 검사', 'error');
         const note = document.querySelector('#toasts .toast');
@@ -943,10 +949,11 @@ async function main() {
       [...moving.dialogOpen, moving.dialogClose.length, moving.dialogClose.backdrop[0]].every(moves),
       `대화상자: 열 때 ${JSON.stringify(moving.dialogOpen)}, 닫힐 때 ${JSON.stringify(moving.dialogClose)}`,
     );
+    assert.equal(moving.inertSupported, true, 'Electron 의 Chromium 은 interactivity: inert 를 안다');
     assert.deepEqual(
-      [moving.dialogClose.property.includes('transform'), moving.dialogClose.pointer, moving.dialogClose.backdrop[1], moving.dialogClose.shown],
-      [false, 'none', 'none', true],
-      '대화상자가 닫히는 동안 투명도만 줄고, 상자도 뒤의 어두운 곳도 누를 수 없다',
+      [moving.dialogClose.property.includes('transform'), moving.dialogClose.pointer, moving.dialogClose.interactivity, moving.dialogClose.backdrop[1], moving.dialogClose.shown],
+      [false, 'none', 'inert', 'none', true],
+      '대화상자가 닫히는 동안 투명도만 줄고, 상자도 뒤의 어두운 곳도 누를 수 없으며, 상자 안은 키보드 포커스를 받지 않는다',
     );
     assert.ok(moves(moving.toastIn) && moves(moving.toastOut.length), `알림: 나타날 때 ${moving.toastIn}, 사라질 때 ${moving.toastOut.length}`);
     assert.deepEqual([moving.toastOut.property, moving.toastOut.pointer, moving.toastOut.shown], ['opacity', 'none', true], '사라지는 알림은 투명도만 줄고 누를 수 없다');

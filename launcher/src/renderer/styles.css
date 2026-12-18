@@ -1791,7 +1791,7 @@ body:not(.page-window):has(#view-home.active) .toasts {
 /*
  * 대화상자를 열면 뒤가 어두워지고 상자가 조금 작은 데서 나타난다. 닫을 때는 둘 다 흐려지기만 한다.
  * showModal()·close() 를 부르는 때는 그대로고, 닫힌 뒤에도 흐려지는 동안은 보이도록 display·overlay 를 함께 옮긴다.
- * 닫히는 동안에는 상자도 뒤의 어두운 곳도 누를 수 없다.
+ * 닫히는 동안에는 상자도 뒤의 어두운 곳도 누를 수 없고, 상자 안은 키보드 포커스를 받지 않는다.
  */
 .dialog {
   width: min(460px, calc(100vw - 48px));
@@ -1856,6 +1856,11 @@ body:not(.page-window):has(#view-home.active) .toasts {
   .dialog[open]::backdrop {
     opacity: 0;
   }
+}
+
+/* interactivity: inert 는 Chromium 135 부터 안다. pointer-events 는 그것을 모를 때도 누를 수 없게 남겨 둔다. */
+.dialog:not([open]) {
+  interactivity: inert;
 }
 
 .dialog:not([open]),
