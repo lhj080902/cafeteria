@@ -965,14 +965,15 @@ test('압축본에서 새 버전이 나왔다고 알린 동안에는 나중 확�
 test('런처 상태(state:get)의 답은 업데이트 상태를 마지막 await 뒤에 읽는다 (늦게 닿은 답이 받아 둔 새 버전을 숨기지 않게)', () => {
   // 화면은 'update' 알림과 state:get 의 답을 메인이 보낸 차례대로 그린다 (답의 update 는 renderState 가 그린다). 답을 만드는 동안
   // (프로필 보기를 기다리는 사이) 켜 둔 동안의 확인이 새 버전을 다 받으면 'ready' 알림이 답보다 먼저 간다. 그 앞에서 읽어 둔 'idle' 이
-  // 답에 실려 뒤에 닿으면 [재시작해서 설치] 가 숨는다 (CI 50313403201). 같은 까닭으로 계정도 맨 끝에 읽는다.
+  // 답에 실려 뒤에 닿으면 [재시작해서 설치] 가 숨는다 (CI 50313403201). 같은 까닭으로 계정과 게임이 켜져 있는지도 맨 끝에 읽는다
+  // (그 사이에 게임이 꺼졌다는 알림이 먼저 가면, 앞에서 읽어 둔 running: true 가 플레이 버튼을 '실행 중' 으로 되돌린다).
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = source.indexOf('async function currentState()');
   const body = source.slice(start, source.indexOf('\n}\n', start));
   const lastAwait = body.lastIndexOf('await ');
   assert.ok(start >= 0 && lastAwait > 0, 'main.js 에서 currentState 를 찾지 못했다');
 
-  for (const read of ['update: updates.state', 'account: account.publicView()']) {
+  for (const read of ['update: updates.state', 'account: account.publicView()', 'game: { running: Boolean(game) }']) {
     assert.ok(body.includes(read), `currentState 에 ${read} 가 없다`);
     assert.ok(body.indexOf(read) > lastAwait, `${read} 를 마지막 await 앞에서 읽는다`);
   }

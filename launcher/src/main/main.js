@@ -736,16 +736,16 @@ async function currentState() {
     status: await installStatus(minecraftDir, usable, mode),
     settings: settings.publicView(),
     releasesUrl: RELEASES_URL,
-    game: { running: Boolean(game) },
     launch: { mode, directSupported },
     profile: profile ? await profileView(profile, { childDir: game ? game.dir : null }) : null,
     profiles: profilesBroken ? [] : await profileViews(),
     versions: VERSION_CHOICES,
     totalMemoryGb: Math.round(os.totalmem() / 1024 ** 3),
-    // 알림으로도 바뀌는 값은 맨 끝에 읽는다. 위에서 기다리는 사이에 새 버전을 다 받거나 로그인이 만료되면 'update'·'account' 알림이
-    // 먼저 가는데, 이 답이 옛 값으로 그것을 덮지 않게 한다 (화면은 답의 update 로 업데이트 알림을 다시 그린다).
+    // 알림으로도 바뀌는 값은 맨 끝에 읽는다. 위에서 기다리는 사이에 새 버전을 다 받거나 로그인이 만료되거나 게임이 꺼지면
+    // 'update'·'account'·'game' 알림이 먼저 가는데, 이 답이 옛 값으로 그것을 덮지 않게 한다 (화면은 답의 update 로 업데이트 알림을 다시 그린다).
     update: updates.state,
     account: account.publicView(),
+    game: { running: Boolean(game) },
   };
 }
 
