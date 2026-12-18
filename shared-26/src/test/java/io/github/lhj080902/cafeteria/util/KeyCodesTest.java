@@ -1,6 +1,7 @@
 package io.github.lhj080902.cafeteria.util;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.lhj080902.cafeteria.compat.Keys;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.sdl.SDLScancode;
 
@@ -14,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 설정 파일의 GLFW 키 값(1.21.4 형식)과 26.3(SDL) 키 값 사이의 변환.
- * 게임을 띄우지 않고 26.4 의 InputConstants 이름 표만 쓴다. 기대값은 1.21.4·26.3 의 InputConstants 를 보고 손으로 옮겨 적었다.
+ * 게임을 띄우지 않고 그 판(26.3, 26.4)의 InputConstants 이름 표만 쓴다. 기대값은 1.21.4·26.3 의 InputConstants 를 보고 손으로 옮겨 적었다 (26.4 의 값도 같다).
  */
 class KeyCodesTest {
 	@Test
@@ -67,6 +68,26 @@ class KeyCodesTest {
 		}
 
 		return checked;
+	}
+
+	/**
+	 * 공통 코드가 설정 파일의 키를 읽고 쓰는 길(compat 의 Keys.fromSaved, toSaved)로 표의 GLFW 값을 읽었다가 다시 저장해도 그대로다.
+	 * 26.x 에 없는 F25 만 키 없음(-1)으로 저장된다.
+	 */
+	@Test
+	void savedKeysRoundTripThroughKeys() {
+		for (Map.Entry<Integer, String> entry : KeyCodes.GLFW_KEYBOARD.entrySet()) {
+			int saved = entry.getKey();
+			int expected = entry.getValue().equals("key.keyboard.f25") ? KeyCodes.GLFW_UNKNOWN : saved;
+			assertEquals(expected, Keys.toSaved(Keys.fromSaved(saved, false), false), entry.getValue());
+		}
+
+		for (int saved : KeyCodes.GLFW_MOUSE.keySet()) {
+			assertEquals(saved, Keys.toSaved(Keys.fromSaved(saved, true), true), "GLFW 마우스 버튼 " + saved);
+		}
+
+		// 매크로의 "키 없음" 비교에 쓰는 상수(컴파일할 때 박힌다)가 게임의 키 없음 값과 같다.
+		assertEquals(InputConstants.UNKNOWN.getValue(), Keys.UNKNOWN);
 	}
 
 	@Test
