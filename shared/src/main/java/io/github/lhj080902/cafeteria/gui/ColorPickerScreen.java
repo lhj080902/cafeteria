@@ -253,7 +253,8 @@ public class ColorPickerScreen extends PanelScreen {
 	@Override
 	protected boolean keyDown(KeyPress key) {
 		// Enter 는 [완료]다. 키보드로 다른 버튼까지 간 다음이면 그 버튼을 누른다.
-		if (key.isEnter() && !(getFocused() instanceof Button && focusedByKey)) {
+		// 그 뒤에 마우스를 눌렀으면 [완료]다: 1.20.1·1.21.4·26.3 은 Enter 로 마지막 입력이 바뀌지 않아 그것을 본다 (26.4 에서는 늘 키보드다).
+		if (key.isEnter() && !(getFocused() instanceof Button && focusedByKey && minecraft.getLastInputType().isKeyboard())) {
 			if (done.active) {
 				// 마우스로 고르다 Enter 로 마친 것이면 돌아간 화면이 첫 버튼에 초점을 두지 않게 한다 (초점은 다음 Enter 를 받는다).
 				if (!focusedByKey) {
