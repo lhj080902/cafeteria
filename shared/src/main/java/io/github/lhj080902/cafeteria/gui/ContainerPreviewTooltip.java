@@ -1,9 +1,9 @@
 package io.github.lhj080902.cafeteria.gui;
 
+import io.github.lhj080902.cafeteria.compat.BaseTooltip;
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.ItemStack;
@@ -60,20 +60,20 @@ public record ContainerPreviewTooltip(List<ItemStack> slots, int rows) implement
 	}
 
 	/** 툴팁 안에 격자를 그린다. 칸마다 옅은 배경을 깔고 그 위에 아이템과 개수를 그린다. */
-	public record Renderer(ContainerPreviewTooltip preview) implements ClientTooltipComponent {
+	public record Renderer(ContainerPreviewTooltip preview) implements BaseTooltip {
 		@Override
 		public int getWidth(Font font) {
 			return COLUMNS * CELL;
 		}
 
 		@Override
-		public int getHeight() {
+		public int height() {
 			// 아래 글자 줄과 붙지 않게 2픽셀 띄운다.
 			return preview.rows() * CELL + 2;
 		}
 
 		@Override
-		public void renderImage(Font font, int x, int y, GuiGraphics graphics) {
+		public void draw(Canvas canvas, Font font, int x, int y) {
 			lastX = x;
 			lastY = y;
 
@@ -81,9 +81,9 @@ public record ContainerPreviewTooltip(List<ItemStack> slots, int rows) implement
 				int cellX = x + slot % COLUMNS * CELL;
 				int cellY = y + slot / COLUMNS * CELL;
 				ItemStack stack = preview.slots().get(slot);
-				graphics.fill(cellX + 1, cellY + 1, cellX + 17, cellY + 17, 0x30FFFFFF);
-				graphics.renderItem(stack, cellX + 1, cellY + 1);
-				graphics.renderItemDecorations(font, stack, cellX + 1, cellY + 1);
+				canvas.fill(cellX + 1, cellY + 1, cellX + 17, cellY + 17, 0x30FFFFFF);
+				canvas.item(stack, cellX + 1, cellY + 1);
+				canvas.itemDecorations(font, stack, cellX + 1, cellY + 1, null);
 			}
 		}
 	}
