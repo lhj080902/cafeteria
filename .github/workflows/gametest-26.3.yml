@@ -16,6 +16,8 @@ on:
   push:
     paths:
       - "mod-26.3/**"
+      - "shared/**"
+      - "shared-26/**"
       - ".github/workflows/gametest-26.3.yml"
   workflow_dispatch:
 

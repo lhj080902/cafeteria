@@ -13,6 +13,8 @@ on:
   push:
     paths:
       - "mod/**"
+      - "shared/**"
+      - "shared-1x/**"
       - ".github/workflows/gametest.yml"
   workflow_dispatch:
 
