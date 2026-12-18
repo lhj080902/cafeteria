@@ -23,8 +23,8 @@ const { entryFor } = require('./versions');
 
 /** 프로필의 jar 를 쓸 수 없는 이유. 내보내기가 안내문에 넣는다 (적용할 때는 파일 이름만 알린다). */
 const JAR_PROBLEMS = {
-  unsafe: '안에 든 파일이나 폴더가 너무 많거나 깊어서 모드 묶음으로 나눌 수 없는 모드가 있습니다',
-  forbiddenModId: 'Cafeteria, 게임, Fabric 로더와 모드 id 가 같아서 모드 묶음에 넣을 수 없는 모드가 있습니다',
+  unsafe: '안에 든 파일이나 폴더가 너무 많거나 깊어서 모드팩으로 나눌 수 없는 모드가 있습니다',
+  forbiddenModId: 'Cafeteria, 게임, Fabric 로더와 모드 id 가 같아서 모드팩에 포함할 수 없는 모드가 있습니다',
   sameModId: '모드 id 가 같은 모드가 둘 이상 있습니다',
 };
 
@@ -42,12 +42,12 @@ function lookupFailed(error) {
 }
 
 function exportInvalid(reason) {
-  return new LauncherError('PROFILE_EXPORT_INVALID', `지금 모드 구성으로는 모드 묶음을 만들 수 없습니다. ${reason}`);
+  return new LauncherError('PROFILE_EXPORT_INVALID', `지금 모드 구성으로는 모드팩을 만들 수 없습니다. ${reason}`);
 }
 
 /** 준비하지 못한 모드가 있어서 mods 폴더를 하나도 바꾸지 않았을 때. names: 그 모드들 */
 function modsUnavailable(names) {
-  return new LauncherError('PROFILE_MODS_UNAVAILABLE', `모드 묶음의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다:\n${names.join('\n')}`);
+  return new LauncherError('PROFILE_MODS_UNAVAILABLE', `모드팩의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다:\n${names.join('\n')}`);
 }
 
 function sha1OfBuffer(data) {
@@ -137,7 +137,7 @@ async function checkJarsToExport(mods, limits, cafeteria) {
  */
 async function exportProfile({ modManager, gameDir, filePath, name, includeSettings, appVersion, identifyFiles, minecraft, cafeteria = true, limits = LIMITS }) {
   entryFor(minecraft);
-  const tooLarge = () => new LauncherError('PROFILE_TOO_LARGE', '모드 묶음 파일이 너무 큽니다. 파일째 들어가는 모드를 줄여 주세요.');
+  const tooLarge = () => new LauncherError('PROFILE_TOO_LARGE', '모드팩 파일이 너무 큽니다. 파일이 포함되는 모드를 줄여 주세요.');
   const targets = (await modManager.list()).filter((mod) => mod.enabled && !mod.builtin && !mod.superseded);
 
   // 받는 쪽이 읽지 않을 만큼 많으면, 하나씩 해시를 구하고 읽어 넣기 전에 알린다.
@@ -165,7 +165,7 @@ async function exportProfile({ modManager, gameDir, filePath, name, includeSetti
   const oversized = embedded.find((mod) => mod.size > limits.jarBytes);
 
   if (oversized) {
-    throw new LauncherError('PROFILE_TOO_LARGE', `모드 묶음에 넣기에는 너무 큰 모드 파일이 있습니다: ${oversized.fileName}`);
+    throw new LauncherError('PROFILE_TOO_LARGE', `모드팩에 포함하기에는 너무 큰 모드 파일이 있습니다: ${oversized.fileName}`);
   }
 
   if (embedded.reduce((sum, mod) => sum + mod.size, 0) > limits.fileBytes) {
@@ -205,7 +205,7 @@ async function exportProfile({ modManager, gameDir, filePath, name, includeSetti
     // 임시 이름으로 쓴 뒤 이름을 바꾸므로, 쓰다 실패한 반쪽 파일이 남지 않는다.
     await writeFileAtomic(filePath, content);
   } catch (error) {
-    throw new LauncherError('PROFILE_EXPORT_FAILED', '모드 묶음 파일을 저장하지 못했습니다. 다른 위치를 골라 주세요.', { cause: error.code });
+    throw new LauncherError('PROFILE_EXPORT_FAILED', '모드팩 파일을 저장하지 못했습니다. 다른 위치를 선택해 주세요.', { cause: error.code });
   }
 
   return {
@@ -292,7 +292,7 @@ async function stageMissingMods({ profile, items, temporary, identifyFiles, down
   }, 0);
 
   if (downloadBytes > limits.downloadBytes) {
-    throw new LauncherError('PROFILE_TOO_LARGE', '모드 묶음이 받으려는 모드가 너무 큽니다. 적용하지 않았습니다.');
+    throw new LauncherError('PROFILE_TOO_LARGE', '모드팩이 받으려는 모드가 너무 큽니다. 적용하지 않았습니다.');
   }
 
   for (const [index, item] of missing.entries()) {
@@ -739,12 +739,12 @@ async function applyProfile({
   const { modsDir } = modManager;
 
   // inspectProfile 이 본 것을 믿지 않고 처음부터 다시 검사한다.
-  report('모드 묶음을 확인하는 중...', 0);
+  report('모드팩을 확인하는 중...', 0);
   const profile = await readProfile(filePath, limits, { minecraft });
 
   // 사용자가 요약을 보고 확인한 것과 다른 내용을 적용하지 않는다.
   if (expectedFingerprint != null && expectedFingerprint !== profile.fingerprint) {
-    throw new LauncherError('PROFILE_CHANGED', '모드 묶음 파일이 고른 뒤에 바뀌었습니다. 다시 골라 주세요.');
+    throw new LauncherError('PROFILE_CHANGED', '모드팩 파일이 선택한 뒤에 바뀌었습니다. 다시 선택해 주세요.');
   }
 
   const existing = await scanMods(modManager);
@@ -831,7 +831,7 @@ async function applyProfile({
       await modManager.record(item.target, item.record || recordOf(item));
     }
 
-    report('모드 묶음을 적용했습니다.', 1);
+    report('모드팩을 적용했습니다.', 1);
 
     const result = {
       installed: changes.installed,

@@ -117,7 +117,7 @@ async function exportClientSettings({ gameDir, filePath, appVersion }) {
   try {
     await writeFileAtomic(filePath, content);
   } catch (error) {
-    throw new LauncherError('SETTINGS_EXPORT_FAILED', '설정 파일을 저장하지 못했습니다. 다른 위치를 골라 주세요.', { cause: error.code });
+    throw new LauncherError('SETTINGS_EXPORT_FAILED', '설정 파일을 저장하지 못했습니다. 다른 위치를 선택해 주세요.', { cause: error.code });
   }
 
   return { modules: Object.keys(settings.modules).length };

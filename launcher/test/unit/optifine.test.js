@@ -179,7 +179,7 @@ test('assertReceived: 받아 둔 파일이 없으면 OPTIFINE_MISSING (문구에
   const { dataDir, j3, table } = fixture(t);
   await assert.rejects(optiFine.assertReceived(dataDir, '1.21.4', { table }), {
     code: 'OPTIFINE_MISSING',
-    message: '옵티파인 파일이 필요합니다. 프로필 편집에서 받은 파일을 골라 주세요: OptiFine_1.21.4_HD_U_J3.jar',
+    message: '옵티파인 파일이 필요합니다. 프로필 편집에서 받은 파일을 선택해 주세요: OptiFine_1.21.4_HD_U_J3.jar',
   });
 
   await optiFine.importInstaller({ dataDir, file: j3, deps: { table } });
@@ -187,7 +187,7 @@ test('assertReceived: 받아 둔 파일이 없으면 OPTIFINE_MISSING (문구에
   await assert.rejects(optiFine.assertReceived(dataDir, '1.20.1', { table }), { code: 'OPTIFINE_MISSING' });
   await assert.rejects(optiFine.assertReceived(dataDir, '26.3'), {
     code: 'OPTIFINE_UNSUPPORTED',
-    message: '26.3 용 옵티파인 정식판이 아직 없습니다. 정식판이 나오면 런처 업데이트 뒤에 이 프로필로 플레이할 수 있습니다.',
+    message: 'Minecraft 26.3 용 옵티파인이 아직 나오지 않았습니다. 나오면 런처 업데이트 후 플레이할 수 있습니다.',
   });
   // 정식판이 없는 버전은 파일도 받지 않는다.
   assert.equal(fs.existsSync(path.join(dataDir, 'optifine', 'OptiFine_26.3_HD_U_A1.jar')), false);
@@ -195,7 +195,7 @@ test('assertReceived: 받아 둔 파일이 없으면 OPTIFINE_MISSING (문구에
   const withRelease = { ...table, '26.3': { ...table['1.21.4'], fileName: 'OptiFine_26.3_HD_U_A1.jar' } };
   await assert.rejects(optiFine.assertReceived(dataDir, '26.3', { table: withRelease }), {
     code: 'OPTIFINE_MISSING',
-    message: '옵티파인 파일이 필요합니다. 프로필 편집에서 받은 파일을 골라 주세요: OptiFine_26.3_HD_U_A1.jar',
+    message: '옵티파인 파일이 필요합니다. 프로필 편집에서 받은 파일을 선택해 주세요: OptiFine_26.3_HD_U_A1.jar',
   });
 });
 

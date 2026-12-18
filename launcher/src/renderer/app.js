@@ -47,7 +47,7 @@ const state = {
   pageClosing: null,
   /**
    * 설정 페이지: saved 는 마지막으로 저장된 값(메인 프로세스가 들고 있는 값), draft 는 화면에서 고치는 초안.
-   * curseforgeClear 는 "키 지우기"를 눌러 둔 것, saving 은 저장하는 중이면 그 작업.
+   * curseforgeClear 는 "키 삭제"를 눌러 둔 것, saving 은 저장하는 중이면 그 작업.
    * reportedDirty 는 저장하지 않은 변경 사항이 있는지 메인에 마지막으로 알린 값이다 (바뀔 때만 알린다).
    */
   settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null, reportedDirty: false },
@@ -93,8 +93,8 @@ const PROFILE_FILE_PATTERN = /\.cafeteria-profile$/i;
 
 /** 플레이 버튼 옆 기본 안내 문구 */
 const PLAY_MESSAGES = {
-  direct: '플레이를 누르면 게임 파일을 확인하고 바로 실행합니다.',
-  official: '플레이를 누르면 설치를 확인하고 공식 Minecraft 런처를 엽니다.',
+  direct: '플레이를 누르면 게임이 실행됩니다.',
+  official: '플레이를 누르면 공식 런처가 열립니다.',
   running: '게임이 실행 중입니다.',
   blocked: '지금은 이 프로필로 플레이할 수 없습니다.',
 };
@@ -310,7 +310,7 @@ function renderState() {
   $('#version-label').textContent = info.profile ? profileKind(info.profile) : '프로필 없음';
   $('#app-version-label').textContent = `런처 v${info.appVersion}`;
   $('#hero-subtitle').textContent = heroSubtitle(info);
-  $('#browse-subtitle').textContent = info.minecraftVersion ? `Minecraft ${info.minecraftVersion} · Fabric용 모드만 보여 줍니다.` : 'Fabric용 모드만 보여 줍니다.';
+  $('#browse-subtitle').textContent = info.minecraftVersion ? `Minecraft ${info.minecraftVersion} · Fabric 모드` : 'Fabric 모드';
 
   const direct = info.launch.mode === 'direct';
   const chip = $('#install-status');
@@ -483,7 +483,7 @@ async function loadImportSources() {
         text:
           '가져올 수 있는 설정을 찾지 못했습니다.\n' +
           '루나 런처에서 프로필 설정(톱니바퀴) → Mods 탭의 폴더 아이콘을 누르면 실제 폴더가 열립니다.\n' +
-          '그 위치를 확인한 뒤 options.txt 나 config 폴더가 들어 있는 게임 폴더를 "폴더 직접 선택"으로 골라 주세요.',
+          '그 위치를 확인한 뒤 "폴더 직접 선택"을 눌러 options.txt 나 config 폴더가 들어 있는 게임 폴더를 선택해 주세요.',
       }),
     );
     return;
@@ -521,7 +521,7 @@ function sourceCard(source) {
     const itemIds = [...checkboxes].filter(([, checkbox]) => checkbox.checked).map(([id]) => id);
 
     if (itemIds.length === 0) {
-      toast('가져올 항목을 하나 이상 골라 주세요.', 'error');
+      toast('가져올 항목을 하나 이상 선택해 주세요.', 'error');
       return;
     }
 
@@ -567,7 +567,7 @@ async function chooseImportFolder() {
     }
 
     if (source.items.length === 0) {
-      toast('이 폴더에는 가져올 수 있는 설정이 없습니다.\noptions.txt 나 config 폴더가 들어 있는 게임 폴더를 골라 주세요.', 'error');
+      toast('이 폴더에는 가져올 수 있는 설정이 없습니다.\noptions.txt 나 config 폴더가 들어 있는 게임 폴더를 선택해 주세요.', 'error');
       return;
     }
 
@@ -709,7 +709,7 @@ async function play() {
 
     // Cafeteria 에 같은 기능이 들어 있는 모드는 런처가 플레이 전에 꺼 둔다. 사용자가 넣은 모드이므로 무엇을 껐는지 알려 준다.
     if (result.superseded.length > 0) {
-      toast(`Cafeteria 에 같은 기능이 들어 있어서 따로 넣은 모드를 꺼 두었습니다: ${result.superseded.join(', ')}`);
+      toast(`Cafeteria 에 같은 기능이 들어 있어서 따로 추가한 모드를 꺼 두었습니다: ${result.superseded.join(', ')}`);
     }
 
     if (result.mode === 'direct') {
@@ -720,7 +720,7 @@ async function play() {
     } else if (!result.launched) {
       $('#play-message').textContent = '설치는 끝났습니다.';
       setNotice(
-        '설치는 끝났지만 공식 Minecraft 런처를 자동으로 열지 못했습니다.\n공식 런처를 직접 실행해서 "Cafeteria" 항목을 고르거나, 설정에서 런처 위치를 지정해 주세요.',
+        '설치는 끝났지만 공식 Minecraft 런처를 자동으로 열지 못했습니다.\n공식 런처를 직접 실행해서 "Cafeteria" 항목을 선택하거나, 설정에서 런처 위치를 지정해 주세요.',
       );
     } else if (result.wasRunning) {
       $('#play-message').textContent = '공식 런처가 이미 실행 중이었습니다.';
@@ -751,17 +751,17 @@ const LOADER_NAMES = { fabric: 'Fabric', vanilla: '바닐라', optifine: '옵티
  */
 const MODLESS_LOADERS = {
   vanilla: {
-    note: '바닐라: Cafeteria 기능과 모드 없이 켜집니다',
-    mods: '바닐라 프로필은 모드를 쓰지 않습니다. 모드를 쓰려면 로더를 Fabric 으로 바꾸세요.',
-    warning: '바닐라로 켜면 모드가 모두 꺼집니다. 모드가 더한 블록·아이템이 든 싱글 월드를 바닐라로 열면 그것이 사라질 수 있습니다.',
+    note: '바닐라: Cafeteria 와 모드 없이 실행됩니다',
+    mods: '바닐라 프로필에서는 모드를 사용할 수 없습니다.',
+    warning: '바닐라로 켜면 모드가 모두 꺼집니다. 모드가 추가한 블록·아이템이 든 싱글 월드를 바닐라로 열면 그것이 사라질 수 있습니다.',
   },
   optifine: {
-    note: '옵티파인: Cafeteria 기능과 모드 없이 켜집니다',
-    mods: '옵티파인 프로필은 모드를 쓰지 않습니다. 모드를 쓰려면 로더를 Fabric 으로 바꾸세요.',
-    warning: '옵티파인으로 켜면 모드가 모두 꺼집니다. 모드가 더한 블록·아이템이 든 싱글 월드를 옵티파인으로 열면 그것이 사라질 수 있습니다.',
+    note: '옵티파인: Cafeteria 와 모드 없이 실행됩니다',
+    mods: '옵티파인 프로필에서는 모드를 사용할 수 없습니다.',
+    warning: '옵티파인으로 켜면 모드가 모두 꺼집니다. 모드가 추가한 블록·아이템이 든 싱글 월드를 옵티파인으로 열면 그것이 사라질 수 있습니다.',
   },
 };
-const OPTIFINE_HINT = '런처는 옵티파인을 대신 받지 않습니다. optifine.net 에서 받은 파일을 골라 주세요.';
+const OPTIFINE_HINT = 'optifine.net 에서 위 파일을 받은 뒤 선택해 주세요.';
 /** 클라이언트 설정 가져오기의 다섯 가지와 기본값 (메인의 profile-settings-import.js 의 PARTS, DEFAULT_PARTS 와 같다). */
 const IMPORT_PARTS = [
   { id: 'cafeteria', label: 'Cafeteria 설정', checked: true },
@@ -785,7 +785,7 @@ function objectParticle(word) {
 
 /** 옵티파인 정식판이 없는 버전의 옵티파인 프로필 안내 (메인의 OPTIFINE_UNSUPPORTED 문구와 같다). */
 function optiFineWaitingText(minecraft) {
-  return `${minecraft} 용 옵티파인 정식판이 아직 없습니다. 정식판이 나오면 런처 업데이트 뒤에 이 프로필로 플레이할 수 있습니다.`;
+  return `Minecraft ${minecraft} 용 옵티파인이 아직 나오지 않았습니다. 나오면 런처 업데이트 후 플레이할 수 있습니다.`;
 }
 
 /** 그 프로필이 정식판을 기다리는 옵티파인 프로필인가 (버전 표에 그 버전의 옵티파인이 없다). */
@@ -801,7 +801,7 @@ function profileNote(profile) {
   }
 
   if (profile.unavailable) {
-    return '이 프로필의 폴더를 찾을 수 없습니다. 폴더가 연결돼 있는지 확인하거나 다른 프로필을 고르세요.';
+    return '프로필 폴더를 찾을 수 없습니다. 드라이브가 연결돼 있는지 확인하거나 다른 프로필을 선택하세요.';
   }
 
   if (waitingForOptiFine(profile)) {
@@ -868,7 +868,7 @@ function profileSwitched() {
   }
 }
 
-/** 내 모드·모드 찾기 머리글의 프로필 줄. 모드를 쓰지 않는 프로필이면 목록과 검색칸 대신 안내와 [Fabric 으로 바꾸기] 를 보인다. */
+/** 내 모드·모드 찾기 머리글의 프로필 줄. 모드를 쓰지 않는 프로필이면 목록과 검색칸 대신 안내와 [Fabric 으로 변경] 을 보인다. */
 function renderModsProfile() {
   const { profile } = state.info;
   const label = profile ? `프로필: ${profile.name} (${profileKind(profile)})` : '';
@@ -1007,8 +1007,8 @@ function renderProfileCards() {
 }
 
 /**
- * 프로필 카드 하나: 이름, `버전 · 로더`, 모드 수, 마지막 플레이, 사용 중 표시와 버튼들. 설정 가져오기와 지우기는 프로필이 둘 이상일 때만 있다.
- * 폴더를 찾을 수 없는 프로필은 플레이·고르기·편집·폴더 열기·설정 가져오기를 막는다 (목록에서 빼기는 된다).
+ * 프로필 카드 하나: 이름, `버전 · 로더`, 모드 수, 마지막 플레이, 선택됨 표시와 버튼들. 설정 가져오기와 삭제는 프로필이 둘 이상일 때만 있다.
+ * 폴더를 찾을 수 없는 프로필은 플레이·선택·편집·폴더 열기·설정 가져오기를 막는다 (목록에서 제거는 된다).
  */
 function profileCard(profile, selected, several) {
   const { unavailable } = profile;
@@ -1020,11 +1020,11 @@ function profileCard(profile, selected, several) {
   const blocked = playBlocked(profile);
   const play = button('primary profile-play', '플레이', () => playProfile(profile.id), blocked !== '' || state.info.game.running);
   play.title = blocked;
-  let meta = '폴더가 연결돼 있는지 확인해 주세요. 목록에서 빼도 폴더는 그대로 남습니다.';
+  let meta = '드라이브가 연결돼 있는지 확인하세요.';
 
   if (!unavailable) {
-    const mods = profile.loader === 'fabric' ? `모드 ${profile.mods}개` : '모드를 쓰지 않음';
-    meta = `${mods} · ${profile.lastPlayedAt ? `마지막 플레이 ${lastPlayedDate.format(profile.lastPlayedAt)}` : '아직 플레이하지 않음'}`;
+    const mods = profile.loader === 'fabric' ? `모드 ${profile.mods}개` : '모드 없음';
+    meta = `${mods} · ${profile.lastPlayedAt ? `마지막 플레이 ${lastPlayedDate.format(profile.lastPlayedAt)}` : '플레이 기록 없음'}`;
   }
 
   return el('div', { className: selected ? 'profile-card selected' : 'profile-card', attrs: { 'data-profile-id': profile.id } }, [
@@ -1034,18 +1034,18 @@ function profileCard(profile, selected, several) {
         el('div', { className: 'profile-card-kind', text: profileKind(profile) }),
       ]),
       profile.running ? el('span', { className: 'chip warn', text: '실행 중' }) : null,
-      waitingForOptiFine(profile) ? el('span', { className: 'chip warn', text: '정식판 대기 중' }) : null,
-      selected ? el('span', { className: 'chip ok', text: '사용 중' }) : null,
+      waitingForOptiFine(profile) ? el('span', { className: 'chip warn', text: '옵티파인 출시 대기' }) : null,
+      selected ? el('span', { className: 'chip ok', text: '선택됨' }) : null,
     ]),
     el('div', { className: 'profile-card-meta', text: meta }),
     el('div', { className: 'profile-card-actions' }, [
       play,
-      button('profile-select', '고르기', () => chooseProfile(profile.id), selected || unavailable),
+      button('profile-select', '선택', () => chooseProfile(profile.id), selected || unavailable),
       button('profile-edit', '편집', () => openProfileDialog(profile), unavailable),
       button('profile-folder', '폴더 열기', () => unwrap(api.openProfileFolder(profile.id)).catch(showError), unavailable),
-      several ? button('profile-import', '다른 프로필에서 설정 가져오기', (event) => openSettingsImport(profile, event.currentTarget), unavailable) : null,
-      button('profile-restore', '설정 되돌리기', () => openSettingsRestore(profile), unavailable),
-      several ? button('profile-remove danger', profile.external ? '목록에서 빼기' : '지우기', (event) => removeProfile(profile, event.currentTarget)) : null,
+      several ? button('profile-import', '설정 가져오기', (event) => openSettingsImport(profile, event.currentTarget), unavailable) : null,
+      button('profile-restore', '이전 설정으로 되돌리기', () => openSettingsRestore(profile), unavailable),
+      several ? button('profile-remove danger', profile.external ? '목록에서 제거' : '삭제', (event) => removeProfile(profile, event.currentTarget)) : null,
     ]),
   ]);
 }
@@ -1053,8 +1053,8 @@ function profileCard(profile, selected, several) {
 /** 확인을 받고 프로필을 지운다. 프로필 보관 위치 밖의 폴더(external)는 목록에서만 빼고 폴더는 그대로 둔다. */
 async function removeProfile(profile, button) {
   const question = profile.external
-    ? `‘${profile.name}’ 프로필을 목록에서 뺄까요?\n런처의 프로필 보관 위치 밖에 있는 폴더라서 폴더(월드·스크린샷·모드)는 그대로 둡니다.`
-    : `‘${profile.name}’ 프로필을 지울까요?\n프로필 폴더의 월드·스크린샷·모드가 휴지통으로 갑니다.`;
+    ? `‘${profile.name}’ 프로필을 목록에서 제거할까요?\n폴더는 그대로 남습니다.`
+    : `‘${profile.name}’ 프로필을 삭제할까요?\n월드, 스크린샷, 모드도 함께 휴지통으로 이동합니다.`;
 
   if (!window.confirm(question)) {
     return;
@@ -1064,7 +1064,7 @@ async function removeProfile(profile, button) {
 
   try {
     await unwrap(api.removeProfile(profile.id));
-    toast(profile.external ? `‘${profile.name}’ 프로필을 목록에서 뺐습니다.` : `‘${profile.name}’ 프로필을 지웠습니다.`, 'success');
+    toast(profile.external ? `‘${profile.name}’ 프로필을 목록에서 제거했습니다.` : `‘${profile.name}’ 프로필을 삭제했습니다.`, 'success');
   } catch (error) {
     button.disabled = false;
     showError(error);
@@ -1149,7 +1149,6 @@ function renderProfileDialog() {
   $('#profile-optifine').hidden = loader !== 'optifine' || !version.optifine;
   $('#profile-optifine-file').textContent = version.optifine ? version.optifine.fileName : '';
   $('#profile-version-note').hidden = !editing;
-  $('#profile-new-note').hidden = Boolean(editing);
   $('#profile-java-field').hidden = !editing;
   // 비어 있으면 자동: 바로 실행은 런처가 그 버전에 맞는 Java 를 받아서 쓰고, 공식 런처로 실행은 공식 런처의 Java 를 쓴다.
   $('#profile-java').textContent =
@@ -1281,7 +1280,7 @@ async function saveProfileDialog(event) {
       }
     } else {
       const created = await unwrap(api.createProfile({ name, minecraft: $('#profile-version').value, loader }));
-      message = `‘${created.name}’ 프로필을 만들었습니다. 카드의 [플레이] 를 누르면 이 프로필로 시작합니다.`;
+      message = `‘${created.name}’ 프로필을 만들었습니다.`;
     }
 
     dialog.close();
@@ -1295,8 +1294,8 @@ async function saveProfileDialog(event) {
 }
 
 /** 설정 가져오기의 되돌리기 안내 (확인의 셋째 줄과 같은 문장). */
-const BACKUP_NOTE = '바꾸기 전 설정은 남겨 두며, 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다.';
-const UNDO_HINT = '되돌리려면 프로필 카드의 [설정 되돌리기]를 누르세요.';
+const BACKUP_NOTE = '지금 설정은 백업됩니다. 프로필의 [⋯] → 이전 설정으로 되돌리기에서 되돌릴 수 있습니다.';
+const UNDO_HINT = '되돌리려면 프로필의 [⋯] → 이전 설정으로 되돌리기를 누르세요.';
 
 /**
  * 설정 가져오기 창을 연다. 받는 쪽(target)은 버튼(button)을 누른 카드(또는 홈에서 고른) 프로필이다.
@@ -1334,12 +1333,12 @@ async function openSettingsImport(target, button) {
   dialog.showModal();
 }
 
-/** 방향 줄(보내는 프로필 → 받는 프로필)과 가져올 항목을 그린다. selectedId 가 빈 값이면 보내는 프로필을 고르지 않은 채로 둔다. */
+/** 방향 줄(가져올 프로필 → 적용할 프로필)과 가져올 항목을 그린다. selectedId 가 빈 값이면 가져올 프로필을 고르지 않은 채로 둔다. */
 function fillSettingsImport(target, sources, selectedId) {
   state.settingsImport = { target, sources };
   $('#settings-import-target').textContent = `${target.name} (${profileKind(target)})`;
   $('#settings-import-source').replaceChildren(
-    el('option', { text: '보낼 프로필을 고르세요', attrs: { value: '' } }),
+    el('option', { text: '프로필 선택', attrs: { value: '' } }),
     ...sources.map((source) => el('option', { text: `${source.name} (${profileKind(source)})`, attrs: { value: source.id } })),
   );
   $('#settings-import-source').value = selectedId;
@@ -1373,14 +1372,14 @@ async function swapSettingsImport() {
 /** 막힌 항목에 적는 까닭. */
 function importPartReason(partId, source) {
   if (partId !== 'cafeteria' && waitingForOptiFine(source)) {
-    return '옵티파인 정식판이 나온 뒤 그 프로필로 게임을 한 번 켜야 생깁니다';
+    return '옵티파인이 나온 뒤 한 번 이상 플레이한 프로필만 가져올 수 있습니다';
   }
 
   if (partId === 'cafeteria') {
-    return source.cafeteria ? '그 프로필로 게임을 한 번 켜야 생깁니다' : '이 프로필에는 Cafeteria 가 없습니다';
+    return source.cafeteria ? '한 번 이상 플레이한 프로필만 가져올 수 있습니다' : '이 프로필에는 Cafeteria 가 없습니다';
   }
 
-  return partId === 'servers' ? '그 프로필에 서버를 추가하면 생깁니다' : '그 프로필로 게임을 한 번 켜야 생깁니다';
+  return partId === 'servers' ? '그 프로필에 서버를 추가하면 생깁니다' : '한 번 이상 플레이한 프로필만 가져올 수 있습니다';
 }
 
 /**
@@ -1421,7 +1420,7 @@ function renderSettingsImportRun() {
   $('#settings-import-swap').disabled = !picked;
 }
 
-/** 확인을 받고 고른 설정을 가져온다. 바꾸기 전의 파일은 메인이 백업으로 남긴다 (프로필 카드의 [설정 되돌리기]). */
+/** 확인을 받고 고른 설정을 가져온다. 바꾸기 전의 파일은 메인이 백업으로 남긴다 (프로필의 [이전 설정으로 되돌리기]). */
 async function runSettingsImport(event) {
   event.preventDefault();
   const dialog = $('#settings-import-dialog');
@@ -1435,12 +1434,10 @@ async function runSettingsImport(event) {
 
   const withMods = chosen.some((part) => part.id === 'mods');
   const asked = [
-    '설정을 가져올까요?',
-    `${source.name} → ${target.name}`,
-    `받는 프로필(${target.name})의 설정이 바뀝니다: ${chosen.map((part) => part.label).join(', ')}`,
-    `보내는 프로필(${source.name})은 바뀌지 않습니다.`,
+    `‘${source.name}’의 설정을 ‘${target.name}’에 적용할까요?`,
+    `바뀌는 설정: ${chosen.map((part) => part.label).join(', ')}`,
     chosen.some((part) => part.id !== 'mods') && BACKUP_NOTE, // 모드만 옮기면 설정 파일을 바꾸지 않아 백업도 없다
-    withMods && '모드는 받는 프로필에 더하며, 이미 있는 모드는 그대로 둡니다.',
+    withMods && '모드는 추가만 하고, 이미 있는 모드는 그대로 둡니다.',
   ].filter(Boolean);
 
   if (!window.confirm(asked.join('\n'))) {
@@ -1519,7 +1516,7 @@ function backupKindName(entry) {
     case 'settings-file':
       return '설정 파일을 가져오기 전';
     case 'bundle':
-      return '모드 묶음을 적용하기 전';
+      return '모드팩을 적용하기 전';
     case 'other-client':
       return '다른 클라이언트에서 가져오기 전';
     case 'restore':
@@ -1583,9 +1580,9 @@ async function runSettingsRestore(event) {
   }
 
   const question = [
-    '설정을 되돌릴까요?',
-    `${profile.name} 의 설정을 ${backupTime(entry.createdAt)} 의 상태로 되돌립니다: ${backupFileNames(entry.files)}`,
-    '지금 설정도 남겨 두므로 다시 되돌릴 수 있습니다.',
+    `‘${profile.name}’의 설정을 ${backupTime(entry.createdAt)} 상태로 되돌릴까요?`,
+    `되돌릴 설정: ${backupFileNames(entry.files)}`,
+    '지금 설정도 백업됩니다.',
   ].join('\n');
 
   if (!window.confirm(question)) {
@@ -1606,7 +1603,7 @@ async function runSettingsRestore(event) {
   }
 }
 
-/** 홈의 프로필 고르기, 프로필 탭, 새 프로필·편집 창, 클라이언트 설정 가져오기 창, 내 모드·모드 찾기의 [Fabric 으로 바꾸기]. */
+/** 홈의 프로필 고르기, 프로필 탭, 새 프로필·편집 창, 클라이언트 설정 가져오기 창, 내 모드·모드 찾기의 [Fabric 으로 변경]. */
 function bindProfileScreens() {
   // 프로필 고르기: 누르면 목록이 위로 펼쳐진다. 바깥을 누르거나 Esc 를 누르면 닫힌다.
   $('#profile-picker').addEventListener('click', () => setProfileMenuOpen($('#profile-menu').hidden));
@@ -1774,11 +1771,11 @@ function renderMods() {
 
   if (state.mods.list.length === 0) {
     // Cafeteria 모드는 그 버전에 Cafeteria 가 있는 프로필에만 들어간다. Fabric API 는 모든 Fabric 프로필에 들어간다.
-    const builtin = state.info.profile && state.info.profile.cafeteria ? 'Cafeteria 기본 모드는' : 'Fabric API 는';
+    const builtin = state.info.profile && state.info.profile.cafeteria ? 'Cafeteria 모드는' : 'Fabric API 는';
     list.append(
       el('div', {
         className: 'empty',
-        text: `아직 모드가 없습니다.\n"모드 찾기"에서 받거나 jar 파일을 여기에 끌어다 놓으세요.\n${builtin} 처음 플레이할 때 자동으로 설치됩니다.`,
+        text: `추가한 모드가 없습니다.\n${builtin} 처음 플레이할 때 자동으로 설치됩니다.`,
       }),
     );
     return;
@@ -1812,7 +1809,7 @@ async function setModsEnabled(fileNames, enabled, { undoable = false } = {}) {
         if (state.info.profile && state.info.profile.id === profileId) {
           setModsEnabled(changed.map((change) => change.to), !enabled);
         } else {
-          toast('다른 프로필을 골라서 되돌리지 않았습니다.', 'error');
+          toast('프로필이 바뀌어서 되돌리지 않았습니다.', 'error');
         }
       };
       toast(`모드 ${changed.length}개를 ${enabled ? '켰습니다' : '껐습니다'}`, 'success', { action: undoable ? { label: '되돌리기', run: undo } : null });
@@ -1859,19 +1856,22 @@ function renderModUpdates() {
   badge.textContent = String(updates.length);
 
   const lines = [...notes];
+  // 확인할 수 없는 모드의 이름은 마우스를 올리면 보인다.
+  const titles = [...notes];
 
   if (unknown.length > 0) {
-    const names = unknown.slice(0, 3).join(', ') + (unknown.length > 3 ? ` 외 ${unknown.length - 3}개` : '');
-    lines.push(`직접 넣은 모드(${names})는 모드 사이트에 없어서 확인할 수 없습니다. 새 jar 파일을 추가하면 예전 파일과 자동으로 바뀝니다.`);
+    const line = `직접 추가한 모드 ${unknown.length}개는 확인할 수 없습니다`;
+    lines.push(line);
+    titles.push(`${line}: ${unknown.join(', ')}`);
   }
 
   const bar = $('#mods-update-bar');
   const note = $('#mods-update-note');
   bar.hidden = checkedAt === null || (updates.length === 0 && lines.length === 0);
   bar.classList.toggle('compact', updates.length === 0);
-  $('#mods-update-summary').textContent = updates.length > 0 ? `새 버전이 나온 모드 ${updates.length}개` : '받은 모드는 모두 최신입니다';
+  $('#mods-update-summary').textContent = updates.length > 0 ? `업데이트 ${updates.length}개` : '모두 최신 버전입니다';
   note.textContent = lines.join('\n');
-  note.title = lines.join('\n');
+  note.title = titles.join('\n');
   $('#mods-update-all').hidden = updates.length === 0;
 }
 
@@ -1883,8 +1883,8 @@ async function checkModUpdates() {
   try {
     state.modUpdates = await unwrap(api.checkModUpdates());
     renderModUpdates();
-    const { updates, checked } = state.modUpdates;
-    toast(updates.length > 0 ? `새 버전이 나온 모드가 ${updates.length}개 있습니다.` : `새 버전이 없습니다. (확인한 모드 ${checked}개)`, updates.length > 0 ? 'info' : 'success');
+    const { updates } = state.modUpdates;
+    toast(updates.length > 0 ? `업데이트할 모드가 ${updates.length}개 있습니다.` : '모두 최신 버전입니다.', updates.length > 0 ? 'info' : 'success');
   } catch (error) {
     showError(error);
   } finally {
@@ -2000,7 +2000,7 @@ function modRow(mod, update) {
     }
   } else {
     if (mod.superseded) {
-      actions.append(el('span', { className: 'chip warn', text: 'Cafeteria 에 내장' }));
+      actions.append(el('span', { className: 'chip warn', text: 'Cafeteria 에 포함됨' }));
     }
 
     if (update) {
@@ -2039,13 +2039,13 @@ function modRow(mod, update) {
         attrs: { type: 'button' },
         on: {
           click: async () => {
-            if (!window.confirm(`"${mod.name}" 모드를 휴지통으로 보낼까요?`)) {
+            if (!window.confirm(`‘${mod.name}’ 모드를 삭제할까요?\n파일은 휴지통으로 이동합니다.`)) {
               return;
             }
 
             try {
               await unwrap(api.removeMod(mod.fileName));
-              toast(`${mod.name} 모드를 휴지통으로 보냈습니다`, 'success');
+              toast(`${mod.name} 모드를 삭제했습니다`, 'success');
             } catch (error) {
               showError(error);
             }
@@ -2087,7 +2087,7 @@ async function reportAdded(result) {
   const notFabric = added.filter((mod) => mod.problem === 'not-fabric').map((mod) => mod.name);
   const lines = [
     ...(otherGame.length > 0 ? [`이 프로필(${state.info.minecraftVersion})에서는 게임이 켜지지 않을 수 있습니다:`, ...otherGame] : []),
-    ...(notFabric.length > 0 ? ['Fabric 이 읽지 않는 파일이라 넣어도 쓰이지 않습니다:', ...notFabric] : []),
+    ...(notFabric.length > 0 ? ['Fabric 이 읽지 않는 파일이라 추가해도 쓰이지 않습니다:', ...notFabric] : []),
   ];
 
   if (lines.length > 0) {
@@ -2321,15 +2321,15 @@ function profileModRow(mod, crossVersion) {
     title.append(el('span', { className: 'muted', text: `  ${mod.version}` }));
   }
 
-  let tag = el('span', { className: 'chip warn', text: '파일째 들어 있음' });
+  let tag = el('span', { className: 'chip warn', text: '파일 포함' });
 
   if (crossVersion) {
     // 다른 버전의 파일끼리 해시를 견준 present 는 뜻이 없다. 사이트 모드는 받는 버전의 파일로 바꿔 받고, 파일째 든 모드는 넣지 않는다.
-    tag = mod.kind === 'modrinth' ? el('span', { className: 'chip', text: '이 버전에 맞게 받음' }) : el('span', { className: 'chip warn', text: '다른 버전용 파일 — 넣지 않음' });
+    tag = mod.kind === 'modrinth' ? el('span', { className: 'chip', text: '이 버전용으로 받음' }) : el('span', { className: 'chip warn', text: '다른 버전용 · 제외' });
   } else if (mod.present) {
     tag = el('span', { className: 'chip ok', text: '이미 있음' });
   } else if (mod.kind === 'modrinth') {
-    tag = el('span', { className: 'chip', text: '사이트에서 받음' });
+    tag = el('span', { className: 'chip', text: 'Modrinth 에서 받음' });
   }
 
   return el('div', { className: 'row' }, [
@@ -2343,10 +2343,10 @@ function renderProfileSummary(profile) {
   $('#profile-import-name').textContent = profile.name;
   $('#profile-import-version').hidden = !profile.crossVersion;
   $('#profile-import-version').textContent = profile.crossVersion
-    ? `Minecraft ${profile.minecraft}용 모드 묶음입니다. 이 프로필(${state.info.profile.minecraft})에 맞는 파일로 바꿔서 넣고, 맞는 파일이 없는 모드는 넣지 않습니다.`
+    ? `Minecraft ${profile.minecraft}용 모드팩입니다. 이 프로필(${state.info.profile.minecraft})에 맞는 파일로 추가하고, 맞는 파일이 없는 모드는 제외합니다.`
     : '';
   $('#profile-import-mods').replaceChildren(
-    ...(profile.mods.length > 0 ? profile.mods.map((mod) => profileModRow(mod, profile.crossVersion)) : [el('div', { className: 'empty', text: '이 모드 묶음에는 모드가 없습니다.' })]),
+    ...(profile.mods.length > 0 ? profile.mods.map((mod) => profileModRow(mod, profile.crossVersion)) : [el('div', { className: 'empty', text: '이 모드팩에는 모드가 없습니다.' })]),
   );
   $('#profile-import-disable-others').checked = true;
   $('#profile-import-settings').checked = true;
@@ -2401,17 +2401,17 @@ function bindProfileEvents() {
       // 저장할 곳을 고르지 않았으면(null) 창을 그대로 둔다. 이름을 고치거나 취소할 수 있다.
       if (result) {
         exportDialog.close();
-        const embedded = result.embedded.length > 0 ? `, 그중 파일째 넣은 모드 ${result.embedded.length}개` : '';
+        const embedded = result.embedded.length > 0 ? `, 그중 파일이 포함된 모드 ${result.embedded.length}개` : '';
         // 설정을 넣으라고 했어도, 게임이 저장해 둔 설정이 없거나 읽을 수 없으면 프로필은 설정 없이 만들어진다. 들어간 줄 알지 않게 알린다.
         let settings = '';
 
         if (result.hasSettings) {
           settings = ', Cafeteria 설정 포함';
         } else if (includeSettings) {
-          settings = ', Cafeteria 설정은 없거나 읽을 수 없어서 넣지 못함';
+          settings = ', Cafeteria 설정은 없거나 읽을 수 없어서 포함하지 못함';
         }
 
-        toast(`모드 묶음을 저장했습니다. (모드 ${result.mods}개${embedded}${settings})`, 'success');
+        toast(`모드팩을 저장했습니다. (모드 ${result.mods}개${embedded}${settings})`, 'success');
       }
     } catch (error) {
       // 알림은 창 뒤에 깔리므로 창을 닫고 보여 준다.
@@ -2455,7 +2455,7 @@ function bindProfileEvents() {
   /** 끌어다 놓은 프로필 파일. 경로가 아니라 내용을 읽어서 보낸다 (메인 프로세스가 대화상자로 고른 파일과 같게 검사한다). */
   const dropProfile = (file) => {
     if (file.size > MAX_PROFILE_BYTES) {
-      toast('모드 묶음 파일이 너무 큽니다.', 'error');
+      toast('모드팩 파일이 너무 큽니다.', 'error');
       return;
     }
 
@@ -2486,7 +2486,7 @@ function bindProfileEvents() {
       const replaced = result.replaced.length > 0 ? `, 바꾼 모드 ${result.replaced.length}개` : '';
       const disabled = result.disabled.length > 0 ? `, 끈 모드 ${result.disabled.length}개` : '';
       const settings = result.settingsApplied ? ', Cafeteria 설정 적용' : '';
-      toast(`모드 묶음을 적용했습니다. 새로 넣은 모드 ${result.installed.length}개, 이미 있던 모드 ${result.present}개${replaced}${disabled}${settings}`, 'success');
+      toast(`모드팩을 적용했습니다. 새로 추가한 모드 ${result.installed.length}개, 이미 있던 모드 ${result.present}개${replaced}${disabled}${settings}`, 'success');
 
       // 버전이 다른 묶음에서 옮기지 못한 모드. 사용자가 누를 때까지 남는다.
       if (result.notice && result.notice.length > 0) {
@@ -2836,7 +2836,7 @@ function screenshotCard(shot) {
       el('span', { className: 'shot-meta', text: `${screenshotDate.format(shot.modified)} · ${formatSize(shot.size)}` }),
       el('input', {
         className: 'shot-pick',
-        attrs: { type: 'checkbox', title: '여러 장 고르기', 'aria-label': `${shot.name} 고르기` },
+        attrs: { type: 'checkbox', title: '선택', 'aria-label': `${shot.name} 선택` },
         on: {
           click: (event) => event.stopPropagation(),
           change: () => pickScreenshot(shot.name),
@@ -2845,7 +2845,7 @@ function screenshotCard(shot) {
       el('button', {
         className: 'shot-delete',
         text: '×',
-        attrs: { type: 'button', title: '지우기 (휴지통으로)', 'aria-label': '스크린샷 지우기' },
+        attrs: { type: 'button', title: '삭제 (휴지통으로)', 'aria-label': '스크린샷 삭제' },
         on: {
           click: (event) => {
             event.stopPropagation();
@@ -2867,7 +2867,7 @@ function pickScreenshot(name) {
 
   if (!picked.delete(name)) {
     if (picked.size >= MAX_PICKED) {
-      toast(`한 번에 ${MAX_PICKED}장까지 고를 수 있습니다.`);
+      toast(`한 번에 ${MAX_PICKED}장까지 선택할 수 있습니다.`);
     } else {
       picked.add(name);
     }
@@ -2882,12 +2882,12 @@ function clearPicked() {
   renderPicked();
 }
 
-/** 고른 칸을 표시한다. 고른 것이 있는 동안에는 머리 줄에 정렬·새로 고침 대신 장 수와 [휴지통으로] 가 보인다. */
+/** 고른 칸을 표시한다. 고른 것이 있는 동안에는 머리 줄에 정렬·새로 고침 대신 장 수와 [삭제] 가 보인다. */
 function renderPicked() {
   const { picked } = state.screenshots;
   $('#screenshots-actions').hidden = picked.size > 0;
   $('#screenshots-picked').hidden = picked.size === 0;
-  $('#screenshots-picked-count').textContent = `${picked.size}장 고름`;
+  $('#screenshots-picked-count').textContent = `${picked.size}장 선택`;
   $('#screenshots-grid').classList.toggle('picking', picked.size > 0);
 
   for (const card of document.querySelectorAll('#screenshots-grid .shot')) {
@@ -2902,7 +2902,7 @@ async function deletePicked() {
   const shots = state.screenshots;
   const { profileId } = shots;
 
-  if (!window.confirm(`고른 스크린샷 ${shots.picked.size}장을 지울까요?\n휴지통으로 옮겨지므로 다시 되살릴 수 있습니다.`)) {
+  if (!window.confirm(`스크린샷 ${shots.picked.size}장을 삭제할까요?\n파일은 휴지통으로 이동합니다.`)) {
     return;
   }
 
@@ -2922,7 +2922,7 @@ async function deletePicked() {
     }
 
     if (failed.length > 0) {
-      toast(`스크린샷 ${failed.length}장은 휴지통으로 옮기지 못했습니다. 고른 채로 남겨 두었습니다.`, 'error');
+      toast(`스크린샷 ${failed.length}장은 휴지통으로 옮기지 못했습니다. 선택한 채로 남겨 두었습니다.`, 'error');
     }
 
     await loadScreenshots();
@@ -2942,7 +2942,7 @@ async function deletePicked() {
  * 크게 보는 중이었으면 같은 자리의 다음 스크린샷을 보여 주고, 남은 것이 없으면 닫는다.
  */
 async function deleteScreenshot(name) {
-  if (!name || !window.confirm(`"${name}" 스크린샷을 지울까요?\n휴지통으로 옮겨지므로 다시 되살릴 수 있습니다.`)) {
+  if (!name || !window.confirm(`‘${name}’ 스크린샷을 삭제할까요?\n파일은 휴지통으로 이동합니다.`)) {
     return;
   }
 
@@ -3316,7 +3316,7 @@ function renderMemory() {
 /** 고른 프로필에 일하는 항목(다른 클라이언트 설정 가져오기, Cafeteria 설정 공유, 설치 복구, 로그 폴더) 옆에 그 프로필을 적는다. */
 function renderSettingsTargets() {
   const { profile } = state.info;
-  const target = profile ? `대상 프로필: ${profile.name} (${profileKind(profile)})` : '대상 프로필: 없음';
+  const target = profile ? `적용할 프로필: ${profile.name}` : '적용할 프로필: 없음';
 
   for (const node of document.querySelectorAll('#page-settings .setting-profile')) {
     node.textContent = target;
@@ -3349,7 +3349,7 @@ function noCafeteriaReason() {
     return `‘${profile.name}’ 프로필의 폴더를 찾을 수 없어서 Cafeteria 설정을 주고받을 수 없습니다.`;
   }
 
-  return profile.cafeteria ? '' : `‘${profile.name}’ 프로필에는 Cafeteria 모드가 없어서 Cafeteria 설정을 주고받을 수 없습니다. Cafeteria 가 있는 프로필을 고르면 쓸 수 있습니다.`;
+  return profile.cafeteria ? '' : `‘${profile.name}’ 프로필에는 Cafeteria 모드가 없어서 Cafeteria 설정을 주고받을 수 없습니다. Cafeteria 가 있는 프로필을 선택하면 쓸 수 있습니다.`;
 }
 
 /**
@@ -3394,7 +3394,7 @@ const curseforgePending = () => $('#curseforge-key').value.trim() !== '' || stat
 /** 설정 페이지에 저장하지 않은 변경 사항이 있거나 저장하는 중인지. 그동안은 런처를 닫거나 다시 시작할 때 먼저 저장해야 한다. */
 const settingsPageUnsaved = () => state.page === 'settings' && (settingsChanged() || curseforgePending() || Boolean(state.settingsPage.saving));
 
-/** 아래 줄의 "저장하지 않은 변경 사항"과 되돌리기 버튼. 저장하지 못한 변경 사항도 초안에 남아 있으므로 여기에 보인다. */
+/** 아래 줄의 "저장하지 않은 변경 사항"과 [변경 취소] 버튼. 저장하지 못한 변경 사항도 초안에 남아 있으므로 여기에 보인다. */
 function renderSettingsDirty() {
   const dirty = settingsChanged() || curseforgePending();
   $('#settings-dirty').hidden = !dirty;
@@ -3422,13 +3422,13 @@ function renderCurseforgeState() {
   if (typed) {
     setChip(chip, '저장 전', 'warn');
   } else if (curseforgeClear) {
-    setChip(chip, '저장하면 지워짐', 'warn');
+    setChip(chip, '저장하면 삭제됨', 'warn');
   } else {
     setChip(chip, hasKey ? '저장됨' : '미설정', hasKey ? 'ok' : null);
   }
 
   const clear = $('#curseforge-clear');
-  clear.textContent = curseforgeClear ? '지우기 취소' : '키 지우기';
+  clear.textContent = curseforgeClear ? '삭제 취소' : '키 삭제';
   clear.disabled = !hasKey && !typed && !curseforgeClear;
 }
 
@@ -3759,7 +3759,7 @@ function skinCard(entry, removable) {
       box,
       el('span', { className: 'skin-card-name-row' }, [
         el('span', { className: 'skin-card-name', text: entry.name }),
-        entry.current ? el('span', { className: 'chip ok', text: '사용 중' }) : null,
+        entry.current ? el('span', { className: 'chip ok', text: '적용됨' }) : null,
       ]),
     ],
   );
@@ -3784,8 +3784,8 @@ function skinCard(entry, removable) {
   if (removable) {
     const remove = el('button', {
       className: 'button danger skin-delete',
-      text: '지우기',
-      attrs: { type: 'button', title: '등록한 스킨에서 지웁니다 (계정에 적용된 스킨은 그대로)' },
+      text: '삭제',
+      attrs: { type: 'button', title: '등록한 스킨에서 삭제합니다 (계정에 적용된 스킨은 그대로)' },
       on: { click: () => removeSkinEntry(entry) },
     });
     remove.disabled = state.skins.applying;
@@ -3961,7 +3961,7 @@ async function applySkinChoice(options) {
 }
 
 async function removeSkinEntry(entry) {
-  if (state.skins.applying || !window.confirm(`"${entry.name}" 스킨을 지울까요?\n계정에 적용된 스킨은 바뀌지 않습니다.`)) {
+  if (state.skins.applying || !window.confirm(`‘${entry.name}’ 스킨을 삭제할까요?\n계정에 적용된 스킨은 바뀌지 않습니다.`)) {
     return;
   }
 
@@ -4256,7 +4256,7 @@ function bindEvents() {
     }
 
     if (profiles.length > 1) {
-      toast('모드 묶음은 한 번에 하나만 가져올 수 있습니다.', 'error');
+      toast('모드팩은 한 번에 하나만 가져올 수 있습니다.', 'error');
     } else if (profiles.length === 1) {
       dropProfile(profiles[0]);
     }
@@ -4486,7 +4486,7 @@ function bindSettingsEvents() {
   $('#setting-repair').addEventListener('click', (event) => repairInstall(event.currentTarget));
 
   $('#setting-remove-profile').addEventListener('click', async () => {
-    if (!window.confirm('공식 런처의 Cafeteria 항목을 제거할까요?\n프로필 폴더(모드, 설정, 월드)는 지워지지 않습니다.')) {
+    if (!window.confirm('공식 런처의 Cafeteria 항목을 제거할까요?\n프로필 폴더(모드, 설정, 월드)는 삭제되지 않습니다.')) {
       return;
     }
 
@@ -4503,7 +4503,7 @@ function bindSettingsEvents() {
   $('#setting-choose-launcher').addEventListener('click', () => chooseSettingPath(api.chooseLauncher, 'launcherPath'));
   $('#setting-reset-launcher').addEventListener('click', () => resetDraftPath('launcherPath'));
 
-  // CurseForge 키: 입력칸에 쓴 키는 저장할 때 보낸다. "키 지우기"는 저장할 때 지우도록 표시만 하고, 다시 누르면 취소한다.
+  // CurseForge 키: 입력칸에 쓴 키는 저장할 때 보낸다. "키 삭제"는 저장할 때 지우도록 표시만 하고, 다시 누르면 취소한다.
   $('#curseforge-key').addEventListener('input', () => {
     if ($('#curseforge-key').value.trim()) {
       state.settingsPage.curseforgeClear = false;

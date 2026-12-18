@@ -237,7 +237,7 @@ class SkinService {
   async addSkinNow(name, variant, picked) {
     // 이미 등록한 파일이면(더블 클릭) 두 번 넣지 않는다.
     if (!picked || picked.used) {
-      throw new LauncherError('SKIN_NO_FILE', '먼저 스킨 파일을 골라 주세요.');
+      throw new LauncherError('SKIN_NO_FILE', '먼저 스킨 파일을 선택해 주세요.');
     }
 
     if (!VARIANTS.includes(variant)) {
@@ -247,7 +247,7 @@ class SkinService {
     const library = await this.loadLibrary();
 
     if (library.length >= MAX_LIBRARY) {
-      throw new LauncherError('SKIN_LIBRARY_FULL', `스킨은 ${MAX_LIBRARY}개까지 등록할 수 있습니다. 쓰지 않는 스킨을 지워 주세요.`);
+      throw new LauncherError('SKIN_LIBRARY_FULL', `스킨은 ${MAX_LIBRARY}개까지 등록할 수 있습니다. 쓰지 않는 스킨을 삭제해 주세요.`);
     }
 
     await this.insertEntry(cleanName(name), variant, picked.buffer, '');
@@ -548,7 +548,7 @@ class SkinService {
           const same = await this.findSameImage(library, cached.buffer);
 
           if (!same && library.length >= MAX_LIBRARY) {
-            throw new LauncherError('SKIN_LIBRARY_FULL', `지금 스킨을 보관할 자리가 없습니다. 등록한 스킨을 하나 지운 뒤 다시 시도해 주세요 (최대 ${MAX_LIBRARY}개).`);
+            throw new LauncherError('SKIN_LIBRARY_FULL', `지금 스킨을 보관할 자리가 없습니다. 등록한 스킨을 하나 삭제한 뒤 다시 시도해 주세요 (최대 ${MAX_LIBRARY}개).`);
           }
 
           backup = { variant: current.variant, buffer: cached.buffer, url: current.url, entry: same };

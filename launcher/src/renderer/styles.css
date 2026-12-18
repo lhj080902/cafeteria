@@ -753,12 +753,18 @@ input:focus-visible {
   opacity: 0.55;
 }
 
-/* 보내는 프로필을 윗줄에, "→ 받는 프로필" 을 아랫줄에 둔다. 한 줄에 두면 이름이 잘린다. */
+/* 가져올 프로필을 윗줄에, "→ 적용할 프로필" 을 아랫줄에 둔다. 한 줄에 두면 이름이 잘린다. 칸마다 위에 작은 제목이 한 줄씩 있다. */
 .import-direction {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.import-label {
+  flex: 1 1 100%;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .import-direction .select {
@@ -1548,7 +1554,7 @@ body:not(.page-window):has(#view-home.active) .toasts {
   color: var(--accent);
 }
 
-/* ── 창 (모드 묶음 내보내기·가져오기, 프로필) ─── */
+/* ── 창 (모드팩 내보내기·가져오기, 프로필) ─── */
 
 .dialog {
   width: min(460px, calc(100vw - 48px));
@@ -1735,7 +1741,7 @@ body:not(.page-window):has(#view-home.active) .toasts {
   background: #c0392b;
 }
 
-/* 여러 장 고르기: 카드 왼쪽 위의 네모. 마우스를 올리거나 고르는 동안 보인다. */
+/* 여러 장 선택: 카드 왼쪽 위의 네모. 마우스를 올리거나 고르는 동안 보인다. */
 .shot-pick {
   position: absolute;
   top: 6px;

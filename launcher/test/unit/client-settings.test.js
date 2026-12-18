@@ -258,7 +258,7 @@ test('내보낼 곳에 쓰지 못하면 SETTINGS_EXPORT_FAILED 로 알린다', a
 
   await assert.rejects(
     exportClientSettings({ gameDir: directory, filePath, appVersion: '1.5.0' }),
-    fileFailure('SETTINGS_EXPORT_FAILED', '설정 파일을 저장하지 못했습니다. 다른 위치를 골라 주세요.'),
+    fileFailure('SETTINGS_EXPORT_FAILED', '설정 파일을 저장하지 못했습니다. 다른 위치를 선택해 주세요.'),
   );
 });
 

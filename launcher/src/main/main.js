@@ -1222,7 +1222,7 @@ function registerHandlers() {
       properties: ['openDirectory'],
     });
 
-    return result.canceled ? null : importer.describeSource(result.filePaths[0], '직접 고른 폴더');
+    return result.canceled ? null : importer.describeSource(result.filePaths[0], '직접 선택한 폴더');
   });
 
   handle('import:run', (sourceDirectory, itemIds, overwrite) =>
@@ -1284,7 +1284,7 @@ function registerHandlers() {
           defaultId: 0,
           cancelId: 1,
           message: 'Cafeteria 설정을 가져올까요?',
-          detail: '지금 설정을 덮어씁니다. 바꾸기 전 설정은 남겨 두며, 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다.',
+          detail: '지금 설정을 덮어씁니다. 지금 설정은 백업됩니다. 프로필의 [⋯] → 이전 설정으로 되돌리기에서 되돌릴 수 있습니다.',
         });
 
         return answer.response === 0;
@@ -1309,9 +1309,9 @@ function registerHandlers() {
       cafeteria: await modManagerFor(profile).cafeteriaActive(),
       chooseFile: async (suggestedName) => {
         const result = await dialog.showSaveDialog(senderWindow(), {
-          title: '모드 묶음 내보내기',
+          title: '모드팩 내보내기',
           defaultPath: suggestedName,
-          filters: [{ name: 'Cafeteria 모드 묶음', extensions: [PROFILE_EXTENSION] }],
+          filters: [{ name: 'Cafeteria 모드팩', extensions: [PROFILE_EXTENSION] }],
         });
 
         return result.canceled ? null : result.filePath;
@@ -1319,16 +1319,16 @@ function registerHandlers() {
     });
   });
 
-  // 받은 파일의 확장자가 바뀌어(브라우저·메신저가 이름을 고침) 모드 묶음 필터에 안 보이는 경우가 있어서 "모든 파일"도 고를 수 있게 한다.
+  // 받은 파일의 확장자가 바뀌어(브라우저·메신저가 이름을 고침) 모드팩 필터에 안 보이는 경우가 있어서 "모든 파일"도 고를 수 있게 한다.
   // 어떤 파일을 골라도 inspectProfile 이 내용을 검사한다.
   handle('profile:choose', () => {
     moddedProfile();
 
     return profileImport.choose(async () => {
       const result = await dialog.showOpenDialog(senderWindow(), {
-        title: '가져올 모드 묶음 파일 선택',
+        title: '가져올 모드팩 파일 선택',
         filters: [
-          { name: 'Cafeteria 모드 묶음', extensions: [PROFILE_EXTENSION] },
+          { name: 'Cafeteria 모드팩', extensions: [PROFILE_EXTENSION] },
           { name: '모든 파일 (*.*)', extensions: ['*'] },
         ],
         properties: ['openFile'],
@@ -1511,7 +1511,7 @@ function registerHandlers() {
       const target = requestedProfile(id);
       await assertMigrationFinished(readyStore(), paths.defaultGameDir(), 'remove');
       const before = selectedOrNull();
-      await withoutPaths('PROFILE_REMOVE_FAILED', '프로필을 지우지 못했습니다. 그 폴더의 파일을 쓰는 프로그램을 닫고 다시 시도해 주세요.', () =>
+      await withoutPaths('PROFILE_REMOVE_FAILED', '프로필을 삭제하지 못했습니다. 그 폴더의 파일을 쓰는 프로그램을 닫고 다시 시도해 주세요.', () =>
         readyStore().remove(target.id),
       );
       const selected = selectedOrNull();
