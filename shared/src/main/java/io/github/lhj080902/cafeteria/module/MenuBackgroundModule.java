@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.module;
 
+import io.github.lhj080902.cafeteria.compat.Features;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
 
@@ -14,6 +15,11 @@ public class MenuBackgroundModule extends Module {
 
 	public MenuBackgroundModule() {
 		super("menu_background", true);
+
+		if (!Features.MENU_BLUR) {
+			// 1.20.1 의 바닐라는 메뉴 뒤를 흐리게 하지 않는다 (흐림 효과는 1.20.5 부터다). 남겨 둘 흐림이 없으므로 쓸 수 없는 설정으로 보인다.
+			blur.markUnavailable();
+		}
 	}
 
 	public boolean skipsBlur() {

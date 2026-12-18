@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.module;
 
+import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
 import net.minecraft.client.Minecraft;
 
@@ -22,7 +23,7 @@ public class BackgroundSaverModule extends Module {
 			return original;
 		}
 
-		return limit(original, minecraft.getWindow().isIconified(), minecraft.isWindowActive());
+		return limit(original, Game.minimized(), minecraft.isWindowActive());
 	}
 
 	public int limit(int original, boolean minimized, boolean focused) {

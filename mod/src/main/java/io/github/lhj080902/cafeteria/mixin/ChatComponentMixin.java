@@ -310,6 +310,12 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 		return -1;
 	}
 
+	/** 채팅 검색칸의 기본 자리를 채팅창 배치로 구할 때 쓴다 (26.x 와 같은 연결. 1.x 의 getScale 은 public 이라 그것을 그대로 부른다). */
+	@Override
+	public double cafeteria$scale() {
+		return ((ChatComponent) (Object) this).getScale();
+	}
+
 	/** 채팅 애니메이션: 새 줄이 들어온 직후에는 채팅창 전체를 아래로 내려 그렸다가 끌어올린다. */
 	@WrapMethod(method = "render", require = 0)
 	private void cafeteria$slideChat(GuiGraphics graphics, int tickCount, int mouseX, int mouseY, boolean focused, Operation<Void> original) {
