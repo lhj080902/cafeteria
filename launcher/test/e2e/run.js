@@ -210,8 +210,11 @@ async function main() {
   // 닫기를 멈추는 beforeunload 도 Playwright 에 물음으로 온다. 실제 런처(Electron 은 묻지 않고 멈춘다)처럼 머무르기로 답하고,
   // Electron 이 이미 답해서 Playwright 가 답할 물음이 없다는 오류가 나면 넘긴다. dismissNextDialog 는 쓰지 않는다.
   let dismissNextDialog = false;
-  /** 런처 창과 페이지 창(스크린샷·패치노트·설정)의 화면 오류를 모으고 물음에 답한다. */
-  const watchWindow = (target) => {
+  /**
+   * 런처 창과 페이지 창(스크린샷·패치노트·설정)의 화면 오류를 모으고 물음에 답한다. 움직임은 끈 채(reduce) 돌린다:
+   * 기다리는 시간이 늘지 않고 스크린샷이 움직이는 중에 찍히지 않는다. 움직임은 "움직임" 검사만 켜서 잰다.
+   */
+  const watchWindow = async (target) => {
     target.on('console', (message) => {
       if (message.type() === 'error') {
         consoleErrors.push(message.text());
@@ -230,8 +233,9 @@ async function main() {
 
       return dialog.accept();
     });
+    await target.emulateMedia({ reducedMotion: 'reduce' });
   };
-  watchWindow(page);
+  await watchWindow(page);
 
   // 운영체제 대화상자는 Playwright 가 누를 수 없다. 메인 프로세스의 dialog 함수를 바꿔치기해서, 정해 둔 답을 돌려주고 불린 것을 적어 두게 한다.
   await app.evaluate(({ dialog, shell }) => {
@@ -443,7 +447,7 @@ async function main() {
       await open();
     } else {
       [target] = await Promise.all([app.waitForEvent('window', { timeout: 15_000 }), open()]);
-      watchWindow(target);
+      await watchWindow(target);
       pageWindows.set(name, target);
     }
 
@@ -726,6 +730,7 @@ async function main() {
     assert.equal(extraProfile.ok, true, JSON.stringify(extraProfile));
     await cardCount(3);
     await popupMenu.waitFor({ state: 'hidden' });
+    assert.equal(await vanillaMore.evaluate((button) => document.activeElement === button), true, '키보드 포커스는 다시 그려진 그 카드의 [⋯] 로 돌아온다');
     const extraDir = path.join(gameDir, 'profiles', '1.21.4-vanilla');
     assert.equal(readJson(path.join(extraDir, 'cafeteria-profile.json')).id, extraProfile.data.id);
     await takeTrashed();
@@ -863,6 +868,182 @@ async function main() {
     });
     assert.deepEqual(await toastTexts(), ['업데이트하지 못한 모드:\n모드 가', '경고 1\n경고 2', '함께 필요한 모드를 설치했습니다: 모드 나']);
     await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
+
+    // ── 움직임: 누른 것에 대한 대답만 움직이고(나타날 때 --motion-in, 사라질 때 --motion-out, 200ms 이하), 움직임을 끈 사람에게는 움직이지 않는다 ──
+    // E2E 의 창은 모두 움직임을 끈 채(reduce) 돈다 (watchWindow). 이 검사만 움직임을 켜서 재고, 끝나면 다시 끈다.
+    /** 계산된 길이 글('0.16s, 0.11s')이 모두 0 보다 크고 200ms 이하인지(moves), 모두 0 인지(still). */
+    const lengthsOf = (text) => String(text).split(',').map((part) => parseFloat(part) * (part.trim().endsWith('ms') ? 1 : 1000));
+    const moves = (text) => lengthsOf(text).every((ms) => ms > 0 && ms <= 200);
+    const still = (text) => lengthsOf(text).every((ms) => ms === 0);
+    /**
+     * 홈에서 프로필 탭으로 갔다가, 카드의 [⋯] 메뉴를 열고 Esc 로 닫고, 홈으로 돌아와 프로필 선택 칸을 열고 닫고, 새 프로필 창과 알림을 열고 닫으며
+     * 그때 계산된 움직임 길이를 잰다. 여닫는 것과 재는 것을 한 번에 해서 움직이는 중에 잰다. 닫은 것이 사라지는 동안의 모습도 돌려준다
+     * (length: 길이, property: 움직이는 속성, pointer: 누를 수 있는지, shown: 아직 보이는지. 문서에서 이미 빠졌으면 length 는 null).
+     */
+    const measureMotion = () =>
+      page.evaluate(() => {
+        const css = (node, pseudo) => getComputedStyle(node, pseudo);
+        const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        const leaving = (node, shown) => {
+          const style = node.isConnected ? css(node) : null;
+          return { length: style && style.transitionDuration, property: style && style.transitionProperty, pointer: style && style.pointerEvents, shown };
+        };
+        const result = {};
+        document.querySelector('.nav-item[data-view="profiles"]').click();
+        result.tab = [css(document.querySelector('.sidebar'), '::before').transitionDuration, css(document.querySelector('#view-profiles')).animationDuration];
+        const more = document.querySelector('#profiles-list .profile-card .profile-more');
+        const menu = document.querySelector('#popup-menu');
+        more.click();
+        result.menuOpen = css(menu).animationDuration;
+        escape();
+        result.menuClose = { ...leaving(menu, !menu.hidden), focused: document.activeElement === more };
+        document.querySelector('.nav-item[data-view="home"]').click();
+        const picker = document.querySelector('#profile-picker');
+        const list = document.querySelector('#profile-menu');
+        picker.click();
+        result.pickerOpen = css(list).animationDuration;
+        escape();
+        result.pickerClose = { ...leaving(list, !list.hidden), focused: document.activeElement === picker };
+        const dialog = document.querySelector('#profile-dialog');
+        openProfileDialog(null);
+        result.dialogOpen = [css(dialog).transitionDuration, css(dialog, '::backdrop').transitionDuration];
+        dialog.close();
+        result.dialogClose = { ...leaving(dialog, css(dialog).display !== 'none'), backdrop: [css(dialog, '::backdrop').transitionDuration, css(dialog, '::backdrop').pointerEvents] };
+        document.querySelector('#toasts').replaceChildren();
+        toast('움직임 검사', 'error');
+        const note = document.querySelector('#toasts .toast');
+        result.toastIn = css(note).animationDuration;
+        note.querySelector('.toast-close').click();
+        result.toastOut = leaving(note, note.isConnected);
+        result.button = css(document.querySelector('#play-button')).transitionDuration;
+        return result;
+      });
+    /** 사이드바의 선택 표시와 선택한 탭: [표시의 위, 표시의 높이, 탭의 위, 탭의 높이] */
+    const tabMarker = () =>
+      page.evaluate(() => {
+        const tab = document.querySelector('.nav-item.active');
+        const marker = getComputedStyle(document.querySelector('.sidebar'), '::before');
+        return [new DOMMatrix(marker.transform).f, parseFloat(marker.height), tab.offsetTop, tab.offsetHeight];
+      });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const moving = await measureMotion();
+    assert.ok(moving.tab.every(moves), `탭: 선택 표시가 새 탭으로 옮겨 가고 본문이 나타난다 ${JSON.stringify(moving.tab)}`);
+
+    for (const name of ['menu', 'picker']) {
+      const [open, close] = [moving[`${name}Open`], moving[`${name}Close`]];
+      assert.ok(moves(open) && moves(close.length), `${name}: 펼칠 때 ${open}, 닫힐 때 ${close.length}`);
+      assert.deepEqual(
+        [close.property, close.pointer, close.shown, close.focused],
+        ['opacity', 'none', true, true],
+        `${name}: 닫히는 동안 투명도만 줄고 누를 수 없으며, 키보드 포커스는 연 버튼으로 돌아와 있다`,
+      );
+    }
+
+    assert.ok(
+      [...moving.dialogOpen, moving.dialogClose.length, moving.dialogClose.backdrop[0]].every(moves),
+      `대화상자: 열 때 ${JSON.stringify(moving.dialogOpen)}, 닫힐 때 ${JSON.stringify(moving.dialogClose)}`,
+    );
+    assert.deepEqual(
+      [moving.dialogClose.property.includes('transform'), moving.dialogClose.pointer, moving.dialogClose.backdrop[1], moving.dialogClose.shown],
+      [false, 'none', 'none', true],
+      '대화상자가 닫히는 동안 투명도만 줄고, 상자도 뒤의 어두운 곳도 누를 수 없다',
+    );
+    assert.ok(moves(moving.toastIn) && moves(moving.toastOut.length), `알림: 나타날 때 ${moving.toastIn}, 사라질 때 ${moving.toastOut.length}`);
+    assert.deepEqual([moving.toastOut.property, moving.toastOut.pointer, moving.toastOut.shown], ['opacity', 'none', true], '사라지는 알림은 투명도만 줄고 누를 수 없다');
+    assert.ok(moves(moving.button), `버튼: ${moving.button}`);
+    await popupMenu.waitFor({ state: 'hidden' });
+    await page.locator('#profile-menu').waitFor({ state: 'hidden' });
+    await profileDialog.waitFor({ state: 'hidden' });
+    await page.locator('.toast').waitFor({ state: 'detached' });
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+    const markerAtHome = await tabMarker();
+    assert.deepEqual(markerAtHome.slice(0, 2), markerAtHome.slice(2), '선택 표시는 옮겨 간 탭에서 멈춘다');
+
+    // 알림 하나가 사라지는 동안 새 알림 셋이 오면 셋이 다 보인다 (사라지는 알림은 셀 때 빠지고 누를 수 없다). 다 사라지면 지워진다.
+    const flood = await page.evaluate(() => {
+      document.querySelector('#toasts').replaceChildren();
+      toast('사라지는 알림', 'error');
+      document.querySelector('#toasts .toast-close').click();
+      ['알림 가', '알림 나', '알림 다'].forEach((message) => toast(message));
+      const texts = (selector) => [...document.querySelectorAll(selector)].map((node) => node.querySelector('.toast-text').textContent);
+      const leavingToast = document.querySelector('.toast.leaving');
+      const box = leavingToast && leavingToast.getBoundingClientRect();
+      return {
+        shown: texts('#toasts .toast:not(.leaving)'),
+        leaving: texts('#toasts .toast.leaving'),
+        clickable: Boolean(box) && leavingToast.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+      };
+    });
+    assert.deepEqual(flood, { shown: ['알림 가', '알림 나', '알림 다'], leaving: ['사라지는 알림'], clickable: false });
+    await page.locator('.toast.leaving').waitFor({ state: 'detached' });
+    assert.deepEqual(await toastTexts(), ['알림 가', '알림 나', '알림 다']);
+    await page.evaluate(() => document.querySelector('#toasts').replaceChildren());
+
+    // 버튼은 누르는 동안 작아진다. [⋯] 를 누른 채 있다가 놓으면 버튼이 제자리로 돌아오는 동안 메뉴가 열린다.
+    // 그만큼(1px 안쪽) 버튼의 자리가 달라진 것은 본문이 굴러 버튼이 움직인 것으로 보지 않는다 (메뉴가 닫히지 않는다).
+    await nav('profiles');
+    await page.evaluate(() => refreshState());
+    const moreBox = await firstMore.boundingBox();
+    await page.mouse.move(moreBox.x + moreBox.width / 2, moreBox.y + moreBox.height / 2);
+    await page.mouse.down();
+    const settled = () => firstMore.evaluate((button) => Promise.allSettled(button.getAnimations().map((animation) => animation.finished)));
+    await settled();
+    assert.equal(await firstMore.evaluate((button) => getComputedStyle(button).transform), 'matrix(0.97, 0, 0, 0.97, 0, 0)', '누르는 동안 작아진다');
+    await page.mouse.up();
+    await popupMenu.waitFor();
+    await settled();
+    await page.evaluate(() => document.querySelector('.content').dispatchEvent(new Event('scroll')));
+    // 닫히며 흐려지는 메뉴도 아직 보이므로(.closing) 닫히는 중이 아닌지 함께 본다.
+    assert.deepEqual(
+      [await firstMore.getAttribute('aria-expanded'), await page.locator('#popup-menu:not(.closing)').isVisible()],
+      ['true', true],
+      '눌렀던 버튼이 제자리로 돌아온 것은 버튼이 움직인 것이 아니다',
+    );
+    await page.keyboard.press('Escape');
+    await popupMenu.waitFor({ state: 'hidden' });
+
+    // 카드를 고르면 카드를 다시 만들지 않고 테두리 색과 선택됨 표시만 바꾼다 (다시 만들면 바뀌는 움직임이 보이지 않는다).
+    await page.evaluate(() => {
+      window.e2eCards = [...document.querySelectorAll('#profiles-list .profile-card')];
+    });
+    await clickCard(vanillaProfile.id);
+    await vanillaCard.locator('.chip', { hasText: '선택됨' }).waitFor();
+    await versionLabel('26.3 · 바닐라');
+    const selection = await page.evaluate(() => ({
+      same: [...document.querySelectorAll('#profiles-list .profile-card')].every((card, index) => card === window.e2eCards[index]),
+      border: getComputedStyle(document.querySelector('#profiles-list .profile-card.selected')).transitionDuration,
+    }));
+    assert.equal(selection.same, true, '고른 것만 바뀌고 카드는 그대로다');
+    assert.ok(moves(selection.border), `테두리 색: ${selection.border}`);
+    await firstCard.locator('.profile-card-name').press('Enter');
+    await vanillaCard.locator('.chip', { hasText: '선택됨' }).waitFor({ state: 'detached' });
+    await versionLabel('1.21.4 · Fabric');
+    assert.equal(await firstCard.locator('.chip', { hasText: '선택됨' }).count(), 1);
+    await nav('home');
+
+    // 움직임을 끈 사람에게는 같은 것이 움직이지 않고, 닫은 것은 바로 사라진다.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const reduced = await measureMotion();
+    const reducedLengths = [
+      ...reduced.tab,
+      reduced.menuOpen,
+      reduced.menuClose.length,
+      reduced.pickerOpen,
+      reduced.pickerClose.length,
+      ...reduced.dialogOpen,
+      reduced.dialogClose.length,
+      reduced.dialogClose.backdrop[0],
+      reduced.toastIn,
+      reduced.toastOut.length,
+      reduced.button,
+    ];
+    assert.ok(reducedLengths.filter((text) => text !== null).every(still), `움직임을 끈 사람에게는 움직이지 않는다: ${JSON.stringify(reduced)}`);
+    assert.deepEqual(
+      [reduced.menuClose.shown, reduced.menuClose.focused, reduced.pickerClose.shown, reduced.pickerClose.focused, reduced.dialogClose.shown, reduced.toastOut.shown],
+      [false, true, false, true, false, false],
+    );
+    const markerReduced = await tabMarker();
+    assert.deepEqual(markerReduced.slice(0, 2), markerReduced.slice(2), '움직임을 꺼도 선택 표시는 선택한 탭에 있다');
 
     // ── 알림은 플레이 버튼과 프로필 고르기를 가리지 않는다. 닫을 때까지 남는 알림이 가리면 플레이를 누를 수 없다 ──
     await page.evaluate(() => {
@@ -3406,6 +3587,24 @@ async function main() {
     await openPicker(modsPicker);
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     assert.equal(await modsPicker.locator('.profile-menu').isHidden(), true, '창이 포커스를 잃으면 닫힌다');
+    // Tab 으로 목록 밖으로 나가면 닫힌다 ([⋯] 메뉴와 같다). 키보드 포커스는 목록 다음 칸으로 간다.
+    await openPicker(modsPicker);
+    await modsPicker.locator('.profile-menu [data-action="new"]').focus();
+    await page.keyboard.press('Tab');
+    await modsPicker.locator('.profile-menu').waitFor({ state: 'hidden' });
+    assert.equal(await modsPicker.locator('.profile-picker').getAttribute('aria-expanded'), 'false');
+    assert.equal(await modsPicker.evaluate((host) => host.contains(document.activeElement)), false, 'Tab 은 선택 칸 다음으로 간다');
+    // 목록은 한 번에 하나만 펼친다: 다른 칸의 목록이 펼쳐지면 먼저 펼친 목록은 닫힌다.
+    await openPicker(modsPicker);
+    await page.evaluate(() => profilePickers.find((picker) => picker.host.id === 'browse-profile-picker').setOpen(true));
+    assert.deepEqual(
+      await page.evaluate(() => ['#mods-profile-menu', '#browse-profile-menu'].map((id) => document.querySelector(id).hidden)),
+      [true, false],
+      '다른 칸의 목록을 펼치면 먼저 펼친 목록은 닫힌다',
+    );
+    assert.equal(await modsPicker.locator('.profile-picker').getAttribute('aria-expanded'), 'false');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.querySelector('#browse-profile-menu').hidden), true);
     await nav('profiles');
     await openCardMenu(firstProfile.id);
     await page.evaluate(() => showView('home'));
@@ -3439,6 +3638,26 @@ async function main() {
       await sendToLauncher('profiles-changed');
       await page.waitForFunction(() => globalThis.e2eTexts.length > 0);
       assert.equal(await page.evaluate(() => document.activeElement.dataset.profileId), pickerVanilla.id, `${view}: 상태가 와서 다시 그려도 키보드 포커스가 남는다`);
+      // 다른 프로필의 이름이 바뀌어 목록을 새로 만들어도 키보드 포커스는 같은 프로필의 (새로 만든) 항목에 있다.
+      const renamePicked = (name) =>
+        page.evaluate(
+          async ([id, next]) => {
+            await window.cafeteria.updateProfile(id, { name: next });
+            await refreshState();
+          },
+          [pickerFabric.id, name],
+        );
+      const pickedName = await page.evaluate((id) => state.info.profiles.find((item) => item.id === id).name, pickerFabric.id);
+      const renamedItem = picker.locator('.profile-menu .profile-menu-name', { hasText: '이름을 바꾼 26.3' });
+      await renamePicked('이름을 바꾼 26.3');
+      await renamedItem.waitFor();
+      assert.deepEqual(
+        await page.evaluate(() => [document.activeElement.dataset.profileId, document.activeElement.isConnected]),
+        [pickerVanilla.id, true],
+        `${view}: 목록을 새로 만들어도 키보드 포커스가 같은 프로필에 남는다`,
+      );
+      await renamePicked(pickedName);
+      await renamedItem.waitFor({ state: 'detached' });
       assert.equal(await picker.locator('.profile-menu').isVisible(), true);
       await page.keyboard.press('Escape');
       await picker.locator('.profile-menu').waitFor({ state: 'hidden' });
@@ -4308,7 +4527,7 @@ async function main() {
     const home = await again.firstWindow();
 
     try {
-      watchWindow(home);
+      await watchWindow(home);
       ui = home;
       await waitForText('#install-status', '폴더 없음');
       assert.equal(await home.locator('#install-status').evaluate((chip) => chip.classList.contains('error')), true, '"설치 전" 이 아니라 폴더 없음');
@@ -4330,7 +4549,7 @@ async function main() {
       // 설정 창의 폴더: 런처 폴더는 열 수 있고, 선택한 프로필의 폴더와 로그 폴더만 막히며 그 까닭을 단다.
       // (이 런처에서는 폴더를 여는 함수를 바꿔치기하지 않았으므로 누르지 않는다.)
       const [goneSettings] = await Promise.all([again.waitForEvent('window', { timeout: 15_000 }), home.locator('#footer-pill [data-page="settings"]').click()]);
-      watchWindow(goneSettings);
+      await watchWindow(goneSettings);
       await settingsDraftReady(goneSettings);
       assert.deepEqual(
         await goneSettings.locator('#settings-folders .setting-control .button').evaluateAll((buttons) => buttons.map((button) => [button.id, button.disabled, button.title])),
@@ -4437,7 +4656,7 @@ async function main() {
         }, name);
 
       try {
-        watchWindow(installedPage);
+        await watchWindow(installedPage);
         ui = installedPage;
 
         if (login === 'ok') {
@@ -4461,7 +4680,7 @@ async function main() {
             installed.waitForEvent('window', { timeout: 15_000 }),
             installedPage.locator('#footer-pill [data-page="settings"]').click(),
           ]);
-          watchWindow(installedSettings);
+          await watchWindow(installedSettings);
           await settingsDraftReady(installedSettings);
           const launcherRow = installedSettings.locator('#setting-launcher-row');
           assert.equal(await installedSettings.locator('#setting-launch-mode .segment.active').getAttribute('data-launch-mode'), 'direct');
@@ -4538,7 +4757,7 @@ async function main() {
       const count = (events, name) => events.filter((event) => event === name).length;
 
       try {
-        watchWindow(laterPage);
+        await watchWindow(laterPage);
         ui = laterPage;
         const attached = await laterLog('electron-updater');
         assert.ok(attached.includes('electron-updater'), `런처 창이 뜬 뒤에 electron-updater 를 붙인다 (${attached})`);
@@ -4549,7 +4768,7 @@ async function main() {
           later.waitForEvent('window', { timeout: 15_000 }),
           laterPage.locator('#footer-pill [data-page="settings"]').click(),
         ]);
-        watchWindow(laterSettings);
+        await watchWindow(laterSettings);
         await settingsDraftReady(laterSettings);
         assert.equal(await laterSettings.locator('#setting-auto-update').isChecked(), false);
         await laterSettings.locator('#setting-auto-update').check();

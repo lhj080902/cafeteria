@@ -20,8 +20,9 @@ const state = {
   /**
    * 내 모드: list 는 마지막으로 받은 목록(아직 없으면 null), query·filter 는 검색칸의 글과 골라 보기('all' | 'on' | 'off' | 'update').
    * shown 은 그 목록의 비교할 값(modsFingerprint), requestId·shownId 는 마지막 요청과 지금 그려 둔 요청의 번호.
+   * switched 는 방금 켜거나 끈 모드 (.disabled 를 뺀 파일 이름 → 켰는지). 그 모드의 줄을 그 상태로 다시 그릴 때 한 번 움직인다.
    */
-  mods: { list: null, query: '', filter: 'all', shown: null, requestId: 0, shownId: 0 },
+  mods: { list: null, query: '', filter: 'all', shown: null, requestId: 0, shownId: 0, switched: new Map() },
   /** 마지막으로 확인한 모드 업데이트 (메인 프로세스가 알려 준 것) */
   modUpdates: { updates: [], checked: 0, unknown: [], notes: [], checkedAt: null },
   /** play() 가 도는 동안 true. 이때는 play() 가 플레이 버튼과 안내 문구를 직접 쓴다. */
@@ -143,8 +144,101 @@ function el(tag, { className, text, attrs = {}, on = {} } = {}, children = []) {
   return node;
 }
 
-/** 알림은 많아야 이만큼 쌓아 둔다. */
+/* ── 움직임 ───────────────────────────────────── */
+
+/** styles.css 의 움직임 길이(--motion-in, --motion-out)를 ms 로. 움직임을 끈 사람에게는 0 이다. */
+function motionMs(name) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000) || 0;
+}
+
+/** 흐려지는 중인 요소와, 그 흐려짐을 바로 끝내는 함수. */
+const fading = new Map();
+
+/**
+ * 요소에 className 을 붙여 흐려지게 하고(styles.css 가 투명도를 0 으로 옮긴다), 다 흐려지면 className 을 떼고 done 을 부른다.
+ * 흐려지는 동안에는 누를 수도 키보드 포커스를 받을 수도 없다 (inert). 움직임을 끈 사람에게는 바로 끝난다.
+ * transitionend 가 오지 않아도(나타나는 움직임이 아직 돌고 있었을 때 등) --motion-out 이 지나면 끝낸다.
+ */
+function fadeOut(node, className, done) {
+  const length = motionMs('--motion-out');
+  let timer = null;
+  const ended = (event) => {
+    if (event.target === node && event.propertyName === 'opacity') {
+      finish();
+    }
+  };
+  const finish = () => {
+    clearTimeout(timer);
+    node.removeEventListener('transitionend', ended);
+    fading.delete(node);
+    node.classList.remove(className);
+    node.inert = false;
+    done();
+  };
+
+  node.classList.add(className);
+  node.inert = true;
+  fading.set(node, finish);
+
+  if (length === 0) {
+    finish();
+    return;
+  }
+
+  node.addEventListener('transitionend', ended);
+  timer = setTimeout(finish, length + 50);
+}
+
+/** 흐려지는 중이면 바로 끝내고, 숨긴 것을 화면에 반영한다 (곧바로 다시 펼치면 나타나는 움직임이 처음부터 돈다). */
+function finishFade(node) {
+  fading.get(node)?.();
+  node.getBoundingClientRect();
+}
+
+/**
+ * 한 번만 도는 나타나는 움직임(styles.css 에서 className 에 붙인 animation)을 돌린다. 다 돌면 className 을 뗀다
+ * (탭을 다시 열 때 또 돌지 않게. 탭을 떠나 멈춘 것도 뗀다). 움직임을 끈 사람에게는 붙이지 않는다
+ * (길이가 0 인 움직임은 animationend 가 오지 않을 때가 있어서 className 이 남는다).
+ */
+function playOnce(node, className) {
+  if (motionMs('--motion-in') === 0) {
+    return;
+  }
+
+  const done = () => {
+    node.classList.remove(className);
+    node.removeEventListener('animationend', done);
+    node.removeEventListener('animationcancel', done);
+  };
+  node.classList.add(className);
+  node.addEventListener('animationend', done);
+  node.addEventListener('animationcancel', done);
+}
+
+/**
+ * 대화상자가 닫히며 흐려지는 것(styles.css 의 .dialog)이 끝난 뒤에 run 을 부른다. 흐려지는 동안 안의 그림이 먼저 없어지지 않게 한다.
+ * 그사이 다시 열렸으면 부르지 않는다. 움직임을 끈 사람에게는 바로 부른다.
+ */
+function afterDialogClosed(dialog, run) {
+  Promise.allSettled(dialog.getAnimations().map((animation) => animation.finished)).then(() => {
+    if (!dialog.open) {
+      run();
+    }
+  });
+}
+
+/* ── 알림 ─────────────────────────────────────── */
+
+/** 알림은 많아야 이만큼 쌓아 둔다. 사라지는 중인 알림(.leaving)은 세지 않는다. */
 const MAX_TOASTS = 3;
+
+/** 알림을 흐려지게 한 뒤 지운다. 흐려지는 동안은 셀 때 빠지고 누를 수 없다. */
+function dismissToast(node) {
+  if (node.isConnected && !node.classList.contains('leaving')) {
+    fadeOut(node, 'leaving', () => node.remove());
+  }
+}
 
 /**
  * 알림을 맨 아래에 쌓는다. 같은 글은 하나만 두고(버튼으로 다른 일을 하는 것은 빼고), MAX_TOASTS 를 넘으면 저절로 사라지는 것부터,
@@ -154,27 +248,28 @@ const MAX_TOASTS = 3;
 function showToast(node, lifetime = null) {
   const stack = $('#toasts');
   const textOf = (other) => other.querySelector('.toast-text').textContent;
+  const shown = () => [...stack.children].filter((other) => !other.classList.contains('leaving'));
 
-  for (const other of [...stack.children]) {
+  for (const other of shown()) {
     if (textOf(other) === textOf(node) && !other.querySelector('.toast-action')) {
-      other.remove();
+      dismissToast(other);
     }
   }
 
-  const older = [...stack.children];
+  const older = shown();
 
   if (older.length >= MAX_TOASTS) {
     const plain = older.filter((other) => !other.querySelector('.toast-action'));
-    (plain.find((other) => !other.matches('.error, .warn')) || plain[0] || older[0]).remove();
+    dismissToast(plain.find((other) => !other.matches('.error, .warn')) || plain[0] || older[0]);
   }
 
   stack.append(node);
 
   if (lifetime) {
-    let timer = setTimeout(() => node.remove(), lifetime);
+    let timer = setTimeout(() => dismissToast(node), lifetime);
     node.addEventListener('mouseenter', () => clearTimeout(timer));
     node.addEventListener('mouseleave', () => {
-      timer = setTimeout(() => node.remove(), lifetime);
+      timer = setTimeout(() => dismissToast(node), lifetime);
     });
   }
 }
@@ -189,7 +284,7 @@ function toast(message, kind = 'info', { action } = {}) {
 
   if (action) {
     const press = () => {
-      node.remove();
+      dismissToast(node);
       action.run();
     };
     buttons.push(button(action.label, press, 'toast-action'));
@@ -206,7 +301,7 @@ function toast(message, kind = 'info', { action } = {}) {
         },
       ),
     );
-    buttons.push(copy, button('닫기', () => node.remove(), 'toast-close'));
+    buttons.push(copy, button('닫기', () => dismissToast(node), 'toast-close'));
   }
 
   const node = el('div', { className: `toast ${kind}` }, [el('div', { className: 'toast-text', text: message })]);
@@ -224,7 +319,7 @@ function toast(message, kind = 'info', { action } = {}) {
 function notice(lines) {
   const text = el('div', { className: 'toast-text' }, lines.map((line) => el('div', { text: line })));
   const node = el('div', { className: 'toast warn', attrs: { title: '눌러서 닫기' } }, [text]);
-  node.addEventListener('click', () => node.remove());
+  node.addEventListener('click', () => dismissToast(node));
   showToast(node);
 }
 
@@ -288,6 +383,10 @@ function showView(name) {
     view.classList.toggle('active', view.id === `view-${name}`);
   }
 
+  // 탭을 누른 뒤로는 선택 표시가 새 탭으로 옮겨 가고 본문이 나타난다 (styles.css 의 tab-moved. 켤 때의 첫 화면은 움직이지 않는다).
+  document.body.classList.add('tab-moved');
+  placeTabMarker();
+
   content.scrollTop = state.scrolled[`view-${name}`] || 0;
 
   // 프로필 탭의 카드에는 모드 수와 실행 중 표시가 있어서 열 때마다 새로 받는다.
@@ -303,6 +402,23 @@ function showView(name) {
     }
   } else if (name === 'skins') {
     loadSkins();
+  }
+}
+
+/** 사이드바의 선택 표시(styles.css 의 .sidebar::before)를 선택한 탭의 자리와 높이에 맞춘다. */
+function placeTabMarker() {
+  const tab = document.querySelector('.nav-item.active');
+  const sidebar = $('.sidebar');
+  sidebar.style.setProperty('--tab-top', `${tab.offsetTop}px`);
+  sidebar.style.setProperty('--tab-height', `${tab.offsetHeight}px`);
+}
+
+/** 탭의 크기가 바뀌면(처음 그릴 때, 내 모드 탭의 업데이트 수 표시 등) 선택 표시를 다시 맞춘다. */
+function watchTabMarker() {
+  const observer = new ResizeObserver(placeTabMarker);
+
+  for (const tab of document.querySelectorAll('.nav-item')) {
+    observer.observe(tab);
   }
 }
 
@@ -867,7 +983,7 @@ function profileSwitched() {
   state.playMessageFor = null;
   // 앞 프로필의 모드 목록을 묻던 요청은 늦게 와도 버린다 (번호가 shownId 보다 작다). 새로 묻는 요청은 이보다 큰 번호를 받는다.
   state.mods.requestId += 1;
-  Object.assign(state.mods, { list: null, query: '', shown: null, shownId: state.mods.requestId });
+  Object.assign(state.mods, { list: null, query: '', shown: null, shownId: state.mods.requestId, switched: new Map() });
   $('#mods-query').value = '';
   setModsFilter('all');
   $('#mods-list').replaceChildren();
@@ -938,7 +1054,8 @@ const profilePickers = [];
 /**
  * 프로필 선택 칸: host 안의 버튼(.profile-picker)을 누르면 목록(.profile-menu)이 펼쳐지고, 목록에서 누른 프로필이 선택된다 (chooseProfile).
  * 목록 아래에는 "프로필 관리"(프로필 탭으로)와 "새 프로필"이 있다. opens 는 목록이 펼쳐지는 쪽이다 ('up' 은 버튼 위, 'down' 은 아래).
- * 바깥을 누르거나 Esc 를 누르거나 탭을 바꾸거나 창이 포커스를 잃으면 닫힌다 (bindPopupMenu, showView).
+ * 바깥을 누르거나 Esc 를 누르거나 탭을 바꾸거나 창이 포커스를 잃으면 닫힌다 (bindPopupMenu, showView). Tab 으로 칸 밖으로 나가도 닫힌다.
+ * 목록은 한 번에 하나만 펼친다. 펼쳤는지는 state.picker 로 본다 (닫히는 목록은 흐려지는 동안 아직 보인다).
  */
 function createProfilePicker(host, { opens }) {
   const button = host.querySelector('.profile-picker');
@@ -968,6 +1085,8 @@ function createProfilePicker(host, { opens }) {
     }
 
     listed = shown;
+    // 펼쳐 둔 목록을 새로 만들면 키보드 포커스를 같은 프로필(이나 같은 칸)의 새 항목으로 옮긴다.
+    const focused = menu.contains(document.activeElement) ? document.activeElement : null;
     const items = profiles.map((item) => {
       const chosen = Boolean(profile) && item.id === profile.id;
       const choice = el(
@@ -999,30 +1118,51 @@ function createProfilePicker(host, { opens }) {
       toProfiles('manage', '프로필 관리'),
       toProfiles('new', '새 프로필', () => openProfileDialog(null)),
     );
+
+    if (focused) {
+      const again = [...menu.querySelectorAll('.profile-menu-item:not(:disabled)')];
+      (again.find((item) => item.dataset.profileId === focused.dataset.profileId && item.dataset.action === focused.dataset.action) || again[0]).focus();
+    }
   }
 
-  /** 목록을 펼치거나 닫는다. 방향키로 바로 고를 수 있게 펼치면 선택한 프로필로, 그 안에서 닫으면 칸의 버튼으로 키보드 포커스를 옮긴다. */
+  /**
+   * 목록을 펼치거나 닫는다. 다른 칸의 목록이 펼쳐져 있으면 그것을 닫는다. 방향키로 바로 고를 수 있게 펼치면 선택한 프로필로,
+   * 그 안에서 닫으면 칸의 버튼으로 키보드 포커스를 옮긴다. 닫힌 목록은 흐려진 뒤 숨는다.
+   */
   function setOpen(open) {
-    const leaving = !open && menu.contains(document.activeElement);
-    menu.hidden = !open;
+    if (open === (state.picker === picker)) {
+      return;
+    }
+
     button.setAttribute('aria-expanded', String(open));
 
     if (open) {
+      state.picker?.setOpen(false);
       state.picker = picker;
+      finishFade(menu);
+      menu.hidden = false;
       (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.profile-menu-item')).focus();
       return;
     }
 
-    if (state.picker === picker) {
-      state.picker = null;
-    }
+    state.picker = null;
 
-    if (leaving) {
+    if (menu.contains(document.activeElement)) {
       button.focus();
     }
+
+    fadeOut(menu, 'closing', () => {
+      menu.hidden = true;
+    });
   }
 
-  button.addEventListener('click', () => setOpen(menu.hidden));
+  button.addEventListener('click', () => setOpen(state.picker !== picker));
+  // 키보드 포커스가 칸 밖으로 나가면 닫는다 (Tab). 바깥을 누른 것과 창이 포커스를 잃은 것은 bindPopupMenu 가 닫는다.
+  host.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !host.contains(event.relatedTarget)) {
+      setOpen(false);
+    }
+  });
   // 위·아래 방향키로 옮겨 다닌다. Enter 는 버튼이라 그대로 눌린다.
   menu.addEventListener('keydown', (event) => moveMenuFocus(event, menu.querySelectorAll('.profile-menu-item:not(:disabled)')));
   return picker;
@@ -1039,12 +1179,8 @@ function moveMenuFocus(event, items) {
   }
 }
 
-/** 열린 [⋯] 메뉴와 펼친 프로필 목록을 닫는다 (탭을 바꿀 때, 창이 포커스를 잃을 때). 키보드 포커스가 그 안에 있었으면 연 버튼으로 돌려준다. */
+/** 열린 [⋯] 메뉴와 펼친 프로필 목록을 닫는다 (탭을 바꿀 때, 창이 포커스를 잃을 때). 키보드 포커스가 그 안에 있었으면 연 버튼으로 돌아간다. */
 function closePopups() {
-  if (state.menu && $('#popup-menu').contains(document.activeElement)) {
-    state.menu.anchor.focus();
-  }
-
   closeMenu();
   state.picker?.setOpen(false);
 }
@@ -1098,13 +1234,14 @@ function openMenu(anchor, items) {
 
   if (state.menu) {
     closeMenu();
-    // 다른 버튼으로 옮겨 열 때도 펼쳐지는 움직임을 처음부터 한다 (닫힌 모습을 한 번 계산하게 한다).
-    menu.getBoundingClientRect();
   }
 
   if (again) {
     return;
   }
+
+  // 닫히며 흐려지던 메뉴(다른 버튼의 것이나 막 닫은 것)는 바로 숨기고, 펼쳐지는 움직임을 처음부터 한다.
+  finishFade(menu);
 
   menu.replaceChildren(
     ...items.map((item) => {
@@ -1141,31 +1278,45 @@ function openMenu(anchor, items) {
   menu.style.left = `${fromRight ? box.right - width : Math.max(MENU_MARGIN, Math.min(box.left, window.innerWidth - MENU_MARGIN - width))}px`;
   menu.style.top = `${below ? box.bottom + MENU_GAP : box.top - MENU_GAP - height}px`;
   menu.style.transformOrigin = `${fromRight ? 'right' : 'left'} ${below ? 'top' : 'bottom'}`;
-  state.menu = { anchor, top: box.top };
+  state.menu = { anchor, top: box.top, card: anchor.closest('.profile-card')?.dataset.profileId };
   menu.querySelector('.popup-menu-item:not(:disabled)')?.focus();
 }
 
-/** 열린 메뉴를 닫는다. 키보드 포커스는 옮기지 않는다 (Esc 와 항목은 부르는 쪽이 메뉴를 연 버튼으로 돌려준다). */
+/**
+ * 열린 메뉴를 닫는다. 메뉴는 흐려진 뒤 숨는다. 키보드 포커스가 메뉴 안에 있었으면 메뉴를 연 버튼으로 돌려준다
+ * (카드를 다시 그려 그 버튼이 없어졌으면 다시 그린 같은 카드의 [⋯] 로). 그 밖에는 키보드 포커스를 옮기지 않는다.
+ */
 function closeMenu() {
   if (!state.menu) {
     return;
   }
 
-  state.menu.anchor.setAttribute('aria-expanded', 'false');
+  const menu = $('#popup-menu');
+  const { anchor, card } = state.menu;
+  anchor.setAttribute('aria-expanded', 'false');
   state.menu = null;
-  $('#popup-menu').hidden = true;
+
+  if (menu.contains(document.activeElement)) {
+    (anchor.isConnected ? anchor : document.querySelector(`#profiles-list .profile-card[data-profile-id="${CSS.escape(card || '')}"] .profile-more`))?.focus();
+  }
+
+  fadeOut(menu, 'closing', () => {
+    menu.hidden = true;
+  });
 }
 
 /**
  * 프로필 탭의 카드 목록 (프로필 순서). 그릴 것이 그대로면 다시 그리지 않는다 (창에 포커스가 올 때마다 상태를 다시 받는다).
+ * 고른 프로필만 바뀌었으면 카드는 그대로 두고 고른 표시만 옮긴다 (markSelectedCard).
  * 다시 그려서 열린 [⋯] 메뉴의 버튼이 없어졌으면 메뉴를 닫는다.
  */
 function renderProfileCards() {
   const { profile, profiles, game, versions } = state.info;
   const list = $('#profiles-list');
-  const shown = JSON.stringify([profiles, profile && profile.id, game.running, versions]);
+  const shown = JSON.stringify([profiles, game.running, versions]);
 
   if (state.shownCards === shown) {
+    markSelectedCard(profile && profile.id);
     return;
   }
 
@@ -1183,6 +1334,35 @@ function renderProfileCards() {
 }
 
 /**
+ * 고른 프로필의 카드로 고른 표시를 옮긴다: 테두리 색(.selected), `선택됨` 표시, 이름 버튼(고른 카드는 누를 수 없다).
+ * 새 표시는 나타나고 옛 표시는 흐려진 뒤 없어진다.
+ */
+function markSelectedCard(id) {
+  for (const card of document.querySelectorAll('#profiles-list .profile-card')) {
+    const selected = card.dataset.profileId === id;
+
+    if (selected === card.classList.contains('selected')) {
+      continue;
+    }
+
+    card.classList.toggle('selected', selected);
+    const { unavailable } = state.info.profiles.find((item) => item.id === card.dataset.profileId);
+    card.querySelector('.profile-card-name').disabled = selected || unavailable;
+
+    if (selected) {
+      // 곧바로 다시 골라 흐려지던 표시가 남아 있으면 먼저 치운다.
+      card.querySelectorAll('.profile-selected').forEach((old) => finishFade(old));
+      const badge = el('span', { className: 'chip ok profile-selected', text: '선택됨' });
+      card.querySelector('.profile-card-head').append(badge);
+      playOnce(badge, 'appearing');
+    } else {
+      const badge = card.querySelector('.profile-selected');
+      fadeOut(badge, 'leaving', () => badge.remove());
+    }
+  }
+}
+
+/**
  * 프로필 카드 하나: 이름, `버전 · 로더`(이름이 이미 그것을 말하면 뺀다), 모드 수, 마지막 플레이, 선택됨 표시, [플레이] 와 [⋯].
  * 이름은 카드 전체로 늘린 버튼이라서 카드의 빈 곳을 누르거나 이름에서 Enter 를 누르면 그 프로필이 선택된다 ([플레이] 와 [⋯] 는 그 위에 있다).
  * [⋯] 메뉴는 편집, 폴더 열기, 설정 가져오기, 이전 설정으로 되돌리기, (줄) 삭제다. 설정 가져오기와 삭제는 프로필이 둘 이상일 때만 있다.
@@ -1190,6 +1370,7 @@ function renderProfileCards() {
  */
 function profileCard(profile, selected, several) {
   // 카드가 state.info 의 값을 더 보이게 되면 그 값을 renderProfileCards 의 shown 에도 넣는다 (shown 이 그대로면 카드를 다시 그리지 않는다).
+  // 고른 프로필에 따라 바뀌는 것(.selected, 선택됨 표시, 이름 버튼)은 markSelectedCard 도 함께 고친다.
   const { unavailable } = profile;
   const blocked = playBlocked(profile);
   const play = el('button', { className: 'button primary profile-play', text: '플레이', attrs: { type: 'button' }, on: { click: () => playProfile(profile.id) } });
@@ -1230,7 +1411,7 @@ function profileCard(profile, selected, several) {
       ]),
       profile.running ? el('span', { className: 'chip warn', text: '실행 중' }) : null,
       waitingForOptiFine(profile) ? el('span', { className: 'chip warn', text: '옵티파인 출시 대기' }) : null,
-      selected ? el('span', { className: 'chip ok', text: '선택됨' }) : null,
+      selected ? el('span', { className: 'chip ok profile-selected', text: '선택됨' }) : null,
     ]),
     el('div', { className: 'profile-card-meta', text: meta }),
     el('div', { className: 'profile-card-actions' }, [play, more]),
@@ -1836,10 +2017,11 @@ function bindPopupMenu() {
     }
   });
   // 메뉴는 창에 붙어 있어서(position: fixed) 본문이 구르거나 창 크기가 바뀌면 버튼과 떨어진다. 버튼이 움직였거나 창 크기가 바뀌면 닫는다.
+  // 1px 안쪽은 움직인 것으로 보지 않는다 (누른 버튼은 작아졌다가 제자리로 돌아오는 중에 메뉴를 연다).
   document.addEventListener(
     'scroll',
     () => {
-      if (state.menu && state.menu.anchor.getBoundingClientRect().top !== state.menu.top) {
+      if (state.menu && Math.abs(state.menu.anchor.getBoundingClientRect().top - state.menu.top) > 1) {
         closeMenu();
       }
     },
@@ -2027,7 +2209,15 @@ function renderMods() {
   }
 
   for (const mod of visible) {
-    list.append(modRow(mod, updates.get(mod.fileName)));
+    const row = modRow(mod, updates.get(mod.fileName));
+    const name = mod.fileName.replace(/\.disabled$/, '');
+    list.append(row);
+
+    // 방금 켜거나 끈 모드는 흐려지는 정도가 바뀐다 (그 상태로 다시 그릴 때 한 번).
+    if (state.mods.switched.get(name) === mod.enabled) {
+      state.mods.switched.delete(name);
+      playOnce(row, 'switched');
+    }
   }
 }
 
@@ -2051,6 +2241,10 @@ async function setModsEnabled(fileNames, enabled, { undoable = false } = {}) {
         }
       };
       toast(`모드 ${changed.length}개를 ${enabled ? '켰습니다' : '껐습니다'}`, 'success', { action: undoable ? { label: '되돌리기', run: undo } : null });
+
+      for (const change of changed) {
+        state.mods.switched.set(change.to.replace(/\.disabled$/, ''), enabled);
+      }
     }
 
     if (failed.length > 0) {
@@ -2218,6 +2412,7 @@ function modSwitch(mod) {
 
         try {
           await unwrap(api.setModEnabled(mod.fileName, toggle.checked));
+          state.mods.switched.set(mod.fileName.replace(/\.disabled$/, ''), toggle.checked);
         } catch (error) {
           showError(error);
         }
@@ -3453,10 +3648,8 @@ function bindScreenshotEvents() {
       dialog.close();
     }
   });
-  // 큰 그림은 몇 MB 다. 닫으면 놓아준다.
-  dialog.addEventListener('close', () => {
-    image.removeAttribute('src');
-  });
+  // 큰 그림은 몇 MB 다. 닫으면(다 흐려진 뒤) 놓아준다.
+  dialog.addEventListener('close', () => afterDialogClosed(dialog, () => image.removeAttribute('src')));
 }
 
 /* ── 페이지 (스크린샷·패치노트·설정) ───────────── */
@@ -4399,12 +4592,15 @@ function bindSkinAddEvents() {
       event.preventDefault();
     }
   });
-  dialog.addEventListener('close', () => {
-    if (state.skins.addViewer) {
-      state.skins.addViewer.destroy();
-      state.skins.addViewer = null;
-    }
-  });
+  // 미리보기는 창이 다 흐려진 뒤에 치운다.
+  dialog.addEventListener('close', () =>
+    afterDialogClosed(dialog, () => {
+      if (state.skins.addViewer) {
+        state.skins.addViewer.destroy();
+        state.skins.addViewer = null;
+      }
+    }),
+  );
   $('#skin-add-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const confirm = $('#skin-add-confirm');
@@ -4627,6 +4823,7 @@ function bindEvents() {
   bindSkinAddEvents();
   bindCommonEvents();
   watchToasts();
+  watchTabMarker();
 }
 
 /** 고른 프로필의 설치를 복구하고, 누른 버튼에 진행률을 적는다 (설정 창의 관리, 홈의 게임 오류 안내). */
