@@ -76,6 +76,10 @@ const state = {
   },
   /** 런처 창이 마지막으로 그린 고른 프로필('id:로더', 프로필이 없으면 ''). 바뀌면 앞 프로필의 안내와 모드 목록을 버린다. 그리기 전이면 null. */
   shownProfile: null,
+  /** 프로필 탭의 카드를 마지막으로 그린 값 (renderProfileCards). 같으면 다시 그리지 않아서 열린 [⋯] 메뉴와 키보드 포커스가 그대로 남는다. */
+  shownCards: null,
+  /** 열린 메뉴(#popup-menu, openMenu): anchor 는 그것을 연 버튼, top 은 열 때 그 버튼의 화면 위치 (버튼이 움직이면 닫는다). 닫혀 있으면 null. */
+  menu: null,
   /**
    * 새 프로필·편집 창: editing 은 고치는 프로필의 id(새 프로필이면 null), loader 는 고른 로더, javaPath 는 고치는 프로필의 Java 경로,
    * autoName 은 이름을 손대지 않아서 버전·로더를 따라 바꾸는지, optiFineRequestId 는 옵티파인 상태를 마지막으로 물은 번호(늦게 온 옛 응답을 버린다).
@@ -993,33 +997,136 @@ async function playProfile(id) {
   }
 }
 
-/** 프로필 탭의 카드 목록 (프로필 순서). */
-function renderProfileCards() {
-  const { profile, profiles } = state.info;
-  const list = $('#profiles-list');
+/** 메뉴(#popup-menu)와 그것을 연 버튼 사이의 틈, 창 가장자리에서 띄우는 거리 (px) */
+const MENU_GAP = 4;
+const MENU_MARGIN = 8;
 
-  if (profiles.length === 0) {
-    list.replaceChildren(el('div', { className: 'empty', text: '프로필을 불러오지 못했습니다. 런처를 다시 켜 주세요.' }));
+/**
+ * anchor(누른 버튼) 아래에 메뉴(#popup-menu)를 연다. 아래에 자리가 없으면 위에 연다. 메뉴는 한 번에 하나라서 다른 버튼에서 열면 그리로 옮겨 가고,
+ * 같은 버튼을 다시 누르면 닫힌다. items 는 { action, text, run, danger?, disabled? } 이고 null 은 줄이다.
+ * 항목을 누르거나 바깥을 누르거나 Esc 를 누르면 닫히고, 항목과 Esc 는 키보드 포커스를 anchor 로 돌려준다 (bindProfileScreens).
+ */
+function openMenu(anchor, items) {
+  const menu = $('#popup-menu');
+  const again = state.menu !== null && state.menu.anchor === anchor;
+
+  if (state.menu) {
+    closeMenu();
+    // 다른 버튼으로 옮겨 열 때도 펼쳐지는 움직임을 처음부터 한다 (닫힌 모습을 한 번 계산하게 한다).
+    menu.getBoundingClientRect();
+  }
+
+  if (again) {
     return;
   }
 
-  list.replaceChildren(...profiles.map((item) => profileCard(item, Boolean(profile) && item.id === profile.id, profiles.length > 1)));
+  menu.replaceChildren(
+    ...items.map((item) => {
+      if (!item) {
+        return el('div', { className: 'popup-menu-separator', attrs: { role: 'separator' } });
+      }
+
+      const button = el('button', {
+        className: item.danger ? 'popup-menu-item danger' : 'popup-menu-item',
+        text: item.text,
+        attrs: { type: 'button', role: 'menuitem', 'data-action': item.action },
+        on: {
+          click: () => {
+            closeMenu();
+            anchor.focus();
+            item.run();
+          },
+        },
+      });
+      button.disabled = Boolean(item.disabled);
+      return button;
+    }),
+  );
+  anchor.setAttribute('aria-expanded', 'true');
+  menu.style.left = '0px';
+  menu.style.top = '0px';
+  menu.hidden = false;
+
+  // 버튼의 오른쪽 끝에 맞춰 아래에 둔다. 아래가 모자라면 위에, 왼쪽이 모자라면 버튼의 왼쪽 끝에 맞춘다. 펼쳐지는 모서리는 버튼 쪽이다.
+  const box = anchor.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = menu;
+  const below = box.bottom + MENU_GAP + height <= window.innerHeight - MENU_MARGIN || box.top - MENU_GAP - height < MENU_MARGIN;
+  const fromRight = box.right - width >= MENU_MARGIN;
+  menu.style.left = `${fromRight ? box.right - width : Math.max(MENU_MARGIN, Math.min(box.left, window.innerWidth - MENU_MARGIN - width))}px`;
+  menu.style.top = `${below ? box.bottom + MENU_GAP : box.top - MENU_GAP - height}px`;
+  menu.style.transformOrigin = `${fromRight ? 'right' : 'left'} ${below ? 'top' : 'bottom'}`;
+  state.menu = { anchor, top: box.top };
+  menu.querySelector('.popup-menu-item:not(:disabled)')?.focus();
+}
+
+/** 열린 메뉴를 닫는다. 키보드 포커스는 옮기지 않는다 (Esc 와 항목은 부르는 쪽이 메뉴를 연 버튼으로 돌려준다). */
+function closeMenu() {
+  if (!state.menu) {
+    return;
+  }
+
+  state.menu.anchor.setAttribute('aria-expanded', 'false');
+  state.menu = null;
+  $('#popup-menu').hidden = true;
 }
 
 /**
- * 프로필 카드 하나: 이름, `버전 · 로더`, 모드 수, 마지막 플레이, 선택됨 표시와 버튼들. 설정 가져오기와 삭제는 프로필이 둘 이상일 때만 있다.
- * 폴더를 찾을 수 없는 프로필은 플레이·선택·편집·폴더 열기·설정 가져오기를 막는다 (목록에서 제거는 된다).
+ * 프로필 탭의 카드 목록 (프로필 순서). 그릴 것이 그대로면 다시 그리지 않는다 (창에 포커스가 올 때마다 상태를 다시 받는다).
+ * 다시 그려서 열린 [⋯] 메뉴의 버튼이 없어졌으면 메뉴를 닫는다.
+ */
+function renderProfileCards() {
+  const { profile, profiles, game, versions } = state.info;
+  const list = $('#profiles-list');
+  const shown = JSON.stringify([profiles, profile && profile.id, game.running, versions]);
+
+  if (state.shownCards === shown) {
+    return;
+  }
+
+  state.shownCards = shown;
+
+  if (profiles.length === 0) {
+    list.replaceChildren(el('div', { className: 'empty', text: '프로필을 불러오지 못했습니다. 런처를 다시 켜 주세요.' }));
+  } else {
+    list.replaceChildren(...profiles.map((item) => profileCard(item, Boolean(profile) && item.id === profile.id, profiles.length > 1)));
+  }
+
+  if (state.menu && !state.menu.anchor.isConnected) {
+    closeMenu();
+  }
+}
+
+/**
+ * 프로필 카드 하나: 이름, `버전 · 로더`(이름이 이미 그것을 말하면 뺀다), 모드 수, 마지막 플레이, 선택됨 표시, [플레이] 와 [⋯].
+ * 이름은 카드 전체로 늘린 버튼이라서 카드의 빈 곳을 누르거나 이름에서 Enter 를 누르면 그 프로필이 선택된다 ([플레이] 와 [⋯] 는 그 위에 있다).
+ * [⋯] 메뉴는 편집, 폴더 열기, 설정 가져오기, 이전 설정으로 되돌리기, (줄) 삭제다. 설정 가져오기와 삭제는 프로필이 둘 이상일 때만 있다.
+ * 폴더를 찾을 수 없는 프로필은 선택·플레이와 메뉴의 다른 항목을 막는다 (목록에서 제거는 된다).
  */
 function profileCard(profile, selected, several) {
   const { unavailable } = profile;
-  const button = (className, text, onClick, disabled = false) => {
-    const node = el('button', { className: `button ${className}`, text, attrs: { type: 'button' }, on: { click: onClick } });
-    node.disabled = disabled;
-    return node;
-  };
   const blocked = playBlocked(profile);
-  const play = button('primary profile-play', '플레이', () => playProfile(profile.id), blocked !== '' || state.info.game.running);
+  const play = el('button', { className: 'button primary profile-play', text: '플레이', attrs: { type: 'button' }, on: { click: () => playProfile(profile.id) } });
+  play.disabled = blocked !== '' || state.info.game.running;
   play.title = blocked;
+  const name = el('button', { className: 'profile-card-name', attrs: { type: 'button', title: profile.name }, on: { click: () => chooseProfile(profile.id) } }, [
+    el('span', { text: profile.name }),
+  ]);
+  name.disabled = selected || unavailable;
+  const more = el('button', {
+    className: 'button profile-more',
+    text: '⋯',
+    attrs: { type: 'button', title: '더 보기', 'aria-label': '더 보기', 'aria-haspopup': 'menu', 'aria-controls': 'popup-menu', 'aria-expanded': 'false' },
+    on: {
+      click: () =>
+        openMenu(more, [
+          { action: 'edit', text: '편집', run: () => openProfileDialog(profile), disabled: unavailable },
+          { action: 'folder', text: '폴더 열기', run: () => unwrap(api.openProfileFolder(profile.id)).catch(showError), disabled: unavailable },
+          ...(several ? [{ action: 'import', text: '설정 가져오기', run: () => openSettingsImport(profile, more, { keepLabel: true }), disabled: unavailable }] : []),
+          { action: 'restore', text: '이전 설정으로 되돌리기', run: () => openSettingsRestore(profile), disabled: unavailable },
+          ...(several ? [null, { action: 'remove', text: profile.external ? '목록에서 제거' : '삭제', run: () => removeProfile(profile, more), danger: true }] : []),
+        ]),
+    },
+  });
   let meta = '드라이브가 연결돼 있는지 확인하세요.';
 
   if (!unavailable) {
@@ -1030,23 +1137,15 @@ function profileCard(profile, selected, several) {
   return el('div', { className: selected ? 'profile-card selected' : 'profile-card', attrs: { 'data-profile-id': profile.id } }, [
     el('div', { className: 'profile-card-head' }, [
       el('div', { className: 'profile-card-title' }, [
-        el('div', { className: 'profile-card-name', text: profile.name, attrs: { title: profile.name } }),
-        el('div', { className: 'profile-card-kind', text: profileKind(profile) }),
+        name,
+        hasDefaultName(profile) ? null : el('div', { className: 'profile-card-kind', text: profileKind(profile) }),
       ]),
       profile.running ? el('span', { className: 'chip warn', text: '실행 중' }) : null,
       waitingForOptiFine(profile) ? el('span', { className: 'chip warn', text: '옵티파인 출시 대기' }) : null,
       selected ? el('span', { className: 'chip ok', text: '선택됨' }) : null,
     ]),
     el('div', { className: 'profile-card-meta', text: meta }),
-    el('div', { className: 'profile-card-actions' }, [
-      play,
-      button('profile-select', '선택', () => chooseProfile(profile.id), selected || unavailable),
-      button('profile-edit', '편집', () => openProfileDialog(profile), unavailable),
-      button('profile-folder', '폴더 열기', () => unwrap(api.openProfileFolder(profile.id)).catch(showError), unavailable),
-      several ? button('profile-import', '설정 가져오기', (event) => openSettingsImport(profile, event.currentTarget), unavailable) : null,
-      button('profile-restore', '이전 설정으로 되돌리기', () => openSettingsRestore(profile), unavailable),
-      several ? button('profile-remove danger', profile.external ? '목록에서 제거' : '삭제', (event) => removeProfile(profile, event.currentTarget)) : null,
-    ]),
+    el('div', { className: 'profile-card-actions' }, [play, more]),
   ]);
 }
 
@@ -1300,13 +1399,17 @@ const UNDO_HINT = '되돌리려면 프로필의 [⋯] → 이전 설정으로 �
 /**
  * 설정 가져오기 창을 연다. 받는 쪽(target)은 버튼(button)을 누른 카드(또는 홈에서 고른) 프로필이다.
  * 받는 쪽이 새 프로필일 때만 보내는 쪽을 가장 최근에 플레이한 다른 프로필로 미리 고른다. 이미 쓰던 프로필이면 직접 고르게 한다.
+ * 프로필 목록을 받는 동안 button 을 막고 글을 '불러오는 중...' 으로 바꾼다. keepLabel 이면(카드의 [⋯]) 막기만 한다.
  */
-async function openSettingsImport(target, button) {
+async function openSettingsImport(target, button, { keepLabel = false } = {}) {
   const dialog = $('#settings-import-dialog');
   const label = button.textContent;
   let loaded;
   button.disabled = true;
-  button.textContent = '불러오는 중...';
+
+  if (!keepLabel) {
+    button.textContent = '불러오는 중...';
+  }
 
   try {
     loaded = await unwrap(api.settingsSources(target.id));
@@ -1628,6 +1731,44 @@ function bindProfileScreens() {
       items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
     }
   });
+  // 카드의 [⋯] 메뉴 (openMenu): 바깥을 누르면 닫힌다. Esc 는 닫고 메뉴를 연 버튼으로 키보드 포커스를 돌려준다.
+  document.addEventListener('click', (event) => {
+    if (state.menu && !$('#popup-menu').contains(event.target) && !state.menu.anchor.contains(event.target)) {
+      closeMenu();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.menu) {
+      const { anchor } = state.menu;
+      closeMenu();
+      anchor.focus();
+    }
+  });
+  // 위·아래 방향키는 홈의 프로필 목록과 같다 (끝에서 처음으로 돌고, 막힌 항목은 건너뛴다). Tab 은 메뉴를 닫고 메뉴를 연 버튼에서 이어 간다.
+  $('#popup-menu').addEventListener('keydown', (event) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+
+    if (step) {
+      event.preventDefault();
+      const items = [...document.querySelectorAll('#popup-menu .popup-menu-item:not(:disabled)')];
+      items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+    } else if (event.key === 'Tab') {
+      const { anchor } = state.menu;
+      closeMenu();
+      anchor.focus();
+    }
+  });
+  // 메뉴는 창에 붙어 있어서(position: fixed) 본문이 구르거나 창 크기가 바뀌면 버튼과 떨어진다. 버튼이 움직였거나 창 크기가 바뀌면 닫는다.
+  document.addEventListener(
+    'scroll',
+    () => {
+      if (state.menu && state.menu.anchor.getBoundingClientRect().top !== state.menu.top) {
+        closeMenu();
+      }
+    },
+    true,
+  );
+  window.addEventListener('resize', () => closeMenu());
   $('#home-import-settings').addEventListener('click', (event) => openSettingsImport(state.info.profile, event.currentTarget));
   $('#home-first-import').addEventListener('click', () => openPage('settings', { section: 'settings-import' }));
   $('#home-show-profiles').addEventListener('click', () => showView('profiles'));

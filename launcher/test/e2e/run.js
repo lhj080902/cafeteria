@@ -561,18 +561,50 @@ async function main() {
     const cardOf = (id) => page.locator(`#profiles-list .profile-card[data-profile-id="${id}"]`);
     const cardCount = (count) => page.waitForFunction((expected) => document.querySelectorAll('#profiles-list .profile-card').length === expected, count);
     const versionLabel = (expected) => page.waitForFunction((label) => document.querySelector('#version-label').textContent === label, expected);
+    const popupMenu = page.locator('#popup-menu');
+    /**
+     * 카드의 [⋯] 를 눌러 메뉴를 열고 다 펼쳐질 때까지 기다린다 (스크린샷과 자리 검사가 펼쳐지는 중에 찍히지 않게). target 은 런처 창 (다시 켠 런처는 그 창).
+     * 카드가 다시 그려지면 열린 메뉴는 닫힌다. 앞 일의 알림으로 다시 그리는 것이 메뉴를 연 뒤에 끝나지 않도록 먼저 지금 상태로 그려 둔다.
+     */
+    const openCardMenu = async (id, target = page) => {
+      await target.evaluate(() => refreshState());
+      await target.locator(`#profiles-list .profile-card[data-profile-id="${id}"] .profile-more`).click();
+      await target.locator('#popup-menu').waitFor();
+      await target.locator('#popup-menu').evaluate((menu) => Promise.all(menu.getAnimations().map((animation) => animation.finished)).then(() => true));
+    };
+    /** 카드의 [⋯] 메뉴에서 항목(data-action: edit, folder, import, restore, remove)을 누른다. 누르면 메뉴는 닫힌다. */
+    const cardMenu = async (id, action, target = page) => {
+      await openCardMenu(id, target);
+      await target.locator(`#popup-menu [data-action="${action}"]`).click();
+      await target.locator('#popup-menu').waitFor({ state: 'hidden' });
+    };
+    /** 열린 [⋯] 메뉴의 차례: 항목은 그 글, 줄은 '―'. */
+    const cardMenuTexts = (target = page) =>
+      target.locator('#popup-menu').evaluate((menu) => [...menu.children].map((node) => (node.getAttribute('role') === 'separator' ? '―' : node.textContent)));
+    /** 키보드 포커스가 있는 메뉴 항목의 data-action (항목이 아니면 그 요소의 class). */
+    const focusedAction = (target = page) => target.evaluate(() => document.activeElement.dataset.action || document.activeElement.className);
+    /** 카드의 빈 곳(버튼이 없는 오른쪽 가운데)을 누른다. */
+    const clickCard = async (id, target = page) => {
+      const card = target.locator(`#profiles-list .profile-card[data-profile-id="${id}"]`);
+      const box = await card.boundingBox();
+      await card.click({ position: { x: box.width - 12, y: box.height / 2 } });
+    };
     await nav('profiles');
     await profileCards.first().waitFor();
     assert.equal(await profileCards.count(), 1);
     const firstCard = cardOf(firstProfile.id);
+    const firstMore = firstCard.locator('.profile-more');
     assert.equal(await firstCard.locator('.profile-card-name').innerText(), '1.21.4 Fabric');
-    assert.equal(await firstCard.locator('.profile-card-kind').innerText(), '1.21.4 · Fabric');
+    assert.equal(await firstCard.locator('.profile-card-kind').count(), 0, '이름이 버전과 로더를 이미 말하면 `1.21.4 · Fabric` 줄은 없다');
     assert.equal(await firstCard.locator('.chip', { hasText: '선택됨' }).count(), 1);
-    assert.equal(await firstCard.locator('.profile-card-actions button').first().innerText(), '플레이', '카드의 첫 버튼');
-    assert.equal(await firstCard.locator('.profile-play').isDisabled(), false, '이미 고른 프로필도 카드에서 바로 플레이한다');
-    assert.equal(await firstCard.locator('.profile-select').isDisabled(), true, '이미 고른 프로필이다');
-    assert.equal(await firstCard.locator('.profile-remove').count(), 0, '마지막 프로필에는 지우기 버튼이 없다');
-    assert.equal(await firstCard.locator('.profile-import').count(), 0, '프로필이 하나면 설정 가져오기 버튼이 없다');
+    // 카드에 보이는 버튼은 [플레이] 와 [⋯] 뿐이다. 나머지는 [⋯] 메뉴에 있고, 프로필이 하나면 설정 가져오기와 삭제가 없다.
+    assert.deepEqual(await firstCard.locator('.profile-card-actions button').allInnerTexts(), ['플레이', '⋯']);
+    assert.equal(await firstCard.locator('.profile-play').isDisabled(), false, '이미 선택한 프로필도 카드에서 바로 플레이한다');
+    await openCardMenu(firstProfile.id);
+    assert.deepEqual(await cardMenuTexts(), ['편집', '폴더 열기', '이전 설정으로 되돌리기']);
+    await popupMenu.locator('[data-action="folder"]').click();
+    await popupMenu.waitFor({ state: 'hidden' });
+    assert.deepEqual(await takeOpened(), [profileDir], '[⋯] → 폴더 열기는 그 프로필의 폴더를 연다');
     await shot('profiles-one');
 
     // ── 새 프로필: 26.3 바닐라. 폴더는 비어 있는 채로 시작하고, 만들기만 하고 고르지는 않는다 ──
@@ -616,11 +648,109 @@ async function main() {
     assert.equal(readJson(profilesIndex).selected, firstProfile.id, '만들기만 하고 고르지는 않는다');
     assert.equal(await text('.toast.success'), '‘26.3 바닐라’ 프로필을 만들었습니다.');
     const vanillaCard = cardOf(vanillaProfile.id);
-    assert.equal(await vanillaCard.locator('.profile-card-kind').innerText(), '26.3 · 바닐라');
-    assert.equal(await profileCards.locator('.profile-remove').count(), 2, '프로필이 둘이면 둘 다 지울 수 있다');
-    assert.equal(await profileCards.locator('.profile-import').count(), 2, '프로필이 둘 이상이면 설정 가져오기 버튼이 있다');
+    const vanillaMore = vanillaCard.locator('.profile-more');
+    assert.equal(await vanillaCard.locator('.profile-card-name').innerText(), '26.3 바닐라');
+    assert.equal(await vanillaCard.locator('.profile-card-kind').count(), 0, '‘26.3 바닐라’ 도 이름이 버전과 로더를 말한다');
     await toastGone();
     await shot('profiles-two');
+
+    // ── 카드의 [⋯]: 눌러도 선택은 그대로다. 프로필이 둘이면 메뉴에 설정 가져오기와 (줄 아래) 삭제가 생긴다 ──
+    await openCardMenu(vanillaProfile.id);
+    assert.deepEqual(await cardMenuTexts(), ['편집', '폴더 열기', '설정 가져오기', '이전 설정으로 되돌리기', '―', '삭제']);
+    // 설정 가져오기의 안내(창의 한 줄, 끝난 알림, 메인의 확인 상자)는 이 항목을 `프로필의 [⋯] → 이전 설정으로 되돌리기` 로 가리킨다.
+    const restoreLabel = await popupMenu.locator('[data-action="restore"]').innerText();
+    assert.equal(restoreLabel, '이전 설정으로 되돌리기');
+    assert.ok((await page.locator('#settings-import-dialog p.muted').textContent()).includes(`프로필의 [${await vanillaMore.innerText()}] → ${restoreLabel}`));
+    const menuBelow = [await vanillaMore.boundingBox(), await popupMenu.boundingBox()];
+    assert.ok(menuBelow[1].y >= menuBelow[0].y + menuBelow[0].height, `자리가 있으면 메뉴는 [⋯] 아래에 열린다: ${JSON.stringify(menuBelow)}`);
+    await shot('profile-card-menu');
+    await page.waitForTimeout(300);
+    assert.equal(readJson(profilesIndex).selected, firstProfile.id, '[⋯] 를 눌러도 그 카드가 선택되지 않는다');
+    assert.equal(await vanillaCard.locator('.chip', { hasText: '선택됨' }).count(), 0);
+    assert.equal(await vanillaMore.getAttribute('aria-expanded'), 'true');
+    // 열면 첫 항목에 포커스가 있다. 위·아래 방향키는 홈의 프로필 목록처럼 끝에서 처음으로 돈다. Esc 로 닫으면 [⋯] 로 포커스가 돌아온다.
+    const menuKeys = [await focusedAction()];
+
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp']) {
+      await page.keyboard.press(key);
+      menuKeys.push(await focusedAction());
+    }
+
+    assert.deepEqual(menuKeys, ['edit', 'folder', 'import', 'restore', 'remove', 'edit', 'remove']);
+    await page.keyboard.press('Escape');
+    await popupMenu.waitFor({ state: 'hidden' });
+    assert.equal(await vanillaMore.evaluate((button) => document.activeElement === button), true, 'Esc 로 닫으면 [⋯] 로 포커스가 돌아온다');
+    assert.equal(await vanillaMore.getAttribute('aria-expanded'), 'false');
+    // 바깥을 누르면 닫힌다. 메뉴는 한 번에 하나라서 다른 카드의 [⋯] 를 누르면 그 카드로 옮겨 가고, 같은 [⋯] 를 다시 누르면 닫힌다.
+    await vanillaMore.click();
+    await popupMenu.waitFor();
+    await page.locator('#view-profiles h1').click();
+    await popupMenu.waitFor({ state: 'hidden' });
+    await vanillaMore.click();
+    await popupMenu.waitFor();
+    await firstMore.click();
+    await popupMenu.waitFor();
+    assert.deepEqual([await vanillaMore.getAttribute('aria-expanded'), await firstMore.getAttribute('aria-expanded')], ['false', 'true']);
+    assert.equal(await focusedAction(), 'edit', '옮겨 연 메뉴도 첫 항목에 포커스');
+    await firstMore.click();
+    await popupMenu.waitFor({ state: 'hidden' });
+
+    // ── 카드를 누르면 그 프로필이 선택된다: 빈 곳을 누르거나, 이름에 포커스를 두고 Enter ──
+    await clickCard(vanillaProfile.id);
+    await vanillaCard.locator('.chip', { hasText: '선택됨' }).waitFor();
+    await versionLabel('26.3 · 바닐라');
+    assert.equal(readJson(profilesIndex).selected, vanillaProfile.id);
+    await firstCard.locator('.profile-card-name').press('Enter');
+    await firstCard.locator('.chip', { hasText: '선택됨' }).waitFor();
+    await versionLabel('1.21.4 · Fabric');
+    assert.equal(readJson(profilesIndex).selected, firstProfile.id);
+
+    // ── [⋯] 메뉴가 열린 채 카드가 다시 그려지면(다른 프로필이 생겨 알림이 옴) 메뉴가 닫힌다. 허공에 남지 않는다 ──
+    await openCardMenu(vanillaProfile.id);
+    const extraProfile = await page.evaluate(() => window.cafeteria.createProfile({ name: '메뉴 검사', minecraft: '1.21.4', loader: 'vanilla' }));
+    assert.equal(extraProfile.ok, true, JSON.stringify(extraProfile));
+    await cardCount(3);
+    await popupMenu.waitFor({ state: 'hidden' });
+    const extraDir = path.join(gameDir, 'profiles', '1.21.4-vanilla');
+    assert.equal(readJson(path.join(extraDir, 'cafeteria-profile.json')).id, extraProfile.data.id);
+    await takeTrashed();
+    assert.equal((await page.evaluate((id) => window.cafeteria.removeProfile(id), extraProfile.data.id)).ok, true);
+    await cardCount(2);
+    assert.deepEqual(await takeTrashed(), [extraDir]);
+    fs.rmSync(extraDir, { recursive: true });
+
+    // ── 이름이 버전과 로더를 말하지 않으면 `1.21.4 · Fabric` 줄이 보인다. 가장 긴 이름(32자)도 가장 작은 창에서 카드 밖으로 넘치지 않는다 ──
+    const renameFirst = async (name) => {
+      const renamed = await page.evaluate(([id, next]) => window.cafeteria.updateProfile(id, { name: next }), [firstProfile.id, name]);
+      assert.equal(renamed.ok, true, JSON.stringify(renamed));
+      await page.evaluate(() => refreshState());
+    };
+    await renameFirst('내 PvP');
+    assert.equal(await firstCard.locator('.profile-card-kind').innerText(), '1.21.4 · Fabric');
+    const longName = '가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허고노도로';
+    assert.equal(longName.length, 32, '프로필 이름의 최대 길이');
+    await renameFirst(longName);
+    const roomySize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await resizeWindow(920, 600);
+    const longCard = await firstCard.evaluate((card) => {
+      const content = document.querySelector('.content');
+      const right = card.getBoundingClientRect().right;
+      return {
+        name: card.querySelector('.profile-card-name').textContent,
+        content: [content.scrollWidth, content.clientWidth],
+        card: [card.scrollWidth, card.clientWidth],
+        // 선택됨 표시와 두 버튼은 카드 안에 있다 (밀려나지 않는다).
+        pushedOut: [...card.querySelectorAll('.chip, .profile-card-actions .button')].filter((node) => node.getBoundingClientRect().right > right).map((node) => node.textContent),
+      };
+    });
+    assert.equal(longCard.name, longName);
+    assert.equal(longCard.content[0], longCard.content[1], `920x600 에서 본문이 옆으로 넘친다: ${JSON.stringify(longCard)}`);
+    assert.equal(longCard.card[0], longCard.card[1], `920x600 에서 카드가 옆으로 넘친다: ${JSON.stringify(longCard)}`);
+    assert.deepEqual(longCard.pushedOut, []);
+    await shot('profiles-long-name');
+    await resizeWindow(...roomySize);
+    await renameFirst('1.21.4 Fabric');
+    assert.equal(await firstCard.locator('.profile-card-kind').count(), 0);
 
     // 알림이 쌓여 있어도 맨 아래까지 내리면 마지막 카드의 버튼을 누를 수 있다 (가장 작은 창, 카드 열 장).
     const firstSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
@@ -635,7 +765,7 @@ async function main() {
     await resizeWindow(...firstSize);
 
     // ── 프로필 편집: 버전은 보여 주기만 하고(다른 버전은 새 프로필로), Java 는 편집 창에서만 고른다 ──
-    await vanillaCard.locator('.profile-edit').click();
+    await cardMenu(vanillaProfile.id, 'edit');
     await profileDialog.waitFor();
     assert.equal(await text('#profile-dialog-title'), '프로필 편집');
     assert.equal(await text('#profile-save'), '저장');
@@ -877,8 +1007,20 @@ async function main() {
     // lang1 은 26.3 에만 있는 키라서 1.21.4 로 옮기지 않고 알린다
     fs.writeFileSync(path.join(vanillaDir, 'options.txt'), 'key_key.attack:key.keyboard.f\nkey_key.use:key.mouse.right\nkey_key.drop:key.keyboard.lang1\n');
     await nav('profiles');
-    await cardOf(firstProfile.id).locator('.profile-import').click();
+    // 카드의 [⋯] 에서 열면 프로필 목록을 받는 동안 [⋯] 를 막기만 하고 글은 그대로 둔다 (홈의 [설정 가져오기] 는 '불러오는 중...').
+    await page.evaluate(() => refreshState());
+    await page.evaluate((id) => {
+      const button = document.querySelector(`#profiles-list .profile-card[data-profile-id="${id}"] .profile-more`);
+      globalThis.e2eLabels = [];
+      new MutationObserver(() => globalThis.e2eLabels.push([button.textContent, button.disabled])).observe(button, {
+        childList: true,
+        attributes: true,
+        attributeFilter: ['disabled'],
+      });
+    }, firstProfile.id);
+    await cardMenu(firstProfile.id, 'import');
     await settingsImportDialog.waitFor();
+    assert.deepEqual(await page.evaluate(() => globalThis.e2eLabels), [['⋯', true], ['⋯', false]]);
     assert.match(await text('#settings-import-target'), /^1\.21\.4 Fabric/, '받는 쪽은 버튼을 누른 카드의 프로필');
     assert.equal(await page.locator('#settings-import-source').inputValue(), '', '이미 쓰던 프로필이면 보내는 프로필을 미리 고르지 않는다');
     assert.equal(await page.locator('#settings-import-source').evaluate((select) => select.selectedOptions[0].textContent), '프로필 선택');
@@ -928,7 +1070,7 @@ async function main() {
     const usualSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
     await renameBoth(longNames);
     await resizeWindow(920, 600);
-    await cardOf(firstProfile.id).locator('.profile-import').click();
+    await cardMenu(firstProfile.id, 'import');
     await settingsImportDialog.waitFor();
     await page.locator('#settings-import-source').selectOption(vanillaProfile.id);
     const nameRoom = await page.evaluate(() => {
@@ -960,7 +1102,7 @@ async function main() {
     await resizeWindow(...usualSize);
 
     // 설정 되돌리기: 그 프로필의 백업 목록에서 골라 되돌린다
-    await cardOf(firstProfile.id).locator('.profile-restore').click();
+    await cardMenu(firstProfile.id, 'restore');
     const restoreDialog = page.locator('#settings-restore-dialog');
     await restoreDialog.waitFor();
     assert.equal(await text('#settings-restore-title'), '설정 되돌리기');
@@ -981,7 +1123,7 @@ async function main() {
     await shot('settings-restore-done');
     await toastGone();
     // 되돌린 뒤에는 "되돌리기 전" 백업이 하나 생겨서 다시 되돌릴 수 있다
-    await cardOf(firstProfile.id).locator('.profile-restore').click();
+    await cardMenu(firstProfile.id, 'restore');
     await restoreDialog.waitFor();
     assert.equal(await restoreRows.count(), 2);
     assert.match(await restoreRows.first().innerText(), / · 되돌리기 전 · 조작키·게임 설정$/);
@@ -1014,7 +1156,7 @@ async function main() {
     ownMod.writeZip(path.join(ownModDir, 'e2e-own-mod.jar'));
     // 백업이 없는 프로필에서는 되돌릴 것이 없다고 알린다
     await nav('profiles');
-    await cardOf(sameVersionSource.id).locator('.profile-restore').click();
+    await cardMenu(sameVersionSource.id, 'restore');
     await page.locator('#settings-restore-dialog').waitFor();
     assert.equal(await text('#settings-restore-empty'), '되돌릴 설정이 없습니다');
     assert.equal(await page.locator('#settings-restore-run').isDisabled(), true);
@@ -1032,7 +1174,7 @@ async function main() {
     });
     const openImportOf = async (target, source) => {
       await nav('profiles');
-      await cardOf(target.id).locator('.profile-import').click();
+      await cardMenu(target.id, 'import');
       await settingsImportDialog.waitFor();
       await page.locator('#settings-import-source').selectOption(source.id);
     };
@@ -1171,7 +1313,7 @@ async function main() {
 
     // ── 프로필 편집: Java 경로를 고르고 비운 뒤, 이름과 로더를 바꿔 저장한다 (26.3 바닐라 → 26.3 테스트, Fabric) ──
     await nav('profiles');
-    await vanillaCard.locator('.profile-edit').click();
+    await cardMenu(vanillaProfile.id, 'edit');
     await profileDialog.waitFor();
     // Java 실행 파일은 메인이 대화상자로 고르고 바로 저장한다 (화면은 경로를 보내지 않는다).
     const chosenJava = path.join(root, 'jdk', 'bin', 'java');
@@ -1207,7 +1349,7 @@ async function main() {
     assert.equal(await vanillaCard.locator('.profile-card-kind').innerText(), '26.3 · Fabric');
     await shot('profile-edited');
     await toastGone();
-    await vanillaCard.locator('.profile-edit').click();
+    await cardMenu(vanillaProfile.id, 'edit');
     await profileDialog.waitFor();
     await page.locator('#profile-loader [data-loader="vanilla"]').click();
     assert.equal(await page.locator('#profile-name').inputValue(), '26.3 테스트', '전에 사람이 지은 이름도 그대로 둔다');
@@ -1217,7 +1359,7 @@ async function main() {
     // ── 고른 프로필(26.3)을 지우면 폴더는 휴지통으로 가고 첫 프로필(1.21.4)이 골라진다 ──
     await nav('profiles');
     const removeAsked = page.waitForEvent('dialog');
-    await vanillaCard.locator('.profile-remove').click();
+    await cardMenu(vanillaProfile.id, 'remove');
     assert.match((await removeAsked).message(), /월드, 스크린샷, 모드도 함께 휴지통으로 이동합니다/);
     await cardCount(1);
     assert.deepEqual(await takeTrashed(), [vanillaDir], '그 프로필의 폴더를 휴지통으로 보낸다');
@@ -1287,8 +1429,9 @@ async function main() {
     const optiFineDir = path.join(gameDir, 'profiles', '1.21.4-optifine');
     const optiFineProfile = readJson(path.join(optiFineDir, 'cafeteria-profile.json'));
     const optiFineCard = cardOf(optiFineProfile.id);
-    assert.equal(await optiFineCard.locator('.profile-card-kind').innerText(), '1.21.4 · 옵티파인');
-    await optiFineCard.locator('.profile-select').click();
+    assert.equal(await optiFineCard.locator('.profile-card-name').innerText(), '1.21.4 옵티파인');
+    assert.equal(await optiFineCard.locator('.profile-card-kind').count(), 0, '이름이 버전과 로더를 말한다');
+    await clickCard(optiFineProfile.id);
     await versionLabel('1.21.4 · 옵티파인');
     await toastGone();
     await nav('home');
@@ -1325,8 +1468,9 @@ async function main() {
 
     // 그 프로필도 지운다. 1.21.4 Fabric 하나만 남고 아래 검사는 그 프로필로 이어진다.
     await nav('profiles');
-    assert.equal(await optiFineCard.locator('.profile-card-kind').innerText(), '1.21.4 · Fabric');
-    await optiFineCard.locator('.profile-remove').click();
+    assert.equal(await optiFineCard.locator('.profile-card-name').innerText(), '1.21.4 Fabric 2');
+    assert.equal(await optiFineCard.locator('.profile-card-kind').count(), 0, '로더를 바꾸면서 이름도 그 로더를 말하게 됐다');
+    await cardMenu(optiFineProfile.id, 'remove');
     await cardCount(1);
     assert.deepEqual(await takeTrashed(), [optiFineDir]);
     fs.rmSync(optiFineDir, { recursive: true });
@@ -1379,7 +1523,7 @@ async function main() {
     const waitingCard = cardOf(waitingProfile.id);
     assert.equal(await waitingCard.locator('.chip', { hasText: '옵티파인 출시 대기' }).count(), 1);
     assert.equal(await cardOf(readJson(profilesIndex).selected).locator('.chip', { hasText: '옵티파인 출시 대기' }).count(), 0);
-    await waitingCard.locator('.profile-select').click();
+    await clickCard(waitingProfile.id);
     await versionLabel('26.3 · 옵티파인');
     await toastGone();
     await nav('home');
@@ -1399,7 +1543,7 @@ async function main() {
     await shot('home-optifine-waiting');
     await nav('profiles');
     // 정식판을 기다리는 옵티파인 프로필이 보내는 쪽이면, 없는 항목은 정식판 뒤에 켜야 생긴다고 안내한다 (cafeteria 는 그대로)
-    await cardOf(firstProfile.id).locator('.profile-import').click();
+    await cardMenu(firstProfile.id, 'import');
     await settingsImportDialog.waitFor();
     await page.locator('#settings-import-source').selectOption(waitingProfile.id);
     const waitingReason = '옵티파인이 나온 뒤 한 번 이상 플레이한 프로필만 가져올 수 있습니다';
@@ -1409,7 +1553,7 @@ async function main() {
     assert.doesNotMatch(await text('#import-part-cafeteria-note'), /옵티파인이 나온 뒤/, 'Cafeteria 설정의 안내는 그대로다');
     await page.locator('#settings-import-cancel').click();
     await settingsImportDialog.waitFor({ state: 'hidden' });
-    await waitingCard.locator('.profile-remove').click();
+    await cardMenu(waitingProfile.id, 'remove');
     await cardCount(1);
     assert.deepEqual(await takeTrashed(), [waitingDir]);
     fs.rmSync(waitingDir, { recursive: true });
@@ -3098,7 +3242,7 @@ async function main() {
     await answerDialogs({ message: null });
     const backupsBefore = fs.readdirSync(backupsDir).sort();
     await nav('profiles');
-    await cardOf(firstProfile.id).locator('.profile-restore').click();
+    await cardMenu(firstProfile.id, 'restore');
     await page.locator('#settings-restore-dialog').waitFor();
     await page.locator('#settings-restore-run').click();
     await page.locator('.toast.error', { hasText: '게임이 실행 중입니다. 게임을 끈 뒤 다시 시도해 주세요.' }).first().waitFor({ timeout: 60_000 });
@@ -3511,10 +3655,20 @@ async function main() {
     // 이런 프로필은 런처를 켤 때 profiles.json 의 external 항목에서만 생긴다 (켜져 있는 동안 프로필 폴더를 지워서는 생기지 않는다).
     // 그래서 없는 폴더를 가리키는 항목을 넣어 골라 두고 런처를 다시 켠다.
     const goneId = 'p-gone0001';
+    // 폴더를 찾을 수 없는 프로필을 카드에서 누를 때를 보려고 하나 더 둔다 (위의 것은 이미 선택돼 있다).
+    const otherGoneId = 'p-gone0002';
     const lastIndex = readJson(profilesIndex);
     fs.writeFileSync(
       profilesIndex,
-      JSON.stringify({ ...lastIndex, selected: goneId, order: [...lastIndex.order, goneId], external: [{ id: goneId, dir: path.join(root, '뽑힌 드라이브', 'mc') }] }),
+      JSON.stringify({
+        ...lastIndex,
+        selected: goneId,
+        order: [...lastIndex.order, goneId, otherGoneId],
+        external: [
+          { id: goneId, dir: path.join(root, '뽑힌 드라이브', 'mc') },
+          { id: otherGoneId, dir: path.join(root, '뽑힌 드라이브', 'mc2') },
+        ],
+      }),
     );
     const again = await launch();
     const home = await again.firstWindow();
@@ -3539,7 +3693,7 @@ async function main() {
       );
       await shot('home-profile-folder-missing');
 
-      // [프로필 보기] 는 프로필 탭으로 간다. 카드: 선택·편집·폴더 열기·설정 가져오기는 막고, 목록에서 제거만 된다.
+      // [프로필 보기] 는 프로필 탭으로 간다. 카드의 [플레이] 는 막혀 있고, [⋯] 메뉴에서는 목록에서 제거만 된다.
       await home.locator('#home-show-profiles').click();
       const goneCard = home.locator(`#profiles-list .profile-card[data-profile-id="${goneId}"]`);
       await goneCard.waitFor();
@@ -3547,11 +3701,37 @@ async function main() {
       assert.equal(await goneCard.locator('.chip', { hasText: '선택됨' }).count(), 1);
       assert.deepEqual(
         await goneCard.locator('.profile-card-actions button').evaluateAll((buttons) => buttons.map((button) => [button.textContent, button.disabled])),
-        [['플레이', true], ['선택', true], ['편집', true], ['폴더 열기', true], ['설정 가져오기', true], ['이전 설정으로 되돌리기', true], ['목록에서 제거', false]],
+        [['플레이', true], ['⋯', false]],
       );
+      await openCardMenu(goneId, home);
+      assert.deepEqual(
+        await home.locator('#popup-menu [role="menuitem"]').evaluateAll((items) => items.map((item) => [item.textContent, item.disabled])),
+        [['편집', true], ['폴더 열기', true], ['설정 가져오기', true], ['이전 설정으로 되돌리기', true], ['목록에서 제거', false]],
+      );
+      // 막힌 항목은 방향키로도 건너뛴다: 포커스는 하나 남은 항목에 머문다.
+      const goneKeys = [await focusedAction(home)];
+
+      for (const key of ['ArrowDown', 'ArrowUp']) {
+        await home.keyboard.press(key);
+        goneKeys.push(await focusedAction(home));
+      }
+
+      assert.deepEqual(goneKeys, ['remove', 'remove', 'remove']);
       await shot('profiles-folder-missing');
+      await home.keyboard.press('Escape');
+      await home.locator('#popup-menu').waitFor({ state: 'hidden' });
+      // 폴더를 찾을 수 없는 프로필은 카드를 눌러도 선택되지 않는다. 그 프로필도 목록에서 제거는 된다.
+      const otherGoneCard = home.locator(`#profiles-list .profile-card[data-profile-id="${otherGoneId}"]`);
+      await clickCard(otherGoneId, home);
+      await home.waitForTimeout(300);
+      assert.equal(readJson(profilesIndex).selected, goneId, '폴더를 찾을 수 없는 프로필은 선택되지 않는다');
+      assert.equal(await otherGoneCard.locator('.chip', { hasText: '선택됨' }).count(), 0);
+      const otherGoneAsked = home.waitForEvent('dialog');
+      await cardMenu(otherGoneId, 'remove', home);
+      assert.match((await otherGoneAsked).message(), /^‘mc2’ 프로필을 목록에서 제거할까요\?/);
+      await otherGoneCard.waitFor({ state: 'detached' });
       const goneAsked = home.waitForEvent('dialog');
-      await goneCard.locator('.profile-remove').click();
+      await cardMenu(goneId, 'remove', home);
       assert.match((await goneAsked).message(), /목록에서 제거할까요\?\n폴더는 그대로 남습니다/);
       await goneCard.waitFor({ state: 'detached' });
       assert.equal(await home.locator('#profiles-list .profile-card').count(), lastIndex.order.length, '다른 프로필은 그대로');

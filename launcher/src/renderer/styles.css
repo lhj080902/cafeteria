@@ -13,6 +13,15 @@
   --radius: 10px;
   --titlebar-height: 38px;
   --sidebar-width: 190px;
+  /* 나타나는 움직임의 길이 (누른 것에 대한 대답만 움직인다) */
+  --motion-in: 160ms;
+}
+
+/* Windows 의 애니메이션 효과를 끈 사람에게는 움직이지 않는다. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-in: 0ms;
+  }
 }
 
 * {
@@ -503,7 +512,7 @@ input:focus-visible {
 
 .profile-picker-text > *,
 .profile-menu-name,
-.profile-card-name {
+.profile-card-name > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -613,6 +622,7 @@ input:focus-visible {
 }
 
 .profile-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -627,6 +637,11 @@ input:focus-visible {
   border-color: var(--accent);
 }
 
+/* 카드의 빈 곳을 누르면 그 프로필이 선택된다 (이름 버튼이 카드 전체로 늘어나 있다). 선택한 카드와 폴더를 찾을 수 없는 카드는 누를 수 없다. */
+.profile-card:has(.profile-card-name:enabled:hover) {
+  background: var(--bg-hover);
+}
+
 .profile-card-head {
   display: flex;
   align-items: flex-start;
@@ -639,8 +654,41 @@ input:focus-visible {
 }
 
 .profile-card-name {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   font-size: 15px;
   font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profile-card-name:disabled {
+  cursor: default;
+}
+
+.profile-card-name > span {
+  display: block;
+}
+
+.profile-card-name::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+  content: "";
+}
+
+/* 키보드로 이름에 오면 카드 전체에 테두리를 그린다. */
+.profile-card-name:focus-visible {
+  outline: none;
+}
+
+.profile-card-name:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .profile-card-kind {
@@ -655,15 +703,76 @@ input:focus-visible {
 
 .profile-card-actions {
   display: flex;
-  flex-wrap: wrap;
+  justify-content: space-between;
   gap: 6px;
   margin-top: auto;
   padding-top: 4px;
 }
 
+/* [플레이] 와 [⋯] 는 카드 전체로 늘린 이름 버튼 위에 있다. */
 .profile-card-actions .button {
+  position: relative;
+  z-index: 1;
   padding: 5px 10px;
   font-size: 12px;
+}
+
+/* 카드의 [⋯] 를 누르면 열리는 메뉴. 자리는 app.js 의 openMenu 가 정하고, 누른 버튼 쪽 모서리에서 펼쳐진다. */
+.popup-menu {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  animation: popup-menu-in var(--motion-in) ease-out;
+  -webkit-app-region: no-drag;
+}
+
+@keyframes popup-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.popup-menu-item {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.popup-menu-item:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.popup-menu-item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.popup-menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.popup-menu-item.danger {
+  color: var(--danger);
+}
+
+.popup-menu-separator {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--border);
 }
 
 /* 내 모드·모드 찾기 머리글 위의 프로필 줄 */
