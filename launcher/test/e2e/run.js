@@ -3003,20 +3003,46 @@ async function main() {
 
     // 모드 목록을 받는 사이에 프로필을 바꾸면, 늦게 온 앞 프로필의 목록은 새 프로필 아래에 잠깐도 보이지 않는다.
     // 메인의 답을 붙잡아 두었다가(진짜 처리기는 바로 부르고 답만 늦춘다) 앞 프로필(26.3 Fabric)의 것부터 놓아준다.
+    // 붙잡기는 목록을 묻게 하는 일(탭 열기)보다 먼저 건다. 답은 든 파일로 가린다 (picker-mod 는 26.3 Fabric 에만 있다).
     await app.evaluate(({ ipcMain }) => {
       const handlers = ipcMain._invokeHandlers;
       const list = handlers.get('mods:list');
-      const held = { answers: [], holding: true };
+      const held = { answers: [], waiting: [], holding: true };
       globalThis.e2eHeldLists = held;
       handlers.set('mods:list', async (...args) => {
         const answer = await list(...args);
 
         if (held.holding) {
-          await new Promise((release) => held.answers.push({ files: answer.ok ? answer.data.map((mod) => mod.fileName) : [], release }));
+          const files = answer.ok ? answer.data.map((mod) => mod.fileName) : [];
+          await new Promise((release) => {
+            held.answers.push({ files, release });
+
+            for (const wait of held.waiting.filter((item) => files.includes(item.fileName))) {
+              held.waiting.splice(held.waiting.indexOf(wait), 1);
+              wait.found();
+            }
+          });
         }
 
         return answer;
       });
+      // fileName 이 든 답이 붙잡힐 때까지 기다린다 (이미 붙잡혀 있으면 바로). 30초 안에 붙잡히지 않으면 false.
+      held.until = (fileName) =>
+        new Promise((resolve) => {
+          if (held.answers.some((answer) => answer.files.includes(fileName))) {
+            resolve(true);
+            return;
+          }
+
+          const timer = setTimeout(() => resolve(false), 30_000);
+          held.waiting.push({
+            fileName,
+            found: () => {
+              clearTimeout(timer);
+              resolve(true);
+            },
+          });
+        });
       // fileName 이 든 답만 놓아준다.
       held.releaseWith = (fileName) => {
         for (const answer of held.answers.filter((item) => item.files.includes(fileName))) {
@@ -3030,35 +3056,29 @@ async function main() {
         held.answers.splice(0).forEach((answer) => answer.release());
       };
     });
-    /** 붙잡아 둔 모드 목록 가운데 fileName 이 든 것이 생길 때까지 기다린다. */
-    const untilHeld = async (fileName) => {
-      for (let tries = 0; tries < 200; tries += 1) {
-        if (await app.evaluate((name) => globalThis.e2eHeldLists.answers.some((answer) => answer.files.includes(name)), fileName)) {
-          return;
-        }
-
-        await page.waitForTimeout(50);
-      }
-
-      assert.fail(`${fileName} 이 든 모드 목록을 묻지 않았다`);
-    };
+    // app.evaluate 의 함수는 첫 인수로 electron 모듈을 받고, 넘긴 값은 둘째 인수로 받는다.
+    const untilHeld = async (fileName) =>
+      assert.equal(await app.evaluate((_electron, name) => globalThis.e2eHeldLists.until(name), fileName), true, `${fileName} 이 든 모드 목록을 묻지 않았다`);
     await nav('mods');
     await untilHeld(pickerModFile);
     await pickProfile(modsPicker, firstProfile.id);
     await versionLabel('1.21.4 · Fabric');
     await untilHeld(bundledMod);
+    // 목록에 더해진 줄을 모두 적는다. 지금 보이는 줄이 아니라 더해진 노드를 적으므로, 곧바로 다른 목록으로 바뀌어도 한 번 그려진 줄은 남는다.
     await page.locator('#mods-list').evaluate((list) => {
       globalThis.e2eSeenMods = [];
-      new MutationObserver(() => globalThis.e2eSeenMods.push(...[...list.querySelectorAll('.row-meta')].map((meta) => meta.textContent))).observe(list, {
-        childList: true,
-        subtree: true,
-      });
+      new MutationObserver((records) => {
+        for (const record of records) {
+          globalThis.e2eSeenMods.push(...[...record.addedNodes].map((node) => node.textContent));
+        }
+      }).observe(list, { childList: true, subtree: true });
     });
-    await app.evaluate((name) => globalThis.e2eHeldLists.releaseWith(name), pickerModFile);
-    await page.waitForTimeout(500);
+    // 앞 프로필의 답을 먼저 놓아주고 나머지를 놓아준다. 메인의 답은 놓아준 차례대로 화면에 닿으므로,
+    // 새 프로필의 목록이 보일 때에는 화면이 앞 프로필의 답도 이미 받아서 처리했다 (그렸다면 위에서 적었다).
+    await app.evaluate((_electron, name) => globalThis.e2eHeldLists.releaseWith(name), pickerModFile);
     await app.evaluate(() => globalThis.e2eHeldLists.restore());
     await modRow(bundledMod).waitFor();
-    assert.deepEqual((await page.evaluate(() => globalThis.e2eSeenMods)).filter((meta) => meta.includes(pickerModFile)), [], '앞 프로필의 모드가 새 프로필 아래에 보였다');
+    assert.deepEqual((await page.evaluate(() => globalThis.e2eSeenMods)).filter((seen) => seen.includes(pickerModFile)), [], '앞 프로필의 모드가 새 프로필 아래에 보였다');
 
     // ── 모드 찾기의 선택 칸: 선택하면 그 프로필의 버전으로 다시 찾는다 ──
     // 그 전에 처음 프로필(1.21.4 Fabric)에서 [설치] 를 누르고 메인의 답을 붙잡아 둔다 (진짜 처리기는 바로 부르고 답만 늦춘다).
@@ -3074,29 +3094,39 @@ async function main() {
     await app.evaluate(({ ipcMain }) => {
       const handlers = ipcMain._invokeHandlers;
       const install = handlers.get('browse:install');
-      const held = { calls: 0 };
+      const held = { projects: [] };
       held.answered = new Promise((resolve) => {
         held.release = resolve;
       });
+      held.called = new Promise((resolve) => {
+        held.wasCalled = resolve;
+      });
       globalThis.e2eHeldInstall = held;
       handlers.set('browse:install', async (...args) => {
-        held.calls += 1;
+        // args 는 [이벤트, 사이트, 프로젝트 번호] 다.
+        held.projects.push(String(args[2]));
+        held.wasCalled();
         const answer = install(...args);
         await held.answered;
         return answer;
       });
+      // [설치] 를 눌러 메인에 물을 때까지 기다린다. 30초 안에 묻지 않으면 false.
+      held.untilCalled = () =>
+        new Promise((resolve) => {
+          const timer = setTimeout(() => resolve(false), 30_000);
+          held.called.then(() => {
+            clearTimeout(timer);
+            resolve(true);
+          });
+        });
       held.restore = () => {
         handlers.set('browse:install', install);
         held.release();
       };
     });
     await page.locator(`#browse-results .button.primary[data-project-id="${heldProject}"]`).click();
-
-    for (let tries = 0; tries < 200 && (await app.evaluate(() => globalThis.e2eHeldInstall.calls)) === 0; tries += 1) {
-      await page.waitForTimeout(50);
-    }
-
-    assert.equal(await app.evaluate(() => globalThis.e2eHeldInstall.calls), 1, '[설치] 를 누르면 메인에 묻는다');
+    assert.equal(await app.evaluate(() => globalThis.e2eHeldInstall.untilCalled()), true, '[설치] 를 누르면 메인에 묻는다');
+    assert.deepEqual(await app.evaluate(() => globalThis.e2eHeldInstall.projects), [heldProject], '누른 모드 하나만 묻는다');
     await page.evaluate(() => document.querySelectorAll('#browse-results .row').forEach((row) => Object.assign(row, { e2eOld: true })));
     await pickProfile(browsePicker, pickerFabric.id);
     assert.equal(await page.locator('#view-browse.active').count(), 1, '모드 찾기를 떠나지 않는다');
