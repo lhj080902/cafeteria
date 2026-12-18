@@ -70,7 +70,7 @@ import java.util.zip.ZipOutputStream;
  *   <li>그 밖에는(내장 FastPack 을 끄고 서버 리소스팩을 다루는 다른 모드와의 호환성을 볼 때) 지금까지처럼 기록만 남긴다.</li>
  * </ul>
  *
- * <p>리소스팩 주소를 시스템 속성으로 줬을 때만 실행된다. 팩은 tools/pack_server.py 로 내보낸다.
+ * <p>리소스팩 주소를 시스템 속성으로 줬을 때만 실행된다. 팩은 shared/tools/pack_server.py 로 내보낸다.
  * <pre>
  *   -Dcafeteria.test.packUrl=http://127.0.0.1:포트/pack.zip -Dcafeteria.test.packSha1=해시
  *   [-Dcafeteria.test.serverPort=포트] [-Dcafeteria.test.sameServerOnly=true]
@@ -98,7 +98,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static final String START_ONLY_PROPERTY = "cafeteria.test.startOnly";
 	/** true 면 "서버 팩 순서 변경 허용"만 검사하고 끝낸다 (serverPackOrder). 내장 FastPack 이 동작 중이 아니면 실패한다. */
 	private static final String ORDER_PROPERTY = "cafeteria.test.order";
-	/** tools/pack_server.py 가 만든 팩이 바꿔 놓는 번역. 이 값이 보이면 팩이 적용된 것이다. */
+	/** shared/tools/pack_server.py 가 만든 팩이 바꿔 놓는 번역. 이 값이 보이면 팩이 적용된 것이다. */
 	private static final String MARKER_KEY = "menu.singleplayer";
 	private static final String MARKER_VALUE = "CAFETERIA PACK TEST";
 	/** 내용이 바뀐 팩이 같은 번역을 바꿔 놓는 값. 처음 팩과 달라서 어느 팩이 적용돼 있는지 가려낼 수 있다. */

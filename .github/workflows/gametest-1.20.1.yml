@@ -207,7 +207,7 @@ jobs:
       - name: 함께 돌릴 모드 만들기 (id 가 fastpack 인 빈 모드)
         if: matrix.extra_mods == 'fastpack-stub'
         run: |
-          python3 tools/stub_mod.py fastpack "$RUNNER_TEMP/fastpack-stub.jar"
+          python3 ../shared/tools/stub_mod.py fastpack "$RUNNER_TEMP/fastpack-stub.jar"
           echo "EXTRA_MODS=-PextraMods=$RUNNER_TEMP/fastpack-stub.jar" >> "$GITHUB_ENV"
 
       # 게임이 멈추면 작업 전체의 제한(45분)까지 기다리지 않도록 이 단계에 따로 제한을 둔다.
@@ -325,10 +325,10 @@ jobs:
       # 넷째는 늦게 온 팩이다. 팩 전체를 달라는 요청을 테스트가 놓아줄 때까지 붙잡아 둔다 (--hold. 1MB 라서 FastPack 도 바닐라로 받는다).
       - name: 리소스팩을 내보낼 웹 서버 켜기
         run: |
-          python3 tools/pack_server.py --size-mb 12 --port 18765 --info "$RUNNER_TEMP/pack-info.txt" > pack-server.log 2>&1 &
-          python3 tools/pack_server.py --size-mb 1 --seed 2 --marker "CAFETERIA PACK TEST 2" --port 18766 --info "$RUNNER_TEMP/pack-changed-info.txt" > pack-server-changed.log 2>&1 &
-          python3 tools/pack_server.py --size-mb 1 --seed 3 --broken --port 18767 --info "$RUNNER_TEMP/pack-broken-info.txt" > pack-server-broken.log 2>&1 &
-          python3 tools/pack_server.py --size-mb 1 --seed 4 --marker "CAFETERIA LATE PACK TEST" --hold --port 18768 --info "$RUNNER_TEMP/pack-late-info.txt" > pack-server-late.log 2>&1 &
+          python3 ../shared/tools/pack_server.py --pack-format 15 --size-mb 12 --port 18765 --info "$RUNNER_TEMP/pack-info.txt" > pack-server.log 2>&1 &
+          python3 ../shared/tools/pack_server.py --pack-format 15 --size-mb 1 --seed 2 --marker "CAFETERIA PACK TEST 2" --port 18766 --info "$RUNNER_TEMP/pack-changed-info.txt" > pack-server-changed.log 2>&1 &
+          python3 ../shared/tools/pack_server.py --pack-format 15 --size-mb 1 --seed 3 --broken --port 18767 --info "$RUNNER_TEMP/pack-broken-info.txt" > pack-server-broken.log 2>&1 &
+          python3 ../shared/tools/pack_server.py --pack-format 15 --size-mb 1 --seed 4 --marker "CAFETERIA LATE PACK TEST" --hold --port 18768 --info "$RUNNER_TEMP/pack-late-info.txt" > pack-server-late.log 2>&1 &
 
           for i in $(seq 1 30); do
             if [ -s "$RUNNER_TEMP/pack-info.txt" ] && [ -s "$RUNNER_TEMP/pack-changed-info.txt" ] && [ -s "$RUNNER_TEMP/pack-broken-info.txt" ] && [ -s "$RUNNER_TEMP/pack-late-info.txt" ]; then
@@ -482,7 +482,7 @@ jobs:
         timeout-minutes: 15
         run: |
           cp "$RUNNER_TEMP/fastpack-lastpack.properties" "$RECORD"
-          python3 tools/stub_mod.py fastpack "$RUNNER_TEMP/fastpack-stub.jar"
+          python3 ../shared/tools/stub_mod.py fastpack "$RUNNER_TEMP/fastpack-stub.jar"
           xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PextraMods="$RUNNER_TEMP/fastpack-stub.jar" -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.sameServerOnly=true" --console=plain 2>&1 | tee packtest-4.log
           grep -q "PACKTEST 완료" packtest-4.log
           # 빈 모드가 빠진 채로 돌았거나 잠기지 않았는데 통과로 끝나는 일을 막는다.

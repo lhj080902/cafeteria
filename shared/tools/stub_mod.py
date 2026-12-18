@@ -4,7 +4,7 @@ fabric.mod.json 하나만 들어 있어서 아무 일도 하지 않는다. "이 
 (예: id 가 fastpack 인 모드가 함께 있으면 내장 FastPack 이 잠기는지).
 
 사용법:
-    python3 tools/stub_mod.py <모드 id> <출력 jar>
+    python3 shared/tools/stub_mod.py <모드 id> <출력 jar>
 """
 import json
 import sys

@@ -172,7 +172,7 @@ jobs:
       - name: 함께 돌릴 모드 만들기 (id 가 fastpack 인 빈 모드)
         if: matrix.extra_mods == 'fastpack-stub'
         run: |
-          python3 tools/stub_mod.py fastpack "$RUNNER_TEMP/fastpack-stub.jar"
+          python3 ../shared/tools/stub_mod.py fastpack "$RUNNER_TEMP/fastpack-stub.jar"
           echo "EXTRA_MODS=-PextraMods=$RUNNER_TEMP/fastpack-stub.jar" >> "$GITHUB_ENV"
 
       # 그래픽 백엔드를 하나도 만들지 못하면 게임은 SDL 메시지 상자를 띄우고 누르기를 기다리며 멈춘다 (처음 띄웠을 때 21분 동안 멈춰 있었다).
@@ -309,9 +309,9 @@ jobs:
       # 둘째는 내용이 바뀐 팩(바꿔 놓는 글이 다르다), 셋째는 게임이 읽지 못하는 깨진 팩이다. 둘 다 1MB 라서 나눠 받지 않는다.
       - name: 리소스팩을 내보낼 웹 서버 켜기
         run: |
-          python3 tools/pack_server.py --size-mb 12 --port 18765 --info "$RUNNER_TEMP/pack-info.txt" > pack-server.log 2>&1 &
-          python3 tools/pack_server.py --size-mb 1 --seed 2 --marker "CAFETERIA PACK TEST 2" --port 18766 --info "$RUNNER_TEMP/pack-changed-info.txt" > pack-server-changed.log 2>&1 &
-          python3 tools/pack_server.py --size-mb 1 --seed 3 --broken --port 18767 --info "$RUNNER_TEMP/pack-broken-info.txt" > pack-server-broken.log 2>&1 &
+          python3 ../shared/tools/pack_server.py --size-mb 12 --port 18765 --info "$RUNNER_TEMP/pack-info.txt" > pack-server.log 2>&1 &
+          python3 ../shared/tools/pack_server.py --size-mb 1 --seed 2 --marker "CAFETERIA PACK TEST 2" --port 18766 --info "$RUNNER_TEMP/pack-changed-info.txt" > pack-server-changed.log 2>&1 &
+          python3 ../shared/tools/pack_server.py --size-mb 1 --seed 3 --broken --port 18767 --info "$RUNNER_TEMP/pack-broken-info.txt" > pack-server-broken.log 2>&1 &
 
           for i in $(seq 1 30); do
             if [ -s "$RUNNER_TEMP/pack-info.txt" ] && [ -s "$RUNNER_TEMP/pack-changed-info.txt" ] && [ -s "$RUNNER_TEMP/pack-broken-info.txt" ]; then
@@ -461,7 +461,7 @@ jobs:
         timeout-minutes: 15
         run: |
           cp "$RUNNER_TEMP/fastpack-lastpack.properties" "$RECORD"
-          python3 tools/stub_mod.py fastpack "$RUNNER_TEMP/fastpack-stub.jar"
+          python3 ../shared/tools/stub_mod.py fastpack "$RUNNER_TEMP/fastpack-stub.jar"
           xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PextraMods="$RUNNER_TEMP/fastpack-stub.jar" -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.sameServerOnly=true" --console=plain 2>&1 | tee packtest-4.log
           grep -q "PACKTEST 완료" packtest-4.log
           grep -q "Using graphics backend OpenGL" packtest-4.log
