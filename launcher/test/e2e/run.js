@@ -2829,6 +2829,7 @@ async function main() {
     await openExportDialog();
     assert.equal(await page.locator('#profile-export-name').inputValue(), '내 모드팩');
     assert.equal(await page.locator('#profile-export-settings').isChecked(), true);
+    assert.equal(await page.locator('#profile-export-macros').isHidden(), true, '매크로에 문구가 없으면 매크로 안내가 없다');
     await shot('profile-export-dialog');
     await page.locator('#profile-export-name').fill(profileName);
     await page.locator('#profile-export-cancel').click();
@@ -2838,9 +2839,8 @@ async function main() {
     await page.keyboard.press('Escape');
     await assertNothingExported('Esc');
 
-    // 매크로에 문구를 적어 둔 설정이면 "Cafeteria 설정 포함" 이 켜져 있는 동안만 매크로 안내가 보인다. 문구가 없으면(위의 창) 안내도 없다.
+    // 매크로에 문구를 적어 둔 설정이면 "Cafeteria 설정 포함" 이 켜져 있는 동안만 매크로 안내가 보인다 (문구가 없으면 없는 것은 위의 첫 창).
     const exportMacros = page.locator('#profile-export-macros');
-    assert.equal(await exportMacros.isHidden(), true, '매크로 문구가 없으면 안내가 없다');
     fs.writeFileSync(clientSettingsFile, JSON.stringify(macroClientSettings));
     await openExportDialog();
     await exportMacros.waitFor();
