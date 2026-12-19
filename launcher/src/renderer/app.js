@@ -5129,7 +5129,7 @@ function bindPageWindowEvents() {
     });
     api.onProgress(showProgress);
     api.onUpdateState(renderUpdate);
-    // 설정 창이 열려 있는데 다른 섹션으로 가라는 요청이 오면(모드 찾기의 "설정에서 키 넣기") 그 섹션을 보여 준다.
+    // 설정 창이 열려 있는데 다른 섹션으로 가라는 요청이 오면(모드 찾기의 "설정으로 이동") 그 섹션을 보여 준다.
     api.onPageSection((section) => scrollSettingsTo(section, true));
     // 런처 창에서 다른 프로필을 고르면(이름·로더를 바꾸면) 프로필 줄을 고치고, 폴더·Cafeteria 설정 공유 버튼을 그 프로필에 맞춰 막거나 풀고,
     // 매크로 안내를 그 프로필로 다시 확인한다. 초안이 생기기 전이면 초안을 만들 때 그린다.
