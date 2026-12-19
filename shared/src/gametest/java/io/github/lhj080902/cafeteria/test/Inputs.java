@@ -17,7 +17,7 @@ import static io.github.lhj080902.cafeteria.test.TreeHelpers.*;
  * 게임 테스트가 화면에 넣는 입력 (마우스 누르기·떼기·끌기·휠, 버튼 누르기, Ctrl 과 함께 누르는 키).
  * 판마다 다른 부분(1.x 는 좌표와 버튼 번호, 26.x 는 MouseButtonEvent·KeyEvent, 26.4 는 마지막 입력을 마우스로 바꾸기)은
  * 짝 폴더(shared-1x, shared-26)의 PairHelpers 가, 짝 안에서도 다른 것은 판마다 있는 TreeHelpers 가 맡는다.
- * 버튼 번호는 compat 의 Keys.MOUSE_* 로 준다.
+ * 버튼 번호는 compat 의 Keys.MOUSE_* 로 준다. 서버 명령어에 넣는 아이템 글자(item)도 판마다 문법이 달라서 여기서 만든다.
  */
 final class Inputs {
 	private Inputs() {
@@ -103,5 +103,13 @@ final class Inputs {
 		input.holdControl();
 		pressKeyWithModifiers(context, input, key);
 		input.releaseControl();
+	}
+
+	/**
+	 * 서버 명령어(item replace, give 등)에 넣는, 내구도가 damage 만큼 닳은 아이템 id. damage 가 0 이면 id 그대로다.
+	 * 1.20.1 은 NBT(id{Damage:n}), 1.20.5 부터는 데이터 구성요소(id[damage=n]) 문법이다 (damagedItem).
+	 */
+	static String item(String id, int damage) {
+		return damage == 0 ? id : damagedItem(id, damage);
 	}
 }

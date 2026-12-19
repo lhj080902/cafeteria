@@ -47,6 +47,7 @@ import static io.github.lhj080902.cafeteria.test.WorldTests.*;
  * 26.3 과 26.4 의 게임 테스트가 함께 쓰는 판 의존 도우미 (1.x 는 shared-1x 의 같은 이름 클래스).
  * 공통 코드(shared/src/gametest)와 이 폴더의 테스트는 이것을 import static 으로 이름만 불러 쓴다.
  * Inputs 가 넘기는 입력도 여기서 보낸다 (click, release, drag, scroll, pressButton, pressHeld. 이벤트를 만드는 mouse, key 는 두 판이 달라 판마다 있는 TreeHelpers 에 있다).
+ * Inputs.item 이 쓰는 명령어의 아이템 문법(damagedItem)도 여기 있다.
  * 같은 이름은 판마다 한 클래스에만 있다.
  */
 final class PairHelpers {
@@ -403,6 +404,11 @@ final class PairHelpers {
 	/** 그 물약이 든 투척용 물약. */
 	static ItemStack splashPotion(Holder<Potion> potion) {
 		return PotionContents.createItemStack(Items.SPLASH_POTION, potion);
+	}
+
+	/** Inputs.item 을 26.x 의 명령어 문법(데이터 구성요소)으로 만든다. */
+	static String damagedItem(String id, int damage) {
+		return id + "[damage=" + damage + "]";
 	}
 
 	/** Inputs.mouseClicked 를 26.x 의 방법으로 넘긴다. */
