@@ -1874,10 +1874,12 @@ final class ScreenTests {
 					found.add("구분선 " + separators + "개 (설정과 동작이 다 있을 때만 하나)");
 				}
 
-				// 동작 버튼: 구분선 아래에 글자 폭대로 (본문 폭보다 좁게) 놓인다.
+				// 동작 버튼: 구분선 아래, 설정 줄들 아래에 글자 폭대로 (본문 폭보다 좁게) 놓인다. 같은 줄에 여럿이 흘러 놓일 수 있다.
+				int rowsBottom = bottom;
+
 				for (var child : screen.children()) {
 					if (child instanceof AbstractWidget widget && screen.inBody(widget) && module.actions().stream().anyMatch(action -> action.label().getString().equals(widget.getMessage().getString()))) {
-						if (separators == 1 && widget.getY() <= screen.separatorY() || widget.getWidth() >= body[2] - 16 || widget.getY() < bottom) {
+						if (separators == 1 && widget.getY() <= screen.separatorY() || widget.getWidth() >= body[2] - 16 || widget.getY() < rowsBottom) {
 							found.add("동작 버튼 \"" + widget.getMessage().getString() + "\" 이 구분선 아래에 글자 폭대로 놓이지 않았습니다 " + widget.getY() + "/" + widget.getWidth());
 						}
 
