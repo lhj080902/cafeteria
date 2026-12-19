@@ -316,8 +316,9 @@ public class HudEditScreen extends BaseScreen implements PanelStyled {
 			actions.add(() -> Game.setScreen(new ModuleSettingsScreen(this, settings)));
 		}
 
-		// 옮길 수 없는 요소(채팅창)는 늘 맨 뒤라서 앞뒤 차례를 바꿀 수 없다. 줄을 보이면 눌러도 아무 일이 없다.
-		if (element.movable()) {
+		// 옮길 수 없는 요소(채팅창)는 늘 맨 뒤라서 앞뒤 차례를 바꿀 수 없고, 채팅 검색칸은 게임에서 채팅 화면이 그려서 HUD 의 앞뒤 차례와
+		// 상관이 없다 (차례도 저장하지 않는다). 그 둘의 메뉴에 차례 줄을 보이면 눌러도 아무 일이 없다.
+		if (element.movable() && element != Modules.CHAT_SEARCH_BAR) {
 			texts.add(Component.translatable("cafeteria.hud_edit.menu.front"));
 			actions.add(() -> changeOrder(true));
 			texts.add(Component.translatable("cafeteria.hud_edit.menu.back"));
