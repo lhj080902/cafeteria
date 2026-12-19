@@ -18,8 +18,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-import static io.github.lhj080902.cafeteria.test.FastPackTests.*;
-
 /**
  * 네 판(1.20.1, 1.21.4, 26.3, 26.4)의 게임 테스트가 함께 쓰는 검사 도우미: check, 픽셀·색 읽기, 상자 계산, 리플렉션으로 칸 찾기 등.
  */
@@ -422,6 +420,10 @@ final class Checks {
 	static void checkAbove(List<Pack> ordered, Optional<List<String>> expected) {
 		Optional<List<String>> above = ServerPackOrder.aboveOf(ordered);
 		check(above.equals(expected), "서버 팩보다 위에 둔 팩으로 기억할 것이 다릅니다: " + packIds(ordered) + " → " + above + " (기대 " + expected + ")");
+	}
+
+	static List<String> packIds(List<Pack> packs) {
+		return packs.stream().map(Pack::getId).toList();
 	}
 
 	static boolean near(double actual, double expected) {

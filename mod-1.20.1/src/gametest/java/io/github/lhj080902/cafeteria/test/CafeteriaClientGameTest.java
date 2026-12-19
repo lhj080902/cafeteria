@@ -58,7 +58,6 @@ import net.minecraft.client.GuiMessageTag;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;

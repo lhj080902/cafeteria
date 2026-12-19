@@ -131,7 +131,6 @@ import net.minecraft.world.phys.Vec3;
 import org.lwjgl.sdl.SDLScancode;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.Writer;
 import java.lang.reflect.Field;

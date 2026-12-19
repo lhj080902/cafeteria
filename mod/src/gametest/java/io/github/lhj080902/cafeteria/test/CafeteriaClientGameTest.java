@@ -117,7 +117,6 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Vector4f;
 import org.lwjgl.glfw.GLFW;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.Writer;
 import java.lang.reflect.Field;

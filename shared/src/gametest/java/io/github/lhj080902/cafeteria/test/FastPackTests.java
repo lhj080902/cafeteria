@@ -228,8 +228,4 @@ final class FastPackTests {
 		List<Pack> arranged = ServerPackOrder.arrange(selected, above);
 		check(arranged.equals(expected), "서버 팩을 옮긴 결과가 다릅니다: " + packIds(selected) + " 에서 " + above + " 아래로 → " + packIds(arranged) + " (기대 " + packIds(expected) + ")");
 	}
-
-	static List<String> packIds(List<Pack> packs) {
-		return packs.stream().map(Pack::getId).toList();
-	}
 }
