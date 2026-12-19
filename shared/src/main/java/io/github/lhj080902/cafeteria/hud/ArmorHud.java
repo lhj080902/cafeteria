@@ -12,14 +12,15 @@ import net.minecraft.world.item.Items;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 입고 있는 갑옷과 손에 든 아이템의 남은 내구도. */
+/** 입고 있는 갑옷과 양손에 든 물건의 남은 내구도. 아이콘 아래에는 바닐라의 내구도 게이지도 그린다. */
 public class ArmorHud extends HudElement {
 	private static final int ICON = 16;
 	private static final int ROW = 17;
 	private static final int TEXT_X = ICON + 3;
 	private static final EquipmentSlot[] ARMOR_SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 
-	public final BooleanSetting mainHand = add(new BooleanSetting("armor_hand", true));
+	/** 주 손과 왼손의 줄을 함께 켜고 끈다. 설정 id 는 주 손만 보여 주던 때의 것 그대로다. */
+	public final BooleanSetting hands = add(new BooleanSetting("armor_hand", true));
 	public final ModeSetting display = add(new ModeSetting("armor_display", "value", "value", "percent"));
 	public final BooleanSetting background = add(new BooleanSetting("background", false));
 	public final ColorSetting textColor = add(new ColorSetting("text_color", 0xFFFFFFFF));
@@ -41,8 +42,12 @@ public class ArmorHud extends HudElement {
 				}
 			}
 
-			if (mainHand.get() && !minecraft.player.getMainHandItem().isEmpty()) {
+			if (hands.get() && !minecraft.player.getMainHandItem().isEmpty()) {
 				items.add(minecraft.player.getMainHandItem());
+			}
+
+			if (hands.get() && !minecraft.player.getOffhandItem().isEmpty()) {
+				items.add(minecraft.player.getOffhandItem());
 			}
 		}
 
@@ -113,9 +118,14 @@ public class ArmorHud extends HudElement {
 			canvas.fill(-2, -2, contentWidth(minecraft), contentHeight(minecraft) + 2, 0x80000000);
 		}
 
-		// 아이템을 모두 그린 다음 글자를 모두 그린다. 줄마다 번갈아 그리면 1.x 는 줄 수만큼 그리기 호출이 더 나간다 (26.x 는 겹치지 않는 것끼리 게임이 모아서 그린다).
+		// 아이콘을 모두 그린 다음 게이지를, 그다음 글자를 모두 그린다. 줄마다 번갈아 그리면 1.x 는 줄 수만큼 그리기 호출이 더 나간다 (26.x 는 겹치지 않는 것끼리 게임이 모아서 그린다).
 		for (int i = 0; i < items.size(); i++) {
 			canvas.item(items.get(i), 0, i * ROW);
+		}
+
+		// 바닐라의 내구도 게이지와 재사용 대기 그늘. 겹친 개수는 옆의 글자(x16)로 보이므로 바닐라의 개수 글자는 빈 글자로 뺀다.
+		for (int i = 0; i < items.size(); i++) {
+			canvas.itemDecorations(minecraft.font, items.get(i), 0, i * ROW, "");
 		}
 
 		for (int i = 0; i < items.size(); i++) {
