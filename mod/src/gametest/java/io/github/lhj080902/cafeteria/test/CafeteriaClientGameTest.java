@@ -152,6 +152,31 @@ import static io.github.lhj080902.cafeteria.test.WorldTests.*;
  * 실제 클라이언트를 띄워서 Cafeteria 모듈이 게임 안에서 동작하는지 확인한다.
  * 실행: ./gradlew runClientGameTest (화면이 없는 환경에서는 xvfb-run 으로 감싼다)
  * 스크린샷은 build/run/clientGameTest/screenshots 에 저장된다.
+ *
+ * 네 판이 같은 테스트와 도우미는 shared/src/gametest 의 Checks, Inputs 와 주제별 클래스(HudTests, ScreenTests, ChatTests,
+ * ModuleTests, FastPackTests, WorldTests)에 있다. 판에 따라 이름만 다른 바닐라 호출과 도우미는 PairHelpers(shared-1x, shared-26)와
+ * 이 폴더의 TreeHelpers 에 있고, 모두 import static 으로 부른다. 이 파일에는 이 판의 runTest(부르는 차례)와 아래 테스트,
+ * 그리고 그것들만 쓰는 도우미 47개를 남겼다:
+ *  - 이 판(들)에만 있는 테스트:
+ *     testElytraSwapDefaults, testElytraSwapFromHotbar, testElytraSwapFromInventory, testElytraSwapFromInventoryFullHotbar, testElytraSwapEmptyChest,
+ *     testElytraSwapBestChestplate, testElytraSwapReturnsSameChestplate, testElytraSwapSkipsBrokenElytra, testElytraSwapSkipsCursedCandidate,
+ *     testElytraSwapBinding, testElytraSwapBlocked, testElytraSwapOversizedStack, testElytraSwapStackedChestplate, testElytraSwapStackedElytra,
+ *     testElytraSwapSharedKey, testElytraSwapDoublePress, testElytraSwapCreative, testElytraSwapToughnessTieBreak, testElytraSwapEnchantedTieBreak,
+ *     testElytraSwapFullHotbarWearable, testElytraSwapWaitsForHotbarCycle, testHudDrawCalls
+ *  - 판마다 내용이 다른 테스트 (기다리는 틱, 문턱값, 바닐라 구조가 달라 판마다 고친 검사):
+ *     testWindowTitle, testKoreanChat, testKoreanSignAndBook, testKoreanXaeroWaypoint, testChatSearch, testChatSearchTyping, testModuleKeyButton,
+ *     testHotbarCycleVanillaWhenOff, testHotbarCycleSlide, testHotbarCycleRenderSettles, testHotbarCycleIndicator,
+ *     testHotbarCycleFreelookToggleScreen, testServerList, testScreenshotCopy, testHudBoxSelection, testStatusHuds, testHudResizeHandles,
+ *     testTitlePlacement, testScoreboardPlacement, testChatScaleSlider, testFullbright, testMasterSwitch, testContainerPreview, testFastPack,
+ *     testCardSwitchOnly, testMenuColumns, testMenuScrolling, testMenuKeyInHudEditor, testSettingWheelAndArrows, testKeyWarnings, testMacroPanel,
+ *     testMacroConflicts, testMacroEditing, testVanillaButtonsUnchanged, testFastPackState, testServerPackOrder, testFastPackLocked, testMention,
+ *     testConfig
+ *  - 판마다 인수의 형식이 다른 테스트 (runTest 가 넘기는 월드 등):
+ *     testMenuBackground, testHotbarCycleDimensionReset, testHotbarCycleDeathReset, testNoFog
+ *  - 패키지가 판마다 다른 바닐라 형식(GuiMessage, KeyBindsList, ParticleStatus, Util, Villager)을 쓰는 테스트:
+ *     testHotbarCycleServerRevert, testChatIndent, testPotionIcons, testInventoryHud, testHealthBar
+ *  - 위의 판마다 다른 도우미를 부르는 테스트:
+ *     testChatCopy, testFreelookHotbarCycleKeyConflict, testChatScale
  */
 public class CafeteriaClientGameTest implements FabricClientGameTest {
 	@Override
