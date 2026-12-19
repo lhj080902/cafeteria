@@ -537,7 +537,7 @@ final class HudTests {
 
 		// 1) 겹친 곳을 끌면 앞의 것이 움직인다.
 		dragAt(context, 103, overlap, 20, 0);
-		check(position(context, front)[0] == 120 && position(context, back)[0] == 100, "겹친 곳을 끌었는데 앞의 " + front.id() + " 이(가) 움직이지 않았습니다");
+		check(atX(context, front, 120) && atX(context, back, 100), "겹친 곳을 끌었는데 앞의 " + front.id() + " 이(가) 움직이지 않았습니다");
 		Inputs.pressWithControl(context, input, Keys.Z);
 
 		// 2) 앞의 것을 골라 PageDown: 맨 뒤로 가고 알림이 뜬다. 같은 자리를 끌면 다른 것이 움직인다.
@@ -546,12 +546,12 @@ final class HudTests {
 		check(front(context, Modules.FPS, Modules.PING) == back, "PageDown 으로 " + front.id() + " 이(가) 뒤로 가지 않았습니다");
 		check(noticeText(context).equals(List.of(translated(context, "cafeteria.hud_edit.to_back"))), "PageDown 뒤의 알림이 다릅니다: " + noticeText(context));
 		dragAt(context, 103, overlap, 20, 0);
-		check(position(context, back)[0] == 120 && position(context, front)[0] == 100, "뒤로 보낸 뒤 겹친 곳을 끌었는데 " + back.id() + " 이(가) 움직이지 않았습니다");
+		check(atX(context, back, 120) && atX(context, front, 100), "뒤로 보낸 뒤 겹친 곳을 끌었는데 " + back.id() + " 이(가) 움직이지 않았습니다");
 
 		// 3) Ctrl+Z 두 번: 끌기와 차례가 돌아온다.
 		Inputs.pressWithControl(context, input, Keys.Z);
 		Inputs.pressWithControl(context, input, Keys.Z);
-		check(front(context, Modules.FPS, Modules.PING) == front && position(context, back)[0] == 100, "Ctrl+Z 로 차례가 돌아오지 않았습니다: 앞의 것 "
+		check(front(context, Modules.FPS, Modules.PING) == front && atX(context, back, 100), "Ctrl+Z 로 차례가 돌아오지 않았습니다: 앞의 것 "
 			+ front(context, Modules.FPS, Modules.PING).id() + " (" + front.id() + " 이어야 함), " + back.id() + " 의 x " + position(context, back)[0] + " (100 이어야 함)");
 
 		// 4) 뒤의 것만 있는 곳을 골라 PageUp: 맨 앞으로 온다.
@@ -568,7 +568,7 @@ final class HudTests {
 		context.setScreen(() -> new HudEditScreen(null));
 		context.waitTicks(2);
 		dragAt(context, 103, overlap, 20, 0);
-		check(position(context, back)[0] == 120, "다시 연 배치 화면에서 앞으로 가져온 " + back.id() + " 이(가) 잡히지 않았습니다");
+		check(atX(context, back, 120), "다시 연 배치 화면에서 앞으로 가져온 " + back.id() + " 이(가) 잡히지 않았습니다");
 		closeHudEditor(context);
 	}
 
@@ -592,7 +592,7 @@ final class HudTests {
 		check(onScreen(context, HudEditScreen.class) && shownWidgets(context).size() == 3, "메뉴가 열려 있을 때 Esc 는 메뉴만 닫아야 합니다: " + shownWidgets(context));
 		rightClickAt(context, 103, 123);
 		clickAt(context, gui[0] - 5, 5);
-		check(shownWidgets(context).size() == 3 && selection(context).equals(Set.of(front)) && position(context, front)[0] == 100,
+		check(shownWidgets(context).size() == 3 && selection(context).equals(Set.of(front)) && atX(context, front, 100),
 			"메뉴 밖을 눌렀을 때 메뉴만 닫혀야 합니다: " + shownWidgets(context) + ", 선택 " + names(selection(context)));
 		rightClickAt(context, 103, 123);
 		context.clickScreenButton("cafeteria.hud_edit.menu.back");
@@ -837,6 +837,14 @@ final class HudTests {
 		server.runCommand("scoreboard objectives remove masteroff");
 		server.runCommand("bossbar remove cafe:masteroff");
 		context.waitTicks(5);
+	}
+
+	/**
+	 * 요소의 x 가 x 에서 2px 안인지. FPS 처럼 글자 폭이 바뀌는 요소는 자리를 화면 폭에 대한 비율로 적으므로(HudElement#x),
+	 * 숫자의 자릿수가 바뀌면(99 → 100 FPS) 놓은 자리에서 1~2px 움직인다. 끌어서 옮긴 것(20px)과 그대로인 것은 가를 수 있다.
+	 */
+	static boolean atX(ClientGameTestContext context, HudElement element, int x) {
+		return Math.abs(position(context, element)[0] - x) <= 2;
 	}
 
 	static int[] position(ClientGameTestContext context, HudElement element) {
