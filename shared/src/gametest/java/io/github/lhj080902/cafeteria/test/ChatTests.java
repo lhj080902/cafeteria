@@ -451,7 +451,7 @@ final class ChatTests {
 		check(previewGrip >= 40 && plainGrip < 10, "채팅 검색칸 예시가 배치 화면에서만 보여야 합니다 (손잡이 점): 배치 화면 " + previewGrip + "픽셀, 평소 " + plainGrip + "픽셀");
 
 		// 12) GUI 높이 300 (1440x900 같은 화면)에서는 기본 자리가 배치 화면의 [설정]·[완료] 버튼 줄에 걸린다.
-		//     검색칸은 버튼 줄보다 넓어 버튼 밖으로 잡을 곳이 남으므로, 버튼이 검색칸 위에 그려지고 먼저 눌린다. 검색칸은 버튼 밖으로 나온 오른쪽 끝을 잡아 옮긴다.
+		//     검색칸은 버튼 막대 밖(오른쪽)으로 나와 잡을 곳이 남으므로, 버튼이 검색칸 위에 그려지고 먼저 눌린다. 검색칸은 버튼 밖으로 나온 오른쪽 끝을 잡아 옮긴다.
 		int[] window = context.computeOnClient(minecraft -> new int[] {minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(), (int) minecraft.getWindow().getGuiScale()});
 		input.resizeWindow(window[0], 300 * window[2]);
 		context.waitTicks(2);

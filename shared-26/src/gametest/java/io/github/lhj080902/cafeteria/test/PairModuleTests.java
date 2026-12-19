@@ -41,7 +41,7 @@ final class PairModuleTests {
 
 	/**
 	 * 실제 마우스 우클릭: 화면에 직접 부르지 않고 TestInput 으로 창에 누른다. 26.3 의 버튼 번호는 SDL 값(오른쪽 3)이라 1.21.4 의 GLFW 번호(오른쪽 1)가
-	 * 남아 있으면 다른 버튼으로 읽힌다. HUD 배치 화면에서 요소를 우클릭하면 그 요소의 설정 화면이 열리고 (testHudEditor 의 8번과 같은 결과),
+	 * 남아 있으면 다른 버튼으로 읽힌다. HUD 배치 화면에서 요소를 우클릭하면 그 요소의 메뉴가 뜨고 [세부 설정] 으로 설정 화면이 열리고 (testHudEditor 의 8번과 같은 결과),
 	 * 게임 중에 누른 우클릭은 CPS 의 오른쪽으로만 센다.
 	 */
 	static void testRightClickRealInput(ClientGameTestContext context, TestInput input) {
@@ -61,6 +61,8 @@ final class PairModuleTests {
 		});
 		input.setCursorPos(center[0], center[1]);
 		input.pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+		context.waitTicks(1);
+		context.clickScreenButton("cafeteria.hud_edit.menu.settings");
 		context.waitForScreen(ModuleSettingsScreen.class);
 		check(context.computeOnClient(minecraft -> fieldOfType(minecraft.gui.screen(), Module.class) == Modules.FPS), "FPS 요소를 실제 마우스로 우클릭했는데 FPS 의 설정 화면이 열리지 않았습니다");
 		context.clickScreenButton("gui.done");

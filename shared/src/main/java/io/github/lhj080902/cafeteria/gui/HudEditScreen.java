@@ -66,8 +66,11 @@ public class HudEditScreen extends BaseScreen implements PanelStyled {
 	private static final int NOTICE_TOP = 22;
 	/** 버튼 줄의 위쪽 좌표 (2.5.0 까지 세 줄짜리 안내문 아래였던 자리 그대로). */
 	private static final int BUTTONS_TOP = 63;
-	/** 버튼 막대: [설정] 과 나머지 버튼의 폭, 버튼 사이, 버튼 둘레의 여백. 막대는 불투명해서 밑에 깔린 요소가 비치지 않는다. */
-	private static final int SETTINGS_WIDTH = 100;
+	/**
+	 * 버튼 막대: 버튼의 폭(셋이 같다), 버튼 사이, 버튼 둘레의 여백. 막대는 불투명해서 밑에 깔린 요소가 비치지 않는다.
+	 * 막대(폭 208)가 채팅 검색칸(폭 205)을 다 덮지 않게 좁게 둔다: GUI 427×300·480×300 (1440×900 등)에서 기본 자리의 검색칸이
+	 * 막대 밖으로 6px 넘게 나와야 버튼이 먼저 눌린다 (덮이면 검색칸이 버튼 위에 그려져 [조작법]·[완료] 를 가린다).
+	 */
 	private static final int BUTTON_WIDTH = 64;
 	private static final int BUTTON_GAP = 4;
 	private static final int BAR_PADDING = 4;
@@ -172,14 +175,14 @@ public class HudEditScreen extends BaseScreen implements PanelStyled {
 		HudElement.setEditing(true);
 		// 버튼은 화면 아래(핫바·체력)를 가리지 않도록 위쪽에 [설정]·[조작법]·[완료] 를 가운데로 모아 둔다.
 		// 요소 하나의 설정은 그 요소의 우클릭 메뉴에, 위치 초기화는 그 설정 화면과 R 키에 있다. 꺼 둔 요소는 [설정] 의 HUD 탭에서 켠다.
-		int left = (width - SETTINGS_WIDTH - BUTTON_WIDTH * 2 - BUTTON_GAP * 2) / 2;
+		int left = (width - BUTTON_WIDTH * 3 - BUTTON_GAP * 2) / 2;
 		// 키보드로 열면 첫 위젯에 초점이 가므로 [설정]을 먼저 넣는다.
 		Button settingsButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.settings"), button -> Game.setScreen(new CafeteriaScreen(this)))
-			.bounds(left, BUTTONS_TOP, SETTINGS_WIDTH, 20).build());
+			.bounds(left, BUTTONS_TOP, BUTTON_WIDTH, 20).build());
 		Button helpButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.help"), button -> toggleHelp())
-			.bounds(left + SETTINGS_WIDTH + BUTTON_GAP, BUTTONS_TOP, BUTTON_WIDTH, 20).build());
+			.bounds(left + BUTTON_WIDTH + BUTTON_GAP, BUTTONS_TOP, BUTTON_WIDTH, 20).build());
 		Button doneButton = addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
-			.bounds(left + SETTINGS_WIDTH + BUTTON_WIDTH + BUTTON_GAP * 2, BUTTONS_TOP, BUTTON_WIDTH, 20).build());
+			.bounds(left + (BUTTON_WIDTH + BUTTON_GAP) * 2, BUTTONS_TOP, BUTTON_WIDTH, 20).build());
 		buttons = List.of(settingsButton, helpButton, doneButton);
 		menu.clear();
 		showButtons(true);
