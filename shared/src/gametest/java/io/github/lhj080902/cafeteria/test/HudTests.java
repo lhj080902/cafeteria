@@ -634,8 +634,8 @@ final class HudTests {
 		});
 		int[] panel = context.computeOnClient(minecraft -> ((HudEditScreen) Game.screen()).helpBounds());
 		int[] last = {panel[0], panel[1] + panel[3] - 17, panel[2], 11};
-		int early = countPixels(context, readImage(PairWorldTests.screenshotAt(context, "motion-help-early", opened + 20)), last, rgb -> near(rgb, Palette.ACCENT, 8));
-		int late = countPixels(context, readImage(PairWorldTests.screenshotAt(context, "motion-help-late", opened + 250)), last, rgb -> near(rgb, Palette.ACCENT, 8));
+		int early = countPixels(context, readImage(PairHelpers.screenshotAt(context, "motion-help-early", opened + 20)), last, rgb -> near(rgb, Palette.ACCENT, 8));
+		int late = countPixels(context, readImage(PairHelpers.screenshotAt(context, "motion-help-late", opened + 250)), last, rgb -> near(rgb, Palette.ACCENT, 8));
 		check(panel[3] > 0 && early == 0 && late > 0, "조작법 판을 연 직후 맨 아래 줄(" + early + "픽셀)이 벌써 보이거나 0.25초 뒤(" + late + "픽셀)에도 보이지 않습니다: 판 " + Arrays.toString(panel));
 		context.runOnClient(minecraft -> ((HudEditScreen) Game.screen()).toggleHelp());
 		int closed = countPixels(context, readImage(context.takeScreenshot("motion-help-closed")), last, rgb -> near(rgb, Palette.ACCENT, 8));

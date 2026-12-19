@@ -326,7 +326,7 @@ public class ModuleSettingsScreen extends PanelScreen {
 	}
 
 	/** 모듈을 켜고 끄는 버튼 (게임 테스트용). */
-	public CycleButton<Boolean> enabledButton() {
+	public net.minecraft.client.gui.components.AbstractButton enabledButton() {
 		return enabledButton;
 	}
 
@@ -339,6 +339,41 @@ public class ModuleSettingsScreen extends PanelScreen {
 	/** 그 설정(또는 KEY)의 되돌리기 버튼. 기본값이면 보이지 않는다. (게임 테스트용) */
 	public Button resetButton(String id) {
 		return cells.get(id).reset();
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) 그 설정 줄 {x, y, 폭, 높이}. */
+	public int[] rowBounds(String id) {
+		return null;
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) 오른쪽 열의 끝 x. */
+	public int controlRight() {
+		return 0;
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) 그 줄에 그린 이름과 설명. */
+	public List<String> rowText(String id) {
+		return null;
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) 그 줄에 커서를 올리면 뜨는 툴팁의 글. */
+	public String rowTooltip(String id) {
+		return null;
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) 그린 구분선 수. */
+	public int separators() {
+		return 0;
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) 동작 위 구분선의 y. */
+	public int separatorY() {
+		return -1;
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) 상태 글 첫 줄의 y. */
+	public int statusY() {
+		return -1;
 	}
 
 	/**

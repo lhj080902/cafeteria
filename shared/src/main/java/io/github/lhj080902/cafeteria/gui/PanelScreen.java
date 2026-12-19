@@ -127,6 +127,26 @@ public abstract class PanelScreen extends BaseScreen implements PanelStyled {
 		return new int[] {panelX, panelY, panelWidth, panelHeight};
 	}
 
+	/** (검사 먼저 쓰기의 빈 구현) 본문이 보이는 곳 {x, y, 폭, 높이}. */
+	public int[] bodyBounds() {
+		return new int[] {panelX, bodyTop(), panelWidth, bodyHeight()};
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) 본문에 놓인 위젯인지. */
+	public boolean inBody(AbstractWidget widget) {
+		return body.containsKey(widget);
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) 본문 전체의 높이. */
+	public int contentHeight() {
+		return rows * ROW;
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) 스크롤 막대 {x, y, 폭, 높이}. */
+	public int[] scrollThumb() {
+		return scrollBar().thumb(scroll);
+	}
+
 	@Override
 	protected void drawBackground(Canvas canvas, int mouseX, int mouseY, float partial) {
 		super.drawBackground(canvas, mouseX, mouseY, partial);

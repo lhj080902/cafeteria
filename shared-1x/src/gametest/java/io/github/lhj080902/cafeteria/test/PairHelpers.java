@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.Util;
+import net.minecraft.util.TimeSource;
 import net.minecraft.client.Camera;
 import net.minecraft.client.GuiMessage;
 import net.minecraft.client.KeyMapping;
@@ -26,6 +27,7 @@ import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -290,6 +292,27 @@ final class PairHelpers {
 				minecraft.resizeDisplay();
 			});
 			context.waitTicks(2);
+		}
+	}
+
+	/** GUI 배율 옵션을 scale 로 바꾸고 화면을 그 배율로 다시 놓는다 (클라이언트 스레드에서 부른다). */
+	static void setGuiScale(Minecraft minecraft, int scale) {
+		minecraft.options.guiScale().set(scale);
+		minecraft.resizeDisplay();
+	}
+
+	/**
+	 * Util.getMillis() 가 millis 를 돌려주게 시계를 멈추고 스크린샷을 찍는다. 시각으로 움직이는 그림(핫바 빠른 변경의 애니메이션과 줄 표시, 화면의 움직임)의 정해진 순간을 찍을 때 쓴다.
+	 * 게임 테스트는 그 사이에 틱을 돌리지 않으므로 같은 틱에 찍은 스크린샷끼리는 시각만 다르다. 시계는 찍은 뒤 바로 되돌린다.
+	 */
+	static Path screenshotAt(ClientGameTestContext context, String name, long millis) {
+		TimeSource.NanoTimeSource clock = context.computeOnClient(minecraft -> Util.timeSource);
+		context.runOnClient(minecraft -> Util.timeSource = () -> millis * 1_000_000L);
+
+		try {
+			return context.takeScreenshot(name);
+		} finally {
+			context.runOnClient(minecraft -> Util.timeSource = clock);
 		}
 	}
 

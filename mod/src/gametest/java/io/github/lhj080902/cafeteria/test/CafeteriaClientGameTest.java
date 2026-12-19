@@ -219,6 +219,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testSettingsPanelLayout(context, input);
 			testSettingsPanelBackdrop(context);
 			testSettingsPanelScroll(context, input);
+			testDetailRows(context, input);
+			testDetailFocusScroll(context, input);
 			testVanillaButtonsUnchanged(context);
 			testSettingReset(context);
 			testSettingWheelAndArrows(context, input);
