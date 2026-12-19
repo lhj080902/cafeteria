@@ -93,7 +93,7 @@ final class HudTests {
 		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) Game.screen()).settingWidget(Modules.CLOCK.format.id()) instanceof net.minecraft.client.gui.components.EditBox),
 			"시계 형식이 입력칸으로 나오지 않았습니다");
 		// 기본 형식 버튼: 누르면 형식이 그것으로 바뀌고 입력칸에도 보인다.
-		context.clickScreenButton("cafeteria.action.clock_preset_two_lines");
+		Inputs.pressScreenButton(context, "cafeteria.action.clock_preset_two_lines");
 		check(Modules.CLOCK.format.get().equals("yyyy.MM.dd (E)|HH:mm:ss"), "기본 형식 버튼으로 형식이 바뀌지 않았습니다: " + Modules.CLOCK.format.get());
 		String shown = context.computeOnClient(minecraft -> ((net.minecraft.client.gui.components.EditBox) ((ModuleSettingsScreen) Game.screen()).settingWidget(Modules.CLOCK.format.id())).getValue());
 		check(shown.equals(Modules.CLOCK.format.get()), "기본 형식 버튼을 눌렀는데 입력칸이 그대로입니다: " + shown);
@@ -950,7 +950,7 @@ final class HudTests {
 		rightClickSettings(context, 153, 63);
 		context.waitForScreen(ModuleSettingsScreen.class);
 		context.takeScreenshot("hud-element-settings-reset");
-		context.clickScreenButton("cafeteria.action.hud_reset_position");
+		Inputs.pressScreenButton(context, "cafeteria.action.hud_reset_position");
 		context.clickScreenButton("gui.done");
 		context.waitForScreen(HudEditScreen.class);
 		int[] fpsReset = position(context, Modules.FPS);
