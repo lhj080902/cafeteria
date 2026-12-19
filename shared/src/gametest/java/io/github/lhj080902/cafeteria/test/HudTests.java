@@ -551,7 +551,8 @@ final class HudTests {
 		// 3) Ctrl+Z 두 번: 끌기와 차례가 돌아온다.
 		Inputs.pressWithControl(context, input, Keys.Z);
 		Inputs.pressWithControl(context, input, Keys.Z);
-		check(front(context, Modules.FPS, Modules.PING) == front && position(context, back)[0] == 100, "Ctrl+Z 로 차례가 돌아오지 않았습니다");
+		check(front(context, Modules.FPS, Modules.PING) == front && position(context, back)[0] == 100, "Ctrl+Z 로 차례가 돌아오지 않았습니다: 앞의 것 "
+			+ front(context, Modules.FPS, Modules.PING).id() + " (" + front.id() + " 이어야 함), " + back.id() + " 의 x " + position(context, back)[0] + " (100 이어야 함)");
 
 		// 4) 뒤의 것만 있는 곳을 골라 PageUp: 맨 앞으로 온다.
 		clickAt(context, 103, backOnly);
