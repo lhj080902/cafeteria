@@ -24,7 +24,7 @@ public abstract class HudElement extends Module {
 	private final double oldAnchorX;
 	private final double oldAnchorY;
 	private double anchorX;
-	/** (검사 먼저 쓰기의 빈 구현) */
+	/** 앞뒤 순서: 클수록 앞(나중에 그린다). 바꾸지 않았으면 0 이고 설정 파일에 적지 않는다 (HudOrder). */
 	private int layer;
 	private double anchorY;
 
@@ -106,14 +106,14 @@ public abstract class HudElement extends Module {
 		return this;
 	}
 
-	/** (검사 먼저 쓰기의 빈 구현) */
+	/** 앞뒤 순서 (클수록 앞). 배치 화면의 PageUp·PageDown 과 우클릭 메뉴가 바꾼다. 위치 초기화는 건드리지 않는다. */
 	public int layer() {
 		return layer;
 	}
 
-	/** (검사 먼저 쓰기의 빈 구현) */
 	public void setLayer(int layer) {
 		this.layer = layer;
+		HudOrder.changed();
 	}
 
 	/** 크기를 바꾼다. 요소의 왼쪽 위 모서리는 제자리에 둔다. (편집 화면의 휠) */
@@ -180,6 +180,11 @@ public abstract class HudElement extends Module {
 		JsonObject json = super.toJson();
 		json.addProperty("x", anchorX);
 		json.addProperty("y", anchorY);
+
+		if (layer != 0) {
+			json.addProperty("layer", layer);
+		}
+
 		return json;
 	}
 
@@ -188,6 +193,8 @@ public abstract class HudElement extends Module {
 		super.fromJson(json);
 		anchorX = readAnchor(json.get("x"), defaultAnchorX);
 		anchorY = readAnchor(json.get("y"), defaultAnchorY);
+		JsonElement layerJson = json.get("layer");
+		setLayer(layerJson != null && layerJson.isJsonPrimitive() && layerJson.getAsJsonPrimitive().isNumber() ? layerJson.getAsInt() : 0);
 
 		if (anchorX == oldAnchorX && anchorY == oldAnchorY) {
 			resetPosition();
