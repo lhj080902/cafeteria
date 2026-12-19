@@ -208,6 +208,11 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 		return panelWidth >= TITLE_MIN_WIDTH;
 	}
 
+	/** 전체 스위치 (게임 테스트용). 아직 공통 스위치가 아니어서 없다. */
+	public SwitchButton masterSwitch() {
+		return null;
+	}
+
 	/** 전체 스위치 버튼의 가운데 화면 좌표 (게임 테스트용). */
 	public int[] masterSwitchCenter() {
 		return new int[] {masterSwitch.getX() + masterSwitch.getWidth() / 2, masterSwitch.getY() + masterSwitch.getHeight() / 2};

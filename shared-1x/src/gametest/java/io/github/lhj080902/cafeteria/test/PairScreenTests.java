@@ -152,17 +152,25 @@ final class PairScreenTests {
 	}
 
 	/**
-	 * 화면이 좁으면 칸 수를 줄여서, 어느 폭에서도 카드 이름이 잘리지 않고 스위치와 겹치지 않는다. 켜짐·꺼짐 글자는 자리가 있을 때만 적는다.
+	 * 칸 수는 카드 폭이 160 이상인 가장 많은 칸(3, 2, 1)이고 패널은 600 까지 넓어진다: GUI 폭 640 은 세 칸(카드 폭 189), 480·427 은 두 칸, 320 은 한 칸.
+	 * 어느 폭에서도 카드 이름이 잘리지 않고 스위치와 겹치지 않는다. 켜짐·꺼짐 글자는 자리가 있을 때만 적는다.
 	 * 제목 줄의 전체 스위치와 검색칸도 겹치지 않는다.
 	 */
 	static void testMenuColumns(ClientGameTestContext context, TestInput input) {
-		for (int[] size : new int[][] {{640, 360, 3}, {480, 270, 3}, {427, 240, 2}, {320, 240, 2}}) {
+		int[] width640 = {-1};
+
+		for (int[] size : new int[][] {{640, 360, 3}, {480, 270, 2}, {427, 240, 2}, {320, 240, 1}}) {
 			withGuiSize(context, input, size[0], size[1], () -> {
 				openMenuAt(context, Modules.FREELOOK);
 				String at = "GUI 폭 " + size[0] + ": ";
 				context.takeScreenshot("menu-width-" + size[0]);
-				int columns = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).columns());
-				check(columns == size[2], at + "카드가 " + columns + "칸입니다 (기대 " + size[2] + "칸)");
+				int[] layout = context.computeOnClient(minecraft -> new int[] {((CafeteriaScreen) minecraft.screen).columns(), ((CafeteriaScreen) minecraft.screen).cardWidth()});
+				check(layout[0] == size[2], at + "카드가 " + layout[0] + "칸입니다 (기대 " + size[2] + "칸)");
+
+				if (size[0] == 640) {
+					width640[0] = layout[1];
+				}
+
 				List<String> problems = context.computeOnClient(minecraft -> {
 					CafeteriaScreen screen = (CafeteriaScreen) minecraft.screen;
 					List<String> found = new ArrayList<>();
@@ -199,6 +207,9 @@ final class PairScreenTests {
 				context.setScreen(() -> null);
 			});
 		}
+
+		// 칸 수를 다 본 뒤에 본다 (패널 폭이 그대로면 칸 수가 먼저 틀린다).
+		check(width640[0] == 189, "GUI 폭 640 에서 카드 폭이 " + width640[0] + " 입니다 (기대 189)");
 	}
 
 	/** 같은 키를 쓰는 매크로와, 조합 없이 쓴 게임 키는 빨간 "[ 키 ]" 로 보이고 툴팁이 상대를 알려 준다. */
