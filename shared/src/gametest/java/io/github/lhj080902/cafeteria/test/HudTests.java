@@ -535,17 +535,18 @@ final class HudTests {
 		int backOnly = f[1] + f[3] + 1;
 		check(overlap < f[1] + f[3] && backOnly < b[1] + b[3], "검사의 전제: 두 요소가 일부만 겹쳐야 합니다: " + Arrays.toString(f) + ", " + Arrays.toString(b));
 
+		// 누르는 x 는 요소의 왼쪽 끝에서 10px 안쪽이다. 끝 가까이는 모서리의 크기 손잡이가 있고, FPS 는 숫자의 자릿수에 따라 1~2px 움직인다 (atX).
 		// 1) 겹친 곳을 끌면 앞의 것이 움직인다.
-		dragAt(context, 103, overlap, 20, 0);
+		dragAt(context, 110, overlap, 20, 0);
 		check(atX(context, front, 120) && atX(context, back, 100), "겹친 곳을 끌었는데 앞의 " + front.id() + " 이(가) 움직이지 않았습니다");
 		Inputs.pressWithControl(context, input, Keys.Z);
 
 		// 2) 앞의 것을 골라 PageDown: 맨 뒤로 가고 알림이 뜬다. 같은 자리를 끌면 다른 것이 움직인다.
-		clickAt(context, 103, overlap);
+		clickAt(context, 110, overlap);
 		input.pressKey(Keys.PAGE_DOWN);
 		check(front(context, Modules.FPS, Modules.PING) == back, "PageDown 으로 " + front.id() + " 이(가) 뒤로 가지 않았습니다");
 		check(noticeText(context).equals(List.of(translated(context, "cafeteria.hud_edit.to_back"))), "PageDown 뒤의 알림이 다릅니다: " + noticeText(context));
-		dragAt(context, 103, overlap, 20, 0);
+		dragAt(context, 110, overlap, 20, 0);
 		check(atX(context, back, 120) && atX(context, front, 100), "뒤로 보낸 뒤 겹친 곳을 끌었는데 " + back.id() + " 이(가) 움직이지 않았습니다");
 
 		// 3) Ctrl+Z 두 번: 끌기와 차례가 돌아온다.
@@ -555,7 +556,7 @@ final class HudTests {
 			+ front(context, Modules.FPS, Modules.PING).id() + " (" + front.id() + " 이어야 함), " + back.id() + " 의 x " + position(context, back)[0] + " (100 이어야 함)");
 
 		// 4) 뒤의 것만 있는 곳을 골라 PageUp: 맨 앞으로 온다.
-		clickAt(context, 103, backOnly);
+		clickAt(context, 110, backOnly);
 		input.pressKey(Keys.PAGE_UP);
 		check(front(context, Modules.FPS, Modules.PING) == back && noticeText(context).equals(List.of(translated(context, "cafeteria.hud_edit.to_front"))),
 			"PageUp 으로 " + back.id() + " 이(가) 앞으로 오지 않았습니다: 알림 " + noticeText(context));
@@ -567,7 +568,7 @@ final class HudTests {
 			"저장된 layer 가 다릅니다: " + back.id() + " " + savedLayer(back) + ", " + front.id() + " " + savedLayer(front) + ", cps " + savedLayer(Modules.CPS));
 		context.setScreen(() -> new HudEditScreen(null));
 		context.waitTicks(2);
-		dragAt(context, 103, overlap, 20, 0);
+		dragAt(context, 110, overlap, 20, 0);
 		check(atX(context, back, 120), "다시 연 배치 화면에서 앞으로 가져온 " + back.id() + " 이(가) 잡히지 않았습니다");
 		closeHudEditor(context);
 	}
