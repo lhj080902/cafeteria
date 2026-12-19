@@ -787,7 +787,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 - **기록 보기**: 공통 폴더로 옮긴 파일에 `git log --follow` 를 쓰면 git 이 옮기기 전의 여러 벌 가운데 하나를 골라 그 기록만 잇는다. 모든 벌의 기록은 `git log -- '*/src/main/java/io/github/lhj080902/cafeteria/<경로>'`, 1.21.4 의 기록만은 `git log -- mod/src/main/java/io/github/lhj080902/cafeteria/<경로>` 로 본다.
 - **게임 테스트**: 네 판이 같은 검사와 도우미는 `shared/src/gametest` 의 `Checks`, `Inputs` 와 주제별 클래스(`HudTests`, `ScreenTests`, `ChatTests`, `ModuleTests`, `FastPackTests`, `WorldTests`)에, 짝 두 판이 같은 것은 짝 폴더의 `PairHelpers`, `TestKeys` 와 `PairHudTests`, `PairScreenTests`, `PairChatTests`, `PairModuleTests`, `PairFastPackTests`, `PairWorldTests` 에 있다. 26.x 의 `PackLoadingTest`·`ServerResourcePackTest` 도 `shared-26/` 에 있다. 판 폴더에는 `CafeteriaClientGameTest`(그 판의 `runTest`, 곧 부르는 차례와 그 판에만 남긴 검사. 1.21.4 는 49개, 1.20.1 은 31개, 26.3·26.4 는 4개씩이고 무엇을 왜 남겼는지는 파일 머리 주석에 있다), `TreeHelpers`(공통 검사가 부르는, 판마다 다른 도우미), 1.x 의 `PackLoadingTest`·`ServerResourcePackTest` 가 남았다. 1.20.1 에 옮겨 둔 게임 테스트 API 와 1.20.1 의 게임 테스트용 믹스인 둘(`HudLayersTestMixin`, `LivingEntityTestAccessor`)도 `mod-1.20.1/` 에 그대로 있다. 검사는 판마다의 `runTest` 가 불러야 돈다.
 - **아직 겹치는 것** (나중에 정리한다): 1.x 의 `PackLoadingTest` 와 `ServerResourcePackTest` 는 판마다 한 벌이라, 1.21.4 와 1.20.1 이 같은 멤버가 20개와 62개 있다 (그 가운데 네 판이 같은 것은 17개와 55개).
-- **확인한 것**: 옮기는 단계마다 네 판을 빌드하고, 만든 jar 를 옮기기 전의 jar 와 `tools/compare_jars.py` 로 견줘 달라진 항목은 하나씩 까닭을 확인했다. 게임 테스트는 이 PC 에서 돌리지 않고 CI 로 돌렸다: `5cdb419` 에서 네 워크플로(1.21.4, 1.20.1, 26.3, 26.4)가 모두 통과했다. 실제 Windows 의 게임에서는 확인하지 않았다.
+- **확인한 것**: 옮기는 단계마다 네 판을 빌드하고, 만든 jar 를 옮기기 전의 jar 와 `tools/compare_jars.py` 로 견줘 달라진 항목은 하나씩 까닭을 확인했다. 게임 테스트는 이 PC 에서 돌리지 않고 CI 로 돌렸다: `5cdb419` 에서 네 워크플로(1.21.4, 1.20.1, 26.3, 26.4)가 모두 통과했고, 마지막 검토의 고침을 더한 `986f9d8` 에서도 모두 통과했다. 실제 Windows 의 게임에서는 확인하지 않았다.
 
 ## 6. 버전 기록
 
