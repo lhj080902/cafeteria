@@ -176,7 +176,7 @@
 	"cafeteria.hud_edit.help.order.key": "PageUp / PageDown",
 	"cafeteria.hud_edit.help.order": "Bring to front / Send to back",
 	"cafeteria.hud_edit.help.close": "Close",
-	"cafeteria.hud_edit.menu.settings": "Settings",
+	"cafeteria.hud_edit.menu.settings": "Settings…",
 	"cafeteria.hud_edit.menu.front": "Bring to front",
 	"cafeteria.hud_edit.menu.back": "Send to back",
 	"cafeteria.hud_edit.to_front": "Brought to front · Ctrl+Z: undo",

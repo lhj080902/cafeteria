@@ -176,7 +176,7 @@
 	"cafeteria.hud_edit.help.order.key": "PageUp / PageDown",
 	"cafeteria.hud_edit.help.order": "맨 앞으로 / 맨 뒤로",
 	"cafeteria.hud_edit.help.close": "닫기",
-	"cafeteria.hud_edit.menu.settings": "설정",
+	"cafeteria.hud_edit.menu.settings": "세부 설정",
 	"cafeteria.hud_edit.menu.front": "맨 앞으로 가져오기",
 	"cafeteria.hud_edit.menu.back": "맨 뒤로 보내기",
 	"cafeteria.hud_edit.to_front": "맨 앞으로 가져옴 · Ctrl+Z: 되돌리기",
