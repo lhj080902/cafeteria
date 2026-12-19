@@ -605,6 +605,26 @@ final class HudTests {
 		context.clickScreenButton("gui.done");
 		context.waitForScreen(HudEditScreen.class);
 
+		// 메뉴가 버튼 막대 위에 겹쳐 떠도, 메뉴의 줄을 마우스로 누르면 그 줄의 일만 한다 (밑에 깔린 막대의 버튼이 눌리지 않는다).
+		int[] help = buttonBox(context, "cafeteria.hud_edit.help");
+		place(context, Modules.FPS, help[0], help[1] - 16);
+		rightClickAt(context, help[0] + 3, help[1] - 14);
+		int[] menuRow = context.computeOnClient(ScreenTests::visibleWidgets).entrySet().stream()
+			.filter(entry -> entry.getKey().endsWith(" " + rows.get(0))).map(Map.Entry::getValue).reduce((first, second) -> second).orElse(null);
+		check(menuRow != null, "버튼 막대 바로 위의 요소를 우클릭했는데 메뉴가 뜨지 않았습니다: " + shownWidgets(context));
+		int x0 = Math.max(menuRow[0], help[0]);
+		int x1 = Math.min(menuRow[0] + menuRow[2], help[0] + help[2]);
+		int y0 = Math.max(menuRow[1], help[1]);
+		int y1 = Math.min(menuRow[1] + menuRow[3], help[1] + help[3]);
+		check(x0 < x1 && y0 < y1, "메뉴의 줄이 버튼 막대의 [조작법] 과 겹치지 않아서 잴 수 없습니다: 줄 " + Arrays.toString(menuRow) + ", [조작법] " + Arrays.toString(help));
+		clickAt(context, (x0 + x1) / 2.0, (y0 + y1) / 2.0);
+		context.waitTicks(2);
+		String opened = context.computeOnClient(minecraft -> Game.screen() == null ? "없음" : Game.screen().getClass().getSimpleName()
+			+ (Game.screen() instanceof HudEditScreen editor && editor.helpShown() ? " (조작법 판)" : ""));
+		check(onScreen(context, ModuleSettingsScreen.class), "버튼 막대 위에 뜬 메뉴의 [세부 설정] 을 눌렀는데 세부 화면이 아니라 " + opened + " 입니다 (밑에 깔린 버튼이 눌렸습니다)");
+		context.clickScreenButton("gui.done");
+		context.waitForScreen(HudEditScreen.class);
+
 		withGuiSize(context, input, 320, 180, () -> {
 			openHudEditor(context, input, Modules.FPS);
 			int[] box = elementBox(context, Modules.FPS);
