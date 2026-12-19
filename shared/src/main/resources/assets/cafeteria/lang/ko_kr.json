@@ -139,7 +139,7 @@
 	"cafeteria.setting.coords_direction": "방향 표시",
 	"cafeteria.setting.coords_direction.desc": "바라보는 방향(북·남·동·서)도 보여 줍니다.",
 	"cafeteria.setting.armor_hand": "손에 든 아이템",
-	"cafeteria.setting.armor_hand.desc": "손에 든 물건의 내구도도 보여 줍니다.",
+	"cafeteria.setting.armor_hand.desc": "양손에 든 물건의 내구도도 보여 줍니다.",
 	"cafeteria.setting.armor_display": "표시 방식",
 	"cafeteria.setting.armor_display.desc": "내구도를 남은 횟수로 적을지 퍼센트로 적을지 정합니다.",
 	"cafeteria.mode.value": "남은 내구도",

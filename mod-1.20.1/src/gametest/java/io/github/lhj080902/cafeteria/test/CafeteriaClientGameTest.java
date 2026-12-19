@@ -1209,10 +1209,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 줄: 투구 0, 흉갑 1, 부츠 2, 검 3, 방패 4. 손에 든 것 표시를 끄면 두 손의 줄이 함께 빠진다.
 		int withHand = context.computeOnClient(Modules.ARMOR::height);
 		check(withHand == 5 * 17 - 1, "갑옷 HUD 가 갑옷 셋과 두 손의 다섯 줄이 아닙니다: 높이 " + withHand);
-		context.runOnClient(minecraft -> Modules.ARMOR.mainHand.set(false));
+		context.runOnClient(minecraft -> Modules.ARMOR.hands.set(false));
 		int withoutHand = context.computeOnClient(Modules.ARMOR::height);
 		check(withHand - withoutHand == 34, "손에 든 것의 줄 높이가 예상과 다릅니다: " + withHand + " → " + withoutHand);
-		context.runOnClient(minecraft -> Modules.ARMOR.mainHand.set(true));
+		context.runOnClient(minecraft -> Modules.ARMOR.hands.set(true));
 		checkArmorGauges(context, server);
 		testPotionIcons(context, server);
 
