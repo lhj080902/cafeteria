@@ -14,6 +14,8 @@ const SOURCE_LABELS = { modrinth: 'Modrinth', curseforge: 'CurseForge', local: '
 const state = {
   /** 메인 프로세스가 알려 준 현재 상태 (버전, 설치 여부, 설정) */
   info: null,
+  /** 마지막으로 그린 런처 업데이트 상태 (seq 가 가장 큰 것). 아직 없으면 null */
+  update: null,
   browse: { source: 'modrinth', query: '', page: 0, started: false, requestId: 0 },
   /** 설치 진행률을 표시할 버튼: 진행 범위 이름 → 버튼 */
   installButtons: new Map(),
@@ -496,6 +498,12 @@ function renderUpdate(update) {
     return;
   }
 
+  // 이미 받은 것보다 앞선 상태(늦게 닿은 state:get 의 답)는 받은 것 가운데 가장 새것으로 바꾼다 (seq 는 main.js 의 updateSeq).
+  if (state.update && update.seq < state.update.seq) {
+    update = state.update;
+  }
+
+  state.update = update;
   state.info.update = update;
   const version = `v${state.info.appVersion}`;
   const statusTexts = {

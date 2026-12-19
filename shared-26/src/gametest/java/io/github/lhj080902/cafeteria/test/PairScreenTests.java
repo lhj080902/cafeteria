@@ -421,7 +421,10 @@ final class PairScreenTests {
 		// 파일 이름이 초 단위라서, 같은 이름이 되지 않게 1초 넘게 기다렸다가 찍는다.
 		context.waitTicks(30);
 		input.pressKey(InputConstants.KEY_F2);
-		context.waitFor(minecraft -> ScreenshotClipboard.lastCopied() != null && !file.equals(ScreenshotClipboard.lastCopied()), 400);
+		// 복사가 끝난 것만 보고 채팅을 비우면, 바닐라가 클라이언트 작업으로 미뤄 넣는 "[복사]" 안내가 비운 뒤에 들어와서
+		// 아래 "모듈을 끄면" 검사가 그것을 읽는다 (26.3 Sodium 작업에서 한 번). 안내가 들어온 것까지 보고 비운다.
+		context.waitFor(minecraft -> ScreenshotClipboard.lastCopied() != null && !file.equals(ScreenshotClipboard.lastCopied())
+			&& readChat(minecraft).stream().anyMatch(message -> message.contains(copyLabel)), 400);
 		context.runOnClient(minecraft -> {
 			Modules.SCREENSHOT.autoCopy.reset();
 			minecraft.gui.hud.getChat().clearMessages(false);

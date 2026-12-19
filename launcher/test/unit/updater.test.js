@@ -1024,14 +1024,30 @@ test('런처 상태(state:get)의 답은 업데이트 상태를 마지막 await 
   // (프로필 보기를 기다리는 사이) 켜 둔 동안의 확인이 새 버전을 다 받으면 'ready' 알림이 답보다 먼저 간다. 그 앞에서 읽어 둔 'idle' 이
   // 답에 실려 뒤에 닿으면 [재시작해서 설치] 가 숨는다 (CI 50313403201). 같은 까닭으로 계정과 게임이 켜져 있는지도 맨 끝에 읽는다
   // (그 사이에 게임이 꺼졌다는 알림이 먼저 가면, 앞에서 읽어 둔 running: true 가 플레이 버튼을 '실행 중' 으로 되돌린다).
+  // 맨 끝에 읽어도 답을 보내기 전에 'ready' 알림이 먼저 닿을 수 있어서(CI 50487714582) 업데이트 상태에는 번호를 붙인다 (아래 검사).
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = source.indexOf('async function currentState()');
   const body = source.slice(start, source.indexOf('\n}\n', start));
   const lastAwait = body.lastIndexOf('await ');
   assert.ok(start >= 0 && lastAwait > 0, 'main.js 에서 currentState 를 찾지 못했다');
 
-  for (const read of ['update: updates.state', 'account: account.publicView()', 'game: { running: Boolean(game) }']) {
+  for (const read of ['update: { ...updates.state, seq: updateSeq }', 'account: account.publicView()', 'game: { running: Boolean(game) }']) {
     assert.ok(body.includes(read), `currentState 에 ${read} 가 없다`);
     assert.ok(body.indexOf(read) > lastAwait, `${read} 를 마지막 await 앞에서 읽는다`);
   }
+});
+
+test('화면에 넘기는 업데이트 상태에는 번호(seq)가 붙고, 화면은 이미 그린 것보다 작은 번호의 상태로 덮지 않는다', () => {
+  // state:get 의 답이 그 뒤에 보낸 'update' 알림보다 늦게 닿으면 옛 상태가 [재시작해서 설치] 를 숨긴다 (CI 50487714582).
+  // 메인은 알림·state:get·update:check 의 상태에 그때의 번호를 붙이고, 화면은 받은 것 가운데 번호가 가장 큰 것을 그린다.
+  const read = (...parts) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', ...parts), 'utf8').replace(/\r\n/g, '\n');
+  const main = read('main', 'main.js');
+  assert.ok(main.includes("send('update', { ...state, seq: updateSeq })"), "'update' 알림에 번호를 붙이지 않는다");
+  assert.ok(main.includes("handle('update:check', async () => ({ ...(await updates.check(true)), seq: updateSeq }))"), 'update:check 의 답에 번호를 붙이지 않는다');
+  const app = read('renderer', 'app.js');
+  const start = app.indexOf('function renderUpdate(update) {');
+  const body = app.slice(start, app.indexOf('\n}\n', start));
+  assert.ok(start >= 0, 'app.js 에서 renderUpdate 를 찾지 못했다');
+  assert.ok(body.includes('update.seq < state.update.seq'), '화면이 작은 번호의 상태를 버리지 않는다');
+  assert.ok(body.indexOf('update.seq < state.update.seq') < body.indexOf('state.info.update = update'), '번호를 보기 전에 상태를 적는다');
 });

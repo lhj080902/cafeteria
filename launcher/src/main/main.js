@@ -371,6 +371,13 @@ const profileImport = profileFlow.createProfileImport({
  * 아닐 때만 한다 (공식 런처를 띄운 뒤로는 하지 않는다).
  * electron-updater 는 읽는 데 오래 걸려서 여기서 읽지 않고 런처 창을 보여 준 뒤에 붙인다 (createWindow).
  */
+/**
+ * 런처 업데이트 상태가 바뀐 횟수. 화면에 넘기는 업데이트 상태에는 그때의 번호(seq)를 붙이고, 화면은 이미 받은 것보다 작은 번호의 상태를
+ * 버린다. state:get 의 답은 update 를 맨 끝에 읽어도, 답을 보내기까지의 사이에 확인이 끝나 'update' 알림이 먼저 닿을 수 있다
+ * (그러면 옛 답이 [재시작해서 설치] 를 숨긴다).
+ */
+let updateSeq = 0;
+
 function createUpdateManager() {
   const supported = app.isPackaged && process.platform === 'win32';
   // NSIS 설치 프로그램은 실행 파일 옆에 언인스톨러를 둔다. 그 파일이 없으면 압축을 풀어서 쓰는 중이다.
@@ -382,7 +389,10 @@ function createUpdateManager() {
     unsupportedReason: supported
       ? '압축본으로 실행 중이라 자동으로 설치할 수 없습니다. 새 설치 파일을 받아 주세요.'
       : '설치 파일로 설치한 Windows 런처에서만 자동 업데이트를 지원합니다.',
-    onChange: (state) => send('update', state),
+    onChange: (state) => {
+      updateSeq += 1;
+      send('update', { ...state, seq: updateSeq });
+    },
     autoInstall: () => settings.get('autoUpdate'),
     isBusy: () =>
       inFlight.active() > 0 || playing || loggingIn || game !== null || officialLaunched || profileImport.isPending() || unsavedSettings.active(),
@@ -743,7 +753,7 @@ async function currentState() {
     totalMemoryGb: Math.round(os.totalmem() / 1024 ** 3),
     // 알림으로도 바뀌는 값은 맨 끝에 읽는다. 위에서 기다리는 사이에 새 버전을 다 받거나 로그인이 만료되거나 게임이 꺼지면
     // 'update'·'account'·'game' 알림이 먼저 가는데, 이 답이 옛 값으로 그것을 덮지 않게 한다 (화면은 답의 update 로 업데이트 알림을 다시 그린다).
-    update: updates.state,
+    update: { ...updates.state, seq: updateSeq },
     account: account.publicView(),
     game: { running: Boolean(game) },
   };
@@ -1431,7 +1441,7 @@ function registerHandlers() {
     return view;
   });
 
-  handle('update:check', () => updates.check(true));
+  handle('update:check', async () => ({ ...(await updates.check(true)), seq: updateSeq }));
   // 설정 창에 저장하지 않은 변경 사항이 있으면 설치하지 않는다. 설치 프로그램이 런처를 닫으면 그 변경 사항을 잃는다.
   handle('update:install', () => {
     if (unsavedSettings.active()) {
