@@ -1421,7 +1421,7 @@ function registerHandlers() {
   handle('update:install', () => {
     if (unsavedSettings.active()) {
       pageWindows.open('settings');
-      throw new LauncherError('SETTINGS_UNSAVED', '설정 창에 저장하지 않은 변경 사항이 있습니다. 저장한 뒤에 다시 눌러 주세요.');
+      throw new LauncherError('SETTINGS_UNSAVED', '설정 창에 저장하지 않은 변경 사항이 있습니다. 저장하거나 변경을 취소한 뒤에 다시 눌러 주세요.');
     }
 
     return updates.install();
