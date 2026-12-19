@@ -93,6 +93,11 @@ public final class ImeControl {
 			return;
 		}
 
+		// 입력기는 창을 만든 스레드에서 다뤄야 창의 입력기가 따라온다 (Ixeris 와 함께면 그 스레드가 렌더 스레드가 아니다: WindowThread).
+		WindowThread.run(() -> applyNow(window, disable, log));
+	}
+
+	private static void applyNow(long window, boolean disable, boolean log) {
 		try {
 			long hwnd = hwnd(window);
 
@@ -151,7 +156,8 @@ public final class ImeControl {
 
 	/** 게임 창의 윈도우 입력기를 한글(참) 또는 영문(거짓) 상태로 바꾼다. */
 	public static void setKorean(long window, boolean korean) {
-		withContext(window, (imm, context) -> {
+		// 윈도우는 입력기 문맥을 가진 창의 스레드에서만 받아들여서 그 스레드에서 한다 (WindowThread).
+		WindowThread.run(() -> withContext(window, (imm, context) -> {
 			IntByReference conversion = new IntByReference();
 			IntByReference sentence = new IntByReference();
 
@@ -165,7 +171,7 @@ public final class ImeControl {
 
 			imm.ImmSetConversionStatus(context, korean ? conversion.getValue() | IME_CMODE_NATIVE : conversion.getValue() & ~IME_CMODE_NATIVE, sentence.getValue());
 			return null;
-		});
+		}));
 	}
 
 	/** 게임 창의 입력기 문맥을 빌려 action 을 부르고 돌려준다. */
