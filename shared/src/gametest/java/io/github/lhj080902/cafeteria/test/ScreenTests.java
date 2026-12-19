@@ -425,7 +425,7 @@ final class ScreenTests {
 		for (boolean paused : new boolean[] {true, false}) {
 			if (paused) {
 				openPauseMenu(context);
-				context.clickScreenButton("cafeteria.pause.button");
+				context.clickScreenButton("cafeteria.pause.button.short");
 			} else {
 				context.setScreen(() -> new HudEditScreen(null));
 			}
