@@ -7,12 +7,14 @@ PvP에 필요한 기능만 기본으로 넣고, 나머지는 런처에서 원하
 
 | 폴더 | 내용 |
 | --- | --- |
-| `mod/` | **Cafeteria Client** – 프리룩, 줌, 히트박스, HUD 가 들어 있는 Fabric 모드 |
-| `mod-26.3/` | 같은 모드의 Minecraft 26.3 판 (Java 25). `mod/` 와 따로 빌드합니다 |
-| `mod-26.4/` | 같은 모드의 Minecraft 26.4 판 (Java 25). `mod-26.3/` 을 바탕으로 따로 빌드합니다 |
-| `mod-1.20.1/` | 같은 모드의 Minecraft 1.20.1 판 (Java 17 대상, 빌드는 JDK 21). `mod/` 를 바탕으로 따로 빌드하고 겉날개 스왑은 없습니다 |
+| `mod/` | **Cafeteria Client** – 프리룩, 줌, 히트박스, HUD 가 들어 있는 Fabric 모드의 Minecraft 1.21.4 판 (Java 21) |
+| `mod-26.3/` | 같은 모드의 Minecraft 26.3 판 (Java 25) |
+| `mod-26.4/` | 같은 모드의 Minecraft 26.4 판 (Java 25) |
+| `mod-1.20.1/` | 같은 모드의 Minecraft 1.20.1 판 (Java 17 대상, 빌드는 JDK 21). 겉날개 스왑은 없습니다 |
+| `shared/` | 네 버전의 모드가 함께 쓰는 코드 (번역 파일, 게임 테스트, 테스트용 도구 포함) |
+| `shared-1x/`, `shared-26/` | 1.20.1·1.21.4 가, 26.3·26.4 가 함께 쓰는 코드 |
 | `launcher/` | **Cafeteria 런처** – 프로필(버전·로더), 설치, 모드 관리, Modrinth/CurseForge 모드 다운로드, 스킨 탭, 패치노트 (Electron) |
-| `branding/`, `tools/` | 아이콘과 아이콘 생성 스크립트 |
+| `branding/`, `tools/` | 아이콘과 아이콘 생성 스크립트, 두 jar 를 견주는 도구 |
 | `docs/screenshots/` | 테스트에서 찍은 실제 화면 |
 | `CLAUDE.md`, `docs/HANDOFF.md` | 개발을 이어받을 때 읽는 문서 (코드 규칙·명령어, 현재 상태와 남은 일) |
 
@@ -330,7 +332,7 @@ PvP에 필요한 기능만 기본으로 넣고, 나머지는 런처에서 원하
 
 ### 모드 (`mod/` 1.21.4, `mod-26.3/` 26.3, `mod-26.4/` 26.4, `mod-1.20.1/` 1.20.1)
 
-모드는 Minecraft 버전마다 폴더가 따로입니다. `mod/` 는 1.21.4 용이고 **Java 21**, `mod-26.3/` 은 26.3 용, `mod-26.4/` 는 26.4 용이고 둘 다 **Java 25** 가 필요합니다. `mod-1.20.1/` 은 1.20.1 용이고 만든 jar 는 Java 17 에서 돌지만 빌드는 **JDK 21** 로 합니다. Gradle 은 래퍼(`gradlew`)가 알아서 받습니다. 넷은 공통 코드를 아직 나누지 않은 별도 빌드라서, 모드를 고치면 네 폴더에 함께 고칩니다 (겉날개 스왑은 1.20.1 에 옮기지 않습니다).
+모드는 Minecraft 버전마다 폴더가 따로입니다. `mod/` 는 1.21.4 용이고 **Java 21**, `mod-26.3/` 은 26.3 용, `mod-26.4/` 는 26.4 용이고 둘 다 **Java 25** 가 필요합니다. `mod-1.20.1/` 은 1.20.1 용이고 만든 jar 는 Java 17 에서 돌지만 빌드는 **JDK 21** 로 합니다. Gradle 은 래퍼(`gradlew`)가 알아서 받습니다. 넷은 따로 빌드하지만 코드는 대부분 함께 씁니다. 네 버전이 같은 코드는 `shared/`, 1.20.1·1.21.4 만 같은 코드는 `shared-1x/`, 26.3·26.4 만 같은 코드는 `shared-26/` 에 한 벌씩 있고, 각 빌드는 자기 폴더와 함께 `shared/` 와 자기 짝 폴더(1.20.1·1.21.4 는 `shared-1x/`, 26.3·26.4 는 `shared-26/`)를 컴파일합니다. 버전 폴더에는 그 버전에만 맞는 것(믹스인, 바닐라 호출을 감싼 `compat` 패키지, `fabric.mod.json` 등)이 있습니다. `shared/` 를 고치면 네 버전을 모두 빌드해 봅니다 (겉날개 스왑은 1.20.1 에 없습니다).
 
 ```bash
 cd mod            # 1.21.4, JDK 21
@@ -356,7 +358,7 @@ cd mod-1.20.1     # 1.20.1, JDK 21 (만든 jar 는 Java 17 용)
 
 아래 게임 테스트 명령은 네 폴더에서 같습니다 (`mod-26.3` 과 `mod-26.4` 도 `runClientGameTest`, `runProductionClientGameTest`, 게임 없이 도는 `test`. `mod-1.20.1` 은 앞의 둘, 1.20.1 용 Fabric API 에는 클라이언트 게임 테스트 API 가 없어서 4.1.1 을 옮겨 둔 것으로 돕니다). 스크린샷 경로는 각 폴더의 `build/run/*/screenshots/` 입니다.
 
-실제 게임을 띄워서 모듈 동작을 확인하는 자동 테스트가 있습니다. 화면이 없는 환경(서버, CI)에서는 `xvfb-run` 으로 감쌉니다. 저장소에 `mod/` 가 바뀐 커밋을 올리면 GitHub Actions 가 같은 테스트를 돌립니다 (`.github/workflows/gametest.yml`. 먼저 Gradle 캐시를 채우는 작업이 한 번 돌고, 그 뒤에 아래 게임 작업들이 돕니다). `mod-26.3/` 가 바뀐 커밋은 `.github/workflows/gametest-26.3.yml` 이, `mod-26.4/` 가 바뀐 커밋은 `.github/workflows/gametest-26.4.yml` 이, `mod-1.20.1/` 이 바뀐 커밋은 `.github/workflows/gametest-1.20.1.yml` 이 같은 구성(캐시 채우기 작업 + 게임 작업 여섯, 믹스인 엄격 검사 포함)으로 돌립니다. 개발 환경, 배포용 jar, 배포용 jar + Xaero's Minimap·World Map, 배포용 jar + Sodium, 배포용 jar + 모드 id 가 `fastpack` 인 빈 모드(내장 FastPack 이 잠긴 상태), 그리고 서버 리소스팩 작업(`serverpack`)까지 여섯 작업입니다.
+실제 게임을 띄워서 모듈 동작을 확인하는 자동 테스트가 있습니다. 화면이 없는 환경(서버, CI)에서는 `xvfb-run` 으로 감쌉니다. 저장소에 `mod/` 가 바뀐 커밋을 올리면 GitHub Actions 가 같은 테스트를 돌립니다 (`.github/workflows/gametest.yml`. 먼저 Gradle 캐시를 채우는 작업이 한 번 돌고, 그 뒤에 아래 게임 작업들이 돕니다). `mod-26.3/` 가 바뀐 커밋은 `.github/workflows/gametest-26.3.yml` 이, `mod-26.4/` 가 바뀐 커밋은 `.github/workflows/gametest-26.4.yml` 이, `mod-1.20.1/` 이 바뀐 커밋은 `.github/workflows/gametest-1.20.1.yml` 이 같은 구성(캐시 채우기 작업 + 게임 작업 여섯, 믹스인 엄격 검사 포함)으로 돌립니다. 공통 폴더가 바뀐 커밋은 그 폴더를 쓰는 버전의 워크플로가 모두 돌립니다 (`shared/` 는 넷, `shared-1x/` 는 1.21.4·1.20.1, `shared-26/` 은 26.3·26.4). 개발 환경, 배포용 jar, 배포용 jar + Xaero's Minimap·World Map, 배포용 jar + Sodium, 배포용 jar + 모드 id 가 `fastpack` 인 빈 모드(내장 FastPack 이 잠긴 상태), 그리고 서버 리소스팩 작업(`serverpack`)까지 여섯 작업입니다.
 
 ```bash
 ./gradlew runClientGameTest
@@ -371,11 +373,11 @@ cd mod-1.20.1     # 1.20.1, JDK 21 (만든 jar 는 Java 17 용)
 - 스크린샷은 `mod/build/run/*/screenshots/` 에 저장됩니다.
 - 다른 모드와 함께 돌려 호환성을 보려면 `-PextraMods=/경로/a.jar,/경로/b.jar` 를 붙입니다 (`runProductionClientGameTest` 에서만).
 - 스크린샷 복사 검사는 `xclip` 이 있으면 게임 밖 프로그램에서도 클립보드 그림을 꺼내 봅니다 (없으면 그 부분만 건너뜀).
-- 내장 FastPack 은 `ServerResourcePackTest` 가 따로 검사합니다. `mod/tools/pack_server.py` 로 테스트용 리소스팩을 내보내는 웹 서버를 띄우고
+- 내장 FastPack 은 `ServerResourcePackTest` 가 따로 검사합니다. `shared/tools/pack_server.py` 로 테스트용 리소스팩을 내보내는 웹 서버를 띄우고(1.20.1 은 `--pack-format 15`)
   `-PtestJvmArgs="-Dcafeteria.test.packUrl=… -Dcafeteria.test.packSha1=…"` 를 붙여 `runProductionClientGameTest` 를 돌리면, 리소스팩을 요구하는 전용 서버에 접속 → 나가기 → 재접속을 되풀이하며 리소스를 다시 읽은 횟수를 확인합니다.
   GitHub Actions 의 `serverpack` 작업이 이 검사를 위해 게임을 일곱 번 켭니다 (처음, "게임을 다시 켜도 유지"를 끈 채로, 걸린 시간을 모를 때와 20초가 넘을 때(미리 불러오지 않음), 게임을 다시 켠 상황, 잠긴 상황, 서버 팩 순서 바꾸기). 넘기는 인수와 순서는 `gametest.yml` 에 적혀 있습니다.
 - 리소스팩 읽기는 `PackLoadingTest` 가 검사합니다. 까다로운 zip 과 글꼴을 만들어 파일 목록, 글꼴마다 고른 공급자, 글자 너비별 목록이 바닐라가 낸 것과 같은지 보고, 팩을 켜고 끄며 zip 전체를 훑은 횟수가 0인지 봅니다. 게임을 `-Dcafeteria.vanillaPackLoading=true` 로 켜면 빠른 길을 쓰지 않습니다 (비교할 때 씁니다).
-- `mod/tools/stub_mod.py <모드 id> <출력 jar>` 는 `fabric.mod.json` 만 든 빈 모드를 만듭니다. "이 id 의 모드가 설치돼 있다"는 상황(FastPack 잠김)을 만들 때 씁니다.
+- `shared/tools/stub_mod.py <모드 id> <출력 jar>` 는 `fabric.mod.json` 만 든 빈 모드를 만듭니다. "이 id 의 모드가 설치돼 있다"는 상황(FastPack 잠김)을 만들 때 씁니다.
 - 게임이 꺼질 때마다 실행 표지 파일(`config/cafeteria.running`)이 지워졌는지도 GitHub Actions 가 확인합니다.
 
 ### 런처 (`launcher/`)

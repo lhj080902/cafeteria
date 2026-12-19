@@ -9,6 +9,7 @@ import io.github.lhj080902.cafeteria.util.ChatLineLookup;
 import io.github.lhj080902.cafeteria.util.ChatSearchView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MessageSignature;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -115,7 +116,14 @@ public abstract class ChatComponentMixin implements ChatLineLookup, ChatSearchVi
 			shift = At.Shift.AFTER),
 		require = 0)
 	private GuiMessage cafeteria$addTime(GuiMessage message) {
-		return Modules.CHAT_TIME.decorate(message);
+		Component content = Modules.CHAT_TIME.decorate(message.content());
+
+		// 시각을 붙이지 않았으면(꺼져 있으면) 바닐라가 만든 메시지를 그대로 둔다.
+		if (content == message.content()) {
+			return message;
+		}
+
+		return new GuiMessage(message.addedTime(), content, message.signature(), message.source(), message.tag());
 	}
 
 	/**

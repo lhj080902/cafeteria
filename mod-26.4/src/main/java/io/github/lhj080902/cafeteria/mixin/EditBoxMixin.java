@@ -78,7 +78,7 @@ public abstract class EditBoxMixin {
 		}
 
 		// 한/영 키는 KeyboardHandlerFirstMixin 이 먼저 받아 바꿨다. 입력창에서는 다른 일에 쓰이지 않게 여기서 끝낸다.
-		if (KoreanChatModule.isToggleKey(event)) {
+		if (KoreanChatModule.isToggleKey(InputConstants.getKey(event))) {
 			cafeteria$composer.reset();
 			cir.setReturnValue(true);
 			return;

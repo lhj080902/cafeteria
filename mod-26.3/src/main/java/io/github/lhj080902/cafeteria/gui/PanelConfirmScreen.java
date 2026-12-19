@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.gui;
 
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ConfirmScreen;
@@ -19,6 +20,6 @@ class PanelConfirmScreen extends ConfirmScreen implements PanelStyled {
 	@Override
 	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.extractBackground(graphics, mouseX, mouseY, partialTick);
-		CafeteriaScreen.renderPanel(graphics, layout.getX() - MARGIN, layout.getY() - TOP_MARGIN, layout.getWidth() + MARGIN * 2, layout.getHeight() + TOP_MARGIN + MARGIN);
+		CafeteriaScreen.renderPanel(Canvas.of(graphics), layout.getX() - MARGIN, layout.getY() - TOP_MARGIN, layout.getWidth() + MARGIN * 2, layout.getHeight() + TOP_MARGIN + MARGIN);
 	}
 }

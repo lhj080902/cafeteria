@@ -39,7 +39,7 @@ public abstract class HudLayersTestMixin {
 	}
 
 	/** HudRenderer.render 는 HudLayers 만 부른다 (채팅 뒤 자리와 fallback 이 함께 쓰는 drawHud). */
-	@Inject(method = "drawHud", at = @At(value = "INVOKE", target = "Lio/github/lhj080902/cafeteria/hud/HudRenderer;render(Lnet/minecraft/client/gui/GuiGraphics;)V"))
+	@Inject(method = "drawHud", at = @At(value = "INVOKE", target = "Lio/github/lhj080902/cafeteria/hud/HudRenderer;render(Lio/github/lhj080902/cafeteria/compat/Canvas;)V"))
 	private static void cafeteriaTest$countHud(GuiGraphics graphics, CallbackInfo ci) {
 		HudLayersProbe.hudRendered();
 	}
