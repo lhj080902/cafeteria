@@ -60,8 +60,9 @@ class UpdateManager {
    * @param {{read: () => string | null, write: (version: string) => void}} [options.attempts] 스스로 설치를 시도한 버전을 적어 두는 곳
    * @param {number} [options.delayMs] 곧 다시 시작한다고 알린 뒤 실제로 설치하기까지의 시간
    * @param {{set: (callback: () => void, ms: number) => any, clear: (timer: any) => void}} [options.timers] 타이머 (테스트에서 바꿔 끼운다)
-   * @param {(message: string, code: string | undefined) => void} [options.log] 시도 기록을 읽거나 쓰지 못해 스스로 설치하지 않게 됐을 때와
-   *   한 시간마다의 확인이 오류로 끝났을 때 남길 곳. 짧은 안내문과 오류 코드만 넘긴다 (경로나 운영체제가 준 오류 글은 넘기지 않는다)
+   * @param {(message: string, code: string | undefined, name?: string) => void} [options.log] 시도 기록을 읽거나 쓰지 못해 스스로 설치하지 않게 됐을 때와
+   *   한 시간마다의 확인이 오류로 끝났을 때 남길 곳. 짧은 안내문과 오류 코드만 넘긴다 (경로나 운영체제가 준 오류 글은 넘기지 않는다).
+   *   한 시간마다의 확인은 오류의 종류 이름(name)도 넘긴다: 코드가 없는 오류(코드의 잘못 등)도 무엇이었는지 알 수 있게
    * @param {number} [options.checkIntervalMs] 켜 둔 동안 새 버전을 다시 확인하는 간격 (startPeriodicChecks, checkIfDue)
    * @param {() => boolean | Promise<boolean>} [options.mayCheck] 켜 둔 동안의 확인을 지금 해도 되는지 (main.js: 자동 업데이트가 켜져 있고,
    *   플레이를 준비하는 중이 아니고, 이번 실행에서 공식 런처를 띄운 적이 없고(officialLaunched), 런처가 띄운 게임도 모든 프로필 폴더의
@@ -263,7 +264,7 @@ class UpdateManager {
         try {
           await this.checkIfDue();
         } catch (error) {
-          this.log('켜 둔 동안의 새 버전 확인을 하지 못했습니다.', error && error.code);
+          this.log('켜 둔 동안의 새 버전 확인을 하지 못했습니다.', error && error.code, error && error.name);
         } finally {
           this.startPeriodicChecks();
         }

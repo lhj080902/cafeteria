@@ -802,14 +802,43 @@ test('해도 되는지 묻다가 실패해도 한 시간마다의 확인은 멈�
   assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR], '실패해도 한 시간 뒤에 다시 보는 타이머를 건다');
   assert.equal(outcome, '끝남', '타이머가 부른 함수는 거절하지 않는다 (setTimeout 은 그 거절을 받아 줄 곳이 없다)');
   assert.equal(updater.checks, 1, '해도 되는지 모르면 확인하지 않는다');
-  assert.deepEqual(logs, [['켜 둔 동안의 새 버전 확인을 하지 못했습니다.', 'EACCES']], '짧은 안내문과 오류 코드만 남기고, 경로가 든 오류 글은 남기지 않는다');
+  assert.deepEqual(
+    logs,
+    [['켜 둔 동안의 새 버전 확인을 하지 못했습니다.', 'EACCES', 'Error']],
+    '짧은 안내문과 오류 코드·종류만 남기고, 경로가 든 오류 글은 남기지 않는다',
+  );
+
+  // 코드가 없는 오류(코드의 잘못 등)는 종류의 이름으로 알아본다.
+  world.mayCheckError = new TypeError("Cannot read properties of null (reading 'mtimeMs')");
+  world.clock = 2 * HOUR;
+  await timers[1].callback();
+  assert.equal(updater.checks, 1);
+  assert.deepEqual(logs.slice(1), [['켜 둔 동안의 새 버전 확인을 하지 못했습니다.', undefined, 'TypeError']]);
 
   // 다음 타이머가 울릴 때는 다시 묻고 확인한다.
   world.mayCheckError = null;
-  world.clock = 2 * HOUR;
-  await timers[1].callback();
+  world.clock = 3 * HOUR;
+  await timers[2].callback();
   assert.equal(updater.checks, 2);
-  assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR, HOUR]);
+  assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR, HOUR, HOUR]);
+});
+
+test('런처 창으로 돌아왔을 때의 확인이 실패해도 main.js 가 거절을 받아서 짧은 안내문과 오류 코드·종류만 남긴다', async () => {
+  // checkIfDue 는 mayCheck 가 실패하면 거절한다. 창의 focus 처리기가 그것을 받지 않으면 처리되지 않은 거절이 되므로 main.js 가 .catch 로 받는다.
+  // 그 처리기를 main.js 에서 꺼내 가짜 updates·console 로 불러 본다.
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+  const found = [...source.matchAll(/window\.on\('focus', ([\s\S]*?)\);\n/g)].map((match) => match[1]).filter((handler) => handler.includes('updates.checkIfDue()'));
+  assert.equal(found.length, 1, "main.js 에서 런처 창으로 돌아왔을 때 updates.checkIfDue() 를 부르는 window.on('focus', ...) 를 하나 찾아야 한다");
+
+  for (const [error, expected] of [
+    [Object.assign(new Error("EACCES: permission denied, open 'C:\\Users\\me\\Cafeteria\\config\\cafeteria.running'"), { code: 'EACCES' }), ['EACCES', 'Error']],
+    [new TypeError("Cannot read properties of null (reading 'mtimeMs')"), [undefined, 'TypeError']],
+  ]) {
+    const logged = [];
+    const handler = new Function('updates', 'console', `return ${found[0]};`)({ checkIfDue: () => Promise.reject(error) }, { error: (...args) => logged.push(args) });
+    await handler(); // 거절을 받지 않으면 여기서 실패한다
+    assert.deepEqual(logged, [['[update]', '켜 둔 동안의 새 버전 확인을 하지 못했습니다.', ...expected]], '오류 글(경로가 들 수 있다)이나 오류 전체는 남기지 않는다');
+  }
 });
 
 test('타이머와 런처 창으로 돌아온 것이 함께 mayCheck 의 답을 기다려도, 답을 들은 뒤에 한 번만 확인한다', async () => {
