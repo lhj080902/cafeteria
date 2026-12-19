@@ -60,8 +60,8 @@ class UpdateManager {
    * @param {{read: () => string | null, write: (version: string) => void}} [options.attempts] 스스로 설치를 시도한 버전을 적어 두는 곳
    * @param {number} [options.delayMs] 곧 다시 시작한다고 알린 뒤 실제로 설치하기까지의 시간
    * @param {{set: (callback: () => void, ms: number) => any, clear: (timer: any) => void}} [options.timers] 타이머 (테스트에서 바꿔 끼운다)
-   * @param {(message: string, code: string | undefined) => void} [options.log] 시도 기록을 읽거나 쓰지 못해 스스로 설치하지 않게 됐을 때 남길 곳.
-   *   짧은 안내문과 오류 코드만 넘긴다 (경로나 운영체제가 준 오류 글은 넘기지 않는다)
+   * @param {(message: string, code: string | undefined) => void} [options.log] 시도 기록을 읽거나 쓰지 못해 스스로 설치하지 않게 됐을 때와
+   *   한 시간마다의 확인이 오류로 끝났을 때 남길 곳. 짧은 안내문과 오류 코드만 넘긴다 (경로나 운영체제가 준 오류 글은 넘기지 않는다)
    * @param {number} [options.checkIntervalMs] 켜 둔 동안 새 버전을 다시 확인하는 간격 (startPeriodicChecks, checkIfDue)
    * @param {() => boolean | Promise<boolean>} [options.mayCheck] 켜 둔 동안의 확인을 지금 해도 되는지 (main.js: 자동 업데이트가 켜져 있고,
    *   플레이를 준비하는 중이 아니고, 이번 실행에서 공식 런처를 띄운 적이 없고(officialLaunched), 런처가 띄운 게임도 모든 프로필 폴더의
@@ -239,7 +239,8 @@ class UpdateManager {
    * 한 시간마다의 타이머(startPeriodicChecks)와 main.js(런처 창으로 돌아왔을 때)가 부른다. 둘이 함께 와도 한 번만 확인한다:
    * mayCheck 의 답을 기다리는 동안 다른 쪽이 먼저 확인했으면 할 때가 지나갔으므로, 답을 들은 뒤에 한 번 더 본다.
    * 이 확인이 찾은 새 버전으로는 스스로 다시 시작하지 않고(laterCheck), 실패는 켤 때의 확인처럼 알리지 않는다.
-   * @returns {Promise<void>} 확인을 청했거나 하지 않기로 정하면 끝난다 (확인이 끝나기를 기다리지는 않는다)
+   * @returns {Promise<void>} 확인을 청했거나 하지 않기로 정하면 끝난다 (확인이 끝나기를 기다리지는 않는다).
+   *   mayCheck 가 실패하면 거절하므로 부르는 곳이 받는다 (타이머는 startPeriodicChecks, 런처 창으로 돌아왔을 때는 main.js)
    */
   async checkIfDue() {
     if (this.isDue() && (await this.mayCheck()) && this.isDue()) {
@@ -256,10 +257,16 @@ class UpdateManager {
     const left = this.untilDue();
 
     this.timers.set(
-      // 다음 타이머는 이번 확인을 청한 뒤에 건다 (한 시간은 그때부터 센다).
+      // 다음 타이머는 이번 확인을 청한 뒤에 건다 (한 시간은 그때부터 센다). 확인하다 오류가 나도 건다.
+      // 오류는 여기서 받는다: setTimeout 은 이 함수가 거절해도 받아 줄 곳이 없다 (처리되지 않은 거절이 된다).
       async () => {
-        await this.checkIfDue();
-        this.startPeriodicChecks();
+        try {
+          await this.checkIfDue();
+        } catch (error) {
+          this.log('켜 둔 동안의 새 버전 확인을 하지 못했습니다.', error && error.code);
+        } finally {
+          this.startPeriodicChecks();
+        }
       },
       // 시계를 되돌려 남은 시간이 한 시간보다 길어져도 한 시간을 넘게 걸지 않는다 (setTimeout 은 약 24.8일이 넘으면 바로 울린다).
       left > 0 ? Math.min(left, this.checkIntervalMs) : this.checkIntervalMs,

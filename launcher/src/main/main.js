@@ -567,7 +567,7 @@ function createWindow() {
     // 켜 둔 동안에도 한 시간마다, 그리고 한 시간 넘게 지난 뒤 런처 창으로 돌아오면 새 버전을 다시 확인한다 (updater.js 의 checkIfDue).
     // 켤 때의 확인을 청한 뒤에 건다 (한 시간은 그 확인을 청한 때부터 센다). electron-updater 는 위의 타이머가 붙일 때까지 읽지 않는다.
     updates.startPeriodicChecks();
-    window.on('focus', () => updates.checkIfDue());
+    window.on('focus', () => updates.checkIfDue().catch((error) => console.error('[update]', '켜 둔 동안의 새 버전 확인을 하지 못했습니다.', error && error.code)));
 
     // 모드의 새 버전은 확인만 해 두고 "내 모드"에 표시한다. 인터넷이 없으면 조용히 넘어간다.
     refreshModUpdatesInBackground();

@@ -172,10 +172,11 @@ test('오류가 난 뒤에는 다시 확인할 수 있다', async () => {
  * 스스로 설치하는 흐름을 검사할 관리자. world 의 값을 바꾸면 그 뒤로 autoInstall·isBusy·attempts·mayCheck 와 시계(clock, ms)가 그 값을 따른다.
  * 가짜 타이머는 걸린 것을 timers 에 쌓기만 하고, 테스트가 callback 을 직접 부른다. 지운 것은 cleared 에 쌓인다.
  * world.readError·writeError 에 오류를 넣으면 기록을 읽거나 쓸 때 그 오류를 던진다. log 로 넘어온 인수는 logs 에 쌓인다.
+ * world.mayCheckError 에 오류를 넣으면 mayCheck 가 그 오류로 거절한다 (main.js 의 mayCheck 는 async 라서 던지지 않고 거절한다).
  * attached 가 false 면 electron-updater 를 붙이지 않고 돌려준다 (런처 창이 막 떴을 때). 테스트가 updates.attach(updater) 로 붙인다.
  */
 function autoManager(overrides = {}, { attached = true } = {}) {
-  const world = { canInstall: true, autoInstall: true, busy: false, attempted: null, readError: null, writeError: null, mayCheck: true, clock: 0, ...overrides };
+  const world = { canInstall: true, autoInstall: true, busy: false, attempted: null, readError: null, writeError: null, mayCheck: true, mayCheckError: null, clock: 0, ...overrides };
   const updater = fakeAutoUpdater();
   const states = [];
   const timers = [];
@@ -213,7 +214,7 @@ function autoManager(overrides = {}, { attached = true } = {}) {
       clear: (timer) => cleared.push(timer),
     },
     log: (...args) => logs.push(args),
-    mayCheck: () => world.mayCheck,
+    mayCheck: () => (world.mayCheckError ? Promise.reject(world.mayCheckError) : world.mayCheck),
     now: () => world.clock,
   });
 
@@ -782,6 +783,33 @@ test('mayCheck 가 Promise 로 거짓이라고 답하면 확인하지 않는다 
   world.mayCheck = Promise.resolve(true);
   await updates.checkIfDue();
   assert.equal(updater.checks, 2, '게임이 꺼졌다고 답하면 확인한다');
+});
+
+test('해도 되는지 묻다가 실패해도 한 시간마다의 확인은 멈추지 않고, 타이머가 오류를 밖으로 내보내지 않는다', async () => {
+  // 지금의 mayCheck 는 실패하지 않는다. 나중에 실패하는 일이 생겨도 켜 둔 동안의 확인이 그 뒤로 끊기거나 처리되지 않은 거절이 남지 않게 한다.
+  const { updater, updates, world, timers, logs } = autoManager();
+  updater.script = NOTHING_NEW;
+  updates.check(false);
+  updates.startPeriodicChecks();
+
+  // 한 시간이 됐을 때 게임 실행 표지를 읽다가 실패했다. 운영체제가 준 오류 글에는 PC 의 경로가 들어 있다.
+  world.mayCheckError = Object.assign(new Error("EACCES: permission denied, open 'C:\\Users\\me\\Cafeteria\\config\\cafeteria.running'"), { code: 'EACCES' });
+  world.clock = HOUR;
+  const outcome = await timers[0].callback().then(
+    () => '끝남',
+    (error) => error,
+  );
+  assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR], '실패해도 한 시간 뒤에 다시 보는 타이머를 건다');
+  assert.equal(outcome, '끝남', '타이머가 부른 함수는 거절하지 않는다 (setTimeout 은 그 거절을 받아 줄 곳이 없다)');
+  assert.equal(updater.checks, 1, '해도 되는지 모르면 확인하지 않는다');
+  assert.deepEqual(logs, [['켜 둔 동안의 새 버전 확인을 하지 못했습니다.', 'EACCES']], '짧은 안내문과 오류 코드만 남기고, 경로가 든 오류 글은 남기지 않는다');
+
+  // 다음 타이머가 울릴 때는 다시 묻고 확인한다.
+  world.mayCheckError = null;
+  world.clock = 2 * HOUR;
+  await timers[1].callback();
+  assert.equal(updater.checks, 2);
+  assert.deepEqual(timers.map((timer) => timer.ms), [HOUR, HOUR, HOUR]);
 });
 
 test('타이머와 런처 창으로 돌아온 것이 함께 mayCheck 의 답을 기다려도, 답을 들은 뒤에 한 번만 확인한다', async () => {
