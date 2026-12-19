@@ -1200,18 +1200,20 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		server.runCommand("item replace entity @a armor.chest with minecraft:iron_chestplate{Damage:200}");
 		server.runCommand("item replace entity @a armor.feet with minecraft:golden_boots{Damage:85}");
 		server.runCommand("item replace entity @a weapon.mainhand with minecraft:diamond_sword");
+		server.runCommand("item replace entity @a weapon.offhand with " + Inputs.item("minecraft:shield", 100));
 		server.runCommand("effect give @a minecraft:speed 90 1");
 		server.runCommand("effect give @a minecraft:strength 45 0");
 		context.waitTicks(5);
 		check(context.computeOnClient(Modules.ARMOR::hasContent), "갑옷을 입었는데 갑옷 HUD 가 비어 있습니다");
 		check(context.computeOnClient(Modules.POTIONS::hasContent), "효과가 있는데 포션 HUD 가 비어 있습니다");
-		// 손에 든 아이템 표시를 끄면 한 줄이 줄어든다.
+		// 줄: 투구 0, 흉갑 1, 부츠 2, 검 3, 방패 4. 손에 든 것 표시를 끄면 두 손의 줄이 함께 빠진다.
 		int withHand = context.computeOnClient(Modules.ARMOR::height);
+		check(withHand == 5 * 17 - 1, "갑옷 HUD 가 갑옷 셋과 두 손의 다섯 줄이 아닙니다: 높이 " + withHand);
 		context.runOnClient(minecraft -> Modules.ARMOR.mainHand.set(false));
 		int withoutHand = context.computeOnClient(Modules.ARMOR::height);
-		check(withHand - withoutHand == 17, "손에 든 아이템 줄 높이가 예상과 다릅니다: " + withHand + " → " + withoutHand);
+		check(withHand - withoutHand == 34, "손에 든 것의 줄 높이가 예상과 다릅니다: " + withHand + " → " + withoutHand);
 		context.runOnClient(minecraft -> Modules.ARMOR.mainHand.set(true));
-		context.takeScreenshot("status-huds");
+		checkArmorGauges(context, server);
 		testPotionIcons(context, server);
 
 		server.runCommand("effect clear @a");
@@ -2380,7 +2382,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 * (다 찬 인벤토리 HUD 는 81번 바뀌었다).
 	 */
 	private static void testHudDrawCalls(ClientGameTestContext context, TestServerContext server) {
-		String[] slots = {"armor.head with minecraft:diamond_helmet", "armor.chest with minecraft:diamond_chestplate", "armor.legs with minecraft:diamond_leggings", "armor.feet with minecraft:diamond_boots", "weapon.mainhand with minecraft:netherite_sword"};
+		// 흉갑은 닳은 것이라 게이지가 있다. 왼손의 토템은 내구도가 없어 아이콘만 그린다.
+		String[] slots = {"armor.head with minecraft:diamond_helmet", "armor.chest with " + Inputs.item("minecraft:diamond_chestplate", 200), "armor.legs with minecraft:diamond_leggings", "armor.feet with minecraft:diamond_boots", "weapon.mainhand with minecraft:netherite_sword", "weapon.offhand with minecraft:totem_of_undying"};
 
 		for (String slot : slots) {
 			server.runCommand("item replace entity @a " + slot);
@@ -2395,11 +2398,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		context.waitTicks(10);
-		// 요소 → 그리기 호출: 키스트로크(바탕, 글자), 포션(바탕, 글자. 아이콘은 버퍼를 거치지 않아 세지 않는다), 갑옷(아이템 다섯, 글자), 인벤토리(바탕, 아이템 27개, 개수).
+		// 요소 → 그리기 호출: 키스트로크(바탕, 글자), 포션(바탕, 글자. 아이콘은 버퍼를 거치지 않아 세지 않는다), 갑옷(아이템 여섯, 게이지, 글자), 인벤토리(바탕, 아이템 27개, 개수).
 		// 1.20.1 의 바닐라는 아이템 하나마다 내보내므로 아이템은 모을 수 없다.
 		checkDrawCalls(context, Modules.KEYSTROKES, 2);
 		checkDrawCalls(context, Modules.POTIONS, 2);
-		checkDrawCalls(context, Modules.ARMOR, 6);
+		checkDrawCalls(context, Modules.ARMOR, 8);
 		checkDrawCalls(context, Modules.INVENTORY, 29);
 		server.runCommand("effect clear @a");
 		server.runCommand("clear @a");

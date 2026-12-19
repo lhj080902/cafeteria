@@ -23,7 +23,9 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1036,7 +1038,95 @@ final class HudTests {
 	}
 
 	/**
-	 * 갑옷 HUD 의 기본 자리는 핫바와 키스트로크 사이다: 갑옷 넷과 손에 든 것이 모두 있어도 서버의 10줄 점수판, 핫바, 키스트로크와 겹치지 않는다.
+	 * 갑옷 HUD 의 내구도 게이지와 두 손. 판마다의 testStatusHuds 가 입히고 쥐여 준 채로 부른다: 닳지 않은 투구, 닳은 흉갑, 닳은 부츠,
+	 * 주 손의 다이아몬드 검, 왼손의 닳은 방패. 줄은 투구 0, 흉갑 1, 부츠 2, 검 3, 방패 4 다.
+	 * 게이지는 바닐라의 것이라 닳은 물건의 아이콘 아래쪽에만 그려지고 HUD 크기를 따른다. 주 손이 비면 왼손만 한 줄이다.
+	 * 스크린샷 status-huds 를 찍는다. 끝나면 주 손과 HUD 크기는 부를 때대로 두고, 왼손은 비운다
+	 * (뒤이은 포션 아이콘 검사는 화면을 재므로, 1인칭으로 왼쪽 아래에 보이는 왼손 물건이 없던 때와 같게 한다).
+	 */
+	static void checkArmorGauges(ClientGameTestContext context, TestServerContext server) {
+		ItemStack[] stacks = context.computeOnClient(minecraft -> new ItemStack[] {minecraft.player.getItemBySlot(EquipmentSlot.HEAD), minecraft.player.getItemBySlot(EquipmentSlot.CHEST), minecraft.player.getOffhandItem()});
+		int[] box = elementBox(context, Modules.ARMOR);
+		BufferedImage image = readImage(context.takeScreenshot("status-huds"));
+		// 닳지 않은 물건에는 게이지가 없다.
+		checkGauge(context, image, box, 0, stacks[0], false);
+		checkGauge(context, image, box, 1, stacks[1], true);
+		checkGauge(context, image, box, 4, stacks[2], true);
+
+		double scale = context.computeOnClient(minecraft -> Modules.ARMOR.scale.get());
+
+		for (double size : new double[] {0.5, 2.0}) {
+			context.runOnClient(minecraft -> Modules.ARMOR.scale.set(size));
+			context.waitTicks(2);
+			int[] scaled = elementBox(context, Modules.ARMOR);
+			checkGauge(context, readImage(context.takeScreenshot("status-huds-" + Math.round(size * 100))), scaled, 1, stacks[1], true);
+		}
+
+		context.runOnClient(minecraft -> Modules.ARMOR.scale.set(scale));
+
+		server.runCommand("item replace entity @a weapon.mainhand with minecraft:air");
+		context.waitTicks(5);
+		int offhandOnly = context.computeOnClient(Modules.ARMOR::height);
+		check(offhandOnly == 4 * 17 - 1, "주 손을 비우고 왼손에만 들었는데 갑옷 HUD 가 갑옷 셋과 왼손의 네 줄이 아닙니다: 높이 " + offhandOnly);
+		server.runCommand("item replace entity @a weapon.mainhand with minecraft:diamond_sword");
+
+		// 겹친 개수는 옆의 글자(x64)로 보이므로, 바닐라가 개수를 쓰는 아이콘의 오른쪽 아래는 한 개만 들었을 때와 같아야 한다.
+		// 한 개일 때 없던 흰 픽셀(바닐라 개수 글자의 색)만 센다: 효과 입자가 아이콘의 투명한 곳 뒤로 지나가도 흔들리지 않는다.
+		server.runCommand("item replace entity @a weapon.offhand with minecraft:cobblestone 64");
+		context.waitTicks(5);
+		int[] stackedBox = elementBox(context, Modules.ARMOR);
+		BufferedImage stacked = readImage(context.takeScreenshot("armor-offhand-64"));
+		server.runCommand("item replace entity @a weapon.offhand with minecraft:cobblestone");
+		context.waitTicks(5);
+		int[] singleBox = elementBox(context, Modules.ARMOR);
+		BufferedImage single = readImage(context.takeScreenshot("armor-offhand-1"));
+		check(stackedBox[3] == 5 * 17 - 1 && Arrays.equals(stackedBox, singleBox), "왼손의 조약돌이 갑옷 HUD 의 다섯째 줄에 같은 자리로 나오지 않아 개수 글자를 비교할 수 없습니다: "
+			+ Arrays.toString(stackedBox) + ", " + Arrays.toString(singleBox));
+		int gui = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
+		// 다섯째 줄(4 * 17)의 아이콘 자리에서 바닐라가 "64" 를 쓰는 곳: (x + 17 - 글자 폭, y + 9) 부터 그림자까지 12x8.
+		int[] corner = {stackedBox[0] + 5, stackedBox[1] + 4 * 17 + 9, 12, 8};
+		int newWhite = 0;
+
+		for (int y = corner[1] * gui; y < Math.min(stacked.getHeight(), (corner[1] + corner[3]) * gui); y++) {
+			for (int x = corner[0] * gui; x < Math.min(stacked.getWidth(), (corner[0] + corner[2]) * gui); x++) {
+				newWhite += near(stacked.getRGB(x, y), 0xFCFCFC, 8) && !near(single.getRGB(x, y), 0xFCFCFC, 8) ? 1 : 0;
+			}
+		}
+
+		check(newWhite == 0, "왼손에 겹친 조약돌 64개의 아이콘 위에 바닐라의 개수 글자가 그려졌습니다: 흰 픽셀 " + newWhite + "개");
+		server.runCommand("item replace entity @a weapon.offhand with minecraft:air");
+		context.waitTicks(5);
+	}
+
+	/**
+	 * 갑옷 HUD 의 row 번 줄의 게이지: 아래 줄(y+14)은 x+2 부터 13칸이 모두 검고, 윗줄(y+13)의 첫 칸은 바닐라의 게이지 색(stack.getBarColor)이다.
+	 * 두 줄 모두 칸의 가운데 픽셀을 HUD 크기와 GUI 배율로 옮겨 읽는다. shown 이 거짓이면 그 모양이 없어야 한다.
+	 */
+	private static void checkGauge(ClientGameTestContext context, BufferedImage image, int[] box, int row, ItemStack stack, boolean shown) {
+		double[] scales = context.computeOnClient(minecraft -> new double[] {Modules.ARMOR.scale.asFloat(), minecraft.getWindow().getGuiScale()});
+		int color = context.computeOnClient(minecraft -> stack.getBarColor()) & 0xFFFFFF;
+		int top = row * 17 + 13;
+		int black = 0;
+
+		for (int x = 2; x < 15; x++) {
+			black += near(hudPixel(image, box, scales, x, top + 1), 0x000000, 8) ? 1 : 0;
+		}
+
+		int first = hudPixel(image, box, scales, 2, top);
+		boolean drawn = black == 13 && near(first, color, 8);
+		check(drawn == shown, "갑옷 HUD 의 " + row + "번 줄(0 부터)에 " + (shown ? "게이지가 보이지 않습니다" : "닳지 않은 물건인데 게이지가 보입니다") + " (HUD 크기 " + scales[0]
+			+ "): 아래 줄의 검은 칸 " + black + "/13, 윗줄 첫 칸 " + String.format("%06X", first) + ", 바닐라의 게이지 색 " + String.format("%06X", color));
+	}
+
+	/** 스크린샷에서 요소 상자 box 의 안쪽 좌표 (x, y) 칸의 가운데에 찍힌 색. scales 는 {요소의 HUD 크기, GUI 배율}. */
+	private static int hudPixel(BufferedImage image, int[] box, double[] scales, int x, int y) {
+		return image.getRGB((int) ((box[0] + (x + 0.5) * scales[0]) * scales[1]), (int) ((box[1] + (y + 0.5) * scales[0]) * scales[1])) & 0xFFFFFF;
+	}
+
+	/**
+	 * 갑옷 HUD 의 기본 자리는 핫바와 키스트로크 사이다: 갑옷 넷과 주 손의 다섯 줄이면 서버의 10줄 점수판, 핫바, 키스트로크와 겹치지 않는다.
+	 * 왼손까지 든 여섯 줄도 화면 안에 있고 핫바·키스트로크와 겹치지 않는다. 점수판과는 GUI 높이 270 부터 겹치지 않는다
+	 * (높이 240 에서는 10줄 점수판의 맨 아랫줄을 12픽셀 덮는다. 그 크기에는 여섯 줄이 들어갈 빈 곳이 없어서 알고 둔다).
 	 * GUI 폭 320 에는 빈 곳이 없어서 화면 안에만 있으면 된다.
 	 * 옮긴 적이 없는 사람의 설정 파일에는 옛 기본값(0.995, 0.36)이 적혀 있다. 그것만 새 자리로 읽고 옮긴 자리는 그대로 둔다.
 	 */
@@ -1063,24 +1153,36 @@ final class HudTests {
 		});
 		context.waitTicks(10);
 
-		for (int[] size : new int[][] {{427, 240}, {480, 270}, {640, 360}, {960, 540}, {320, 240}}) {
-			withGuiSize(context, input, size[0], size[1], () -> {
-				context.waitTicks(2);
-				int[] armor = elementBox(context, Modules.ARMOR);
-				int[] scoreboard = elementBox(context, Modules.SCOREBOARD);
-				int[] keystrokes = elementBox(context, Modules.KEYSTROKES);
-				int[] hotbar = {size[0] / 2 - 91, size[1] - 39, 182, 39};
-				String where = "GUI " + size[0] + "x" + size[1] + " 의 갑옷 HUD " + Arrays.toString(armor);
-				context.takeScreenshot("armor-default-" + size[0] + "x" + size[1]);
-				check(armor[3] == 84 && context.computeOnClient(Modules.SCOREBOARD::isLive) && scoreboard[3] == 100, "갑옷 다섯 줄이나 점수판 열 줄이 보이지 않아 이 검사가 뜻이 없습니다: " + where + ", 점수판 " + Arrays.toString(scoreboard));
-				check(armor[0] >= 0 && armor[1] >= 0 && armor[0] + armor[2] <= size[0] && armor[1] + armor[3] <= size[1], where + " 이(가) 화면 밖으로 나갔습니다");
+		// 다섯 줄을 본 다음, 왼손에 방패를 더한 여섯 줄로 한 번 더 본다.
+		for (int rows : new int[] {5, 6}) {
+			if (rows == 6) {
+				server.runCommand("item replace entity @a weapon.offhand with minecraft:shield");
+				context.waitTicks(5);
+			}
 
-				if (size[0] > 320) {
-					check(!overlaps(armor, scoreboard), where + " 이(가) 점수판을 덮습니다: " + Arrays.toString(scoreboard));
-					check(!overlaps(armor, hotbar), where + " 이(가) 핫바를 덮습니다: " + Arrays.toString(hotbar));
-					check(!overlaps(armor, keystrokes), where + " 이(가) 키스트로크와 겹칩니다: " + Arrays.toString(keystrokes));
-				}
-			});
+			for (int[] size : new int[][] {{427, 240}, {480, 270}, {640, 360}, {960, 540}, {320, 240}}) {
+				withGuiSize(context, input, size[0], size[1], () -> {
+					context.waitTicks(2);
+					int[] armor = elementBox(context, Modules.ARMOR);
+					int[] scoreboard = elementBox(context, Modules.SCOREBOARD);
+					int[] keystrokes = elementBox(context, Modules.KEYSTROKES);
+					int[] hotbar = {size[0] / 2 - 91, size[1] - 39, 182, 39};
+					String where = "GUI " + size[0] + "x" + size[1] + " 의 " + rows + "줄 갑옷 HUD " + Arrays.toString(armor);
+					context.takeScreenshot("armor-default-" + size[0] + "x" + size[1] + (rows == 6 ? "-offhand" : ""));
+					check(armor[3] == rows * 17 - 1 && context.computeOnClient(Modules.SCOREBOARD::isLive) && scoreboard[3] == 100, "갑옷 " + rows + "줄이나 점수판 열 줄이 보이지 않아 이 검사가 뜻이 없습니다: " + where + ", 점수판 " + Arrays.toString(scoreboard));
+					check(armor[0] >= 0 && armor[1] >= 0 && armor[0] + armor[2] <= size[0] && armor[1] + armor[3] <= size[1], where + " 이(가) 화면 밖으로 나갔습니다");
+
+					if (size[0] > 320) {
+						// 여섯 줄은 GUI 높이 240 에서 점수판의 맨 아랫줄을 덮는다 (알고 둔다).
+						if (rows == 5 || size[1] > 240) {
+							check(!overlaps(armor, scoreboard), where + " 이(가) 점수판을 덮습니다: " + Arrays.toString(scoreboard));
+						}
+
+						check(!overlaps(armor, hotbar), where + " 이(가) 핫바를 덮습니다: " + Arrays.toString(hotbar));
+						check(!overlaps(armor, keystrokes), where + " 이(가) 키스트로크와 겹칩니다: " + Arrays.toString(keystrokes));
+					}
+				});
+			}
 		}
 
 		server.runCommand("scoreboard objectives remove armorplace");
@@ -1088,6 +1190,8 @@ final class HudTests {
 		for (String slot : slots) {
 			server.runCommand("item replace entity @a " + slot.split(" ")[0] + " with minecraft:air");
 		}
+
+		server.runCommand("item replace entity @a weapon.offhand with minecraft:air");
 
 		// 저장된 자리 → 읽은 자리
 		checkSavedPlace(context, Modules.ARMOR, 0.995, 0.36, 0.81, 0.995);

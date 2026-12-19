@@ -32,7 +32,7 @@ import static io.github.lhj080902.cafeteria.test.PairHelpers.*;
 import static io.github.lhj080902.cafeteria.test.ScreenTests.*;
 
 /**
- * 게임 테스트의 1.20.1 만의 부분: Inputs 가 부르는 휠 입력(scroll. 1.21.4 와 인수 수가 다르다), 1.21.4 와 이름이 다른 바닐라 호출(toasts, splashPotion),
+ * 게임 테스트의 1.20.1 만의 부분: Inputs 가 부르는 휠 입력(scroll. 1.21.4 와 인수 수가 다르다)과 명령어의 아이템 문법(damagedItem), 1.21.4 와 이름이 다른 바닐라 호출(toasts, splashPotion),
  * 그리고 shared-1x 의 테스트가 부르지만 1.21.4 와 다른 도우미(checkFastPackSettingsScreen. checkFreelookKeyConflict 와 controlsKeyButton 은
  * 글자는 같지만 쓰는 조작 설정 화면 클래스의 패키지가 다르다).
  * 공통 코드(shared, shared-1x)는 이것을 import static 으로 이름만 불러 쓴다. 같은 이름은 판마다 한 클래스에만 있다.
@@ -201,5 +201,10 @@ final class TreeHelpers {
 	/** 그 물약이 든 투척용 물약. */
 	static ItemStack splashPotion(Potion potion) {
 		return PotionUtils.setPotion(new ItemStack(Items.SPLASH_POTION), potion);
+	}
+
+	/** Inputs.item 을 이 판의 명령어 문법으로 만든다 (1.20.1 은 NBT. 1.20.5 부터는 데이터 구성요소). */
+	static String damagedItem(String id, int damage) {
+		return id + "{Damage:" + damage + "}";
 	}
 }
