@@ -6,8 +6,6 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
-import io.github.lhj080902.cafeteria.util.MathUtil;
-import io.github.lhj080902.cafeteria.RunningMarker;
 import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
@@ -42,8 +40,6 @@ import net.minecraft.client.gui.components.AbstractButton;
 import io.github.lhj080902.cafeteria.gui.ColorPickerScreen;
 import io.github.lhj080902.cafeteria.gui.MacroScreen;
 import io.github.lhj080902.cafeteria.module.ChatAnimationModule;
-import io.github.lhj080902.cafeteria.module.TabPingModule;
-import io.github.lhj080902.cafeteria.util.HangulComposer;
 import io.github.lhj080902.cafeteria.module.NoFogModule;
 import io.github.lhj080902.cafeteria.module.ScreenshotModule;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
@@ -85,7 +81,6 @@ import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsList;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
-import net.minecraft.client.gui.screens.social.PlayerSocialManager;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.FogParameters;
@@ -107,9 +102,6 @@ import net.minecraft.server.packs.PackSelectionConfig;
 import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.PackCompatibility;
 import net.minecraft.server.packs.repository.PackSource;
-import net.minecraft.server.packs.resources.ReloadableResourceManager;
-import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
-import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.util.Mth;
 import net.minecraft.util.TimeSource;
 import net.minecraft.util.Unit;
@@ -119,7 +111,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -128,7 +119,6 @@ import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.inventory.tooltip.BundleTooltip;
-import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -169,6 +159,14 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import static io.github.lhj080902.cafeteria.test.ChatTests.*;
+import static io.github.lhj080902.cafeteria.test.Checks.*;
+import static io.github.lhj080902.cafeteria.test.FastPackTests.*;
+import static io.github.lhj080902.cafeteria.test.HudTests.*;
+import static io.github.lhj080902.cafeteria.test.ModuleTests.*;
+import static io.github.lhj080902.cafeteria.test.ScreenTests.*;
+import static io.github.lhj080902.cafeteria.test.WorldTests.*;
 
 /**
  * 실제 클라이언트를 띄워서 Cafeteria 모듈이 게임 안에서 동작하는지 확인한다.
@@ -407,32 +405,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(title.startsWith("Cafeteria Client | Minecraft") && title.contains("1.21.4"), "창 제목이 바뀌지 않았습니다: " + title);
 	}
 
-	private static void testHitbox(ClientGameTestContext context) {
-		check(Modules.HITBOX.isEnabled(), "히트박스 모듈은 기본으로 켜져 있어야 합니다");
-		context.takeScreenshot("hitbox-on");
-
-		context.runOnClient(minecraft -> Modules.HITBOX.target.set("players"));
-		context.waitTicks(2);
-		context.takeScreenshot("hitbox-players-only");
-
-		context.runOnClient(minecraft -> {
-			Modules.HITBOX.target.set("all");
-			Modules.HITBOX.eyeLine.set(true);
-			Modules.HITBOX.lookVector.set(true);
-		});
-		context.waitTicks(2);
-		context.takeScreenshot("hitbox-eye-and-look");
-
-		context.runOnClient(minecraft -> {
-			Modules.HITBOX.eyeLine.set(false);
-			Modules.HITBOX.lookVector.set(false);
-			Modules.HITBOX.setEnabled(false);
-		});
-		context.waitTicks(2);
-		context.takeScreenshot("hitbox-off");
-		context.runOnClient(minecraft -> Modules.HITBOX.setEnabled(true));
-	}
-
 	private static void testZoom(ClientGameTestContext context, TestInput input) {
 		check(near(zoomFactor(context), 1.0), "줌 키를 누르기 전에는 배율이 1이어야 합니다");
 		check(Modules.ZOOM.speed.get() == 3.0, "줌 전환 속도의 기본은 3 이어야 합니다");
@@ -470,129 +442,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		input.scroll(-1.0);
 		context.waitTicks(2);
 		check(selectedSlot(context) != slot, "줌이 아닐 때는 휠이 평소처럼 핫바 슬롯을 바꿔야 합니다");
-	}
-
-	/**
-	 * 줌과 1인칭 손. 스크린샷의 픽셀로 확인한다 (주변 풍경에 없는 색인 자홍색 콘크리트를 손에 들려서 그 색이 차지하는 영역을 본다).
-	 *  - 기본: 줌하는 동안 손이 화면 아래로 내려가 보이지 않고, 줌을 풀면 제자리로 돌아온다.
-	 *  - "줌 중 손 숨기기"를 끄면: 손이 그대로 보이되 크기와 위치는 평소와 똑같다 (손은 확대되지 않는다).
-	 */
-	private static void testZoomKeepsHand(ClientGameTestContext context, TestInput input, TestServerContext server) {
-		check(Modules.ZOOM.hideHand.get(), "줌 중 손 숨기기는 기본으로 켜져 있어야 합니다");
-		server.runCommand("item replace entity @a weapon.mainhand with minecraft:magenta_concrete");
-		// 손 위에 겹쳐 그려지는 HUD(키스트로크 등)가 비교에 섞이지 않게 잠시 끈다.
-		List<HudElement> shown = context.computeOnClient(minecraft -> Modules.HUD.stream().filter(HudElement::isEnabled).toList());
-		context.runOnClient(minecraft -> shown.forEach(element -> element.setEnabled(false)));
-		// 아이템을 꺼내 드는 동작이 끝날 때까지 기다린다.
-		context.waitTicks(30);
-		int[] normal = magentaArea(context.takeScreenshot("hand-normal"));
-		check(normal[0] > 2000, "손에 든 블록이 화면에 보이지 않습니다: " + normal[0] + "픽셀");
-
-		// 1) 기본: 줌하면 손이 사라지고, 풀면 돌아온다.
-		input.holdKey(CafeteriaClient.zoomKey);
-		context.waitTicks(20);
-		check(near(zoomFactor(context), Modules.ZOOM.factor.get()), "줌이 걸리지 않았습니다");
-		int[] hidden = magentaArea(context.takeScreenshot("hand-hidden-while-zooming"));
-		check(hidden[0] == 0, "줌하는 동안 손이 화면에 남아 있습니다: " + hidden[0] + "픽셀");
-		input.releaseKey(CafeteriaClient.zoomKey);
-		context.waitTicks(20);
-		int[] back = magentaArea(context.takeScreenshot("hand-after-zoom"));
-		check(java.util.Arrays.equals(back, normal), "줌을 풀었는데 손이 제자리로 돌아오지 않았습니다: " + java.util.Arrays.toString(normal) + " → " + java.util.Arrays.toString(back));
-
-		// 줌이 걸리는 도중에는 손이 조금만 내려간 상태를 거친다 (갑자기 사라지지 않는다).
-		check(near(context.computeOnClient(minecraft -> (double) Modules.ZOOM.handHiddenAmount()), 0.0), "줌을 풀었는데 손이 내려가 있습니다");
-
-		// 2) 설정을 끄면 줌 중에도 손이 보이고, 크기와 위치는 평소와 똑같다.
-		context.runOnClient(minecraft -> Modules.ZOOM.hideHand.set(false));
-		input.holdKey(CafeteriaClient.zoomKey);
-		context.waitTicks(20);
-		int[] zoomed = magentaArea(context.takeScreenshot("hand-kept-while-zooming"));
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 손 영역(픽셀 수, 왼쪽, 위, 오른쪽, 아래) 평소 {} / 줌(손 숨기기 끔) {}", java.util.Arrays.toString(normal), java.util.Arrays.toString(zoomed));
-		check(Math.abs(zoomed[0] - normal[0]) <= normal[0] / 50, "줌을 하니 손의 크기가 바뀌었습니다: " + normal[0] + " → " + zoomed[0] + "픽셀");
-
-		for (int i = 1; i < 5; i++) {
-			check(Math.abs(zoomed[i] - normal[i]) <= 2, "줌을 하니 손의 위치가 바뀌었습니다: " + java.util.Arrays.toString(normal) + " → " + java.util.Arrays.toString(zoomed));
-		}
-
-		input.releaseKey(CafeteriaClient.zoomKey);
-		context.waitTicks(20);
-		context.runOnClient(minecraft -> {
-			Modules.ZOOM.hideHand.reset();
-			shown.forEach(element -> element.setEnabled(true));
-		});
-		server.runCommand("item replace entity @a weapon.mainhand with minecraft:air");
-		context.waitTicks(10);
-	}
-
-	private static BufferedImage readImage(Path file) {
-		try {
-			return ImageIO.read(file.toFile());
-		} catch (java.io.IOException e) {
-			throw new AssertionError("스크린샷을 읽을 수 없습니다: " + file, e);
-		}
-	}
-
-	/**
-	 * 스크린샷의 오른쪽 아래(1인칭 손이 그려지는 곳)에서 자홍색 픽셀의 개수와 그 영역(왼쪽, 위, 오른쪽, 아래)을 돌려준다.
-	 * 핫바의 아이템 그림은 화면 왼쪽 절반에 있어서 섞이지 않는다.
-	 */
-	private static int[] magentaArea(Path screenshot) {
-		BufferedImage image = readImage(screenshot);
-		int count = 0;
-		int left = Integer.MAX_VALUE;
-		int top = Integer.MAX_VALUE;
-		int right = -1;
-		int bottom = -1;
-
-		for (int y = image.getHeight() / 2; y < image.getHeight(); y++) {
-			for (int x = image.getWidth() / 2; x < image.getWidth(); x++) {
-				int rgb = image.getRGB(x, y);
-				int red = rgb >> 16 & 0xFF;
-				int green = rgb >> 8 & 0xFF;
-				int blue = rgb & 0xFF;
-
-				if (red > 70 && blue > 60 && green * 2 < red && Math.abs(red - blue) < 70) {
-					count++;
-					left = Math.min(left, x);
-					top = Math.min(top, y);
-					right = Math.max(right, x);
-					bottom = Math.max(bottom, y);
-				}
-			}
-		}
-
-		return count == 0 ? new int[] {0, 0, 0, 0, 0} : new int[] {count, left, top, right, bottom};
-	}
-
-	/**
-	 * 스크린샷 왼쪽 가장자리 아래쪽 영역의 평균 밝기와 선명도(옆 픽셀과의 밝기 차이 평균)를 잰다.
-	 * 메뉴 배경이 얼마나 어두워졌는지, 흐려졌는지를 숫자로 비교하는 데 쓴다.
-	 */
-	private static double[] brightnessAndSharpness(Path screenshot) {
-		BufferedImage image = readImage(screenshot);
-		// 모드 설정 화면의 패널이 가리지 않는 왼쪽 가장자리만 본다.
-		int fromX = 4;
-		int toX = 40;
-		int fromY = image.getHeight() * 55 / 100;
-		int toY = image.getHeight() * 90 / 100;
-		double brightness = 0.0;
-		double sharpness = 0.0;
-		int count = 0;
-
-		for (int y = fromY; y < toY; y++) {
-			for (int x = fromX; x < toX; x++) {
-				double here = luminance(image.getRGB(x, y));
-				brightness += here;
-				sharpness += Math.abs(here - luminance(image.getRGB(x + 1, y)));
-				count++;
-			}
-		}
-
-		return new double[] {brightness / count, sharpness / count};
-	}
-
-	private static double luminance(int rgb) {
-		return 0.299 * (rgb >> 16 & 0xFF) + 0.587 * (rgb >> 8 & 0xFF) + 0.114 * (rgb & 0xFF);
 	}
 
 	/**
@@ -647,10 +496,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(Math.abs(noDim[0] - game[0]) < game[0] * 0.02 && Math.abs(noDim[1] - game[1]) < game[1] * 0.05,
 			"어둡게 0% 인데 게임 화면과 다릅니다: " + game[0] + "/" + game[1] + " → " + noDim[0] + "/" + noDim[1]);
 		check(vanilla[1] < pause[1] * 0.6, "모듈을 껐는데 바닐라 흐림 효과가 돌아오지 않았습니다: 선명도 " + pause[1] + " → " + vanilla[1]);
-	}
-
-	private static double round(double value) {
-		return Math.round(value * 100.0) / 100.0;
 	}
 
 	/** 채팅창에 쌓인 메시지를 최근 것부터 글자로 돌려준다. (필드 이름이 환경마다 달라서 형식으로 찾는다.) */
@@ -747,46 +592,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		check(chatMessages(context).size() == 100, "모듈을 껐는데 100줄로 줄지 않았습니다: " + chatMessages(context).size());
 		context.runOnClient(minecraft -> minecraft.gui.getChat().clearMessages(false));
-	}
-
-	/** 한글 조합기: 영문 자판 글자를 두벌식으로 조합한다 (순수 계산). */
-	private static void testHangulComposer() {
-		String[][] cases = {
-			{"dkssudgktpdy", "안녕하세요"}, {"rkskek", "가나다"}, {"dhk", "와"}, {"ekfr", "닭"}, {"ekfrdl", "닭이"},
-			{"dlfrdj", "읽어"}, {"Rkrdl", "깍이"}, {"tkfkd", "사랑"}, {"ghkdlxld", "화이팅"}, {"rr", "ㄱㄱ"}, {"kk", "ㅏㅏ"}, {"QOrl", "뺴기"}, {"Qkrl", "빠기"}
-		};
-
-		for (String[] each : cases) {
-			HangulComposer composer = new HangulComposer();
-			StringBuilder text = new StringBuilder();
-
-			for (char key : each[0].toCharArray()) {
-				HangulComposer.Edit edit = composer.type(key);
-				text.setLength(text.length() - edit.delete());
-				text.append(edit.insert());
-			}
-
-			check(text.toString().equals(each[1]), "한글 조합이 다릅니다: " + each[0] + " → " + text + " (기대 " + each[1] + ")");
-		}
-
-		// 지우기는 조합 중인 글자를 한 단계씩 되돌린다: 닭 → 달 → 다 → ㄷ → (없음)
-		HangulComposer composer = new HangulComposer();
-		StringBuilder text = new StringBuilder();
-
-		for (char key : "ekfr".toCharArray()) {
-			HangulComposer.Edit edit = composer.type(key);
-			text.setLength(text.length() - edit.delete());
-			text.append(edit.insert());
-		}
-
-		for (String expected : new String[] {"달", "다", "ㄷ", ""}) {
-			HangulComposer.Edit edit = composer.backspace();
-			text.setLength(text.length() - edit.delete());
-			text.append(edit.insert());
-			check(text.toString().equals(expected), "한글 지우기가 다릅니다: " + text + " (기대 " + expected + ")");
-		}
-
-		check(composer.backspace() == null && HangulComposer.jamo('1') == 0, "조합이 끝난 뒤의 지우기나 숫자를 조합기가 받았습니다");
 	}
 
 	/** 한글 채팅: 채팅창에서 한/영 키로 바꾸고 영문 자판으로 치면 한글이 들어간다. 지우기는 조합 중인 글자를 한 단계씩 되돌린다. */
@@ -972,41 +777,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(wrong.isEmpty(), "윈도우 입력기에 맡길 화면인지를 잘못 판단했습니다: " + wrong);
 	}
 
-	/** 다른 모드처럼 입력칸을 EditBox 없이 직접 만든 화면. */
-	private static final class CustomFieldScreen extends net.minecraft.client.gui.screens.Screen {
-		final net.minecraft.client.gui.components.events.GuiEventListener field = new net.minecraft.client.gui.components.events.GuiEventListener() {
-			private boolean focused;
-
-			@Override
-			public void setFocused(boolean focused) {
-				this.focused = focused;
-			}
-
-			@Override
-			public boolean isFocused() {
-				return focused;
-			}
-		};
-
-		CustomFieldScreen() {
-			super(Component.literal("직접 만든 입력칸"));
-		}
-	}
-
-	/** EditBox 하나를 담은 목록 (초점이 목록을 거쳐 EditBox 로 이어진다). */
-	private static final class EditBoxHolder extends net.minecraft.client.gui.components.events.AbstractContainerEventHandler {
-		private final net.minecraft.client.gui.components.EditBox box;
-
-		EditBoxHolder(net.minecraft.client.gui.components.EditBox box) {
-			this.box = box;
-		}
-
-		@Override
-		public List<? extends net.minecraft.client.gui.components.events.GuiEventListener> children() {
-			return List.of(box);
-		}
-	}
-
 	/**
 	 * 한글 채팅 + Xaero's Minimap: 웨이포인트 추가 화면의 이름칸에 한글로 친 이름이 웨이포인트에 그대로 들어간다.
 	 * Xaero 는 키 한 번에 입력칸 변경 알림을 첫 번째 것만 받아 저장할 이름을 고친다 (GuiAddWaypoint.postType).
@@ -1112,10 +882,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 	}
 
-	private static String clipboard(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> minecraft.keyboardHandler.getClipboard());
-	}
-
 	/** 채팅창에 보이는 줄(줄바꿈된 줄 단위)의 수. */
 	private static int chatLineCount(Minecraft minecraft) {
 		try {
@@ -1136,24 +902,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		throw new AssertionError("채팅 줄 목록을 찾지 못했습니다");
-	}
-
-	/** 형식이 맞는 첫 필드의 값 (부모 클래스까지 찾는다). */
-	private static Object fieldOfType(Object target, Class<?> type) {
-		for (Class<?> c = target.getClass(); c != null; c = c.getSuperclass()) {
-			for (java.lang.reflect.Field field : c.getDeclaredFields()) {
-				if (field.getType() == type && !java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
-					try {
-						field.setAccessible(true);
-						return field.get(target);
-					} catch (IllegalAccessException e) {
-						throw new RuntimeException(e);
-					}
-				}
-			}
-		}
-
-		throw new AssertionError(type.getSimpleName() + " 필드를 찾지 못했습니다: " + target.getClass().getName());
 	}
 
 	/** 채팅 입력줄의 글자. */
@@ -1625,19 +1373,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return context.computeOnClient(minecraft -> new int[] {searchBar(minecraft).left(), searchBar(minecraft).top()});
 	}
 
-	/** 검색칸 오른쪽의 개수 글자. 검색 중이 아니면 빈 글자. */
-	private static String searchCount(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> {
-			Component count = Modules.CHAT_SEARCH.countText();
-			return count == null ? "" : count.getString();
-		});
-	}
-
-	/** 찾은 개수가 count 일 때 검색칸에 보일 개수 글자 (지금 언어로 번역한 것). */
-	private static String countLabel(ClientGameTestContext context, int count) {
-		return context.computeOnClient(minecraft -> Component.translatable("cafeteria.chat_search.count", count).getString());
-	}
-
 	/** 열린 채팅 화면의 채팅 입력칸. (필드 이름이 환경마다 달라서 형식으로 찾는다.) */
 	private static net.minecraft.client.gui.components.EditBox chatInputBox(Minecraft minecraft) {
 		return (net.minecraft.client.gui.components.EditBox) fieldOfType(minecraft.screen, net.minecraft.client.gui.components.EditBox.class);
@@ -1740,38 +1475,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		double bottom = Math.floor((minecraft.getWindow().getGuiScaledHeight() - 40) / scale) * scale;
 		double top = bottom - lines * lineHeight * scale;
 		return new int[] {0, (int) Math.ceil(top * guiScale), (int) ((chat.getWidth() + 12) * guiScale), (int) Math.floor(bottom * guiScale)};
-	}
-
-	/** 범위 안의 강조색(노란색) 픽셀 수와, 가로로 가장 길게 이어진 노란 픽셀 수 (밑줄이면 강조한 글자 폭만큼 이어진다). */
-	private static int[] yellowPixels(BufferedImage image, int[] area) {
-		int count = 0;
-		int longest = 0;
-
-		for (int y = Math.max(0, area[1]); y < Math.min(image.getHeight(), area[3]); y++) {
-			int run = 0;
-
-			for (int x = Math.max(0, area[0]); x < Math.min(image.getWidth(), area[2]); x++) {
-				int rgb = image.getRGB(x, y);
-
-				if ((rgb >> 16 & 0xFF) > 200 && (rgb >> 8 & 0xFF) > 200 && (rgb & 0xFF) < 140) {
-					count++;
-					run++;
-					longest = Math.max(longest, run);
-				} else {
-					run = 0;
-				}
-			}
-		}
-
-		return new int[] {count, longest};
-	}
-
-	/** 탭 핑 숫자: 글자와 색. */
-	private static void testTabPing() {
-		check(Modules.TAB_PING.isEnabled(), "탭 핑 숫자는 기본으로 켜져 있어야 합니다");
-		check(TabPingModule.text(-1).equals("?") && TabPingModule.text(42).equals("42") && TabPingModule.text(123456).equals("9999"), "핑 글자가 다릅니다");
-		check(TabPingModule.color(50) == 0xFF55FF55 && TabPingModule.color(200) == 0xFFFFFF55 && TabPingModule.color(400) == 0xFFFFAA00
-			&& TabPingModule.color(900) == 0xFFFF5555, "핑 색이 다릅니다");
 	}
 
 	/**
@@ -2002,34 +1705,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		check(found != null, "버튼을 찾지 못했습니다: " + translationKey);
 		return found;
-	}
-
-	/** (왼쪽, 위) 에 놓인 채팅 검색칸이 상자 [왼쪽, 위, 폭, 높이] 와 겹치는지. */
-	private static boolean barOverlaps(int[] bar, int[] box) {
-		return bar[0] < box[0] + box[2] && bar[0] + ChatSearchBar.WIDTH > box[0] && bar[1] < box[1] + box[3] && bar[1] + ChatSearchBar.HEIGHT > box[1];
-	}
-
-	/** 저장된 채팅 검색칸 자리 (채팅을 열지 않아도 구한다). */
-	private static int[] chatSearchPosition(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> Modules.CHAT_SEARCH.position(minecraft, minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight()));
-	}
-
-	/** 채팅 검색칸 손잡이 점의 색(0x909090)인 픽셀 수. box 는 GUI 좌표 [왼쪽, 위, 폭, 높이]. */
-	private static int gripPixels(ClientGameTestContext context, BufferedImage image, int[] box) {
-		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
-		int count = 0;
-
-		for (int y = Math.max(0, box[1] * scale); y < Math.min(image.getHeight(), (box[1] + box[3]) * scale); y++) {
-			for (int x = Math.max(0, box[0] * scale); x < Math.min(image.getWidth(), (box[0] + box[2]) * scale); x++) {
-				int rgb = image.getRGB(x, y);
-
-				if (Math.abs((rgb >> 16 & 0xFF) - 0x90) <= 3 && Math.abs((rgb >> 8 & 0xFF) - 0x90) <= 3 && Math.abs((rgb & 0xFF) - 0x90) <= 3) {
-					count++;
-				}
-			}
-		}
-
-		return count;
 	}
 
 	/**
@@ -2361,23 +2036,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 	}
 
-	/** options.txt 에서 이름이 name 인 줄의 값. 없으면 null. */
-	private static String optionsValue(ClientGameTestContext context, String name) {
-		Path file = context.computeOnClient(minecraft -> minecraft.gameDirectory.toPath().resolve("options.txt"));
-
-		try {
-			for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-				if (line.startsWith(name + ":")) {
-					return line.substring(name.length() + 1);
-				}
-			}
-		} catch (java.io.IOException e) {
-			throw new AssertionError("options.txt 를 읽지 못했습니다", e);
-		}
-
-		return null;
-	}
-
 	/** 채팅 애니메이션: 새 줄이 들어오면 채팅창이 한 줄 아래에서 올라오고, 잠시 뒤 제자리다. */
 	private static void testChatAnimation(ClientGameTestContext context) {
 		check(ChatAnimationModule.offsetAt(0, 9.0) == 9.0F && ChatAnimationModule.offsetAt(ChatAnimationModule.DURATION_MS, 9.0) == 0.0F
@@ -2410,17 +2068,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			Modules.CHAT_ANIMATION.setEnabled(false);
 			minecraft.gui.getChat().clearMessages(false);
 		});
-	}
-
-	/** 백그라운드 절약: 창이 뒤에 있으면 15, 최소화하면 1 FPS 로 제한하고, 창을 보고 있으면 그대로 둔다. */
-	private static void testBackgroundSaver(ClientGameTestContext context) {
-		context.runOnClient(minecraft -> Modules.BACKGROUND_SAVER.setEnabled(true));
-		check(Modules.BACKGROUND_SAVER.limit(120, false, true) == 120, "창을 보고 있는데 FPS 를 낮췄습니다");
-		check(Modules.BACKGROUND_SAVER.limit(120, false, false) == 15, "창이 뒤에 있을 때 FPS 제한이 다릅니다");
-		check(Modules.BACKGROUND_SAVER.limit(120, true, false) == 1, "최소화했을 때 FPS 제한이 다릅니다");
-		check(Modules.BACKGROUND_SAVER.limit(10, false, false) == 10, "원래 제한이 더 낮은데 올렸습니다");
-		context.runOnClient(minecraft -> Modules.BACKGROUND_SAVER.setEnabled(false));
-		check(Modules.BACKGROUND_SAVER.limit(120, true, false) == 120, "꺼져 있는데 FPS 를 낮췄습니다");
 	}
 
 	/** 매크로: 편집 화면에서 키를 정하고, 게임 중 그 키를 누르면 채팅이 보내진다. 화면이 열려 있으면 보내지 않는다. */
@@ -3665,109 +3312,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(clicks.take().equals(swapClicks(1)), step + " 제자리로 돌아오는 클릭이 줄 1 묶음(9번)이 아닙니다");
 	}
 
-	/** 테스트 스레드만 millis 동안 멈춘다 (그동안 게임은 다음 틱을 기다린다). 모듈이 시계로 재는 최소 시간을 틱 수와 상관없이 채울 때 쓴다. */
-	private static void pauseTestThread(long millis) {
-		try {
-			Thread.sleep(millis);
-		} catch (InterruptedException e) {
-			throw new AssertionError("테스트 스레드가 기다리다가 끊겼습니다", e);
-		}
-	}
-
-	/** 서버 플레이어 인벤토리 36칸을 stacks 로 바꾸고 메뉴 전체를 다시 보낸다 (stateId 가 바뀐다). */
-	private static void sendInventory(TestServerContext server, List<ItemStack> stacks) {
-		server.runOnServer(minecraftServer -> {
-			var player = minecraftServer.getPlayerList().getPlayers().get(0);
-
-			for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
-				player.getInventory().setItem(slot, stacks.get(slot).copy());
-			}
-
-			player.inventoryMenu.sendAllDataToRemote();
-		});
-	}
-
-	/** 서버 플레이어 인벤토리 36칸의 복사본. */
-	private static List<ItemStack> serverStacks(TestServerContext server) {
-		return server.computeOnServer(minecraftServer -> inventoryStacks(minecraftServer.getPlayerList().getPlayers().get(0).getInventory()));
-	}
-
-	/** stacks(36칸)에서 열마다 rows[열] 줄을 같은 열의 핫바 칸과 바꾼 배치. rows 가 하나면 모든 열이 그 줄이고, 3 인 열은 그대로다. */
-	private static List<ItemStack> swappedStacks(List<ItemStack> stacks, int... rows) {
-		List<ItemStack> layout = new ArrayList<>(stacks);
-
-		for (int column = 0; column < 9; column++) {
-			int row = rows[rows.length == 1 ? 0 : column];
-
-			if (row != HotbarCycleModule.HOTBAR_ROW) {
-				layout.set(column, stacks.get(cycleSlot(row, column)));
-				layout.set(cycleSlot(row, column), stacks.get(column));
-			}
-		}
-
-		return layout;
-	}
-
-	private static int itemCount(List<ItemStack> stacks) {
-		return stacks.stream().mapToInt(ItemStack::getCount).sum();
-	}
-
-	/** 클라이언트·서버 인벤토리 36칸이 모두 stacks 가 될 때까지 많아야 40틱 기다린 뒤 (개수·구성 요소까지) 같은지 본다. */
-	private static void checkStacksBothSides(ClientGameTestContext context, TestServerContext server, List<ItemStack> stacks, String when) {
-		for (int tick = 0; tick < 40; tick++) {
-			if (server.computeOnServer(minecraftServer -> sameStacks(minecraftServer.getPlayerList().getPlayers().get(0).getInventory(), stacks))
-				&& context.computeOnClient(minecraft -> sameStacks(minecraft.player.getInventory(), stacks))) {
-				return;
-			}
-
-			context.waitTick();
-		}
-
-		String serverDifferences = server.computeOnServer(minecraftServer -> stackDifferences(minecraftServer.getPlayerList().getPlayers().get(0).getInventory(), stacks));
-		String clientDifferences = context.computeOnClient(minecraft -> stackDifferences(minecraft.player.getInventory(), stacks));
-		throw new AssertionError(when + " 인벤토리가 기대와 다릅니다 (칸: 지금 ≠ 기대) 클라이언트 " + clientDifferences + ", 서버 " + serverDifferences);
-	}
-
-	/** inventory 가 stacks 와 다른 칸 ("칸: 지금 ≠ 기대"), 앞에서부터 많아야 여섯 개. */
-	private static String stackDifferences(Inventory inventory, List<ItemStack> stacks) {
-		List<String> differences = new ArrayList<>();
-
-		for (int slot = 0; slot < Inventory.INVENTORY_SIZE && differences.size() < 6; slot++) {
-			if (!ItemStack.matches(inventory.getItem(slot), stacks.get(slot))) {
-				differences.add(slot + ": " + inventory.getItem(slot) + " ≠ " + stacks.get(slot));
-			}
-		}
-
-		return differences.toString();
-	}
-
-	/** 프리룩이 켜져 있는지(on)와 시점(camera)이 기대대로인지 본다. */
-	private static void checkFreelook(ClientGameTestContext context, boolean on, CameraType camera, String when) {
-		boolean active = context.computeOnClient(minecraft -> Modules.FREELOOK.isActive());
-		CameraType shown = cameraType(context);
-		check(active == on && shown == camera, when + " 프리룩이 " + (on ? "켜져" : "꺼져") + " 있어야 합니다 (프리룩 " + active + ", 시점 " + shown + ")");
-	}
-
-	/** 토글 방식 프리룩이 지금처럼 누를 때 바뀐다: 누른 틱에 켜지고 떼도 켜진 채이며, 다시 누른 틱에 꺼지고 떼도 꺼진 채다. */
-	private static void checkFreelookTogglesOnPress(ClientGameTestContext context, TestInput input, CameraType camera, String when) {
-		input.holdKey(CafeteriaClient.freelookKey);
-		context.waitTick();
-		checkFreelook(context, true, CameraType.THIRD_PERSON_BACK, when + " 토글 방식에서 키를 누른 틱에");
-		input.releaseKey(CafeteriaClient.freelookKey);
-		context.waitTick();
-		checkFreelook(context, true, CameraType.THIRD_PERSON_BACK, when + " 토글 방식에서 키를 뗀 뒤에도");
-		input.holdKey(CafeteriaClient.freelookKey);
-		context.waitTick();
-		checkFreelook(context, false, camera, when + " 토글 방식에서 다시 누른 틱에");
-		input.releaseKey(CafeteriaClient.freelookKey);
-		context.waitTick();
-		checkFreelook(context, false, camera, when + " 토글 방식에서 다시 뗀 뒤에도");
-	}
-
-	/** 핫바 빠른 변경 검사 전의 게임 모드와 시점. 검사가 끝나면 되돌리고 확인한다. */
-	private record HotbarCycleStart(GameType mode, CameraType camera) {
-	}
-
 	/**
 	 * 핫바 빠른 변경 검사 준비: 화면을 닫고, 서바이벌로 바꾸고 (실제 PvP 상황), 인벤토리 네 줄에 처음 배치(cycleItem)를 넣는다. 모듈은 꺼진 채로 둔다.
 	 * 앞 검사가 모듈을 켜 두었거나 핫바를 다른 줄에 둔 채로 끝났으면 여기서 걸린다.
@@ -3796,31 +3340,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 		context.waitFor(minecraft -> Arrays.equals(rowLayout(minecraft.player.getInventory()), new int[] {0, 1, 2, 3}));
 		return start;
-	}
-
-	/**
-	 * 핫바 빠른 변경 검사 정리: 키를 떼고, 모듈을 끄고, 인벤토리를 비우고, 게임 모드를 되돌린다.
-	 * 프리룩 키도 같은 왼쪽 Alt 라서 함께 눌려 있었다. 키를 떼면 프리룩이 끝나고 시점이 검사 전으로 돌아와야 한다.
-	 * 인벤토리는 모듈이 마지막 묶음을 서버가 받아들였는지 다 확인한 뒤(40틱, 꺼져 있어도 확인한다)에 비운다. 확인하는 동안 인벤토리를 통째로 바꾸면
-	 * (다음 검사의 처음 배치) 모듈이 그것을 서버가 묶음을 되돌린 것으로 보거나, 다음 검사의 묶음을 옛 배치에서부터 맞춰 보게 된다 (testHotbarCycleServerRevert).
-	 */
-	private static void finishHotbarCycle(ClientGameTestContext context, TestInput input, TestServerContext server, HotbarCycleStart start) {
-		input.releaseKey(CafeteriaClient.hotbarCycleKey);
-		context.setScreen(() -> null);
-		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(false));
-		context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
-		server.runCommand("clear @a");
-
-		if (start.mode() != GameType.SURVIVAL) {
-			server.runCommand("gamemode " + start.mode().getName() + " @a");
-		}
-
-		context.waitFor(minecraft -> minecraft.player.getInventory().isEmpty() && minecraft.gameMode.getPlayerMode() == start.mode());
-		context.waitTicks(3);
-		check(context.computeOnClient(minecraft -> !Modules.FREELOOK.isActive() && minecraft.options.getCameraType() == start.camera()),
-			"핫바 빠른 변경 키(왼쪽 Alt)를 뗐는데 프리룩이 끝나지 않았거나 시점이 돌아오지 않았습니다: " + cameraType(context));
-		int[] rows = cycleRows(context);
-		check(rows[0] == HotbarCycleModule.HOTBAR_ROW && rows[1] == HotbarCycleModule.HOTBAR_ROW, "검사를 마쳤는데 핫바가 제자리(3)가 아닙니다: " + Arrays.toString(rows));
 	}
 
 	/**
@@ -3902,11 +3421,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			when + " 핫바 빠른 변경이 동작했습니다: 줄(지금, 가고 싶은) " + Arrays.toString(rows) + ", 클라이언트 " + Arrays.toString(client) + ", 서버 " + Arrays.toString(serverShown) + ", 클릭 " + sent);
 	}
 
-	/** 핫바 빠른 변경의 지금 줄과 가고 싶은 줄. */
-	private static int[] cycleRows(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> new int[] {Modules.HOTBAR_CYCLE.row(), Modules.HOTBAR_CYCLE.targetRow()});
-	}
-
 	private static int[] clientLayout(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> rowLayout(minecraft.player.getInventory()));
 	}
@@ -3938,11 +3452,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return layout;
 	}
 
-	/** 줄 row(0~2 인벤토리 위에서부터, 3 핫바)·열 column 의 인벤토리 칸 번호 (Inventory 기준: 핫바 0~8, 인벤토리 9~35). */
-	private static int cycleSlot(int row, int column) {
-		return row == 3 ? column : 9 + 9 * row + column;
-	}
-
 	/**
 	 * 핫바 빠른 변경 검사의 처음 배치에서 줄 row·열 column 에 넣는 물건. 줄마다 종류가 다르고, 같은 줄 안에서도 열마다 달라서
 	 * (돌·화살은 개수, 포션은 종류, 칼은 닳은 정도) 어느 칸으로 갔는지 알아볼 수 있다.
@@ -3959,102 +3468,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				yield sword;
 			}
 		};
-	}
-
-	private static int itemCount(Inventory inventory) {
-		int count = 0;
-
-		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-			count += inventory.getItem(slot).getCount();
-		}
-
-		return count;
-	}
-
-	/** 인벤토리 36칸(핫바 0~8, 인벤토리 9~35)의 복사본. 나중에 칸마다 그대로인지 sameStacks 로 본다. */
-	private static List<ItemStack> inventoryStacks(Inventory inventory) {
-		List<ItemStack> stacks = new ArrayList<>();
-
-		for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
-			stacks.add(inventory.getItem(slot).copy());
-		}
-
-		return stacks;
-	}
-
-	/** 인벤토리 36칸이 inventoryStacks 로 남긴 복사본과 칸마다 같은지 (개수·구성 요소까지). */
-	private static boolean sameStacks(Inventory inventory, List<ItemStack> stacks) {
-		for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
-			if (!ItemStack.matches(inventory.getItem(slot), stacks.get(slot))) {
-				return false;
-			}
-		}
-
-		return true;
-	}
-
-	/** 서버에서 플레이어 둘레 16칸 안의 바닥에 있는 물건 엔티티의 UUID. 전후를 비교해서 새로 떨어진 물건을 찾는다 (오래된 물건이 사라져도 걸리지 않는다). */
-	private static List<UUID> droppedItems(TestServerContext server) {
-		return server.computeOnServer(minecraftServer -> {
-			Entity player = minecraftServer.getPlayerList().getPlayers().get(0);
-			return player.level().getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(16.0)).stream().map(Entity::getUUID).toList();
-		});
-	}
-
-	/**
-	 * 줄들을 차례로 핫바와 바꾸는 클릭 (ClickRecorder 의 "메뉴:칸:버튼:종류"). 플레이어 인벤토리 메뉴(0)에서 줄 k 의 칸 9 + 9k + 열 을
-	 * 같은 열의 핫바 칸(버튼 = 열)과 SWAP 한다.
-	 */
-	private static List<String> swapClicks(int... rows) {
-		List<String> clicks = new ArrayList<>();
-
-		for (int row : rows) {
-			for (int column = 0; column < 9; column++) {
-				clicks.add("0:" + (9 + 9 * row + column) + ":" + column + ":SWAP");
-			}
-		}
-
-		return clicks;
-	}
-
-	/**
-	 * 키를 누르고 휠을 amount 만큼 돌린 뒤 그 틱이 끝나기 전에 떼서 줄을 바꾼다. 프리룩(같은 키)이 걸리지 않으므로 1인칭 그대로 찍힌다.
-	 * 그 틱이 끝나면 줄이 row 여야 한다.
-	 */
-	private static void flickHotbarRow(ClientGameTestContext context, TestInput input, double amount, int row) {
-		input.holdKey(CafeteriaClient.hotbarCycleKey);
-		input.scroll(amount);
-		input.releaseKey(CafeteriaClient.hotbarCycleKey);
-		context.waitTick();
-		int[] rows = cycleRows(context);
-		check(rows[0] == row && rows[1] == row, "키를 누르고 휠을 돌린 뒤 떼었는데 그 틱에 줄이 " + row + " 로 바뀌지 않았습니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
-	}
-
-	/** 핫바 둘레의 픽셀을 재는 동안 Cafeteria HUD 요소를 끈다. 켜져 있던 요소를 돌려주므로 다 재고 다시 켠다. */
-	private static List<HudElement> hideHudElements(ClientGameTestContext context) {
-		List<HudElement> shown = context.computeOnClient(minecraft -> Modules.HUD.stream().filter(HudElement::isEnabled).toList());
-		context.runOnClient(minecraft -> shown.forEach(element -> element.setEnabled(false)));
-		return shown;
-	}
-
-	/** GUI 좌표의 화면 크기 {너비, 높이}. */
-	private static int[] guiSize(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> new int[] {minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight()});
-	}
-
-	/** 핫바 column 번 칸의 물건 영역 {x, y, 너비, 높이} (GUI 좌표, Gui#renderItemHotbar 와 같은 계산). */
-	private static int[] slotBox(int[] screen, int column) {
-		return new int[] {screen[0] / 2 - 88 + 20 * column, screen[1] - 19, 16, 16};
-	}
-
-	/** 줄 표시의 자리 {x, y, 너비, 높이}: 주 손 쪽 핫바 바깥, 오른쪽은 핫바에서 2px·왼쪽은 1px 띄운 3px 폭, 높이 15 (3×3 칸 넷, 1px 간격), 핫바 높이의 가운데. */
-	private static int[] indicatorBox(int[] screen, HumanoidArm mainArm) {
-		return new int[] {mainArm == HumanoidArm.RIGHT ? screen[0] / 2 + 93 : screen[0] / 2 - 95, screen[1] - 19, 3, 15};
-	}
-
-	/** 핫바 둘레: 양옆의 보조손 칸·공격 표시기 자리와 핫바 위 14px (경험치 막대, 체력·배고픔의 아랫부분)까지. */
-	private static int[] hotbarSurroundings(int[] screen) {
-		return new int[] {screen[0] / 2 - 125, screen[1] - 36, 250, 36};
 	}
 
 	/** 마지막으로 줄을 바꾼 순간(+0), 미끄러지는 한가운데(+SLIDE_MILLIS/2), 줄 표시까지 사라진 끝(+1500)을 같은 틱에 찍는다. */
@@ -4082,19 +3495,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int itemHalf = differentPixels(context, frame, empty, emptyTop ? bottom : top);
 		check(emptyHalf == 0 && itemHalf > 0, when + ": " + (emptyTop ? "위" : "아래") + " 절반은 빈 칸 그대로이고 나머지 절반에 물건이 보여야 합니다 (빈 칸과 다른 픽셀: "
 			+ emptyHalf + "개 / " + itemHalf + "개)");
-	}
-
-	/** 줄 표시의 네 칸(위에서부터 줄 0~3) 가운데 줄 row 칸의 한가운데는 흰색이고, 다른 세 칸은 그보다 어둡다. */
-	private static void checkIndicatorCells(ClientGameTestContext context, BufferedImage image, int[] box, int row, String when) {
-		for (int cell = 0; cell < 4; cell++) {
-			int[] color = colorAt(context, image, box[0] + 1.5, box[1] + 4 * cell + 1.5);
-
-			if (cell == row) {
-				check(color[0] >= 250 && color[1] >= 250 && color[2] >= 250, when + " 줄 표시의 지금 줄(" + row + ") 칸이 흰색이 아닙니다: " + Arrays.toString(color));
-			} else {
-				check(0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2] < 200, when + " 줄 표시의 " + cell + "번 줄 칸이 지금 줄 칸만큼 밝습니다: " + Arrays.toString(color));
-			}
-		}
 	}
 
 	/**
@@ -4157,20 +3557,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 
 		return count;
-	}
-
-	private static boolean insideAny(int x, int y, int[]... boxes) {
-		for (int[] box : boxes) {
-			if (x >= box[0] && x < box[0] + box[2] && y >= box[1] && y < box[1] + box[3]) {
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	private static boolean overlaps(int[] first, int[] second) {
-		return first[0] < second[0] + second[2] && second[0] < first[0] + first[2] && first[1] < second[1] + second[3] && second[1] < first[1] + first[3];
 	}
 
 	/**
@@ -5084,57 +4470,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 	}
 
-	/** 토글 달리기 유지: 달리기가 토글이고 켜져 있으면 부활해도 켜진 채로 남는다. 모듈을 끄면 바닐라처럼 풀린다. */
-	private static void testKeepSprint(ClientGameTestContext context) {
-		check(Modules.KEEP_SPRINT.isEnabled(), "토글 달리기 유지는 기본으로 켜져 있어야 합니다");
-		boolean[] kept = context.computeOnClient(minecraft -> {
-			minecraft.options.toggleSprint().set(true);
-			KeyMapping sprint = minecraft.options.keySprint;
-			KeyMapping.resetToggleKeys();
-			sprint.setDown(true);
-			boolean before = sprint.isDown();
-			minecraft.player.respawn();
-			boolean after = sprint.isDown();
-			Modules.KEEP_SPRINT.setEnabled(false);
-			minecraft.player.respawn();
-			boolean vanilla = sprint.isDown();
-			Modules.KEEP_SPRINT.setEnabled(true);
-			KeyMapping.resetToggleKeys();
-			minecraft.options.toggleSprint().set(false);
-			return new boolean[] {before, after, vanilla};
-		});
-		check(kept[0], "달리기 토글이 켜지지 않았습니다");
-		check(kept[1], "부활했는데 달리기 토글이 풀렸습니다");
-		check(!kept[2], "모듈을 껐는데 부활해도 달리기 토글이 남았습니다");
-		context.waitTicks(10);
-	}
-
-	/**
-	 * 포화도 바로 반영: 서버와 같은 규칙으로 소모도를 세고, 4 를 넘으면 포화도를 1 줄인다.
-	 * 달리며 1m 0.1, 걷기 0, 물속 1m 0.01. 자연 회복은 체력 1 당 6, 맞으면 0.1, 재생 효과·한 번에 크게 오른 체력은 0.
-	 */
-	private static void testSaturationEstimate() {
-		check(Modules.SATURATION.isEnabled(), "포화도 바로 반영은 기본으로 켜져 있어야 합니다");
-		float sprint = io.github.lhj080902.cafeteria.module.SaturationModule.movementExhaustion(false, false, false, false, true, true, 3.0, 0.0, 4.0);
-		float walk = io.github.lhj080902.cafeteria.module.SaturationModule.movementExhaustion(false, false, false, false, true, false, 3.0, 0.0, 4.0);
-		float swim = io.github.lhj080902.cafeteria.module.SaturationModule.movementExhaustion(true, true, true, false, false, false, 0.0, 3.0, 4.0);
-		check(Math.abs(sprint - 0.5F) < 1.0E-4F && walk == 0.0F && Math.abs(swim - 0.05F) < 1.0E-4F, "이동 소모도가 다릅니다: " + sprint + ", " + walk + ", " + swim);
-		check(io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(1.0F, 20, false) == 6.0F
-			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(-2.0F, 20, false) == 0.1F
-			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(1.0F, 20, true) == 0.0F
-			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(4.0F, 20, false) == 0.0F
-			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(1.0F, 17, false) == 0.0F, "체력 변화 소모도가 다릅니다");
-		net.minecraft.world.food.FoodData food = new net.minecraft.world.food.FoodData();
-		food.setSaturation(2.0F);
-		float left = 8.5F;
-
-		for (int i = 0; i < 4; i++) {
-			left = io.github.lhj080902.cafeteria.module.SaturationModule.drain(food, left);
-		}
-
-		check(food.getSaturationLevel() == 0.0F && Math.abs(left - 0.5F) < 1.0E-4F && food.getFoodLevel() == 20, "포화도 줄이기가 다릅니다: " + food.getSaturationLevel() + ", " + left);
-	}
-
 	/**
 	 * 게임 중 서버 목록: Esc 메뉴에 "서버 목록" 버튼이 있고 (자리는 testPauseButtons), 누르면 Esc 메뉴로 돌아오는 서버 목록이 열린다.
 	 * 고른 서버로 바꿔 접속하는 믹스인이 붙었는지도 본다 (실제로 접속하면 테스트 월드에서 나가므로 접속은 하지 않는다).
@@ -5296,61 +4631,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(Arrays.deepEquals(boxes, expected), what + " 이(가) 있을 때의 버튼 자리가 다릅니다: " + Arrays.deepToString(boxes) + " (기대 " + Arrays.deepToString(expected) + ")");
 	}
 
-	private static void openPauseMenu(ClientGameTestContext context) {
-		context.setScreen(() -> new PauseScreen(true));
-		context.waitTicks(2);
-	}
-
 	/** 열린 화면에 글자가 그 번역 키인 버튼이 있는지. */
 	private static boolean hasButton(ClientGameTestContext context, String translationKey) {
 		return context.computeOnClient(minecraft -> {
 			String text = Component.translatable(translationKey).getString();
 			return minecraft.screen.children().stream().anyMatch(child -> child instanceof AbstractButton button && button.getMessage().getString().equals(text));
 		});
-	}
-
-	/** 좌표 HUD 는 지금 좌표 글자에 딱 맞는 폭이다 (양옆 여백 3픽셀씩). */
-	private static void testCoordinatesWidth(ClientGameTestContext context) {
-		int[] widths = context.computeOnClient(minecraft -> {
-			String text = "XYZ: " + Mth.floor(minecraft.player.getX()) + " / " + Mth.floor(minecraft.player.getY()) + " / " + Mth.floor(minecraft.player.getZ())
-				+ "  " + net.minecraft.client.resources.language.I18n.get("cafeteria.direction." + minecraft.player.getDirection().getName());
-			return new int[] {Modules.COORDINATES.width(minecraft), Math.round((minecraft.font.width(text) + 6) * Modules.COORDINATES.scale.asFloat())};
-		});
-		check(Math.abs(widths[0] - widths[1]) <= 1, "좌표 HUD 폭이 글자에 맞지 않습니다: " + widths[0] + " (기대 " + widths[1] + ")");
-		// 핑·CPS 도 자릿수가 적을 때 양옆이 비지 않게 지금 글자에 맞춘다 ("000 ms" 폭으로 고정하지 않는다).
-		int[] small = context.computeOnClient(minecraft -> {
-			String ping = io.github.lhj080902.cafeteria.hud.PingHud.latency(minecraft) + " ms";
-			int left = io.github.lhj080902.cafeteria.hud.ClickTracker.cps(io.github.lhj080902.cafeteria.hud.ClickTracker.LEFT);
-			String cps = Modules.CPS.rightClick.get() ? left + " | " + io.github.lhj080902.cafeteria.hud.ClickTracker.cps(io.github.lhj080902.cafeteria.hud.ClickTracker.RIGHT) + " CPS" : left + " CPS";
-			return new int[] {
-				Modules.PING.width(minecraft), Math.round((minecraft.font.width(ping) + 6) * Modules.PING.scale.asFloat()),
-				Modules.CPS.width(minecraft), Math.round((minecraft.font.width(cps) + 6) * Modules.CPS.scale.asFloat())
-			};
-		});
-		check(Math.abs(small[0] - small[1]) <= 1 && Math.abs(small[2] - small[3]) <= 1, "핑·CPS HUD 폭이 글자에 맞지 않습니다: " + java.util.Arrays.toString(small));
-	}
-
-	/** 비 입자 줄이기: 0% 면 하나도, 100% 면 전부 만들고, 꺼져 있으면 그대로다. 빗줄기 숨기기는 설정을 켰을 때만. */
-	private static void testRain(ClientGameTestContext context) {
-		check(Modules.RAIN.isEnabled() && !Modules.RAIN.hidesStreaks(), "비 입자 줄이기는 켜져 있고 빗줄기는 그대로여야 합니다");
-		// 빗줄기: 위치로 정하므로 같은 칸은 늘 같은 결과이고, 50% 면 대략 절반만 남는다.
-		long kept = java.util.stream.IntStream.range(0, 2000).filter(i -> Modules.RAIN.keepColumn(i % 50, i / 50)).count();
-		check(kept > 800 && kept < 1200 && Modules.RAIN.keepColumn(7, 9) == Modules.RAIN.keepColumn(7, 9), "빗줄기 양 50% 가 절반쯤이 아닙니다: " + kept);
-		context.runOnClient(minecraft -> Modules.RAIN.amount.set(0.0));
-		check(java.util.stream.IntStream.range(0, 200).noneMatch(i -> Modules.RAIN.keepParticle()), "0% 인데 빗방울 입자를 만듭니다");
-		context.runOnClient(minecraft -> Modules.RAIN.amount.set(100.0));
-		check(java.util.stream.IntStream.range(0, 200).allMatch(i -> Modules.RAIN.keepParticle()), "100% 인데 빗방울 입자를 버립니다");
-		context.runOnClient(minecraft -> {
-			Modules.RAIN.amount.reset();
-			Modules.RAIN.hideStreaks.set(true);
-		});
-		check(Modules.RAIN.hidesStreaks(), "빗줄기 숨기기를 켰는데 숨기지 않습니다");
-		context.runOnClient(minecraft -> {
-			Modules.RAIN.hideStreaks.reset();
-			Modules.RAIN.setEnabled(false);
-		});
-		check(Modules.RAIN.keepParticle(), "꺼져 있는데 빗방울 입자를 버립니다");
-		context.runOnClient(minecraft -> Modules.RAIN.setEnabled(true));
 	}
 
 	/** 세부 설정 화면의 [사용] 버튼으로 모듈을 켜고 끄고, 색 버튼은 사용자 지정 색상 화면을 연다 (16진수 입력, 취소, 완료). */
@@ -5627,63 +4913,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 	}
 
-	/** 지금 클립보드에 있는 그림. 그림이 아니면 null. */
-	private static BufferedImage clipboardImage() {
-		try {
-			java.awt.datatransfer.Clipboard clipboard = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
-
-			if (!clipboard.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.imageFlavor)) {
-				return null;
-			}
-
-			java.awt.Image image = (java.awt.Image) clipboard.getData(java.awt.datatransfer.DataFlavor.imageFlavor);
-			BufferedImage result = new BufferedImage(image.getWidth(null), image.getHeight(null), BufferedImage.TYPE_INT_ARGB);
-			java.awt.Graphics2D graphics = result.createGraphics();
-			graphics.drawImage(image, 0, 0, null);
-			graphics.dispose();
-			return result;
-		} catch (Exception e) {
-			throw new AssertionError("클립보드를 읽을 수 없습니다", e);
-		}
-	}
-
-	/** 다른 프로그램(xclip)이 클립보드에서 그림을 꺼낼 수 있는지 확인한다. xclip 이 없는 환경(Windows 등)에서는 건너뛴다. */
-	private static void checkClipboardFromOutside(BufferedImage expected) {
-		Path output;
-
-		try {
-			output = Files.createTempFile("cafeteria-clipboard", ".png");
-			Process process = new ProcessBuilder("xclip", "-selection", "clipboard", "-t", "image/png", "-o")
-				.redirectOutput(output.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-
-			if (!process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS) || process.exitValue() != 0) {
-				process.destroyForcibly();
-				throw new AssertionError("다른 프로그램이 클립보드에서 그림을 꺼내지 못했습니다");
-			}
-		} catch (java.io.IOException e) {
-			CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: xclip 이 없어 게임 밖에서의 클립보드 확인은 건너뜁니다");
-			return;
-		} catch (InterruptedException e) {
-			throw new AssertionError(e);
-		}
-
-		BufferedImage pasted = readImage(output);
-		check(pasted != null && pasted.getWidth() == expected.getWidth() && pasted.getHeight() == expected.getHeight(),
-			"다른 프로그램이 꺼낸 그림의 크기가 다릅니다");
-		check((pasted.getRGB(pasted.getWidth() / 2, pasted.getHeight() / 3) | 0xFF000000) == (expected.getRGB(expected.getWidth() / 2, expected.getHeight() / 3) | 0xFF000000),
-			"다른 프로그램이 꺼낸 그림의 내용이 다릅니다");
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 게임 밖 프로그램(xclip)에서 클립보드 그림 확인 완료 ({}x{})", pasted.getWidth(), pasted.getHeight());
-	}
-
-	/** HUD 편집 화면에서 지금 선택된 요소들. */
-	/**
-	 * 모든 HUD 요소를 기본 위치로 돌린다. 배치 화면에는 전체 초기화 버튼이 없으므로 코드로 한다.
-	 * 설정 화면의 "전체 위치 초기화" 버튼과 확인 창은 testResetAllConfirm 이 확인한다.
-	 */
-	private static void clickResetAll(ClientGameTestContext context) {
-		context.runOnClient(minecraft -> Modules.HUD.forEach(HudElement::resetPosition));
-	}
-
 	/** 설정 화면의 "전체 위치 초기화": 확인 창에서 취소하면 그대로, 초기화를 누르면 모든 HUD 가 기본 위치로 간다. */
 	private static void testResetAllConfirm(ClientGameTestContext context) {
 		int[] home = position(context, Modules.FPS);
@@ -5726,11 +4955,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return context.computeOnClient(minecraft -> Set.copyOf(((HudEditScreen) minecraft.screen).selection()));
 	}
 
-	/** HUD 요소가 기본으로 켜져 있는지. 좌표·콤보·리치·인벤토리만 꺼져 있고 나머지는 켜져 있다. */
-	private static boolean defaultHudEnabled(HudElement element) {
-		return element != Modules.COORDINATES && element != Modules.COMBO && element != Modules.REACH && element != Modules.INVENTORY && element != Modules.CLOCK;
-	}
-
 	/** 배치 화면에서 요소를 고르고 Delete 를 누르면 그 요소가 꺼진다 (채팅창은 꺼지지 않는다). */
 	private static void testHudDeleteKey(ClientGameTestContext context, TestInput input) {
 		check(Modules.FPS.isEnabled() && Modules.CHAT.isEnabled(), "FPS 와 채팅 요소는 켜져 있어야 합니다");
@@ -5751,36 +4975,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.waitFor(minecraft -> minecraft.screen == null);
 	}
 
-	/** 배치 화면을 열고 HUD 는 고른 요소만 켠다. 채팅 검색칸은 끄고, 마우스는 아무것도 없는 왼쪽 위 구석에 둔다. */
-	private static void openHudEditor(ClientGameTestContext context, TestInput input, HudElement... shown) {
-		context.runOnClient(minecraft -> {
-			for (HudElement element : Modules.HUD) {
-				element.setEnabled(List.of(shown).contains(element));
-			}
-
-			Modules.CHAT_SEARCH.setEnabled(false);
-		});
-		context.setScreen(() -> new HudEditScreen(null));
-		input.setCursorPos(1, 1);
-		context.waitTicks(2);
-	}
-
-	/** 배치 화면을 닫고 HUD 의 켜짐·자리·크기를 기본으로 돌린다. */
-	private static void closeHudEditor(ClientGameTestContext context) {
-		context.setScreen(() -> null);
-		context.runOnClient(minecraft -> {
-			for (HudElement element : Modules.HUD) {
-				element.setEnabled(defaultHudEnabled(element));
-				element.scale.reset();
-				element.resetPosition();
-			}
-
-			Modules.CHAT_SEARCH.setEnabled(true);
-			Modules.CHAT_SEARCH.resetPosition();
-			ConfigManager.save();
-		});
-	}
-
 	private static void place(ClientGameTestContext context, HudElement element, int x, int y) {
 		context.runOnClient(minecraft -> element.setPosition(minecraft, x, y, minecraft.screen.width, minecraft.screen.height));
 	}
@@ -5794,15 +4988,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 배치 화면의 안내 자리에 지금 보이는 글. */
 	private static List<String> hintText(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> ((HudEditScreen) minecraft.screen).hintLines().stream().map(Component::getString).toList());
-	}
-
-	private static String translated(ClientGameTestContext context, String key, Object... args) {
-		return context.computeOnClient(minecraft -> Component.translatable(key, args).getString());
-	}
-
-	private static void checkBox(ClientGameTestContext context, HudElement element, int[] expected, String what) {
-		int[] box = elementBox(context, element);
-		check(Arrays.equals(box, expected), what + ": " + Arrays.toString(box) + " (기대 " + Arrays.toString(expected) + ")");
 	}
 
 	/** 배치 화면의 손잡이는 그려진 네모(5x5)보다 넓게(9x9) 잡힌다. 요소 위에서는 그려진 네모만 잡혀서 작은 요소나 옆의 요소를 옮길 수 있다. */
@@ -6139,72 +5324,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 스코어보드와 보스바의 "숨기기": 켜면 화면에 없고, 끄거나 모듈·전체 스위치를 끄면 바닐라와 픽셀까지 같다.
-	 * 배치 화면에서는 숨긴 요소도 어둡게 보여서 고르고 옮길 수 있다.
-	 */
-	private static void testVanillaHudHide(ClientGameTestContext context, TestInput input, TestServerContext server) {
-		for (VanillaHudElement element : List.of(Modules.SCOREBOARD, Modules.BOSSBAR)) {
-			String name = element.id();
-			BooleanSetting hidden = (BooleanSetting) element.settings().stream().filter(setting -> setting.id().equals("hidden")).findFirst().orElse(null);
-			check(hidden != null && !hidden.get(), name + ": 꺼져 있는 \"숨기기\" 설정이 없습니다");
-			context.runOnClient(minecraft -> Modules.HUD.forEach(other -> other.setEnabled(false)));
-
-			if (element == Modules.SCOREBOARD) {
-				server.runCommand("scoreboard objectives add hide dummy {\"text\":\"███\",\"color\":\"aqua\"}");
-				server.runCommand("scoreboard objectives setdisplay sidebar hide");
-				server.runCommand("scoreboard players set Alpha hide 3");
-			} else {
-				server.runCommand("bossbar add cafe:hide {\"text\":\"███\",\"color\":\"aqua\"}");
-				server.runCommand("bossbar set cafe:hide players @a");
-			}
-
-			context.waitTicks(10);
-			double[] vanilla = markerBounds(context, name + "-hide-vanilla");
-			check(vanilla[0] > 50, name + ": 바닐라가 그린 표시가 보이지 않습니다 (이 검사의 전제): " + describe(vanilla));
-			context.runOnClient(minecraft -> {
-				element.setEnabled(true);
-				hidden.set(true);
-			});
-			context.waitTicks(3);
-			check(markerBounds(context, name + "-hide")[0] == 0, name + ": 숨기기를 켰는데 화면에 남아 있습니다");
-
-			// 전체 스위치나 모듈을 끄면 숨기기와 상관없이 바닐라 그대로다.
-			context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
-			context.waitTicks(3);
-			double[] masterOff = markerBounds(context, name + "-hide-master-off");
-			context.runOnClient(minecraft -> {
-				MasterSwitch.set(minecraft, true);
-				element.setEnabled(false);
-			});
-			context.waitTicks(3);
-			double[] moduleOff = markerBounds(context, name + "-hide-module-off");
-			check(Arrays.equals(masterOff, vanilla) && Arrays.equals(moduleOff, vanilla), name + ": 전체 스위치나 모듈을 껐는데 바닐라와 다릅니다: 바닐라 " + describe(vanilla) + ", 전체 끔 "
-				+ describe(masterOff) + ", 모듈 끔 " + describe(moduleOff));
-
-			// 배치 화면: 실제 내용은 여전히 숨고, 그 자리에 예시가 어둡게 보인다. 숨기기를 끄면 밝은 실제 내용이 돌아온다.
-			openHudEditor(context, input, element);
-			context.waitTicks(3);
-			int[] box = elementBox(context, element);
-			BufferedImage dark = readImage(context.takeScreenshot(name + "-hide-edit"));
-			java.util.function.IntPredicate bright = rgb -> Math.max(rgb >> 16 & 0xFF, Math.max(rgb >> 8 & 0xFF, rgb & 0xFF)) > 0x80;
-			int brightHidden = countPixels(context, dark, box, bright);
-			context.runOnClient(minecraft -> hidden.set(false));
-			context.waitTicks(3);
-			int brightShown = countPixels(context, readImage(context.takeScreenshot(name + "-hide-edit-shown")), elementBox(context, element), bright);
-			check(brightHidden == 0 && brightShown > 50, name + ": 배치 화면에서 숨긴 요소는 어둡게, 숨기지 않은 요소는 그대로 보여야 합니다: 밝은 픽셀 " + brightHidden + " / " + brightShown);
-			closeHudEditor(context);
-			context.runOnClient(minecraft -> Modules.HUD.forEach(other -> other.setEnabled(other == element)));
-			context.waitTicks(3);
-			double[] shown = markerBounds(context, name + "-hide-off");
-			check(Arrays.equals(shown, vanilla), name + ": 숨기기를 껐는데 바닐라와 다릅니다: " + describe(vanilla) + " → " + describe(shown));
-			server.runCommand(element == Modules.SCOREBOARD ? "scoreboard objectives remove hide" : "bossbar remove cafe:hide");
-			context.waitTicks(5);
-		}
-
-		closeHudEditor(context);
-	}
-
-	/**
 	 * 전체 스위치를 끈 채 연 배치 화면. 손대지 않은 스코어보드와 보스바는 바닐라가 그 자리에 그리고 있으므로 예시를 겹쳐 그리지 않는다.
 	 * 옮긴 요소는 옮긴 자리에 예시가 보이고(실제 내용은 바닐라 자리에 있다), 숨긴 요소는 켜져 있을 때처럼 어둡게 보인다.
 	 */
@@ -6359,10 +5478,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 	}
 
-	private static String names(Set<HudElement> elements) {
-		return elements.stream().map(HudElement::id).sorted().toList().toString();
-	}
-
 	private static void testFreelook(ClientGameTestContext context, TestInput input) {
 		float playerYaw = playerYaw(context);
 		float playerPitch = context.computeOnClient(minecraft -> minecraft.player.getXRot());
@@ -6410,35 +5525,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		// 다음 검사(주민 클릭)를 위해 다시 정면을 보게 한다.
 		context.runOnClient(minecraft -> minecraft.player.setYRot(playerYaw));
 		context.waitTicks(3);
-	}
-
-	/** 다른 키 설정과 같은 키를 쓰는 Cafeteria 키가 있으면 기록해 둔다 (실패로 보지는 않는다). */
-	private static void logKeyConflicts(ClientGameTestContext context) {
-		context.runOnClient(minecraft -> {
-			for (KeyMapping mine : List.of(CafeteriaClient.menuKey, CafeteriaClient.freelookKey, CafeteriaClient.zoomKey, CafeteriaClient.fullbrightKey)) {
-				for (KeyMapping other : minecraft.options.keyMappings) {
-					if (other != mine && !other.isUnbound() && other.same(mine)) {
-						CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 키 겹침 {} ↔ {} ({})", mine.getName(), other.getName(), mine.getTranslatedKeyMessage().getString());
-					}
-				}
-			}
-		});
-	}
-
-	private static void testTutorialOff(ClientGameTestContext context) {
-		context.runOnClient(minecraft -> minecraft.getTutorial().setStep(TutorialSteps.MOVEMENT));
-		context.waitTicks(2);
-		check(context.computeOnClient(minecraft -> minecraft.options.tutorialStep) == TutorialSteps.NONE, "튜토리얼이 자동으로 꺼지지 않았습니다");
-
-		// 모듈을 끄면 더 이상 건드리지 않는다.
-		context.runOnClient(minecraft -> {
-			Modules.NO_TUTORIAL.setEnabled(false);
-			minecraft.getTutorial().setStep(TutorialSteps.MOVEMENT);
-		});
-		context.waitTicks(2);
-		check(context.computeOnClient(minecraft -> minecraft.options.tutorialStep) == TutorialSteps.MOVEMENT, "모듈을 껐는데도 튜토리얼 단계를 바꿨습니다");
-		context.runOnClient(minecraft -> Modules.NO_TUTORIAL.setEnabled(true));
-		context.waitTicks(2);
 	}
 
 	/** 주민을 때려서 CPS, 콤보, 리치를 확인한다. */
@@ -6598,42 +5684,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(vanillaHidden < vanillaShown / 10, "기본 아이콘 숨김을 켰는데 바닐라 아이콘이 남아 있습니다: " + vanillaHidden);
 	}
 
-	/** 영역 안에서 채도가 뚜렷한(무채색이 아닌) 픽셀 수. */
-	private static int colorfulPixels(BufferedImage image, int left, int top, int width, int height) {
-		int count = 0;
-
-		for (int y = Math.max(0, top); y < Math.min(image.getHeight(), top + height); y++) {
-			for (int x = Math.max(0, left); x < Math.min(image.getWidth(), left + width); x++) {
-				int rgb = image.getRGB(x, y);
-				int max = Math.max(rgb >> 16 & 0xFF, Math.max(rgb >> 8 & 0xFF, rgb & 0xFF));
-				int min = Math.min(rgb >> 16 & 0xFF, Math.min(rgb >> 8 & 0xFF, rgb & 0xFF));
-
-				if (max > 90 && max - min > max * 0.3) {
-					count++;
-				}
-			}
-		}
-
-		return count;
-	}
-
-	/** 영역 안에서 어둡지 않은 픽셀 수. */
-	private static int brightPixels(BufferedImage image, int left, int top, int width, int height) {
-		int count = 0;
-
-		for (int y = Math.max(0, top); y < Math.min(image.getHeight(), top + height); y++) {
-			for (int x = Math.max(0, left); x < Math.min(image.getWidth(), left + width); x++) {
-				int rgb = image.getRGB(x, y);
-
-				if (Math.max(rgb >> 16 & 0xFF, Math.max(rgb >> 8 & 0xFF, rgb & 0xFF)) > 70) {
-					count++;
-				}
-			}
-		}
-
-		return count;
-	}
-
 	/**
 	 * 다른 키 설정이 같은 키를 차지하고 있어도 Cafeteria 키는 동작해야 한다.
 	 * (바닐라는 키 하나에 키 설정 하나만 연결하므로, 겹치면 한쪽은 눌림을 받지 못한다.)
@@ -6666,14 +5716,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			minecraft.options.keyAdvancements.setKey(minecraft.options.keyAdvancements.getDefaultKey());
 			KeyMapping.resetMapping();
 		});
-	}
-
-	/** 메뉴 키를 누르면 HUD 배치 화면이 먼저 열리고, [설정]을 눌러야 모듈 목록이 열린다. */
-	private static void openSettingsWithMenuKey(ClientGameTestContext context, TestInput input) {
-		input.pressKey(CafeteriaClient.menuKey);
-		context.waitForScreen(HudEditScreen.class);
-		context.clickScreenButton("cafeteria.hud_edit.settings");
-		context.waitForScreen(CafeteriaScreen.class);
 	}
 
 	private static void testScreens(ClientGameTestContext context, TestInput input) {
@@ -6830,12 +5872,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
-	}
-
-	private static int[] position(ClientGameTestContext context, HudElement element) {
-		return context.computeOnClient(minecraft -> new int[] {
-			element.x(minecraft, minecraft.getWindow().getGuiScaledWidth()), element.y(minecraft, minecraft.getWindow().getGuiScaledHeight())
-		});
 	}
 
 	/** 방향키 key 를 눌렀다 떼고 (shift 면 Shift 를 누른 채로, 틱은 보내지 않는다) 선택한 FPS 가 (dx, dy) 만큼 옮겨 갔는지 본다. */
@@ -7153,92 +6189,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 스크린샷에서 표시 색(밝은 청록, 채팅 색 이름으로 aqua)인 픽셀의 개수와 영역(왼쪽, 위, 오른쪽, 아래)을 GUI 좌표로 돌려준다.
-	 * 바닐라가 그리는 타이틀·스코어보드·보스바·채팅이 실제로 어디에 얼마나 크게 그려졌는지 재는 데 쓴다.
-	 */
-	private static double[] markerBounds(ClientGameTestContext context, String name) {
-		BufferedImage image = readImage(context.takeScreenshot(name));
-		double scale = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScale());
-		int count = 0;
-		int left = Integer.MAX_VALUE;
-		int top = Integer.MAX_VALUE;
-		int right = -1;
-		int bottom = -1;
-
-		for (int y = 0; y < image.getHeight(); y++) {
-			for (int x = 0; x < image.getWidth(); x++) {
-				int rgb = image.getRGB(x, y);
-
-				if ((rgb >> 16 & 0xFF) < 130 && (rgb >> 8 & 0xFF) > 200 && (rgb & 0xFF) > 200) {
-					count++;
-					left = Math.min(left, x);
-					top = Math.min(top, y);
-					right = Math.max(right, x);
-					bottom = Math.max(bottom, y);
-				}
-			}
-		}
-
-		if (count == 0) {
-			return new double[] {0, 0, 0, 0, 0};
-		}
-
-		return new double[] {count, left / scale, top / scale, (right + 1) / scale, (bottom + 1) / scale};
-	}
-
-	/** 요소가 차지하는 상자 (x, y, 너비, 높이). */
-	private static int[] elementBox(ClientGameTestContext context, HudElement element) {
-		return context.computeOnClient(minecraft -> {
-			int width = minecraft.getWindow().getGuiScaledWidth();
-			int height = minecraft.getWindow().getGuiScaledHeight();
-			return new int[] {element.x(minecraft, width), element.y(minecraft, height), element.width(minecraft), element.height(minecraft)};
-		});
-	}
-
-	/** 잰 영역이 요소의 상자 안에 있는지 (1픽셀까지는 반올림 차이로 본다). */
-	private static boolean inside(double[] bounds, int[] box) {
-		return bounds[0] > 0 && bounds[1] >= box[0] - 1 && bounds[2] >= box[1] - 1 && bounds[3] <= box[0] + box[2] + 1 && bounds[4] <= box[1] + box[3] + 1;
-	}
-
-	private static String describe(double[] bounds) {
-		return java.util.Arrays.toString(bounds);
-	}
-
-	/** 스크린샷에서 GUI 좌표 (x, y) 둘레 3x3 픽셀의 평균 밝기 (0~255). */
-	private static double brightnessAt(ClientGameTestContext context, BufferedImage image, double x, double y) {
-		double scale = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScale());
-		int centerX = (int) Math.round(x * scale);
-		int centerY = (int) Math.round(y * scale);
-		double sum = 0;
-
-		for (int dy = -1; dy <= 1; dy++) {
-			for (int dx = -1; dx <= 1; dx++) {
-				sum += luminance(image.getRGB(MathUtil.clamp(centerX + dx, 0, image.getWidth() - 1), MathUtil.clamp(centerY + dy, 0, image.getHeight() - 1)));
-			}
-		}
-
-		return sum / 9;
-	}
-
-	/** 스크린샷의 상자 안에서 흰색에 가까운 픽셀 수. 편집 화면의 예시 글자(흰색)가 그려졌는지 볼 때 쓴다. */
-	private static int whitePixels(ClientGameTestContext context, BufferedImage image, int[] box) {
-		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
-		int count = 0;
-
-		for (int y = Math.max(0, box[1] * scale); y < Math.min(image.getHeight(), (box[1] + box[3]) * scale); y++) {
-			for (int x = Math.max(0, box[0] * scale); x < Math.min(image.getWidth(), (box[0] + box[2]) * scale); x++) {
-				int rgb = image.getRGB(x, y);
-
-				if ((rgb >> 16 & 0xFF) > 235 && (rgb >> 8 & 0xFF) > 235 && (rgb & 0xFF) > 235) {
-					count++;
-				}
-			}
-		}
-
-		return count;
-	}
-
-	/**
 	 * 타이틀: 기본 상태(옮기지 않음, 100%)에서는 바닐라와 똑같이 그려지고, 옮기거나 크기를 바꾸면 그 자리·크기로 그려진다.
 	 * 타이틀이 떠 있지 않을 때 편집 화면에는 예시가 보인다.
 	 */
@@ -7553,24 +6503,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(!context.computeOnClient(Modules.SCOREBOARD::isLive), "그리기가 멈춘 스코어보드를 계속 떠 있다고 판단합니다");
 	}
 
-	/** 스크린샷의 상자 안에서 편집 화면 보스바 예시의 막대 색(자홍색)인 픽셀 수. */
-	private static int sampleBarPixels(ClientGameTestContext context, BufferedImage image, int[] box) {
-		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
-		int count = 0;
-
-		for (int y = Math.max(0, box[1] * scale); y < Math.min(image.getHeight(), (box[1] + box[3]) * scale); y++) {
-			for (int x = Math.max(0, box[0] * scale); x < Math.min(image.getWidth(), (box[0] + box[2]) * scale); x++) {
-				int rgb = image.getRGB(x, y);
-
-				if ((rgb >> 16 & 0xFF) > 200 && (rgb >> 8 & 0xFF) < 60 && (rgb & 0xFF) > 140) {
-					count++;
-				}
-			}
-		}
-
-		return count;
-	}
-
 	/**
 	 * 보스바(화면 위): 기본 상태는 바닐라와 같고, 크기만 바꾸면 위쪽 가운데에 그대로 있으며, 옮기면 그 자리에 그려진다.
 	 * 보스바가 여러 개면 전체가 한 덩어리다. 보스바가 없을 때 편집 화면에는 예시가 보인다.
@@ -7677,27 +6609,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				.withClickEvent(new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.SUGGEST_COMMAND, "/cafeteria-test"))));
 		});
 		context.waitTicks(3);
-	}
-
-	/** 기본 글꼴로 쟀을 때 너비가 정확히 target 픽셀이고 띄어쓰기가 없는 글자열. */
-	private static String textOfWidth(ClientGameTestContext context, int target) {
-		return context.computeOnClient(minecraft -> {
-			int unit = minecraft.font.width("a");
-
-			for (String tail : new String[] {"", "i", "l", "ii", "il", "ll", "iil"}) {
-				int rest = target - minecraft.font.width(tail);
-
-				if (rest >= 0 && rest % unit == 0) {
-					String text = "a".repeat(rest / unit) + tail;
-
-					if (minecraft.font.width(text) == target) {
-						return text;
-					}
-				}
-			}
-
-			throw new AssertionError("너비가 " + target + "픽셀인 글자열을 만들 수 없습니다");
-		});
 	}
 
 	/** 채팅창을 비우고 메시지 하나를 넣은 뒤, 그 메시지가 채팅창에서 몇 줄로 나뉘었는지 돌려준다. (필드 이름이 환경마다 달라서 형식으로 찾는다.) */
@@ -8242,56 +7153,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 전체 스위치의 값은 설정 파일 맨 위의 "enabled" 에 남고 "modules" 는 건드리지 않는다. 다시 읽으면(게임을 껐다 켜면) 그대로다.
-	 * 값이 없거나(2.3.1 까지의 파일) 참·거짓이 아니면 켜짐으로 읽는다.
-	 */
-	private static void testMasterSwitchFile(ClientGameTestContext context) {
-		Path file = FabricLoader.getInstance().getConfigDir().resolve("cafeteria.json");
-
-		try {
-			context.runOnClient(minecraft -> ConfigManager.save());
-			String original = Files.readString(file, StandardCharsets.UTF_8);
-			JsonObject on = com.google.gson.JsonParser.parseString(original).getAsJsonObject();
-			context.runOnClient(minecraft -> {
-				MasterSwitch.set(minecraft, false);
-				ConfigManager.save();
-			});
-			JsonObject off = com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
-			check(on.has("enabled") && on.get("enabled").getAsBoolean() && !off.get("enabled").getAsBoolean(), "설정 파일 맨 위의 enabled 가 전체 스위치와 다릅니다: " + on.get("enabled") + ", " + off.get("enabled"));
-			check(on.get("modules").equals(off.get("modules")), "전체 스위치를 끄고 저장했더니 모듈마다의 값이 바뀌었습니다");
-
-			context.runOnClient(minecraft -> {
-				MasterSwitch.set(minecraft, true);
-				ConfigManager.load();
-			});
-			check(!MasterSwitch.isOn() && Modules.FPS.isSwitchedOn() && !Modules.FPS.isEnabled(), "끈 채로 저장한 설정을 다시 읽었는데 전체 스위치가 꺼져 있지 않습니다");
-
-			for (String value : new String[] {null, "\"아무거나\"", "0", "null", "{}"}) {
-				JsonObject root = on.deepCopy();
-				root.remove("enabled");
-				String text = value == null ? root.toString() : "{\"enabled\":" + value + "," + root.toString().substring(1);
-				Files.writeString(file, text, StandardCharsets.UTF_8);
-				context.runOnClient(minecraft -> {
-					MasterSwitch.set(minecraft, false);
-					ConfigManager.load();
-				});
-				check(MasterSwitch.isOn(), "enabled 가 " + value + " 인 설정 파일을 읽었더니 전체 스위치가 꺼져 있습니다");
-			}
-
-			// 모듈 값이 없는 파일에서도 전체 스위치는 읽는다.
-			Files.writeString(file, "{\"enabled\":false}", StandardCharsets.UTF_8);
-			context.runOnClient(minecraft -> ConfigManager.load());
-			check(!MasterSwitch.isOn(), "modules 가 없는 설정 파일에서 전체 스위치를 읽지 못했습니다");
-
-			Files.writeString(file, original, StandardCharsets.UTF_8);
-			context.runOnClient(minecraft -> ConfigManager.load());
-			check(MasterSwitch.isOn() && Modules.FPS.isEnabled(), "처음 설정 파일로 되돌렸는데 전체 스위치가 켜져 있지 않습니다");
-		} catch (java.io.IOException e) {
-			throw new AssertionError("설정 파일을 다룰 수 없습니다: " + file, e);
-		}
-	}
-
-	/**
 	 * 처음 쓰는 사람(설정 파일이 없던 사람)에게는 월드에 들어와 화면이 걷혔을 때 한 번만 핫바 위에 메뉴 키를 알린다.
 	 * 이미 쓰던 사람(설정 파일이 있던 사람)에게는 알리지 않는다. 알렸는지는 설정 파일 맨 위의 "hinted" 에 남는다.
 	 */
@@ -8351,11 +7212,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		clearOverlayMessage(context);
 	}
 
-	private static boolean hinted(Path file) throws java.io.IOException {
-		com.google.gson.JsonElement value = com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject().get("hinted");
-		return value != null && value.getAsBoolean();
-	}
-
 	/** 설정 파일이 이 내용일 때 게임을 켜고 월드에 들어가면 그 안내가 나오는지. */
 	private static boolean hintShownAfter(ClientGameTestContext context, Path file, String config, Component hint) throws java.io.IOException {
 		Files.writeString(file, config, StandardCharsets.UTF_8);
@@ -8396,25 +7252,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 핫바 위 알림을 비운다. 다음 알림이 새로 뜬 것인지 볼 수 있게. */
 	private static void clearOverlayMessage(ClientGameTestContext context) {
 		context.runOnClient(minecraft -> minecraft.gui.setOverlayMessage(Component.empty(), false));
-	}
-
-	/** 낮은 화염: 불이 붙은 상태에서 켜기 전/후 화면을 남긴다. */
-	private static void testLowFire(ClientGameTestContext context, TestServerContext server) {
-		server.runCommand("effect give @a minecraft:fire_resistance 120 0 true");
-		server.runCommand("execute at @a run setblock ~ ~ ~ minecraft:fire");
-		context.waitFor(minecraft -> minecraft.player.isOnFire(), 200);
-		context.waitTicks(5);
-		context.takeScreenshot("fire-normal");
-		context.runOnClient(minecraft -> {
-			Modules.LOW_FIRE.setEnabled(true);
-			Modules.LOW_FIRE.amount.set(100.0);
-		});
-		context.waitTicks(3);
-		context.takeScreenshot("fire-low");
-		check(near(Modules.LOW_FIRE.offset(), 0.5), "낮은 화염 100% 의 이동 거리가 다릅니다");
-		context.runOnClient(minecraft -> Modules.LOW_FIRE.setEnabled(false));
-		check(near(Modules.LOW_FIRE.offset(), 0.0), "낮은 화염을 껐는데 이동 거리가 남아 있습니다");
-		server.runCommand("execute at @a run setblock ~ ~ ~ minecraft:air");
 	}
 
 	/**
@@ -8518,47 +7355,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		server.runCommand("execute as @a at @s run tp @s ~ ~-20 ~");
 		server.runCommand(here + "fill ~-1 ~19.5 ~-27 ~1 ~22.5 ~1 minecraft:air");
 		context.waitTicks(5);
-	}
-
-	/** 스크린샷을 찍어 화면 한가운데 5x5 픽셀의 평균 색(빨강, 초록, 파랑)을 돌려준다. */
-	private static int[] centerColor(ClientGameTestContext context, String name) {
-		BufferedImage image = readImage(context.takeScreenshot(name));
-		int[] sum = new int[3];
-
-		for (int y = -2; y <= 2; y++) {
-			for (int x = -2; x <= 2; x++) {
-				int rgb = image.getRGB(image.getWidth() / 2 + x, image.getHeight() / 2 + y);
-				sum[0] += rgb >> 16 & 0xFF;
-				sum[1] += rgb >> 8 & 0xFF;
-				sum[2] += rgb & 0xFF;
-			}
-		}
-
-		return new int[] {sum[0] / 25, sum[1] / 25, sum[2] / 25};
-	}
-
-	/**
-	 * 카메라를 아주 조금(1픽셀) 돌렸다가 되돌린다. Sodium 은 카메라가 움직여야 그릴 청크 목록을 다시 만들어서,
-	 * 가만히 선 채로 안개만 걷히면 안개 밖에 있던 청크가 바로 나타나지 않는다 (0.6.13 에서 확인).
-	 * 화면을 닫은 뒤의 첫 이동은 바닐라가 무시해서 한쪽으로만 돌아갈 수도 있다. 벽 색이 고르므로 재는 값은 같다.
-	 */
-	private static void nudgeCamera(ClientGameTestContext context, TestInput input) {
-		input.moveCursor(1.0, 0.0);
-		context.waitTicks(2);
-		input.moveCursor(-1.0, 0.0);
-		context.waitTicks(8);
-	}
-
-	/**
-	 * 안개 검사용 벽(연두색 콘크리트)의 색인지. 통로 끝이라 모서리 그늘이 져서 [44, 79, 11] 쯤으로 보인다.
-	 * 안개 색(주황, 파랑)이나 하늘색과는 겹치지 않는다.
-	 */
-	private static boolean isLime(int[] color) {
-		return color[1] > color[0] + 20 && color[1] > color[2] + 40;
-	}
-
-	private static boolean sameColor(int[] actual, int[] expected) {
-		return Math.abs(actual[0] - expected[0]) <= 4 && Math.abs(actual[1] - expected[1]) <= 4 && Math.abs(actual[2] - expected[2]) <= 4;
 	}
 
 	/** 이 효과를 받은 동안에는 안개 제거가 켜져 있어도 바닐라의 안개 그대로인지 확인한다 (실명은 끝 거리 5칸, 어둠은 15칸 이상). */
@@ -8900,50 +7696,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		}
 	}
 
-	/** 설정 파일에 (x, y) 로 저장된 요소를 읽으면 어느 자리가 되는지 본다. 요소는 부르기 전으로 되돌린다. */
-	private static void checkSavedPlace(ClientGameTestContext context, HudElement element, double x, double y, double expectedX, double expectedY) {
-		double[] read = context.computeOnClient(minecraft -> {
-			JsonObject before = element.toJson();
-			JsonObject saved = before.deepCopy();
-			saved.addProperty("x", x);
-			saved.addProperty("y", y);
-			element.fromJson(com.google.gson.JsonParser.parseString(saved.toString()).getAsJsonObject());
-			JsonObject after = element.toJson();
-			element.fromJson(before);
-			return new double[] {after.get("x").getAsDouble(), after.get("y").getAsDouble()};
-		});
-		check(exactly(read[0], expectedX) && exactly(read[1], expectedY), "저장된 자리 " + x + ", " + y + " 의 " + element.id() + " 을(를) 읽은 자리가 다릅니다: " + Arrays.toString(read) + " (기대 " + expectedX + ", " + expectedY + ")");
-	}
-
-	/** 인벤토리 HUD 의 상자가 기본으로 켜져 있는 다른 요소의 상자와 겹친 곳들. "요소 id 너비x높이" (GUI 좌표). */
-	private static List<String> inventoryOverlaps(ClientGameTestContext context) {
-		int[] inventory = elementBox(context, Modules.INVENTORY);
-		List<String> overlaps = new ArrayList<>();
-
-		for (HudElement element : Modules.HUD) {
-			if (!defaultHudEnabled(element)) {
-				continue;
-			}
-
-			int[] box = elementBox(context, element);
-			int width = Math.min(inventory[0] + inventory[2], box[0] + box[2]) - Math.max(inventory[0], box[0]);
-			int height = Math.min(inventory[1] + inventory[3], box[1] + box[3]) - Math.max(inventory[1], box[1]);
-
-			if (width > 0 && height > 0) {
-				overlaps.add(element.id() + " " + width + "x" + height);
-			}
-		}
-
-		return overlaps;
-	}
-
-	/** 인벤토리 HUD(크기 100%)의 index 번째 칸에 아이템이 그려지는 자리를 스크린샷 픽셀로 돌려준다 (왼쪽, 위, 한 변의 길이). */
-	private static int[] inventorySlotArea(ClientGameTestContext context, int index) {
-		int[] position = position(context, Modules.INVENTORY);
-		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
-		return new int[] {(position[0] + InventoryHud.slotX(index)) * scale, (position[1] + InventoryHud.slotY(index)) * scale, 16 * scale};
-	}
-
 	/**
 	 * 컨테이너 미리보기: Shift 를 누른 채 내용물이 든 셜커 상자·상자에 커서를 올리면 툴팁에 내용물이 9칸 너비 격자로 나온다.
 	 * 자료(칸, 줄 수)는 클라이언트에서 직접 만든 아이템으로 보고, 실제 그림은 인벤토리 화면의 스크린샷으로 본다.
@@ -9104,16 +7856,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		ItemStack stack = new ItemStack(item);
 		stack.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(items));
 		return stack;
-	}
-
-	/** 렌더 스레드에서 물어본 툴팁 그림. Shift 가 눌렸는지는 렌더 스레드에서만 읽힌다. */
-	private static Optional<TooltipComponent> tooltipImage(ClientGameTestContext context, ItemStack stack) {
-		return context.computeOnClient(minecraft -> stack.getTooltipImage());
-	}
-
-	/** 툴팁 그림이 컨테이너 미리보기면 그 자료, 아니면 null. */
-	private static ContainerPreviewTooltip containerPreview(ClientGameTestContext context, ItemStack stack) {
-		return tooltipImage(context, stack).orElse(null) instanceof ContainerPreviewTooltip preview ? preview : null;
 	}
 
 	/** 렌더 스레드에서 만든 툴팁 글자 줄 수. */
@@ -9291,127 +8033,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			double height = minecraft.getWindow().getGuiScaledHeight();
 			return new double[] {width / 2.0 + right / (depth * tangent * aspect) * width / 2.0, height / 2.0 - up / (depth * tangent) * height / 2.0, depth};
 		});
-	}
-
-	/**
-	 * 칭호보다 앞: 주민에게 보이는 이름표를 주고, 카메라와 주민 머리 위 사이에 불투명한 자홍색 글자 표시 엔티티를 세워 체력바 자리를 덮는다.
-	 * 월드 안에 그린 것은 그 뒤에 가려지지만, 체력바는 HUD 단계에서 그리므로 그대로 보여야 한다.
-	 * 표시 항목을 끄면 전체 폭이 줄어드는 것도 여기서 본다. 이름이 체력 줄보다 넓어야 이름을 껐을 때 폭이 주는데, 여기서 붙이는 이름표가 그만큼 길다.
-	 */
-	private static void checkHealthBarOverTitle(ClientGameTestContext context, TestServerContext server, int villagerId) {
-		villagerCommand(server, "data merge entity %s {CustomName:'\"체력바 검사용으로 붙인 긴 칭호\"',CustomNameVisible:1b}");
-		// 글자 표시는 놓은 자리에서 위쪽으로 그려진다 (3배 크기의 한 줄은 폭 1.9칸, 높이 0.75칸).
-		// 카메라에서 1.5칸 앞, 체력바를 보는 시선 위에 그 가운데가 오게 둔다. 글자도 배경과 같은 색이라 전체가 한 가지 색이다.
-		// 정렬(alignment)은 기본값이지만 적어 둔다. 빼면 바닐라가 소환할 때 "Not a string" 오류를 로그에 남긴다.
-		server.runCommand("execute as @a at @s run summon minecraft:text_display ~ ~1.54 ~1.5 {billboard:\"center\",alignment:\"center\",background:-65281,brightness:{sky:15,block:15},"
-			+ "text:'{\"text\":\"MMMM\",\"color\":\"#FF00FF\"}',transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}");
-		context.waitTicks(10);
-		BufferedImage covered = readImage(context.takeScreenshot("health-bar-over-title"));
-		HealthBarRenderer.Drawn titled = healthBar(context, villagerId);
-		check(titled != null, "이름표를 붙인 주민의 체력바가 그려지지 않았습니다");
-		int[] fill = colorAt(context, covered, fillCenterX(titled), barCenterY(titled));
-		int[] above = colorAt(context, covered, centerX(titled), titled.top() - 4);
-
-		// 체력바를 끄면 같은 자리에 글자 표시가 보인다 (글자 표시가 체력바 자리를 실제로 덮고 있었다는 확인).
-		context.runOnClient(minecraft -> Modules.HEALTH_BAR.setEnabled(false));
-		context.waitTicks(3);
-		int[] uncovered = colorAt(context, readImage(context.takeScreenshot("health-bar-title-only")), fillCenterX(titled), barCenterY(titled));
-		context.runOnClient(minecraft -> Modules.HEALTH_BAR.setEnabled(true));
-		context.waitTicks(5);
-
-		// 이름, 체력 수치, 방어도를 차례로 끄면 그때마다 전체 폭이 줄어든다.
-		float all = healthBarWidth(context, villagerId);
-		context.runOnClient(minecraft -> Modules.HEALTH_BAR.showName.set(false));
-		context.waitTicks(3);
-		float withoutName = healthBarWidth(context, villagerId);
-		context.runOnClient(minecraft -> Modules.HEALTH_BAR.showNumber.set(false));
-		context.waitTicks(3);
-		float withoutNumber = healthBarWidth(context, villagerId);
-		context.runOnClient(minecraft -> Modules.HEALTH_BAR.showArmor.set(false));
-		context.waitTicks(3);
-		float withoutArmor = healthBarWidth(context, villagerId);
-
-		context.runOnClient(minecraft -> {
-			Modules.HEALTH_BAR.showName.reset();
-			Modules.HEALTH_BAR.showNumber.reset();
-			Modules.HEALTH_BAR.showArmor.reset();
-		});
-		server.runCommand("kill @e[type=minecraft:text_display]");
-		villagerCommand(server, "data remove entity %s CustomName");
-		villagerCommand(server, "data merge entity %s {CustomNameVisible:0b}");
-		context.waitTicks(10);
-
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 칭호 앞의 체력바 — {} 채운 쪽 {} 사각형 위 {} / 체력바를 끄면 채운 쪽 자리 {} / 전체 폭: 모두 켬 {}, 이름 끔 {}, 수치도 끔 {}, 방어도도 끔 {}",
-			titled, Arrays.toString(fill), Arrays.toString(above), Arrays.toString(uncovered), all, withoutName, withoutNumber, withoutArmor);
-		check(isMagenta(above), "글자 표시 엔티티가 체력바 자리를 덮고 있지 않아 비교할 수 없습니다 (사각형 바로 위): " + Arrays.toString(above));
-		check(isMagenta(uncovered), "글자 표시 엔티티가 체력바 자리를 덮고 있지 않아 비교할 수 없습니다 (체력바를 껐을 때): " + Arrays.toString(uncovered));
-		check(isRed(fill), "체력바가 글자 표시 엔티티에 가려졌습니다: " + Arrays.toString(fill));
-		check(withoutName < all - 1, "이름을 꺼도 체력바의 전체 폭이 줄지 않습니다: " + all + " → " + withoutName);
-		check(withoutNumber < withoutName - 1, "체력 수치를 꺼도 체력바의 전체 폭이 줄지 않습니다: " + withoutName + " → " + withoutNumber);
-		check(withoutArmor < withoutNumber - 1, "방어도를 꺼도 체력바의 전체 폭이 줄지 않습니다: " + withoutNumber + " → " + withoutArmor);
-	}
-
-	/**
-	 * 체력바를 띄우지 않는 조건: 벽 뒤, 투명화, 카메라 뒤, 표시 거리 밖. 조건이 풀리면 다시 뜬다.
-	 * 대상이 카메라와 같은 자리에 있을 때도 죽거나 엉뚱한 곳에 그리지 않아야 한다.
-	 */
-	private static void checkHealthBarVisibility(ClientGameTestContext context, TestServerContext server, int villagerId) {
-		// 벽: 플레이어와 주민 사이(1.5~2.5칸 앞)에 눈 높이와 머리 위를 모두 가리는 돌 벽. 둘 다 블록 한가운데에 서 있어서 벽에 끼지 않는다.
-		String wall = "execute as @a at @s run fill ~-1 ~1 ~2 ~1 ~3 ~2 minecraft:";
-		server.runCommand(wall + "stone");
-		context.waitTicks(10);
-		boolean behindWall = healthBar(context, villagerId) != null;
-		server.runCommand(wall + "air");
-		context.waitTicks(10);
-		check(!behindWall, "벽 뒤에 있는 주민에게 체력바가 떴습니다");
-		check(healthBar(context, villagerId) != null, "벽을 치웠는데 체력바가 다시 뜨지 않습니다");
-
-		villagerCommand(server, "effect give %s minecraft:invisibility 30 0 true");
-		context.waitTicks(10);
-		boolean invisible = healthBar(context, villagerId) != null;
-		villagerCommand(server, "effect clear %s minecraft:invisibility");
-		context.waitTicks(10);
-		check(!invisible, "투명해진 주민에게 체력바가 떴습니다");
-		check(healthBar(context, villagerId) != null, "투명화가 풀렸는데 체력바가 다시 뜨지 않습니다");
-
-		// 등 뒤에 있는 대상은 그리지 않는다 (그대로 계산하면 화면 반대편에 뒤집혀 나온다).
-		turnPlayer(context, server, 180.0, 5.0);
-		boolean behindCamera = healthBar(context, villagerId) != null;
-		turnPlayer(context, server, 0.0, 5.0);
-		check(!behindCamera, "등 뒤에 있는 주민의 체력바가 그려졌습니다");
-		check(healthBar(context, villagerId) != null, "다시 앞을 봤는데 체력바가 뜨지 않습니다");
-
-		// 주민을 플레이어와 같은 자리에 둔다. 기준점은 카메라 바로 위 0.8칸이다.
-		// 수평으로 보면 기준점이 시선과 직각이라 카메라 앞쪽으로의 거리(w)가 0 이다: 0 으로 나누지 않고 그리지 않아야 한다.
-		// 똑바로 올려다보면 기준점이 바로 앞 0.8칸이다: 화면 한가운데에 그려져야 한다.
-		double middle = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScaledWidth()) / 2.0;
-		villagerCommand(server, "tp %s ~ ~ ~");
-		context.waitTicks(10);
-		turnPlayer(context, server, 0.0, 0.0);
-		HealthBarRenderer.Drawn horizontal = healthBar(context, villagerId);
-		turnPlayer(context, server, 0.0, -90.0);
-		HealthBarRenderer.Drawn overhead = healthBar(context, villagerId);
-		turnPlayer(context, server, 0.0, 5.0);
-		villagerCommand(server, "tp %s ~ ~ ~3");
-		context.waitTicks(10);
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 주민을 플레이어와 같은 자리에 뒀을 때의 체력바 — 수평으로 볼 때 {} / 올려다볼 때 {}", horizontal, overhead);
-		check(horizontal == null, "기준점이 카메라 바로 위(앞쪽 거리 0)에 있는데 체력바가 그려졌습니다: " + horizontal);
-		check(overhead != null && Math.abs(centerX(overhead) - middle) <= 2, "바로 위에 있는 기준점을 올려다봤는데 체력바가 화면 가운데에 그려지지 않았습니다: " + overhead);
-		check(healthBar(context, villagerId) != null, "주민을 다시 앞에 세웠는데 체력바가 뜨지 않습니다");
-
-		// 표시 거리 8칸: 3칸 앞에서는 뜨고 12칸 앞에서는 뜨지 않는다.
-		context.runOnClient(minecraft -> Modules.HEALTH_BAR.distance.set(8.0));
-		context.waitTicks(5);
-		boolean inRange = healthBar(context, villagerId) != null;
-		villagerCommand(server, "tp %s ~ ~ ~12");
-		context.waitTicks(10);
-		boolean outOfRange = healthBar(context, villagerId) != null;
-		villagerCommand(server, "tp %s ~ ~ ~3");
-		context.runOnClient(minecraft -> Modules.HEALTH_BAR.distance.reset());
-		context.waitTicks(10);
-		check(inRange, "표시 거리 8칸 안(3칸)에 있는 주민에게 체력바가 뜨지 않습니다");
-		check(!outOfRange, "표시 거리 8칸 밖(12칸)에 있는 주민에게 체력바가 떴습니다");
-		check(healthBar(context, villagerId) != null, "주민을 다시 3칸 앞에 세웠는데 체력바가 뜨지 않습니다");
 	}
 
 	/**
@@ -9643,86 +8264,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(minecraft -> minecraft.level.getEntity(pigId)) == null, "검사에 쓴 돼지가 지워지지 않았습니다");
 	}
 
-	/** 플레이어 자리에서 명령어를 실행한다. %s 자리에는 플레이어에게 가장 가까운 주민(검사 처음에 세워 둔 것)을 가리키는 선택자가 들어간다. */
-	private static void villagerCommand(TestServerContext server, String command) {
-		server.runCommand("execute as @a at @s run " + command.replace("%s", "@e[type=minecraft:villager,limit=1,sort=nearest]"));
-	}
-
-	/** 플레이어를 제자리에서 돌려 세운다 (yaw 0 이 남쪽, pitch 는 아래쪽이 +). 화면에 반영될 때까지 기다린다. */
-	private static void turnPlayer(ClientGameTestContext context, TestServerContext server, double yaw, double pitch) {
-		server.runCommand(String.format(Locale.ROOT, "execute as @a at @s run tp @s ~ ~ ~ %.2f %.2f", yaw, pitch));
-		context.waitTicks(5);
-	}
-
-	/** 플레이어에게 가장 가까운, 이 종류의 엔티티. */
-	private static Entity nearestEntity(Minecraft minecraft, Class<? extends Entity> type) {
-		Entity nearest = null;
-
-		for (Entity entity : minecraft.level.entitiesForRendering()) {
-			if (type.isInstance(entity) && (nearest == null || entity.distanceToSqr(minecraft.player) < nearest.distanceToSqr(minecraft.player))) {
-				nearest = entity;
-			}
-		}
-
-		check(nearest != null, "검사에 쓸 엔티티가 보이지 않습니다: " + type.getSimpleName());
-		return nearest;
-	}
-
-	private static float entityHealth(Minecraft minecraft, int entityId) {
-		return ((LivingEntity) minecraft.level.getEntity(entityId)).getHealth();
-	}
-
-	/** 마지막으로 그린 프레임의 체력바 전부. */
-	private static List<HealthBarRenderer.Drawn> healthBars(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> HealthBarRenderer.lastDrawn());
-	}
-
-	/** 마지막으로 그린 프레임에서 이 엔티티의 체력바. 그려지지 않았으면 null. */
-	private static HealthBarRenderer.Drawn healthBar(ClientGameTestContext context, int entityId) {
-		return healthBars(context).stream().filter(drawn -> drawn.entityId() == entityId).findFirst().orElse(null);
-	}
-
-	/** 마지막으로 그린 프레임에서 이 엔티티의 체력바 전체 폭 (GUI 좌표). */
-	private static float healthBarWidth(ClientGameTestContext context, int entityId) {
-		HealthBarRenderer.Drawn bar = healthBar(context, entityId);
-		check(bar != null, "체력바가 그려지지 않아 폭을 잴 수 없습니다");
-		return bar.right() - bar.left();
-	}
-
-	private static double centerX(HealthBarRenderer.Drawn bar) {
-		return (bar.left() + bar.right()) / 2.0;
-	}
-
-	/** 체력바에서 채워진 쪽의 가로 가운데 (GUI 좌표). */
-	private static double fillCenterX(HealthBarRenderer.Drawn bar) {
-		return bar.barLeft() + (bar.barRight() - bar.barLeft()) * bar.fill() / 2.0;
-	}
-
-	private static double barCenterY(HealthBarRenderer.Drawn bar) {
-		return (bar.barTop() + bar.barBottom()) / 2.0;
-	}
-
-	/** 스크린샷에서 GUI 좌표 (x, y) 에 있는 픽셀의 색 (빨강, 초록, 파랑). */
-	private static int[] colorAt(ClientGameTestContext context, BufferedImage image, double x, double y) {
-		double scale = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScale());
-		int rgb = image.getRGB(MathUtil.clamp((int) (x * scale), 0, image.getWidth() - 1), MathUtil.clamp((int) (y * scale), 0, image.getHeight() - 1));
-		return new int[] {rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF};
-	}
-
-	/** 초록이 빨강·파랑보다 60 이상 큰 색 (체력바의 초록 63, 210, 63). 하늘과 풀밭은 여기에 들지 않는다. */
-	private static boolean isGreen(int[] color) {
-		return color[1] >= color[0] + 60 && color[1] >= color[2] + 60;
-	}
-
-	/** 빨강이 초록·파랑보다 60 이상 큰 색 (체력바의 빨강 224, 56, 43). */
-	private static boolean isRed(int[] color) {
-		return color[0] >= color[1] + 60 && color[0] >= color[2] + 60;
-	}
-
-	private static boolean isMagenta(int[] color) {
-		return color[0] > 200 && color[2] > 200 && color[1] < 80;
-	}
-
 	/**
 	 * FastPack (독립 FastPack 모드가 없을 때): 세부 스위치, 리소스팩 화면의 "변경 없이 완료", 설정 화면의 설명 툴팁·동작 버튼·상태 줄, 메뉴 카드, 채팅 알림.
 	 * 서버 리소스팩을 실제로 남겨 두는 동작은 여기서 보지 않는다 (ServerResourcePackTest 가 본다).
@@ -9874,14 +8415,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(!context.computeOnClient(minecraft -> minecraft.options.resourcePacks.contains(missing)), "끼워 넣은 팩 이름이 저장해 둔 목록에 남아 있습니다");
 	}
 
-	/** 리소스를 다시 읽을 때마다 올라가는 수를 단다 (ServerResourcePackTest 와 같은 방식). 단 뒤에 일어난 것만 센다. */
-	private static AtomicInteger countReloads(ClientGameTestContext context) {
-		AtomicInteger reloads = new AtomicInteger();
-		context.runOnClient(minecraft -> ((ReloadableResourceManager) minecraft.getResourceManager())
-			.registerReloadListener((ResourceManagerReloadListener) manager -> reloads.incrementAndGet()));
-		return reloads;
-	}
-
 	/** 리소스팩 화면을 연다. 완료를 눌렀을 때의 처리는 바닐라의 설정 화면이 넘기는 것과 같다 (고른 팩을 적용하고 화면을 닫는다). ServerResourcePackTest 도 쓴다. */
 	static void openPackScreen(ClientGameTestContext context) {
 		context.runOnClient(minecraft -> minecraft.setScreen(new PackSelectionScreen(minecraft.getResourcePackRepository(), repository -> {
@@ -10010,41 +8543,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 로그에 남기는 팩 주소와 오류 글에는 호스트만 남아야 한다. 경로와 쿼리에는 플레이어마다 다른 서명이 들어 있을 수 있고,
-	 * 로그는 도움을 구할 때 그대로 붙여 넣는 파일이다. 자바의 오류 글에는 받으려던 주소가 통째로 들어가곤 하므로 그것도 본다.
-	 */
-	private static void checkFastPackLogText() {
-		String address = "https://player:secret@packs.example.org:8443/signed/pack.zip?token=abc123#part";
-		String host;
-
-		try {
-			host = FastPack.host(java.net.URI.create(address).toURL());
-		} catch (java.net.MalformedURLException e) {
-			throw new AssertionError(e);
-		}
-
-		check("packs.example.org".equals(host), "로그에 남길 팩 주소가 호스트가 아닙니다: " + host);
-
-		List<Throwable> errors = List.of(
-			new java.io.FileNotFoundException(address),
-			new java.io.IOException("Server returned HTTP response code: 403 for URL: " + address),
-			new java.io.IOException("redirected from " + address + " to http://[::1]:8080/other/pack.zip?token=abc123"));
-
-		for (Throwable error : errors) {
-			String text = FastPack.safeText(error);
-			check(text.contains("packs.example.org") && text.startsWith(error.getClass().getName()), "로그에 남길 오류 글에 오류의 종류나 호스트가 없습니다: " + text);
-
-			for (String secret : List.of("player", "secret", "8443", "signed", "pack.zip", "token", "abc123", "part", "8080", "other")) {
-				check(!text.contains(secret), "로그에 남길 오류 글에 팩 주소의 호스트가 아닌 부분(" + secret + ")이 남아 있습니다: " + text);
-			}
-		}
-
-		check(FastPack.safeText(errors.get(2)).contains("[::1]"), "IPv6 주소로 된 호스트가 오류 글에 남지 않았습니다: " + FastPack.safeText(errors.get(2)));
-		Throwable plain = new java.io.IOException("받은 크기가 맞지 않음 1/2");
-		check(FastPack.safeText(plain).equals(plain.toString()), "주소가 없는 오류 글이 바뀌었습니다: " + FastPack.safeText(plain));
-	}
-
-	/**
 	 * 남겨 둔 팩을 다루는 쪽(PackKeeper)과의 연결. 실제로 남겨 두는 코드 대신, 남겨 둔 팩이 있다고 답하고 정리 요청을 세는 가짜를 끼워서 본다:
 	 * 상태 줄, 정리 버튼, "서버 재접속 때 유지"나 모듈을 끄는 순간의 정리, 그리고 미뤄 둔 리소스 다시 읽기를 틱마다 묻는지.
 	 */
@@ -10169,27 +8667,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int right = context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardWidth()) + card[0] - 8;
 		int width = context.computeOnClient(minecraft -> minecraft.font.width(Component.translatable("cafeteria.screen.settings")));
 		return pixelsOf(context, readImage(context.takeScreenshot("menu-card-hint")), new int[] {right - width, card[1] + 22, width, 9}, 0x6E6E6E);
-	}
-
-	/** 스크린샷의 GUI 좌표 상자 {x, y, 너비, 높이} 안에서 색이 rgb 인 픽셀 수. 바닐라 글자는 준 색보다 조금 어둡게 나와서(흰색이 FCFCFC) 채널마다 4 까지 봐준다. */
-	private static int pixelsOf(ClientGameTestContext context, BufferedImage image, int[] box, int rgb) {
-		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
-		int count = 0;
-
-		for (int y = Math.max(0, box[1] * scale); y < Math.min(image.getHeight(), (box[1] + box[3]) * scale); y++) {
-			for (int x = Math.max(0, box[0] * scale); x < Math.min(image.getWidth(), (box[0] + box[2]) * scale); x++) {
-				if (near(image.getRGB(x, y), rgb, 4)) {
-					count++;
-				}
-			}
-		}
-
-		return count;
-	}
-
-	private static int rgbAt(ClientGameTestContext context, BufferedImage image, int x, int y) {
-		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
-		return image.getRGB(x * scale, y * scale) & 0xFFFFFF;
 	}
 
 	/** 카드의 스위치 왼쪽에 켜짐(강조색)·꺼짐(회색) 글자가 있다. 전체 스위치를 끄면 카드가 흐려지지만 글자와 스위치는 저장된 값 그대로다. */
@@ -10657,17 +9134,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		});
 	}
 
-	/** 저장된 cafeteria.json 에서 그 모듈의 설정값. */
-	private static com.google.gson.JsonElement savedSetting(Module module, String setting) {
-		Path file = FabricLoader.getInstance().getConfigDir().resolve("cafeteria.json");
-
-		try {
-			return com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonObject("modules").getAsJsonObject(module.id()).getAsJsonObject("settings").get(setting);
-		} catch (java.io.IOException e) {
-			throw new AssertionError("설정 파일을 읽을 수 없습니다: " + file, e);
-		}
-	}
-
 	/**
 	 * 배치 화면은 메뉴 키를 뗄 때 닫힌다. 오른쪽 Shift 가 메뉴 키이면서 "맞춤"과 "10칸씩"의 Shift 이기도 하기 때문이다.
 	 * 메뉴를 연 그 누름을 떼는 것, 누르고 있는 동안 되풀이해서 오는 입력(Windows), 누른 채 끌거나 방향키로 옮긴 것으로는 닫히지 않는다.
@@ -11013,14 +9479,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> null);
 	}
 
-	private static JsonObject translations(String language) {
-		try (var stream = CafeteriaClient.class.getResourceAsStream("/assets/cafeteria/lang/" + language + ".json")) {
-			return com.google.gson.JsonParser.parseString(new String(stream.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
-		} catch (java.io.IOException e) {
-			throw new AssertionError("번역 파일을 읽을 수 없습니다: " + language, e);
-		}
-	}
-
 	/** 모든 설정에 무엇이 달라지는지 적은 설명이 두 언어에 있고, 두 번역 파일의 키는 같다. 설명이 없는 설정에는 툴팁이 달리지 않는다. */
 	private static void testSettingDescriptions(ClientGameTestContext context) {
 		JsonObject korean = translations("ko_kr");
@@ -11100,14 +9558,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 열려 있는 모듈 목록("전체" 탭)에서 그 모듈의 카드 둘째 줄에 보이는 글. */
 	private static String cardNote(ClientGameTestContext context, Module module) {
 		return context.computeOnClient(minecraft -> ((CafeteriaScreen) minecraft.screen).cardNote(Modules.ALL.indexOf(module)));
-	}
-
-	/** 매크로 목록을 이 매크로들로 바꾼다. */
-	private static void setMacros(ClientGameTestContext context, MacroModule.Macro... macros) {
-		context.runOnClient(minecraft -> {
-			Modules.MACRO.macros().clear();
-			Modules.MACRO.macros().addAll(List.of(macros));
-		});
 	}
 
 	/** 매크로 화면도 세부 화면과 같은 패널을 쓴다: 어느 크기에서도 위젯과 도움말이 패널 안에 있고, 줄이 넘치면 스크롤 막대로 마지막 줄까지 간다. */
@@ -11279,22 +9729,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			context.setScreen(() -> null);
 		});
 		setMacros(context);
-	}
-
-	/** GUI 좌표의 네모 {왼쪽, 위, 폭, 높이} 안에서 색이 조건에 맞는 픽셀 수. 화면 밖은 세지 않는다. */
-	private static int countPixels(ClientGameTestContext context, BufferedImage image, int[] box, java.util.function.IntPredicate color) {
-		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
-		int count = 0;
-
-		for (int y = Math.max(0, box[1] * scale); y < Math.min(image.getHeight(), (box[1] + box[3]) * scale); y++) {
-			for (int x = Math.max(0, box[0] * scale); x < Math.min(image.getWidth(), (box[0] + box[2]) * scale); x++) {
-				if (color.test(image.getRGB(x, y) & 0xFFFFFF)) {
-					count++;
-				}
-			}
-		}
-
-		return count;
 	}
 
 	/** 색 화면도 같은 패널을 쓴다: 어느 크기에서도 위젯·색상 막대·큰 네모가 패널 안에 있고 겹치지 않는다. 쓰이지 않는 불투명도는 고르지 않고 코드는 여섯 자리다. */
@@ -11484,19 +9918,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		check(back && !focused, "마우스로 색을 고르고 Enter 를 누르면 초점 없이 세부 화면으로 돌아와야 합니다: 세부 화면 " + back + ", 초점 " + focused);
 	}
 
-	/** 히트박스 키의 저장 이름 (정하지 않았으면 key.keyboard.unknown). */
-	private static String hitboxKeyName(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> CafeteriaClient.hitboxKey.saveString());
-	}
-
-	private static void clearHitboxKey(ClientGameTestContext context) {
-		context.runOnClient(minecraft -> {
-			CafeteriaClient.hitboxKey.setKey(InputConstants.UNKNOWN);
-			net.minecraft.client.KeyMapping.resetMapping();
-			minecraft.options.save();
-		});
-	}
-
 	/** 열린 화면에서 그 자리를 덮는 위젯. (26.4 의 getChildAt 은 키보드를 쓰는 동안 아무것도 찾지 못한다.) */
 	private static AbstractWidget widgetAt(Minecraft minecraft, int x, int y) {
 		for (var child : minecraft.screen.children()) {
@@ -11564,11 +9985,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int corner = rgbAt(context, panel, done[0], done[1]);
 		check(near(corner, 0x2A2A2A, 2), "세부 화면의 버튼이 Cafeteria 모양이 아닙니다: " + Integer.toHexString(corner));
 		context.setScreen(() -> null);
-	}
-
-	/** 두 RGB 색의 채널이 모두 tolerance 안에서 같은지. */
-	private static boolean near(int first, int second, int tolerance) {
-		return Math.abs((first >> 16 & 0xFF) - (second >> 16 & 0xFF)) <= tolerance && Math.abs((first >> 8 & 0xFF) - (second >> 8 & 0xFF)) <= tolerance && Math.abs((first & 0xFF) - (second & 0xFF)) <= tolerance;
 	}
 
 	/**
@@ -11867,20 +10283,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 서버 팩 순서 — 옮기는 규칙·기억하는 규칙·기억 파일과, 꺼져 있을 때 아무것도 바꾸지 않는 것을 확인했습니다");
 	}
 
-	private static void checkArranged(List<Pack> selected, Set<String> above, List<Pack> expected) {
-		List<Pack> arranged = ServerPackOrder.arrange(selected, above);
-		check(arranged.equals(expected), "서버 팩을 옮긴 결과가 다릅니다: " + packIds(selected) + " 에서 " + above + " 아래로 → " + packIds(arranged) + " (기대 " + packIds(expected) + ")");
-	}
-
-	private static void checkAbove(List<Pack> ordered, Optional<List<String>> expected) {
-		Optional<List<String>> above = ServerPackOrder.aboveOf(ordered);
-		check(above.equals(expected), "서버 팩보다 위에 둔 팩으로 기억할 것이 다릅니다: " + packIds(ordered) + " → " + above + " (기대 " + expected + ")");
-	}
-
-	private static List<String> packIds(List<Pack> packs) {
-		return packs.stream().map(Pack::getId).toList();
-	}
-
 	/** 목록에 넣어 보기만 하는 가짜 팩. 열 수 없다. */
 	private static Pack fakePack(String id, PackSource source, PackSelectionConfig selection) {
 		Pack.ResourcesSupplier unopened = new Pack.ResourcesSupplier() {
@@ -11962,26 +10364,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> Modules.FASTPACK.reapplyOnDone.reset());
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: FastPack 잠금 상태로 검사했습니다");
-	}
-
-	/** 바닐라 툴팁 테두리(어두운 바탕 위의 반투명한 보라색)처럼 보이는 픽셀 수: 파랑이 빨강보다 뚜렷이 크고 초록은 거의 없다. */
-	private static int tooltipFramePixels(BufferedImage image) {
-		int count = 0;
-
-		for (int y = 0; y < image.getHeight(); y++) {
-			for (int x = 0; x < image.getWidth(); x++) {
-				int rgb = image.getRGB(x, y);
-				int red = rgb >> 16 & 0xFF;
-				int green = rgb >> 8 & 0xFF;
-				int blue = rgb & 0xFF;
-
-				if (blue >= 40 && green <= 15 && blue >= red + 20) {
-					count++;
-				}
-			}
-		}
-
-		return count;
 	}
 
 	/**
@@ -12198,34 +10580,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 멘션 알림 — 닉네임 {} 으로 검사했습니다. {}번 울리고 음 {}개를 냈습니다", me, dings, notes);
 	}
 
-	/** 멘션 알림이 울린 횟수가 before 에서 하나 늘 때까지 기다린다 (최대 40틱). */
-	private static void awaitDing(ClientGameTestContext context, int before, String message) {
-		for (int tick = 0; tick < 40 && Modules.MENTION.dings() == before; tick++) {
-			context.waitTick();
-		}
-
-		check(Modules.MENTION.dings() == before + 1, message + ": 울린 횟수 " + before + " → " + Modules.MENTION.dings());
-	}
-
-	/**
-	 * trigger 가 멘션 알림을 한 번 울리는지 본다. 그 뒤 다시 울리기까지의 시간을 넘겨 기다려서, 다음 검사가 그 시간 때문에 조용한 일이 없게 한다.
-	 * 기다리는 동안 더 울려도 안 된다.
-	 */
-	private static void expectDing(ClientGameTestContext context, Runnable trigger, String message) {
-		int before = Modules.MENTION.dings();
-		trigger.run();
-		awaitDing(context, before, message);
-		context.waitTicks(MentionModule.COOLDOWN_TICKS + 1);
-		check(Modules.MENTION.dings() == before + 1, message + " (한 번만 울려야 합니다): 울린 횟수 " + before + " → " + Modules.MENTION.dings());
-	}
-
-	/** trigger 가 멘션 알림을 울리지 않는지 본다. 모듈이 줄을 그 자리에서 처리하는 trigger 에만 쓴다 (패킷으로 오는 줄은 expectQuietLine). */
-	private static void expectQuiet(Runnable trigger, String message) {
-		int before = Modules.MENTION.dings();
-		trigger.run();
-		check(Modules.MENTION.dings() == before, message + ": 울린 횟수 " + before + " → " + Modules.MENTION.dings());
-	}
-
 	/** 서버 명령어로 보낸 줄에 10틱이 지나도 멘션 알림이 울리지 않는지 본다. 줄이 오지 않아서 조용했던 것이 아닌지는 채팅창에 올라온 닉네임으로 확인한다. */
 	private static void expectQuietLine(ClientGameTestContext context, TestServerContext server, String command, String name, String message) {
 		int before = Modules.MENTION.dings();
@@ -12239,78 +10593,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/** 채팅창에 올라온 줄 가운데 그 닉네임이 든 줄의 수. */
 	private static long linesNaming(ClientGameTestContext context, String name) {
 		return chatMessages(context).stream().filter(line -> line.contains(name)).count();
-	}
-
-	/** 소셜 관리자가 기억한 이름 하나를 지운다. 지우는 함수가 없어서 이름과 UUID 를 짝지어 둔 표를 형식(Map)으로 찾는다. */
-	private static void forgetDiscoveredName(PlayerSocialManager social, String name) {
-		try {
-			for (Field field : PlayerSocialManager.class.getDeclaredFields()) {
-				if (Map.class.isAssignableFrom(field.getType())) {
-					field.setAccessible(true);
-					((Map<?, ?>) field.get(social)).remove(name);
-				}
-			}
-		} catch (IllegalAccessException e) {
-			throw new AssertionError("소셜 관리자가 기억한 이름을 지울 수 없습니다", e);
-		}
-	}
-
-	/**
-	 * 게임 실행 표지 파일: 게임이 켜져 있는 동안 설정 폴더에 cafeteria.running 이 있고, 따로 도는 스레드가 그 수정 시각을 5초마다 지금으로 바꾼다.
-	 * 런처는 이 파일의 수정 시각이 20초 안이면 게임이 켜져 있다고 본다. 파일 이름과 폴더는 런처와의 약속이라 여기서도 글자 그대로 적는다.
-	 */
-	private static void testRunningMarker(ClientGameTestContext context) {
-		Path dir = FabricLoader.getInstance().getConfigDir();
-		Path file = dir.resolve("cafeteria.running");
-
-		try {
-			check(Files.isRegularFile(file), "게임이 켜져 있는데 표지 파일이 없습니다: " + file);
-			String content = Files.readString(file, StandardCharsets.UTF_8).strip();
-			check(content.matches("[0-9]+") && content.equals(String.valueOf(ProcessHandle.current().pid())), "표지 파일의 내용이 이 게임의 프로세스 id 숫자가 아닙니다: " + content);
-			// 게임을 켠 지 한참 지났으므로, 갱신이 멈춰 있었다면 수정 시각이 훨씬 오래됐을 것이다.
-			long before = Files.getLastModifiedTime(file).toMillis();
-			long age = System.currentTimeMillis() - before;
-			check(Math.abs(age) < 10_000, "표지 파일의 수정 시각이 지금으로부터 10초 안이 아닙니다: " + age + "ms 전");
-			List<Thread> running = runningMarkerThreads();
-			check(running.size() == 1 && running.get(0).isDaemon(), "표지를 갱신하는 데몬 스레드가 하나가 아닙니다: " + running);
-
-			// 이미 돌고 있을 때 다시 켜도 스레드가 늘지 않는다.
-			RunningMarker.start(dir);
-			check(runningMarkerThreads().equals(running), "이미 돌고 있는데 다시 켰더니 갱신 스레드가 바뀌었습니다: " + runningMarkerThreads());
-
-			// 7초(게임 틱은 실제 시간보다 빨리 가지 않는다) 뒤에는 그 사이에 한 번 이상 갱신돼 있다.
-			context.waitTicks(140);
-			long after = Files.getLastModifiedTime(file).toMillis();
-			check(after > before, "7초를 기다렸는데 표지 파일의 수정 시각이 갱신되지 않았습니다: " + before + " → " + after);
-
-			// 다른 무언가가 파일을 지워도 다음 갱신 때 다시 쓴다.
-			Files.delete(file);
-			context.waitTicks(140);
-			check(Files.isRegularFile(file) && Files.readString(file, StandardCharsets.UTF_8).strip().equals(content), "밖에서 지운 표지 파일을 7초 안에 다시 쓰지 않았습니다: " + file);
-
-			// 멈추면 파일을 지우고 스레드도 다음 갱신 때까지 기다리지 않고 곧 끝난다. 한 번 더 멈춰도 문제없다.
-			RunningMarker.stop();
-			check(!Files.exists(file), "표지를 멈췄는데 파일이 남아 있습니다: " + file);
-			running.get(0).join(1000);
-			check(!running.get(0).isAlive(), "표지를 멈췄는데 갱신 스레드가 끝나지 않았습니다");
-			RunningMarker.stop();
-			check(!Files.exists(file), "표지를 두 번 멈췄더니 파일이 생겼습니다: " + file);
-
-			// 다시 켜면 파일과 스레드가 다시 생긴다. 다음 검사와 실제 종료를 위해 켜 둔 채로 끝낸다.
-			RunningMarker.start(dir);
-			check(Files.isRegularFile(file), "표지를 다시 켰는데 파일이 없습니다: " + file);
-			check(runningMarkerThreads().size() == 1, "표지를 다시 켰는데 갱신 스레드가 하나가 아닙니다: " + runningMarkerThreads());
-			CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 게임 실행 표지 — 수정 시각이 처음에 {}ms 전이었고 7초 뒤 {}ms 늘었습니다. 밖에서 지우면 다시 쓰고, 멈추면 지우고, 다시 켜면 다시 씁니다", age, after - before);
-		} catch (java.io.IOException e) {
-			throw new AssertionError("게임 실행 표지 파일을 다룰 수 없습니다: " + file, e);
-		} catch (InterruptedException e) {
-			throw new AssertionError("표지를 갱신하는 스레드가 끝나기를 기다리다가 끊겼습니다", e);
-		}
-	}
-
-	/** 지금 살아 있는, 게임 실행 표지를 갱신하는 스레드. */
-	private static List<Thread> runningMarkerThreads() {
-		return Thread.getAllStackTraces().keySet().stream().filter(thread -> "Cafeteria-RunningMarker".equals(thread.getName())).toList();
 	}
 
 	private static void testConfig(ClientGameTestContext context) {
@@ -12399,80 +10681,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 설정 읽기 잠금 — 다른 스레드의 ensureLoaded·load 가 기다렸다가 끝났습니다");
 	}
 
-	/** 바뀐 것이 없으면 설정 파일을 다시 쓰지 않는다. 바뀌었거나, 파일이 없어졌거나, 밖에서 바뀐 파일을 읽은 뒤면 쓴다. */
-	private static void testConfigUnchanged(ClientGameTestContext context) {
-		Path file = FabricLoader.getInstance().getConfigDir().resolve("cafeteria.json");
-		java.nio.file.attribute.FileTime past = java.nio.file.attribute.FileTime.fromMillis(1_000_000_000_000L);
-
-		try {
-			double factor = Modules.ZOOM.factor.get();
-			context.runOnClient(minecraft -> ConfigManager.save());
-			String saved = Files.readString(file, StandardCharsets.UTF_8);
-			Files.setLastModifiedTime(file, past);
-			context.runOnClient(minecraft -> ConfigManager.save());
-			check(Files.getLastModifiedTime(file).equals(past), "바뀐 것이 없는데 설정 파일을 다시 썼습니다");
-
-			context.runOnClient(minecraft -> {
-				Modules.ZOOM.factor.set(factor == 5.0 ? 6.0 : 5.0);
-				ConfigManager.save();
-			});
-			String changed = Files.readString(file, StandardCharsets.UTF_8);
-			check(!changed.equals(saved) && !Files.getLastModifiedTime(file).equals(past), "바꾼 설정을 저장하지 않았습니다");
-
-			Files.delete(file);
-			context.runOnClient(minecraft -> ConfigManager.save());
-			check(Files.isRegularFile(file) && Files.readString(file, StandardCharsets.UTF_8).equals(changed), "없어진 설정 파일을 다시 쓰지 않았습니다");
-
-			// 게임이 마지막으로 쓴 것과 같은 설정이라도, 그사이 밖에서 바뀐 파일을 읽었으면 다시 써야 한다.
-			Files.writeString(file, saved, StandardCharsets.UTF_8);
-			context.runOnClient(minecraft -> {
-				ConfigManager.load();
-				Modules.ZOOM.factor.set(factor == 5.0 ? 6.0 : 5.0);
-				ConfigManager.save();
-			});
-			check(Files.readString(file, StandardCharsets.UTF_8).equals(changed), "밖에서 바뀐 설정 파일을 읽은 뒤 바꾼 설정을 저장하지 않았습니다");
-			context.runOnClient(minecraft -> {
-				Modules.ZOOM.factor.set(factor);
-				ConfigManager.save();
-			});
-		} catch (java.io.IOException e) {
-			throw new AssertionError("설정 파일을 다룰 수 없습니다: " + file, e);
-		}
-	}
-
-	/**
-	 * 한 스레드가 설정을 읽는 동안 다른 스레드의 load·ensureLoaded 가 그 읽기가 끝날 때까지 기다리는지 본다 (덜 읽힌 값을 보지 않게).
-	 * 읽는 쪽이 잡는 ConfigManager 클래스 잠금을 테스트가 대신 잡고서, 다른 스레드의 호출이 그 앞에서 막혀 있다가 잠금을 놓으면 끝나는지 확인한다.
-	 */
-	private static void checkWaitsForConfigLock(String name, Runnable call) {
-		Thread caller = new Thread(call, "cafeteria-gametest-config-" + name);
-		caller.setDaemon(true);
-
-		try {
-			synchronized (ConfigManager.class) {
-				caller.start();
-				long deadline = System.nanoTime() + 2_000_000_000L;
-
-				// 잠금을 잡지 않는 호출이면 곧바로 끝나서 스레드가 죽고, 잡는 호출이면 잠금 앞에서 막힌다.
-				while (caller.isAlive() && caller.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
-					Thread.sleep(5);
-				}
-
-				check(caller.getState() == Thread.State.BLOCKED, "설정을 읽는 잠금이 잡혀 있는데 ConfigManager." + name + " 가 기다리지 않았습니다: " + caller.getState());
-			}
-
-			caller.join(5000);
-		} catch (InterruptedException e) {
-			throw new AssertionError("ConfigManager." + name + " 의 잠금 검사를 기다리다가 끊겼습니다", e);
-		}
-
-		check(!caller.isAlive(), "잠금을 놓았는데 ConfigManager." + name + " 가 끝나지 않았습니다");
-	}
-
-	private static double zoomFactor(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> Modules.ZOOM.displayedFactor());
-	}
-
 	private static int selectedSlot(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> minecraft.player.getInventory().selected);
 	}
@@ -12482,30 +10690,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		return server.computeOnServer(minecraftServer -> minecraftServer.getPlayerList().getPlayers().get(0).getInventory().selected);
 	}
 
-	private static float playerYaw(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> minecraft.player.getYRot());
-	}
-
 	private static float cameraYaw(ClientGameTestContext context) {
 		return context.computeOnClient(minecraft -> minecraft.gameRenderer.getMainCamera().getYRot());
-	}
-
-	private static CameraType cameraType(ClientGameTestContext context) {
-		return context.computeOnClient(minecraft -> minecraft.options.getCameraType());
-	}
-
-	private static boolean near(double actual, double expected) {
-		return Math.abs(actual - expected) < 0.05;
-	}
-
-	/** 계산 오차만 허용하는 비교 (1% 단위 크기처럼 near 보다 촘촘해야 하는 값). */
-	private static boolean exactly(double actual, double expected) {
-		return Math.abs(actual - expected) < 1.0e-6;
-	}
-
-	private static void check(boolean condition, String message) {
-		if (!condition) {
-			throw new AssertionError(message);
-		}
 	}
 }
