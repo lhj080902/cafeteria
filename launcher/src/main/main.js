@@ -1162,7 +1162,8 @@ function registerHandlers() {
   // 찾은 목록의 [설치] 를 다시 맞출 때: 고른 프로필에 설치한 그 사이트의 프로젝트 번호들.
   handle('browse:installed', async (source) => [...(await modManagerFor(moddedProfile()).installedProjects(source))]);
 
-  handle('browse:install', (source, projectId) => {
+  // 요청을 받은 때 고른 프로필에 넣는다. 받는 동안 다른 프로필을 고를 수 있어서 어느 프로필에 넣었는지(id, 이름)도 돌려준다 (화면의 알림).
+  handle('browse:install', async (source, projectId) => {
     const profile = moddedProfile();
     const api = sourceApi(source, profile.minecraft);
 
@@ -1170,13 +1171,14 @@ function registerHandlers() {
       throw new LauncherError('BAD_REQUEST', '모드 정보가 올바르지 않습니다.');
     }
 
-    return installMod({
+    const result = await installMod({
       source,
       projectId,
       resolveFile: api.resolveFile,
       modManager: modManagerFor(profile),
       onProgress: (progress) => sendProgress(`install:${source}:${projectId}`, progress),
     });
+    return { ...result, profile: { id: profile.id, name: profile.name } };
   });
 
   // 스크린샷 창의 홈: 프로필마다 스크린샷 장 수와 가장 최근 1장의 썸네일 (프로필 순서).

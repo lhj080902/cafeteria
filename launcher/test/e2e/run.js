@@ -2522,6 +2522,11 @@ async function main() {
     await installButton.click();
     await sodiumRow.locator('.button.primary', { hasText: '설치됨' }).waitFor({ timeout: 120_000 });
     await waitForText('.toast.success', 'Sodium 설치 완료');
+    assert.equal(
+      await page.locator('.toast.success .toast-text', { hasText: 'Sodium 설치 완료' }).first().innerText(),
+      'Sodium 설치 완료',
+      '고른 프로필에 그대로 넣었으면 프로필 이름을 적지 않는다',
+    );
     const sodiumFile = fs.readdirSync(modsDir).find((name) => name.startsWith('sodium-fabric-'));
     assert.ok(sodiumFile, 'Sodium jar 가 mods 폴더에 있어야 한다');
     await page.waitForFunction(() => document.querySelectorAll('#browse-results .row-icon:not(.placeholder)').length > 0);
@@ -3617,7 +3622,10 @@ async function main() {
     const rowsBefore = await browseRows();
     await shot('browse-picked-profile');
     await app.evaluate(() => globalThis.e2eHeldInstall.restore());
-    await page.locator('.toast.success', { hasText: '설치 완료' }).first().waitFor({ timeout: 120_000 });
+    // 설치는 누른 때 고른 프로필(1.21.4 Fabric)에 들어갔고 지금은 다른 프로필을 골랐으므로, 알림이 어느 프로필에 넣었는지 말한다.
+    const heldToast = page.locator('.toast.success', { hasText: '설치 완료' }).first();
+    await heldToast.waitFor({ timeout: 120_000 });
+    assert.match(await heldToast.locator('.toast-text').innerText(), /^‘1\.21\.4 Fabric’에 .+ 설치 완료$/);
     assert.deepEqual(await browseRows(), rowsBefore, '새 프로필의 찾은 목록과 [설치] 는 그대로다');
     const newJars = firstJars().filter((name) => !jarsBefore.includes(name));
     assert.ok(newJars.length > 0, '받은 모드는 처음 프로필(1.21.4 Fabric)의 mods 에 들어간다');

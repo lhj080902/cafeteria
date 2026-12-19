@@ -2721,7 +2721,10 @@ function browseRow(item) {
     try {
       const result = await unwrap(api.installMod(item.source, item.id));
       setInstallButton(install, { installed: true });
-      toast(`${result.installed.join(', ')} 설치 완료`, 'success');
+      const names = result.installed.join(', ');
+      // 받는 동안 다른 프로필을 골랐으면 어느 프로필에 넣었는지 적는다 (메인은 요청을 받은 때 고른 프로필에 넣는다).
+      const elsewhere = !state.info.profile || state.info.profile.id !== result.profile.id;
+      toast(elsewhere ? `‘${result.profile.name}’에 ${names} 설치 완료` : `${names} 설치 완료`, 'success');
 
       showWarnings(result.warnings);
     } catch (error) {
