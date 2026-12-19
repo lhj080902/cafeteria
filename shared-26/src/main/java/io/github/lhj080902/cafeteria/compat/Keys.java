@@ -30,6 +30,8 @@ public final class Keys {
 	public static final int TAB = InputConstants.KEY_TAB;
 	public static final int SPACE = InputConstants.KEY_SPACE;
 	public static final int DELETE = InputConstants.KEY_DELETE;
+	public static final int PAGE_UP = InputConstants.KEY_PAGEUP;
+	public static final int PAGE_DOWN = InputConstants.KEY_PAGEDOWN;
 	public static final int BACKSPACE = InputConstants.KEY_BACKSPACE;
 	public static final int C = InputConstants.KEY_C;
 	public static final int F = InputConstants.KEY_F;

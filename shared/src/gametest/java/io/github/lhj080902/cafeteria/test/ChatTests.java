@@ -403,8 +403,8 @@ final class ChatTests {
 		check(snapped[0] == 0 && snapped[1] == home[1] + 20, "Shift 를 누른 채 끌었는데 채팅 검색칸이 화면 왼쪽 끝에 붙지 않았습니다: " + Arrays.toString(snapped));
 		input.pressKey(Keys.R);
 
-		// 7) 우클릭하면 채팅 검색 설정 화면이 열린다 (크기가 있는 HUD 설정이 아니라). 닫으면 배치 화면으로 돌아온다.
-		context.runOnClient(minecraft -> Inputs.mouseClicked(Game.screen(), home[0] + 60, home[1] + 6, Keys.MOUSE_RIGHT));
+		// 7) 우클릭 메뉴의 [설정] 으로 채팅 검색 설정 화면이 열린다 (크기가 있는 HUD 설정이 아니라). 닫으면 배치 화면으로 돌아온다.
+		HudTests.rightClickSettings(context, home[0] + 60, home[1] + 6);
 		context.waitForScreen(ModuleSettingsScreen.class);
 		String title = context.computeOnClient(minecraft -> Game.screen().getTitle().getString());
 		check(title.equals(Modules.CHAT_SEARCH.name().getString()), "채팅 검색칸을 우클릭해서 연 설정이 채팅 검색 설정이 아닙니다: " + title);
@@ -451,7 +451,7 @@ final class ChatTests {
 		check(previewGrip >= 40 && plainGrip < 10, "채팅 검색칸 예시가 배치 화면에서만 보여야 합니다 (손잡이 점): 배치 화면 " + previewGrip + "픽셀, 평소 " + plainGrip + "픽셀");
 
 		// 12) GUI 높이 300 (1440x900 같은 화면)에서는 기본 자리가 배치 화면의 [설정]·[완료] 버튼 줄에 걸린다.
-		//     검색칸은 버튼 줄보다 넓어 버튼 밖으로 잡을 곳이 남으므로, 버튼이 검색칸 위에 그려지고 먼저 눌린다. 검색칸은 버튼 밖으로 나온 오른쪽 끝을 잡아 옮긴다.
+		//     검색칸은 버튼 막대 밖(오른쪽)으로 나와 잡을 곳이 남으므로, 버튼이 검색칸 위에 그려지고 먼저 눌린다. 검색칸은 버튼 밖으로 나온 오른쪽 끝을 잡아 옮긴다.
 		int[] window = context.computeOnClient(minecraft -> new int[] {minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(), (int) minecraft.getWindow().getGuiScale()});
 		input.resizeWindow(window[0], 300 * window[2]);
 		context.waitTicks(2);

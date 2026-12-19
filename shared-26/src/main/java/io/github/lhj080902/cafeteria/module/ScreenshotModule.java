@@ -1,6 +1,6 @@
 package io.github.lhj080902.cafeteria.module;
 
-import io.github.lhj080902.cafeteria.gui.CafeteriaScreen;
+import io.github.lhj080902.cafeteria.gui.Palette;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.util.ScreenshotClipboard;
 import net.minecraft.ChatFormatting;
@@ -87,7 +87,7 @@ public class ScreenshotModule extends Module {
 
 	private static Component button(String key, ClickEvent click) {
 		return Component.translatable(key).withStyle(style -> style
-			.withColor(TextColor.fromRgb(CafeteriaScreen.ACCENT & 0xFFFFFF))
+			.withColor(TextColor.fromRgb(Palette.ACCENT & 0xFFFFFF))
 			.withClickEvent(click)
 			.withHoverEvent(new HoverEvent.ShowText(Component.translatable(key + ".hint"))));
 	}

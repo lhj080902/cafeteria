@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.test;
 
+import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.gui.ModuleSettingsScreen;
@@ -14,13 +15,11 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.TimeSource;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import java.awt.image.BufferedImage;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -80,11 +79,11 @@ final class PairWorldTests {
 			context.setScreen(() -> new ModuleSettingsScreen(null, Modules.HOTBAR_CYCLE));
 			String both = keyButtonText(context, label);
 			check(both != null && both.startsWith(label + "[ ") && keyButtonHasTooltip(context, label), "둘 다 켜져 있는데 핫바 빠른 변경 설정 화면의 키 버튼이 겹침으로 표시되지 않았습니다: " + both);
-			context.clickScreenButton("cafeteria.screen.module_enabled");
+			context.runOnClient(minecraft -> Inputs.press(((ModuleSettingsScreen) Game.screen()).enabledButton()));
 			String off = keyButtonText(context, label);
 			check(!Modules.HOTBAR_CYCLE.isEnabled() && !off.startsWith(label + "[ ") && !keyButtonHasTooltip(context, label),
 				"핫바 빠른 변경 설정 화면에서 [사용] 으로 끄면 키 버튼이 바로 겹침 표시를 지워야 합니다 (켜짐 " + Modules.HOTBAR_CYCLE.isEnabled() + "): " + off);
-			context.clickScreenButton("cafeteria.screen.module_enabled");
+			context.runOnClient(minecraft -> Inputs.press(((ModuleSettingsScreen) Game.screen()).enabledButton()));
 			String on = keyButtonText(context, label);
 			check(Modules.HOTBAR_CYCLE.isEnabled() && on.startsWith(label + "[ ") && keyButtonHasTooltip(context, label),
 				"핫바 빠른 변경 설정 화면에서 [사용] 으로 다시 켜면 키 버튼이 바로 겹침으로 표시해야 합니다 (켜짐 " + Modules.HOTBAR_CYCLE.isEnabled() + "): " + on);
@@ -534,21 +533,6 @@ final class PairWorldTests {
 		int inside = differentPixels(context, visible, gone, box);
 		check(outside == 0 && inside > 0, hand + " 줄 표시가 계산한 자리 밖에 그려졌거나 (" + outside + "픽셀) 그 자리에 없습니다 (" + inside + "픽셀)");
 		checkIndicatorCells(context, visible, box, cycleRows(context)[0], hand);
-	}
-
-	/**
-	 * Util.getMillis() 가 millis 를 돌려주게 시계를 멈추고 스크린샷을 찍는다. 시각으로 움직이는 그림(핫바 빠른 변경의 애니메이션과 줄 표시)의 정해진 순간을 찍을 때 쓴다.
-	 * 게임 테스트는 그 사이에 틱을 돌리지 않으므로 같은 틱에 찍은 스크린샷끼리는 시각만 다르다. 시계는 찍은 뒤 바로 되돌린다.
-	 */
-	static Path screenshotAt(ClientGameTestContext context, String name, long millis) {
-		TimeSource.NanoTimeSource clock = context.computeOnClient(minecraft -> Util.timeSource);
-		context.runOnClient(minecraft -> Util.timeSource = () -> millis * 1_000_000L);
-
-		try {
-			return context.takeScreenshot(name);
-		} finally {
-			context.runOnClient(minecraft -> Util.timeSource = clock);
-		}
 	}
 
 	static void testFullbright(ClientGameTestContext context, TestInput input, TestServerContext server) {

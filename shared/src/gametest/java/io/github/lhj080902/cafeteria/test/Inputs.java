@@ -88,6 +88,26 @@ final class Inputs {
 		return scroll(target, x, y, amount);
 	}
 
+	/**
+	 * 화면에서 글이 그 번역 키인 버튼을 누른다 (마우스를 거치지 않는다). PanelScreen 본문의 위젯은 화면이 잘라서 직접 그리므로
+	 * 바닐라의 그리기 목록에 없어서 clickScreenButton 이 찾지 못한다. 그래서 children() 에서 찾는다.
+	 */
+	static void pressScreenButton(ClientGameTestContext context, String translationKey) {
+		String problem = context.computeOnClient(minecraft -> {
+			String text = net.minecraft.network.chat.Component.translatable(translationKey).getString();
+
+			for (GuiEventListener child : Game.screen().children()) {
+				if (child instanceof AbstractButton button && button.getMessage().getString().equals(text)) {
+					press(button);
+					return null;
+				}
+			}
+
+			return "화면 " + Game.screen().getClass().getSimpleName() + " 에서 버튼 \"" + text + "\" 을 찾지 못했습니다";
+		});
+		Checks.check(problem == null, problem);
+	}
+
 	/** 버튼을 누른 것처럼 버튼의 일을 시킨다 (마우스를 거치지 않는다). */
 	static void press(AbstractButton button) {
 		pressButton(button);

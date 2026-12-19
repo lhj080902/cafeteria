@@ -13,7 +13,9 @@ import io.github.lhj080902.cafeteria.compat.Keys;
 import io.github.lhj080902.cafeteria.compat.Widgets;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.hud.HudElement;
+import io.github.lhj080902.cafeteria.hud.HudOrder;
 import io.github.lhj080902.cafeteria.hud.VanillaHudElement;
+import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -38,31 +40,46 @@ import java.util.Set;
  *   <li>Ctrl+클릭: 선택에 추가/해제. Ctrl+A: 전체 선택.</li>
  *   <li>방향키: 선택한 요소를 1픽셀씩 이동 (Shift 와 함께 누르면 10픽셀).</li>
  *   <li>꼭짓점 손잡이를 끌기: 크기 조절 (1% 단위). 반대쪽 꼭짓점은 제자리에 있다. 손잡이는 그려진 네모보다 조금 넓게 잡힌다.</li>
- *   <li>휠: 크기 조절 (10% 단위). 오른쪽 클릭: 그 요소의 설정 열기.</li>
- *   <li>Delete: 선택한 요소를 끈다 ([+ 추가]나 설정의 HUD 탭에서 다시 켠다). 채팅창은 끄지 않는다.</li>
- *   <li>[+ 추가]: 꺼진 요소의 이름을 펼치고, 고른 것을 켜서 화면 가운데에 놓는다. 모두 켜져 있으면 버튼이 없다.</li>
+ *   <li>휠: 크기 조절 (10% 단위). 오른쪽 클릭: 그 자리에 메뉴 ([설정], [맨 앞으로 가져오기], [맨 뒤로 보내기]).</li>
+ *   <li>Delete: 선택한 요소를 끈다 ([설정]의 HUD 탭에서 다시 켠다. 끈 바로 뒤에는 Ctrl+Z 로도). 채팅창은 끄지 않는다.</li>
+ *   <li>PageUp·PageDown: 선택한 요소를 맨 앞으로 가져오거나 맨 뒤로 보낸다 (HudElement#layer, HudOrder). 겹친 자리는 앞의 것이 잡히고,
+ *       게임 화면도 같은 차례로 그린다. 옮길 수 없는 요소(채팅)는 늘 맨 뒤다.</li>
  *   <li>Ctrl+Z: 되돌리기, Ctrl+Y 나 Ctrl+Shift+Z: 다시 하기 (EditHistory). 다른 화면으로 가면 비운다.</li>
- *   <li>H: 위쪽의 조작법을 펴고 접는다. 처음에는 펴져 있다가 5초 뒤 한 줄로 접힌다.</li>
+ *   <li>H 나 [조작법]: 조작법 판을 열고 닫는다. 판이 열린 동안에는 클릭·H·Esc 가 판만 닫고, 다른 키는 받지 않는다.</li>
  *   <li>R: 선택한 요소만 기본 위치로 (요소 하나는 우클릭 설정 화면의 "위치 초기화"로도). 크기는 그대로 둔다.
  *       모든 요소를 한꺼번에 되돌리는 "전체 위치 초기화"는 실수로 누르지 않도록 [설정] 안(CafeteriaScreen)에 확인을 거쳐 둔다.</li>
  *   <li>옮길 수 없는 요소(채팅): 눌렀다 떼면 그것만 선택된다. 다른 요소와 함께 선택되지 않고, 박스 선택·Ctrl+A·Ctrl+클릭에 들어가지 않는다.
  *       그 위에서 끌면 빈 곳처럼 박스 선택이 된다.</li>
  *   <li>채팅 검색칸: 채팅 검색이 켜져 있으면 채팅을 열었을 때의 자리에 나와서 다른 요소처럼 옮긴다. 크기는 바꿀 수 없고(손잡이·휠 없음),
  *       Delete 로 끄지 않으며, 우클릭하면 채팅 검색 설정을 연다.</li>
- *   <li>위쪽 버튼과 겹친 요소: 버튼 밖으로 잡을 곳(가로·세로 GRAB_SIZE 이상)이 남으면 버튼 아래에 깔리고, 겹친 자리는 버튼이 먼저 눌린다
+ *   <li>위쪽 버튼 막대와 겹친 요소: 막대 밖으로 잡을 곳(가로·세로 GRAB_SIZE 이상)이 남으면 버튼 아래에 깔리고, 겹친 자리는 버튼이 먼저 눌린다
  *       (채팅 검색칸은 GUI 높이 300 안팎에서 기본 자리가 버튼 줄에 걸린다). 잡을 곳이 남지 않으면 버튼 위에 그리고 먼저 잡는다
  *       (버튼에 가려 다시 옮길 수 없게 되지 않도록, 1.6.1).</li>
  * </ul>
  */
-public class HudEditScreen extends BaseScreen {
+public class HudEditScreen extends BaseScreen implements PanelStyled {
 	/** 이 거리(픽셀) 안으로 들어오면 안내선에 붙는다. */
 	private static final int SNAP_DISTANCE = 6;
 	private static final int NO_GUIDE = Integer.MIN_VALUE;
 	private static final int BOX_FILL = 0x33F2A65A;
-	/** 안내문의 위쪽 좌표. 화면 맨 위 가운데는 보스바 자리라서 그 아래에 둔다. */
-	private static final int HINT_TOP = 22;
-	/** 버튼 줄의 위쪽 좌표: 세 줄짜리 안내문 상자 바로 아래. */
-	private static final int BUTTONS_TOP = HINT_TOP + 5 + 3 * 11 + 3;
+	/** 알림의 위쪽 좌표. 화면 맨 위 가운데는 보스바 자리라서 그 아래에 둔다. */
+	private static final int NOTICE_TOP = 22;
+	/** 버튼 줄의 위쪽 좌표 (2.5.0 까지 세 줄짜리 안내문 아래였던 자리 그대로). */
+	private static final int BUTTONS_TOP = 63;
+	/**
+	 * 버튼 막대: 버튼의 폭(셋이 같다), 버튼 사이, 버튼 둘레의 여백. 막대는 불투명해서 밑에 깔린 요소가 비치지 않는다.
+	 * 막대(폭 208)가 채팅 검색칸(폭 205)을 다 덮지 않게 좁게 둔다: GUI 427×300·480×300 (1440×900 등)에서 기본 자리의 검색칸이
+	 * 막대 밖으로 6px 넘게 나와야 버튼이 먼저 눌린다 (덮이면 검색칸이 버튼 위에 그려져 [조작법]·[완료] 를 가린다).
+	 */
+	private static final int BUTTON_WIDTH = 64;
+	private static final int BUTTON_GAP = 4;
+	private static final int BAR_PADDING = 4;
+	private static final int BAR_COLOR = 0xFF141414;
+	/** 우클릭 메뉴의 줄 높이와 판의 안쪽 여백. */
+	private static final int MENU_ROW = 16;
+	private static final int MENU_PADDING = 3;
+	/** 조작법 판의 줄 (번역 키 cafeteria.hud_edit.help.<이름>, 키 칸은 .key). 닫기 줄의 키는 지금 묶인 메뉴 키의 이름이다. */
+	private static final String[] HELP_ROWS = {"move", "resize", "nudge", "settings", "reset", "remove", "undo", "select", "select_all", "order", "close"};
 	/** 꼭짓점 손잡이의 한 변(픽셀). 테두리의 꼭짓점을 가운데에 두고 그린다. */
 	private static final int HANDLE_SIZE = 5;
 	/** 손잡이는 그려진 네모보다 사방으로 이만큼 넓게 잡힌다. 요소나 버튼 위에서는 그려진 네모만 잡힌다 (handleAt). */
@@ -75,32 +92,26 @@ public class HudEditScreen extends BaseScreen {
 	private static final int[][] NO_CORNERS = {};
 	/** 버튼과 겹친 요소를 버튼 밖에서 잡을 수 있다고 보는, 버튼 밖으로 나온 곳의 가로·세로 최소 크기. */
 	private static final int GRAB_SIZE = 6;
-	/** 처음에 조작법을 펴 두는 시간과, 방금 한 일을 알리는 시간 (틱). */
-	private static final int HINT_TICKS = 100;
+	/** 방금 한 일을 알리는 시간 (틱). */
 	private static final int NOTICE_TICKS = 60;
 	/** 앞뒤 층 사이의 깊이. 요소 안의 아이템 그림은 바탕보다 230 남짓 앞에 그려지므로 그보다 크게 띄운다 (1.x. 26.x 는 깊이를 쓰지 않는다: Canvas#raise). */
 	private static final float LAYER = 300.0F;
 	/** 숨긴 요소를 어둡게 덮는 색. */
 	private static final int HIDDEN_COVER = 0xA0000000;
-	/** [+ 추가] 목록: 한 열의 최대 줄 수, 칸의 최대 폭과 높이, 칸 사이, 테두리 안쪽 여백, 화면 끝과의 틈. */
-	private static final int OPTION_ROWS = 5;
-	private static final int OPTION_WIDTH = 100;
-	private static final int OPTION_HEIGHT = 16;
-	private static final int OPTION_GAP = 2;
-	private static final int OPTIONS_PADDING = 6;
-	private static final int OPTIONS_MARGIN = 4;
-
 	private final Screen parent;
 	/** 위쪽 버튼들: [설정], [완료], [+ 추가]. */
 	private List<Button> buttons = List.of();
-	private Button addButton;
 	/** 펼친 [+ 추가] 목록의 칸들 (접혀 있으면 비어 있다)과 그 바탕 {x, y, 폭, 높이}. */
-	private final List<Button> options = new ArrayList<>();
-	private int[] optionsPanel;
+	/** 우클릭 메뉴의 줄과 그 판 (x, y, 폭, 높이), 연 때 (Motion). 닫혀 있으면 줄이 없다. */
+	private final List<Button> menu = new ArrayList<>();
+	private int[] menuPanel;
+	private long menuOpened;
+	/** 조작법 판이 열려 있는지와 연 때 (Motion). */
+	private boolean helpShown;
+	private long helpOpened;
 	private final EditHistory history = new EditHistory();
 	/** 이 화면에서 지난 틱 수. 아래 둘은 이 값이 될 때까지 조작법을 펴 두고, 알림을 보여 준다. */
 	private int ticks;
-	private int hintUntil = HINT_TICKS;
 	private int noticeUntil;
 	private Component notice;
 	/** 선택한 요소들 (선택한 순서). */
@@ -162,25 +173,24 @@ public class HudEditScreen extends BaseScreen {
 	protected void init() {
 		// 이 화면이 떠 있는 동안에는 비어 있는 요소(콤보, 갑옷 등)도 예시 내용으로 보여서 위치를 잡을 수 있다.
 		HudElement.setEditing(true);
-		// 버튼은 화면 아래(핫바·체력)를 가리지 않도록 위쪽 안내문 바로 아래에 둔다.
-		// [설정]·[완료]는 가운데에. 요소 하나의 위치 초기화는 그 요소를 우클릭해서 여는 설정 화면 안에 있다 (R 키로도 된다).
-		int y = BUTTONS_TOP;
-		Button settingsButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.settings"), button -> Game.setScreen(new CafeteriaScreen(this)))
-			.bounds(width / 2 - 84, y, 100, 20).build());
-		Button doneButton = addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
-			.bounds(width / 2 + 20, y, 64, 20).build());
+		// 버튼은 화면 아래(핫바·체력)를 가리지 않도록 위쪽에 [설정]·[조작법]·[완료] 를 가운데로 모아 둔다.
+		// 요소 하나의 설정은 그 요소의 우클릭 메뉴에, 위치 초기화는 그 설정 화면과 R 키에 있다. 꺼 둔 요소는 [설정] 의 HUD 탭에서 켠다.
+		int left = (width - BUTTON_WIDTH * 3 - BUTTON_GAP * 2) / 2;
 		// 키보드로 열면 첫 위젯에 초점이 가므로 [설정]을 먼저 넣는다.
-		addButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.add"), button -> toggleOptions())
-			.bounds(width / 2 - 148, y, 60, 20).build());
-		buttons = List.of(settingsButton, doneButton, addButton);
-		options.clear();
+		Button settingsButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.settings"), button -> Game.setScreen(new CafeteriaScreen(this)))
+			.bounds(left, BUTTONS_TOP, BUTTON_WIDTH, 20).build());
+		Button helpButton = addRenderableWidget(Button.builder(Component.translatable("cafeteria.hud_edit.help"), button -> toggleHelp())
+			.bounds(left + BUTTON_WIDTH + BUTTON_GAP, BUTTONS_TOP, BUTTON_WIDTH, 20).build());
+		Button doneButton = addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
+			.bounds(left + (BUTTON_WIDTH + BUTTON_GAP) * 2, BUTTONS_TOP, BUTTON_WIDTH, 20).build());
+		buttons = List.of(settingsButton, helpButton, doneButton);
+		menu.clear();
 		showButtons(true);
 	}
 
-	/** 위쪽 버튼을 보이거나 감춘다. [+ 추가]는 꺼진 요소가 있을 때만 보인다. */
+	/** 위쪽 버튼을 보이거나 감춘다. */
 	private void showButtons(boolean shown) {
 		buttons.forEach(button -> Widgets.setVisible(button, shown));
-		Widgets.setVisible(addButton, shown && Modules.HUD.stream().anyMatch(element -> !element.isSwitchedOn()));
 	}
 
 	@Override
@@ -197,7 +207,8 @@ public class HudEditScreen extends BaseScreen {
 		clickSelect = null;
 		menuKeyArmed = false;
 		noticeUntil = 0;
-		closeOptions();
+		helpShown = false;
+		closeMenu();
 		// 세부 설정이나 목록에서 바꾼 것까지 되돌리지 않도록 비운다.
 		history.clear();
 	}
@@ -213,7 +224,7 @@ public class HudEditScreen extends BaseScreen {
 	}
 
 	/**
-	 * 선택한 요소를 끈다 (지우는 것이 아니라 꺼짐으로 바꾼다. [+ 추가]나 설정의 HUD 탭에서 다시 켤 수 있다).
+	 * 선택한 요소를 끈다 (지우는 것이 아니라 꺼짐으로 바꾼다. 설정의 HUD 탭에서 다시 켤 수 있다).
 	 * 채팅창은 끄면 배율만 100% 로 돌아가고 채팅은 그대로라 뜻이 없어서 끄지 않는다. 채팅 검색칸은 기능이라 설정에서 끈다.
 	 */
 	private void removeSelected() {
@@ -249,78 +260,109 @@ public class HudEditScreen extends BaseScreen {
 		noticeUntil = ticks + NOTICE_TICKS;
 	}
 
-	/** 위쪽 안내 자리에 지금 보이는 글: 방금 한 일의 알림, 조작법 세 줄, 또는 접힌 한 줄. */
-	public List<Component> hintLines() {
-		if (ticks < noticeUntil) {
-			return List.of(notice);
-		}
-
-		if (ticks >= hintUntil) {
-			return List.of(Component.translatable("cafeteria.hud_edit.hint_folded"));
-		}
-
-		return List.of(
-			Component.translatable("cafeteria.hud_edit.hint"),
-			Component.translatable("cafeteria.hud_edit.hint2"),
-			Component.translatable("cafeteria.hud_edit.hint3"));
+	/** 위쪽 가운데에 지금 뜬 알림: 방금 한 일 (없으면 비어 있다). */
+	public List<Component> noticeLines() {
+		return ticks < noticeUntil ? List.of(notice) : List.of();
 	}
 
-	/** H: 조작법을 펴거나 접는다. 알림이 떠 있으면 알림을 치우고 편다. 직접 편 조작법은 저절로 접히지 않는다. */
-	private void toggleHint() {
-		hintUntil = ticks < noticeUntil || ticks >= hintUntil ? Integer.MAX_VALUE : 0;
-		noticeUntil = 0;
+	/** 조작법 판이 열려 있는지. */
+	public boolean helpShown() {
+		return helpShown;
 	}
 
-	/** [+ 추가]: 꺼진 요소의 이름을 버튼 줄 아래에 펼친다. 낮은 화면에서는 줄을 줄이고 열을 늘려서 화면 안에 둔다. 펼쳐져 있으면 접는다. */
-	private void toggleOptions() {
-		if (!options.isEmpty()) {
-			closeOptions();
-			return;
+	/** H 나 [조작법]: 조작법 판을 열거나 닫는다. 열 때는 위에서 아래로 펼친다 (Motion.UNFOLD). */
+	public void toggleHelp() {
+		helpShown = !helpShown;
+		helpOpened = Motion.now();
+		closeMenu();
+	}
+
+	/** 다 펼친 조작법 판의 자리 (x, y, 폭, 높이). 화면 가운데에 둔다. */
+	public int[] helpBounds() {
+		int actionWidth = 0;
+
+		for (String row : HELP_ROWS) {
+			actionWidth = Math.max(actionWidth, font.width(Component.translatable("cafeteria.hud_edit.help." + row)));
 		}
 
-		List<HudElement> off = Modules.HUD.stream().filter(element -> !element.isSwitchedOn()).toList();
-		int top = BUTTONS_TOP + 24;
-		int inset = OPTIONS_PADDING * 2 - OPTION_GAP;
-		int rows = MathUtil.clamp((height - OPTIONS_MARGIN - top - inset) / (OPTION_HEIGHT + OPTION_GAP), 1, OPTION_ROWS);
-		int columns = (off.size() + rows - 1) / rows;
-		int stepX = Math.min(OPTION_WIDTH + OPTION_GAP, (width - OPTIONS_MARGIN * 2 - inset) / columns);
-		int stepY = OPTION_HEIGHT + OPTION_GAP;
-		int panelWidth = columns * stepX + inset;
-		int left = MathUtil.clamp(addButton.getX(), OPTIONS_MARGIN, Math.max(OPTIONS_MARGIN, width - OPTIONS_MARGIN - panelWidth));
-		optionsPanel = new int[] {left, top, panelWidth, (off.size() + columns - 1) / columns * stepY + inset};
+		int panelWidth = Math.max(font.width(Component.translatable("cafeteria.hud_edit.help")) + 16, 8 + helpKeyWidth() + 12 + actionWidth + 8);
+		int panelHeight = 28 + HELP_ROWS.length * 11;
+		return new int[] {(width - panelWidth) / 2, Math.max(0, (height - panelHeight) / 2), panelWidth, panelHeight};
+	}
 
-		for (int i = 0; i < off.size(); i++) {
-			HudElement element = off.get(i);
-			options.add(addRenderableWidget(Button.builder(element.name(), button -> addElement(element))
-				.bounds(left + OPTIONS_PADDING + i % columns * stepX, top + OPTIONS_PADDING + i / columns * stepY, stepX - OPTION_GAP, OPTION_HEIGHT).build()));
+	private int helpKeyWidth() {
+		int keyWidth = 0;
+
+		for (String row : HELP_ROWS) {
+			keyWidth = Math.max(keyWidth, font.width(helpKey(row)));
+		}
+
+		return keyWidth;
+	}
+
+	private static Component helpKey(String row) {
+		return row.equals("close") ? CafeteriaClient.menuKey.getTranslatedKeyMessage() : Component.translatable("cafeteria.hud_edit.help." + row + ".key");
+	}
+
+	/** 요소를 우클릭한 자리에 메뉴를 연다: [설정] (요소에 설정이 있으면), [맨 앞으로 가져오기], [맨 뒤로 보내기]. 화면 밖으로 나가지 않게 안으로 민다. */
+	private void openMenu(HudElement element, double mouseX, double mouseY) {
+		closeMenu();
+		List<Component> texts = new ArrayList<>();
+		List<Runnable> actions = new ArrayList<>();
+		Module settings = element.settingsModule();
+
+		if (settings != null) {
+			texts.add(Component.translatable("cafeteria.hud_edit.menu.settings"));
+			actions.add(() -> Game.setScreen(new ModuleSettingsScreen(this, settings)));
+		}
+
+		texts.add(Component.translatable("cafeteria.hud_edit.menu.front"));
+		actions.add(() -> changeOrder(true));
+		texts.add(Component.translatable("cafeteria.hud_edit.menu.back"));
+		actions.add(() -> changeOrder(false));
+		int rowWidth = 0;
+
+		for (Component text : texts) {
+			rowWidth = Math.max(rowWidth, font.width(text) + 16);
+		}
+
+		int panelWidth = rowWidth + MENU_PADDING * 2;
+		int panelHeight = texts.size() * MENU_ROW + MENU_PADDING * 2;
+		int left = MathUtil.clamp((int) mouseX, 0, Math.max(0, width - panelWidth));
+		int top = MathUtil.clamp((int) mouseY, 0, Math.max(0, height - panelHeight));
+		menuPanel = new int[] {left, top, panelWidth, panelHeight};
+		menuOpened = Motion.now();
+
+		for (int i = 0; i < texts.size(); i++) {
+			Runnable action = actions.get(i);
+			menu.add(addRenderableWidget(Button.builder(texts.get(i), button -> {
+				closeMenu();
+				action.run();
+			}).bounds(left + MENU_PADDING, top + MENU_PADDING + i * MENU_ROW, rowWidth, MENU_ROW).build()));
 		}
 	}
 
-	private void closeOptions() {
-		if (options.contains(getFocused())) {
+	private void closeMenu() {
+		if (menu.contains(getFocused())) {
 			setFocused(null);
 		}
 
-		options.forEach(this::removeWidget);
-		options.clear();
+		menu.forEach(this::removeWidget);
+		menu.clear();
 	}
 
-	/** 목록에서 고른 요소를 켜고 그것만 선택한다. 바닐라가 그리는 요소와 채팅은 제자리에, 나머지는 바로 끌 수 있게 화면 가운데에 놓는다. */
-	private void addElement(HudElement element) {
-		Map<HudElement, JsonObject> before = EditHistory.capture(List.of(element));
-		element.setEnabled(true);
+	/** PageUp·PageDown 과 메뉴: 선택한 요소를 맨 앞으로 가져오거나 맨 뒤로 보낸다. 선택한 것끼리의 차례는 그대로다. 이미 그 자리면 아무 일도 없다. */
+	private void changeOrder(boolean front) {
+		Map<HudElement, JsonObject> before = EditHistory.capture(selection);
+		boolean changed = front ? HudOrder.toFront(selection, enabledElements()) : HudOrder.toBack(selection, enabledElements());
 
-		if (!element.underlay()) {
-			element.setPosition(minecraft, (width - element.width(minecraft)) / 2.0, (height - element.height(minecraft)) / 2.0, width, height);
+		if (changed && history.push(before, null, ticks)) {
+			showNotice(Component.translatable(front ? "cafeteria.hud_edit.to_front" : "cafeteria.hud_edit.to_back"));
+			ConfigManager.save();
 		}
-
-		selectOnly(element);
-		history.push(before, null, ticks);
-		ConfigManager.save();
-		closeOptions();
 	}
 
-	/** 목록에서 고른 버튼은 누르는 동안 화면에서 빠지므로 초점을 받지 않는다 (바닐라는 누른 위젯에 초점을 준다). */
+	/** 메뉴에서 고른 버튼은 누르는 동안 화면에서 빠지므로 초점을 받지 않는다 (바닐라는 누른 위젯에 초점을 준다). */
 	@Override
 	public void setFocused(GuiEventListener listener) {
 		super.setFocused(children().contains(listener) ? listener : null);
@@ -368,18 +410,18 @@ public class HudEditScreen extends BaseScreen {
 		boolean busy = dragging != null || resizing != null || boxSelecting;
 		// 버튼은 아래에서 요소 사이에 직접 그린다. 위젯을 그리는 super.draw 가 요소보다 먼저 그리지 않도록 그동안만 숨긴다.
 		showButtons(false);
-		options.forEach(option -> Widgets.setVisible(option, false));
+		menu.forEach(row -> Widgets.setVisible(row, false));
 		super.draw(canvas, mouseX, mouseY, partial);
 		showButtons(!busy);
-		options.forEach(option -> Widgets.setVisible(option, true));
+		menu.forEach(row -> Widgets.setVisible(row, true));
 		selection.removeIf(element -> !element.isSwitchedOn());
 		List<HudElement> elements = enabledElements();
-		// 목록을 펼친 동안 마우스는 그 목록의 것이다.
-		boolean pointing = !busy && options.isEmpty();
-		// 안내, 요소, 버튼, 손잡이·이름표, 목록 순서로 그린다. 1.x 는 층마다 앞으로 당긴다: 같은 깊이에 그리면 그림자 있는 글자와 아이템이 나중에 그린 바탕을 뚫고 나온다.
+		// 메뉴나 조작법 판이 열린 동안 마우스는 그것의 것이다.
+		boolean pointing = !busy && menu.isEmpty() && !helpShown;
+		// 알림, 요소, 버튼 막대, 손잡이·이름표, 메뉴, 조작법 판 순서로 그린다. 1.x 는 층마다 앞으로 당긴다: 같은 깊이에 그리면 그림자 있는 글자와 아이템이 나중에 그린 바탕을 뚫고 나온다.
 		// 26.x 는 겹치는 것을 그린 차례대로 위에 쌓으므로 당기지 않는다 (Canvas#raise).
 		canvas.push();
-		renderHint(canvas);
+		renderNotice(canvas);
 		canvas.raise(1.0F);
 
 		// 버튼 밖에 잡을 곳이 남는 요소는 버튼 아래에, 남지 않는 요소는 버튼 위에 그린다. 누를 때의 차례와 같다 (elementAt).
@@ -390,7 +432,14 @@ public class HudEditScreen extends BaseScreen {
 		}
 
 		canvas.raise(LAYER);
-		buttons.forEach(button -> Widgets.draw(button, canvas, mouseX, mouseY, partial));
+		int[] bar = bar();
+
+		if (bar != null) {
+			canvas.fill(bar[0], bar[1], bar[2], bar[3], BAR_COLOR);
+		}
+
+		// 조작법 판에 덮인 버튼은 마우스를 올려도 밝아지지 않는다.
+		buttons.forEach(button -> Widgets.draw(button, canvas, helpShown ? -1 : mouseX, helpShown ? -1 : mouseY, partial));
 		canvas.raise(1.0F);
 
 		for (HudElement element : elements) {
@@ -414,19 +463,19 @@ public class HudEditScreen extends BaseScreen {
 		if (dragging != null) {
 			if (guideX != NO_GUIDE) {
 				int x = Math.min(guideX, width - 1);
-				canvas.fill(x, 0, x + 1, height, CafeteriaScreen.ACCENT);
+				canvas.fill(x, 0, x + 1, height, Palette.ACCENT);
 			}
 
 			if (guideY != NO_GUIDE) {
 				int y = Math.min(guideY, height - 1);
-				canvas.fill(0, y, width, y + 1, CafeteriaScreen.ACCENT);
+				canvas.fill(0, y, width, y + 1, Palette.ACCENT);
 			}
 		}
 
 		if (boxSelecting) {
 			int[] box = box();
 			canvas.fill(box[0], box[1], box[2], box[3], BOX_FILL);
-			canvas.outline(box[0], box[1], Math.max(1, box[2] - box[0]), Math.max(1, box[3] - box[1]), CafeteriaScreen.ACCENT);
+			canvas.outline(box[0], box[1], Math.max(1, box[2] - box[0]), Math.max(1, box[3] - box[1]), Palette.ACCENT);
 		}
 
 		// 크기를 바꾸는 동안에는 여러 개를 선택했더라도 잡은 요소의 크기를 보여 준다.
@@ -441,10 +490,14 @@ public class HudEditScreen extends BaseScreen {
 			renderInfo(canvas, Set.of(under));
 		}
 
-		if (!options.isEmpty()) {
+		if (!menu.isEmpty()) {
 			canvas.raise(1.0F);
-			CafeteriaScreen.renderPanel(canvas, optionsPanel[0], optionsPanel[1], optionsPanel[2], optionsPanel[3]);
-			options.forEach(option -> Widgets.draw(option, canvas, mouseX, mouseY, partial));
+			renderMenu(canvas, mouseX, mouseY, partial);
+		}
+
+		if (helpShown) {
+			canvas.raise(1.0F);
+			renderHelp(canvas);
 		}
 
 		canvas.pop();
@@ -462,7 +515,7 @@ public class HudEditScreen extends BaseScreen {
 			canvas.fill(x, y, x + element.width(minecraft), y + element.height(minecraft), HIDDEN_COVER);
 		}
 
-		int color = selection.contains(element) ? CafeteriaScreen.ACCENT : pointed ? 0xFFFFFFFF : 0x80FFFFFF;
+		int color = selection.contains(element) ? Palette.ACCENT : pointed ? 0xFFFFFFFF : 0x80FFFFFF;
 		canvas.outline(x - 1, y - 1, element.width(minecraft) + 2, element.height(minecraft) + 2, color);
 	}
 
@@ -473,22 +526,53 @@ public class HudEditScreen extends BaseScreen {
 			boolean active = element == resizing ? corner[0] == resizeDirectionX && corner[1] == resizeDirectionY
 				: hovered != null && hovered.element() == element && hovered.directionX() == corner[0] && hovered.directionY() == corner[1];
 			canvas.fill(left, top, left + HANDLE_SIZE, top + HANDLE_SIZE, 0xFF000000);
-			canvas.fill(left + 1, top + 1, left + HANDLE_SIZE - 1, top + HANDLE_SIZE - 1, active ? CafeteriaScreen.ACCENT : 0xFFFFFFFF);
+			canvas.fill(left + 1, top + 1, left + HANDLE_SIZE - 1, top + HANDLE_SIZE - 1, active ? Palette.ACCENT : 0xFFFFFFFF);
 		}
 	}
 
-	private void renderHint(Canvas canvas) {
-		List<Component> lines = hintLines();
-		int hintWidth = 0;
+	/** 방금 한 일의 알림을 위쪽 가운데에 한 줄로 보여 준다. */
+	private void renderNotice(Canvas canvas) {
+		for (Component line : noticeLines()) {
+			int half = font.width(line) / 2 + 6;
+			canvas.fill(width / 2 - half, NOTICE_TOP, width / 2 + half, NOTICE_TOP + 16, 0xA0000000);
+			canvas.centeredText(font, line, width / 2, NOTICE_TOP + 4, 0xFFFFFFFF);
+		}
+	}
 
-		for (Component line : lines) {
-			hintWidth = Math.max(hintWidth, font.width(line));
+	/** 우클릭 메뉴: 위에서 아래로 펼쳐진다 (Motion.UNFOLD). 다 보이지 않는 줄은 그리지 않는다. */
+	private void renderMenu(Canvas canvas, int mouseX, int mouseY, float partial) {
+		int shown = Motion.lerp(0, menuPanel[3], Motion.progress(menuOpened, Motion.UNFOLD));
+		CafeteriaScreen.renderPanel(canvas, menuPanel[0], menuPanel[1], menuPanel[2], Math.max(2, shown));
+
+		for (Button row : menu) {
+			if (Widgets.bottom(row) - menuPanel[1] <= shown) {
+				Widgets.draw(row, canvas, mouseX, mouseY, partial);
+			}
+		}
+	}
+
+	/** 조작법 판: 화면을 어둡게 덮고 가운데에 키(주황)와 하는 일(흰색)을 줄마다 보여 준다. 열 때는 위에서 아래로 펼쳐지고, 다 보이지 않는 줄은 그리지 않는다. */
+	private void renderHelp(Canvas canvas) {
+		int[] panel = helpBounds();
+		int shown = Motion.lerp(0, panel[3], Motion.progress(helpOpened, Motion.UNFOLD));
+		canvas.fill(0, 0, width, height, Palette.SHADE);
+		CafeteriaScreen.renderPanel(canvas, panel[0], panel[1], panel[2], Math.max(2, shown));
+
+		if (shown >= 18) {
+			canvas.centeredText(font, Component.translatable("cafeteria.hud_edit.help"), panel[0] + panel[2] / 2, panel[1] + 8, 0xFFFFFFFF);
 		}
 
-		canvas.fill(width / 2 - hintWidth / 2 - 6, HINT_TOP, width / 2 + hintWidth / 2 + 6, HINT_TOP + 5 + lines.size() * 11, 0xA0000000);
+		int actionX = panel[0] + 8 + helpKeyWidth() + 12;
 
-		for (int i = 0; i < lines.size(); i++) {
-			canvas.centeredText(font, lines.get(i), width / 2, HINT_TOP + 4 + i * 11, i == 0 ? 0xFFFFFFFF : 0xFFC0C0C0);
+		for (int i = 0; i < HELP_ROWS.length; i++) {
+			int y = panel[1] + 22 + i * 11;
+
+			if (y + 11 - panel[1] > shown) {
+				break;
+			}
+
+			canvas.text(font, helpKey(HELP_ROWS[i]), panel[0] + 8, y + 1, Palette.ACCENT, false);
+			canvas.text(font, Component.translatable("cafeteria.hud_edit.help." + HELP_ROWS[i]), actionX, y + 1, 0xFFFFFFFF, false);
 		}
 	}
 
@@ -519,12 +603,14 @@ public class HudEditScreen extends BaseScreen {
 
 		int infoWidth = font.width(info) + 6;
 		int infoX = Math.max(0, Math.min(left - 1, width - infoWidth));
-		int infoY = top - 13 >= 0 ? top - 13 : bottom + 2;
+		// 위에 자리가 없거나 위쪽 버튼 막대에 걸리면 아래에 보여 준다 (아래에도 자리가 없으면 위에).
+		boolean above = top - 13 >= 0 && !overlapsBar(infoX, top - 13, infoWidth, 11);
+		int infoY = above || bottom + 13 > height ? Math.max(0, top - 13) : bottom + 2;
 		canvas.fill(infoX, infoY, infoX + infoWidth, infoY + 11, 0xE0000000);
-		canvas.text(font, info, infoX + 3, infoY + 2, CafeteriaScreen.ACCENT, false);
+		canvas.text(font, info, infoX + 3, infoY + 2, Palette.ACCENT, false);
 	}
 
-	/** 켜져 있는 요소들. 아래에 그려지는 것부터. */
+	/** 켜져 있는 요소들. 아래에 그려지는 것부터: 앞뒤 순서(HudElement#layer)대로, 같으면 아래의 층 차례로. */
 	private List<HudElement> enabledElements() {
 		List<HudElement> elements = new ArrayList<>();
 
@@ -532,23 +618,23 @@ public class HudEditScreen extends BaseScreen {
 		// 맨 아래는 옮길 수 없는 채팅, 그 위가 타이틀·스코어보드·보스바, 그 위가 채팅 검색칸(켜져 있을 때), 맨 위가 나머지다.
 		// 채팅 검색칸은 GUI 높이 240 안팎에서 기본 자리가 보스바 예시와 겹치는데, 옮기려고 찾는 쪽은 검색칸이라 보스바 위에 둔다.
 		// 나머지(FPS 같은 작은 요소)보다는 아래에 둔다. 넓은 검색칸이 위에 있으면 그 밑에 들어간 작은 요소를 잡을 수 없지만, 반대면 둘 다 잡힌다.
-		for (int layer = 0; layer < 3; layer++) {
-			if (layer == 2 && Modules.CHAT_SEARCH_BAR.isSwitchedOn()) {
+		for (int tier = 0; tier < 3; tier++) {
+			if (tier == 2 && Modules.CHAT_SEARCH_BAR.isSwitchedOn()) {
 				elements.add(Modules.CHAT_SEARCH_BAR);
 			}
 
 			for (HudElement element : Modules.HUD) {
-				if (element.isSwitchedOn() && layer(element) == layer) {
+				if (element.isSwitchedOn() && tier(element) == tier) {
 					elements.add(element);
 				}
 			}
 		}
 
-		return elements;
+		return HudOrder.sorted(elements);
 	}
 
-	/** 편집 화면에서 요소가 놓이는 층 (0 이 맨 아래). */
-	private static int layer(HudElement element) {
+	/** 편집 화면에서 요소가 놓이는 층 (0 이 맨 아래). 앞뒤 순서를 바꾸지 않은 요소들은 이 차례로 쌓인다. */
+	private static int tier(HudElement element) {
 		if (!element.movable()) {
 			return 0;
 		}
@@ -575,7 +661,7 @@ public class HudEditScreen extends BaseScreen {
 			}
 		}
 
-		if (onButton(mouseX, mouseY)) {
+		if (onBar(mouseX, mouseY)) {
 			return null;
 		}
 
@@ -588,42 +674,63 @@ public class HudEditScreen extends BaseScreen {
 		return null;
 	}
 
-	/** 보이는 버튼 위인지 (끌거나 박스로 고르는 동안에는 버튼이 숨어서 아니다). */
-	private boolean onButton(double mouseX, double mouseY) {
-		return buttons.stream().anyMatch(button -> button.isMouseOver(mouseX, mouseY));
+	/** 버튼 막대 위인지 (끌거나 박스로 고르는 동안에는 버튼이 숨어서 막대도 없다). */
+	private boolean onBar(double mouseX, double mouseY) {
+		int[] bar = bar();
+		return bar != null && mouseX >= bar[0] && mouseX < bar[2] && mouseY >= bar[1] && mouseY < bar[3];
 	}
 
-	/** 그 자리에서 이 요소를 잡을 수 있는지: 요소 안이고, 요소를 덮은 버튼 위가 아니다. 마우스를 올렸을 때의 흰 테두리와 손잡이도 이것으로 정한다. */
+	private boolean overlapsBar(int x, int y, int width, int height) {
+		int[] bar = bar();
+		return bar != null && x < bar[2] && x + width > bar[0] && y < bar[3] && y + height > bar[1];
+	}
+
+	/** 보이는 버튼을 감싸는 막대 (왼쪽, 위, 오른쪽, 아래). 버튼이 숨어 있으면 null. */
+	private int[] bar() {
+		int left = Integer.MAX_VALUE;
+		int top = Integer.MAX_VALUE;
+		int right = Integer.MIN_VALUE;
+		int bottom = Integer.MIN_VALUE;
+
+		for (Button button : buttons) {
+			if (Widgets.visible(button)) {
+				left = Math.min(left, button.getX());
+				top = Math.min(top, button.getY());
+				right = Math.max(right, Widgets.right(button));
+				bottom = Math.max(bottom, Widgets.bottom(button));
+			}
+		}
+
+		return left > right ? null : new int[] {left - BAR_PADDING, top - BAR_PADDING, right + BAR_PADDING, bottom + BAR_PADDING};
+	}
+
+	/** 그 자리에서 이 요소를 잡을 수 있는지: 요소 안이고, 요소를 덮은 버튼 막대 위가 아니다. 마우스를 올렸을 때의 흰 테두리와 손잡이도 이것으로 정한다. */
 	private boolean reachable(HudElement element, double mouseX, double mouseY) {
-		return contains(element, mouseX, mouseY) && (aboveButtons(element) || !onButton(mouseX, mouseY));
+		return contains(element, mouseX, mouseY) && (aboveButtons(element) || !onBar(mouseX, mouseY));
 	}
 
 	/**
-	 * 버튼 위에 그리고 버튼보다 먼저 잡는 요소인지: 보이는 버튼의 자리(모두를 감싸는 네모)와 겹치는데, 그 밖으로 잡을 곳
+	 * 버튼 위에 그리고 버튼보다 먼저 잡는 요소인지: 버튼 막대(bar)와 겹치는데, 그 밖으로 잡을 곳
 	 * (가로·세로 GRAB_SIZE 이상)이 남지 않는다. 그런 요소가 버튼 아래에 깔리면 다시 옮길 수 없다.
 	 * 버튼 밖으로 잡을 곳이 남는 요소는 버튼 아래에 깔리고, 겹친 자리는 버튼이 먼저 눌린다.
 	 */
 	private boolean aboveButtons(HudElement element) {
-		int boxLeft = Integer.MAX_VALUE;
-		int boxTop = Integer.MAX_VALUE;
-		int boxRight = Integer.MIN_VALUE;
-		int boxBottom = Integer.MIN_VALUE;
+		int[] bar = bar();
 
-		for (Button button : buttons) {
-			if (Widgets.visible(button)) {
-				boxLeft = Math.min(boxLeft, button.getX());
-				boxTop = Math.min(boxTop, button.getY());
-				boxRight = Math.max(boxRight, Widgets.right(button));
-				boxBottom = Math.max(boxBottom, Widgets.bottom(button));
-			}
+		// 보이는 버튼이 없으면 막대도 없어서 무엇과도 겹치지 않는다.
+		if (bar == null) {
+			return false;
 		}
 
+		int boxLeft = bar[0];
+		int boxTop = bar[1];
+		int boxRight = bar[2];
+		int boxBottom = bar[3];
 		int left = element.x(minecraft, width);
 		int top = element.y(minecraft, height);
 		int right = left + element.width(minecraft);
 		int bottom = top + element.height(minecraft);
 
-		// 보이는 버튼이 없으면 네모가 뒤집혀 있어서 무엇과도 겹치지 않는다.
 		if (right <= boxLeft || left >= boxRight || bottom <= boxTop || top >= boxBottom) {
 			return false;
 		}
@@ -668,7 +775,7 @@ public class HudEditScreen extends BaseScreen {
 	 */
 	private Handle handleAt(double mouseX, double mouseY) {
 		Handle drawn = handleAt(mouseX, mouseY, 0);
-		return drawn != null || elementAt(mouseX, mouseY) != null || onButton(mouseX, mouseY) ? drawn : handleAt(mouseX, mouseY, HANDLE_MARGIN);
+		return drawn != null || elementAt(mouseX, mouseY) != null || onBar(mouseX, mouseY) ? drawn : handleAt(mouseX, mouseY, HANDLE_MARGIN);
 	}
 
 	/** 그려진 네모에서 margin 안에 있는 손잡이. 선택한 요소의 손잡이가 먼저고, 그다음은 위에 그려진 요소 순서다. */
@@ -705,12 +812,26 @@ public class HudEditScreen extends BaseScreen {
 		boolean ctrl = click.control();
 		menuKeyArmed = false;
 
-		if (!options.isEmpty()) {
-			// 펼친 목록 밖을 누르면 목록만 닫는다. 그 자리의 버튼이나 요소까지 눌리지 않는다.
-			if (mouseX >= optionsPanel[0] && mouseX < optionsPanel[0] + optionsPanel[2] && mouseY >= optionsPanel[1] && mouseY < optionsPanel[1] + optionsPanel[3]) {
-				super.mouseDown(click);
+		if (helpShown) {
+			// 조작법 판이 열린 동안에는 어디를 눌러도 판만 닫는다 ([조작법] 을 다시 누른 것도).
+			helpShown = false;
+			return true;
+		}
+
+		if (!menu.isEmpty()) {
+			// 메뉴 밖을 누르면 메뉴만 닫는다. 그 자리의 버튼이나 요소까지 눌리지 않는다.
+			if (mouseX >= menuPanel[0] && mouseX < menuPanel[0] + menuPanel[2] && mouseY >= menuPanel[1] && mouseY < menuPanel[1] + menuPanel[3]) {
+				// 메뉴는 버튼 막대 위에 겹쳐 뜰 수 있다. children() 에서 막대의 버튼이 메뉴의 줄보다 앞이라, 누르는 동안만 숨겨서 메뉴의 줄이 받게 한다.
+				boolean shown = Widgets.visible(buttons.get(0));
+				showButtons(false);
+
+				try {
+					super.mouseDown(click);
+				} finally {
+					showButtons(shown);
+				}
 			} else {
-				closeOptions();
+				closeMenu();
 			}
 
 			return true;
@@ -720,6 +841,11 @@ public class HudEditScreen extends BaseScreen {
 		boolean onHud = (click.isLeft() && handleAt(mouseX, mouseY) != null) || elementAt(mouseX, mouseY) != null;
 
 		if (!onHud && super.mouseDown(click)) {
+			return true;
+		}
+
+		// 버튼 사이와 둘레의 막대는 눌러도 아무 일도 없다 (밑에 깔린 요소를 잡거나 박스 선택을 시작하지 않는다).
+		if (!onHud && onBar(mouseX, mouseY)) {
 			return true;
 		}
 
@@ -765,8 +891,12 @@ public class HudEditScreen extends BaseScreen {
 		}
 
 		if (click.isRight() && element != null) {
-			selectOnly(element);
-			Game.setScreen(new ModuleSettingsScreen(this, element.settingsModule()));
+			// 고른 묶음 안의 요소를 우클릭하면 묶음은 그대로 두고, 메뉴의 앞뒤 순서는 묶음 전체에 한다.
+			if (!selection.contains(element)) {
+				selectOnly(element);
+			}
+
+			openMenu(element, mouseX, mouseY);
 			return true;
 		}
 
@@ -1052,7 +1182,7 @@ public class HudEditScreen extends BaseScreen {
 		// 끄는 동안의 휠은 끌고 있는 요소의 크기를 바꾼다 (되돌리기에는 끌기와 한 단계다).
 		HudElement hovered = dragging != null ? dragging : elementAt(mouseX, mouseY);
 
-		if (hovered == null || amount == 0.0 || resizing != null || boxSelecting || !options.isEmpty()) {
+		if (hovered == null || amount == 0.0 || resizing != null || boxSelecting || !menu.isEmpty() || helpShown) {
 			return false;
 		}
 
@@ -1089,18 +1219,26 @@ public class HudEditScreen extends BaseScreen {
 
 		menuKeyArmed = false;
 
-		if (!options.isEmpty()) {
-			if (key.isEscape()) {
-				closeOptions();
-				return true;
+		if (helpShown) {
+			// 조작법 판이 열린 동안에는 H 와 Esc 가 판만 닫고, 다른 키는 배치를 바꾸지 않도록 받지 않는다.
+			if (key.is(Keys.H) || key.isEscape()) {
+				helpShown = false;
 			}
 
-			// 펼친 목록에서는 방향키와 Tab 이 칸을 옮긴다.
-			return super.keyDown(key);
+			return true;
+		}
+
+		if (!menu.isEmpty()) {
+			// 메뉴가 열려 있으면 Esc 는 메뉴만 닫는다. 다른 키는 메뉴를 닫고 평소처럼 일한다.
+			closeMenu();
+
+			if (key.isEscape()) {
+				return true;
+			}
 		}
 
 		if (key.is(Keys.H)) {
-			toggleHint();
+			toggleHelp();
 			return true;
 		}
 
@@ -1132,6 +1270,11 @@ public class HudEditScreen extends BaseScreen {
 
 			if (key.is(Keys.DELETE)) {
 				removeSelected();
+				return true;
+			}
+
+			if (key.is(Keys.PAGE_UP) || key.is(Keys.PAGE_DOWN)) {
+				changeOrder(key.is(Keys.PAGE_UP));
 				return true;
 			}
 

@@ -11,6 +11,8 @@ import io.github.lhj080902.cafeteria.fastpack.FastPackState;
 import io.github.lhj080902.cafeteria.fastpack.ServerPackOrder;
 import io.github.lhj080902.cafeteria.gui.CafeteriaScreen;
 import io.github.lhj080902.cafeteria.gui.ChatSearchBar;
+import io.github.lhj080902.cafeteria.gui.Motion;
+import io.github.lhj080902.cafeteria.gui.Palette;
 import io.github.lhj080902.cafeteria.module.KoreanChatModule;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
@@ -158,6 +160,9 @@ import static io.github.lhj080902.cafeteria.test.WorldTests.*;
 public class CafeteriaClientGameTest implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		// 게임 테스트는 화면의 움직임을 끈 채로 돈다 (움직임은 testMotion 만 켜고 잰다).
+		Motion.setEnabled(false);
+
 		// 서버 리소스팩 호환성 테스트만 돌리라고 요청받았으면 기본 테스트는 건너뛴다.
 		if (ServerResourcePackTest.requested()) {
 			return;
@@ -210,9 +215,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testMenuScrolling(context, input);
 			testMenuKeyCloses(context, input);
 			testMenuKeyInHudEditor(context, input);
+			testMotion(context, input);
 			testSettingsPanelLayout(context, input);
 			testSettingsPanelBackdrop(context);
 			testSettingsPanelScroll(context, input);
+			testDetailRows(context, input);
+			testDetailFocusScroll(context, input);
 			testVanillaButtonsUnchanged(context);
 			testSettingReset(context);
 			testSettingWheelAndArrows(context, input);
@@ -237,8 +245,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHudResizeHandles(context);
 			testHudHandleArea(context, input);
 			testHudUndo(context, input);
-			testHudAdd(context, input);
-			testHudHint(context, input);
+			testHudButtons(context, input);
+			testHudHelp(context, input);
+			testHudLabelPlacement(context, input);
+			testHudLayerOrder(context, input);
+			testHudLayerMenu(context, input);
 			testHudLayers(context, input);
 			testHudHoverName(context, input);
 			testHudBoxSelection(context, input);
@@ -3391,54 +3402,64 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		sliders.put(Modules.HEALTH_BAR.offset, Modules.HEALTH_BAR);
 		Map<NumberSetting, Double> steps = Map.of(Modules.ZOOM.factor, 0.5, Modules.FPS.scale, 0.01, Modules.HEALTH_BAR.offset, 0.05);
 
-		for (NumberSetting setting : sliders.keySet()) {
-			context.setScreen(() -> new ModuleSettingsScreen(null, sliders.get(setting)));
-			double start = setting.defaultValue();
-			double step = steps.get(setting);
-			context.runOnClient(minecraft -> {
-				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
-				minecraft.screen.mouseScrolled(widget.getX() + 20, widget.getY() + 10, 0, -1);
-			});
-			check(Math.abs(setting.get() - (start - step)) < 1.0E-9, setting.id() + ": 휠 한 칸에 " + start + " → " + setting.get() + " (한 단위 " + step + ")");
-			context.runOnClient(minecraft -> {
-				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
-				minecraft.screen.mouseScrolled(widget.getX() + 20, widget.getY() + 10, 0, 1);
-				minecraft.screen.setFocused(widget);
-			});
-			check(Math.abs(setting.get() - start) < 1.0E-9, setting.id() + ": 휠을 되돌렸는데 " + setting.get() + " 입니다");
-			input.pressKey(GLFW.GLFW_KEY_LEFT);
-			check(Math.abs(setting.get() - (start - step)) < 1.0E-9, setting.id() + ": 왼쪽 방향키 한 번에 " + start + " → " + setting.get() + " (한 단위 " + step + ")");
-			input.pressKey(GLFW.GLFW_KEY_RIGHT);
-			input.holdShift();
-			input.pressKey(GLFW.GLFW_KEY_RIGHT);
-			input.releaseShift();
-			check(Math.abs(setting.get() - (start + step * 10)) < 1.0E-9, setting.id() + ": Shift+오른쪽 방향키가 열 단위가 아닙니다: " + start + " → " + setting.get());
-			String shown = context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id()).getMessage().getString());
-			check(shown.endsWith(setting.format()), setting.id() + ": 슬라이더의 글이 값과 다릅니다: " + shown);
-			context.runOnClient(minecraft -> setting.reset());
-		}
+		// 세부 화면은 한 줄에 설정 하나라 기본 GUI 에서는 넘치는 화면이 많다. 넉넉한 GUI 에서 잰다 (넘치는 화면도 그대로 잰다).
+		int[] fitted = {0};
+		PairHelpers.withGuiSize(context, input, 640, 480, () -> {
+			for (NumberSetting setting : sliders.keySet()) {
+				context.setScreen(() -> new ModuleSettingsScreen(null, sliders.get(setting)));
+				double start = setting.defaultValue();
+				double step = steps.get(setting);
+				context.runOnClient(minecraft -> {
+					AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
+					minecraft.screen.mouseScrolled(widget.getX() + 20, widget.getY() + 10, 0, -1);
+				});
+				// 본문이 넘쳐 구르는 화면이면 휠은 화면을 굴리고 값은 그대로다 (PanelScreen#wheel). 넘치지 않으면 한 단위 움직인다.
+				boolean fits = context.computeOnClient(minecraft -> ((io.github.lhj080902.cafeteria.gui.PanelScreen) io.github.lhj080902.cafeteria.compat.Game.screen()).contentHeight()
+					<= ((io.github.lhj080902.cafeteria.gui.PanelScreen) io.github.lhj080902.cafeteria.compat.Game.screen()).bodyBounds()[3]);
+				fitted[0] += fits ? 1 : 0;
+				check(Math.abs(setting.get() - (fits ? start - step : start)) < 1.0E-9, setting.id() + (fits ? ": 휠 한 칸에 " : ": 본문이 구르는데 휠 한 칸에 ") + start + " → " + setting.get() + " (한 단위 " + step + ")");
+				context.runOnClient(minecraft -> {
+					AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
+					minecraft.screen.mouseScrolled(widget.getX() + 20, widget.getY() + 10, 0, 1);
+					minecraft.screen.setFocused(widget);
+				});
+				check(Math.abs(setting.get() - start) < 1.0E-9, setting.id() + ": 휠을 되돌렸는데 " + setting.get() + " 입니다");
+				input.pressKey(GLFW.GLFW_KEY_LEFT);
+				check(Math.abs(setting.get() - (start - step)) < 1.0E-9, setting.id() + ": 왼쪽 방향키 한 번에 " + start + " → " + setting.get() + " (한 단위 " + step + ")");
+				input.pressKey(GLFW.GLFW_KEY_RIGHT);
+				input.holdShift();
+				input.pressKey(GLFW.GLFW_KEY_RIGHT);
+				input.releaseShift();
+				check(Math.abs(setting.get() - (start + step * 10)) < 1.0E-9, setting.id() + ": Shift+오른쪽 방향키가 열 단위가 아닙니다: " + start + " → " + setting.get());
+				String shown = context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id()).getMessage().getString());
+				check(shown.endsWith(setting.format()), setting.id() + ": 슬라이더의 글이 값과 다릅니다: " + shown);
+				context.runOnClient(minecraft -> setting.reset());
+			}
+		});
+		check(fitted[0] > 0, "넘치지 않는 세부 화면이 없어서 슬라이더의 휠을 재지 못했습니다");
 
 		check(Modules.FPS.scale.format().equals("100%") && Modules.HEALTH_BAR.scale.format().equals("100%") && Modules.ZOOM.factor.format().equals("4.0x"),
 			"크기는 % 로, 배율은 x 로 적어야 합니다: " + Modules.FPS.scale.format() + ", " + Modules.HEALTH_BAR.scale.format() + ", " + Modules.ZOOM.factor.format());
 
-		// 손잡이는 글자를 가리지 않는다: 값이 처음이든 끝이든 이름이 적힌 자리의 그림이 같다.
+		// 손잡이는 값 글자의 아래 줄에 있어서 글자를 가리지 않는다: 값이 처음이든 끝이든 손잡이 자리의 글자 줄에는 손잡이(흰색)가 없고, 그 아래에는 있다.
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ZOOM));
 		input.setCursorPos(2, 2);
-		int[] label = context.computeOnClient(minecraft -> {
-			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(Modules.ZOOM.factor.id());
-			return new int[] {widget.getX() + 6, widget.getY() + 2, minecraft.font.width(Modules.ZOOM.factor.label()), 10};
+		int[] slider = context.computeOnClient(minecraft -> {
+			AbstractWidget widget = ((ModuleSettingsScreen) io.github.lhj080902.cafeteria.compat.Game.screen()).settingWidget(Modules.ZOOM.factor.id());
+			return new int[] {widget.getX(), widget.getY(), widget.getWidth()};
 		});
-		List<BufferedImage> ends = new ArrayList<>();
 
 		for (double value : new double[] {Modules.ZOOM.factor.min(), Modules.ZOOM.factor.max()}) {
 			context.runOnClient(minecraft -> Modules.ZOOM.factor.set(value));
 			context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ZOOM));
-			ends.add(readImage(context.takeScreenshot("settings-slider-" + (int) value)));
+			BufferedImage image = readImage(context.takeScreenshot("settings-slider-" + (int) value));
+			int handle = value == Modules.ZOOM.factor.min() ? slider[0] + 4 : slider[0] + slider[2] - 4;
+			int below = pixelsOf(context, image, new int[] {handle - 1, slider[1] + 14, 2, 4}, 0xFFFFFF);
+			int onText = pixelsOf(context, image, new int[] {handle - 2, slider[1] + 2, 4, 11}, 0xFFFFFF);
+			check(below > 0 && onText == 0, "슬라이더의 손잡이가 값 글자 줄 아래에 있지 않습니다 (" + value + "): 아래 " + below + "픽셀, 글자 줄 " + onText + "픽셀");
 		}
 
 		context.runOnClient(minecraft -> Modules.ZOOM.factor.reset());
-		int white = pixelsOf(context, ends.get(0), label, 0xFFFFFF);
-		check(white > 0 && white == pixelsOf(context, ends.get(1), label, 0xFFFFFF), "슬라이더의 이름이 없거나 손잡이가 이름을 가립니다: " + white + ", " + pixelsOf(context, ends.get(1), label, 0xFFFFFF));
 
 		// 켜고 끄는 스위치는 화면을 굴리다가 바뀌면 안 된다.
 		boolean on = Modules.ZOOM.isSwitchedOn();
@@ -3519,7 +3540,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				BufferedImage image = readImage(context.takeScreenshot("macro-panel-" + size[0] + "x" + size[1]));
 				int[] row = context.computeOnClient(minecraft -> new int[] {firstEditBox(minecraft).getY()});
 				int bar = rgbAt(context, image, panel[0] + panel[2] - 4, row[0] + 2);
-				check(near(bar, CafeteriaScreen.ACCENT & 0xFFFFFF, 2), where + ": 줄이 넘치는데 스크롤 막대가 없습니다: " + Integer.toHexString(bar));
+				check(near(bar, Palette.ACCENT & 0xFFFFFF, 2), where + ": 줄이 넘치는데 스크롤 막대가 없습니다: " + Integer.toHexString(bar));
 				context.runOnClient(minecraft -> minecraft.screen.mouseScrolled(panel[0] + panel[2] / 2.0, panel[1] + panel[3] / 2.0, 0, -50));
 				check(shownMacros(context).contains("매크로 20"), where + ": 끝까지 굴렸는데 마지막 매크로가 보이지 않습니다: " + shownMacros(context));
 				context.setScreen(() -> null);

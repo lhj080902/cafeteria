@@ -31,6 +31,7 @@ import net.minecraft.world.phys.Vec3;
 import org.lwjgl.sdl.SDLKeycode;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -339,6 +340,17 @@ final class PairHelpers {
 			});
 			context.waitTicks(2);
 		}
+	}
+
+	/** GUI 배율 옵션을 scale 로 바꾸고 화면을 그 배율로 다시 놓는다 (클라이언트 스레드에서 부른다). */
+	static void setGuiScale(Minecraft minecraft, int scale) {
+		minecraft.options.guiScale().set(scale);
+		minecraft.resizeGui();
+	}
+
+	/** Util.getMillis() 가 millis 를 돌려주게 시계를 멈추고 스크린샷을 한 장 찍는다 (PairWorldTests.screenshotsAt). */
+	static Path screenshotAt(ClientGameTestContext context, String name, long millis) {
+		return PairWorldTests.screenshotsAt(context, new PairWorldTests.Frame(name, millis, null))[0];
 	}
 
 	/** 누르고 있는 키가 되풀이해서 들어온 입력을 보낸다. */

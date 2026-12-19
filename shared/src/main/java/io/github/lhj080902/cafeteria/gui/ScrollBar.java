@@ -41,7 +41,7 @@ final class ScrollBar {
 
 		int[] thumb = thumb(scroll);
 		canvas.fill(thumb[0], top, thumb[0] + WIDTH, bottom, 0x40FFFFFF);
-		canvas.fill(thumb[0], thumb[1], thumb[0] + WIDTH, thumb[1] + thumb[3], CafeteriaScreen.ACCENT);
+		canvas.fill(thumb[0], thumb[1], thumb[0] + WIDTH, thumb[1] + thumb[3], Palette.ACCENT);
 	}
 
 	/** 막대의 길을 눌렀으면 끌기를 시작하고 참. 막대를 누르면 누른 곳을 잡고, 막대 밖을 누르면 막대의 가운데가 커서로 온다. */

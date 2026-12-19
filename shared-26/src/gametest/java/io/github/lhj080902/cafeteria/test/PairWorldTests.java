@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.test;
 
+import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.gui.ModuleSettingsScreen;
@@ -130,11 +131,11 @@ final class PairWorldTests {
 			context.setScreen(() -> new ModuleSettingsScreen(null, Modules.HOTBAR_CYCLE));
 			String both = keyButtonText(context, label);
 			check(both != null && both.startsWith(label + "[ ") && keyButtonHasTooltip(context, label), "둘 다 켜져 있는데 핫바 빠른 변경 설정 화면의 키 버튼이 겹침으로 표시되지 않았습니다: " + both);
-			context.clickScreenButton("cafeteria.screen.module_enabled");
+			context.runOnClient(minecraft -> Inputs.press(((ModuleSettingsScreen) Game.screen()).enabledButton()));
 			String off = keyButtonText(context, label);
 			check(!Modules.HOTBAR_CYCLE.isEnabled() && !off.startsWith(label + "[ ") && !keyButtonHasTooltip(context, label),
 				"핫바 빠른 변경 설정 화면에서 [사용] 으로 끄면 키 버튼이 바로 겹침 표시를 지워야 합니다 (켜짐 " + Modules.HOTBAR_CYCLE.isEnabled() + "): " + off);
-			context.clickScreenButton("cafeteria.screen.module_enabled");
+			context.runOnClient(minecraft -> Inputs.press(((ModuleSettingsScreen) Game.screen()).enabledButton()));
 			String on = keyButtonText(context, label);
 			check(Modules.HOTBAR_CYCLE.isEnabled() && on.startsWith(label + "[ ") && keyButtonHasTooltip(context, label),
 				"핫바 빠른 변경 설정 화면에서 [사용] 으로 다시 켜면 키 버튼이 바로 겹침으로 표시해야 합니다 (켜짐 " + Modules.HOTBAR_CYCLE.isEnabled() + "): " + on);
@@ -846,11 +847,6 @@ final class PairWorldTests {
 
 	/** screenshotsAt 이 찍는 한 장면: 파일 이름, 멈춘 시계의 시각(Util.getMillis() 가 돌려줄 값), 그리기 직전에 클라이언트 스레드에서 할 일(없으면 null). */
 	record Frame(String name, long millis, Runnable before) {
-	}
-
-	/** Util.getMillis() 가 millis 를 돌려주게 시계를 멈추고 스크린샷을 한 장 찍는다 (screenshotsAt). */
-	static Path screenshotAt(ClientGameTestContext context, String name, long millis) {
-		return screenshotsAt(context, new Frame(name, millis, null))[0];
 	}
 
 	/**

@@ -165,7 +165,7 @@ final class FastPackTests {
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.FASTPACK));
 		context.waitTicks(3);
 		context.takeScreenshot("settings-fastpack-kept");
-		context.clickScreenButton("cafeteria.action.fastpack_cleanup");
+		Inputs.pressScreenButton(context, "cafeteria.action.fastpack_cleanup");
 		check(drops.get() == 3, "정리 버튼을 눌렀는데 남겨 둔 팩을 정리하지 않았습니다: " + drops.get() + "번");
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> Game.screen() == null);

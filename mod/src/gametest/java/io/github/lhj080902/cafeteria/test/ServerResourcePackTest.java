@@ -5,6 +5,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.fastpack.FastPackServer;
 import io.github.lhj080902.cafeteria.fastpack.ServerPackOrder;
+import io.github.lhj080902.cafeteria.gui.Motion;
 import io.github.lhj080902.cafeteria.pack.PackLoading;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -176,6 +177,9 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		// 게임 테스트는 화면의 움직임을 끈 채로 돈다 (움직임은 testMotion 만 켜고 잰다).
+		Motion.setEnabled(false);
+
 		if (!requested()) {
 			return;
 		}

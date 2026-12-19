@@ -6,6 +6,7 @@ import com.mojang.blaze3d.font.GlyphInfo;
 import com.mojang.blaze3d.font.GlyphProvider;
 import com.mojang.blaze3d.font.SpaceProvider;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.gui.Motion;
 import io.github.lhj080902.cafeteria.pack.PackLoading;
 import io.github.lhj080902.cafeteria.pack.ZipEntryIndex;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -84,6 +85,9 @@ public class PackLoadingTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		// 게임 테스트는 화면의 움직임을 끈 채로 돈다 (움직임은 testMotion 만 켜고 잰다).
+		Motion.setEnabled(false);
+
 		// 서버 리소스팩 테스트만 돌리라고 요청받았으면 건너뛴다.
 		if (ServerResourcePackTest.requested()) {
 			return;

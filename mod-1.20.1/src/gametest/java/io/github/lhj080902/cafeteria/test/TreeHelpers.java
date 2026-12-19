@@ -92,61 +92,52 @@ final class TreeHelpers {
 		return null;
 	}
 
-	/** 설정 화면: 스위치마다 설명 툴팁이 달리고, 그 아래에 동작 버튼과 상태 줄이 나온다. */
+	/** 설정 화면: 설정마다 줄에 위젯과 설명이 있고, 그 아래에 동작 버튼과 상태 줄이 나온다 (줄의 모양은 ScreenTests.testDetailRows 가 본다). */
 	static void checkFastPackSettingsScreen(ClientGameTestContext context, AtomicInteger reloads) {
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.FASTPACK));
 		context.waitTicks(3);
 		context.takeScreenshot("settings-fastpack");
 
 		for (Setting<?> setting : Modules.FASTPACK.settings()) {
-			boolean described = context.computeOnClient(minecraft -> {
-				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
-				return widget != null && widget.getTooltip() != null;
+			String problem = context.computeOnClient(minecraft -> {
+				ModuleSettingsScreen screen = (ModuleSettingsScreen) io.github.lhj080902.cafeteria.compat.Game.screen();
+				AbstractWidget widget = screen.settingWidget(setting.id());
+				List<String> text = screen.rowText(setting.id());
+
+				if (widget == null || text == null || text.size() < 2) {
+					return "위젯이나 설명 줄이 없습니다: " + text;
+				}
+
+				// 보이는 위젯은 본문 안에 있다 (본문 밖으로 굴러 나간 위젯은 숨는다).
+				int[] body = screen.bodyBounds();
+				return !io.github.lhj080902.cafeteria.compat.Widgets.visible(widget) || widget.getY() >= body[1] && io.github.lhj080902.cafeteria.compat.Widgets.bottom(widget) <= body[1] + body[3] ? null
+					: "보이는 위젯이 본문 " + Arrays.toString(body) + " 밖에 있습니다: " + widget.getY() + "~" + io.github.lhj080902.cafeteria.compat.Widgets.bottom(widget);
 			});
-			check(described, "설정 화면에서 " + setting.id() + " 의 위젯이나 설명 툴팁을 찾을 수 없습니다");
-			// 스위치가 늘어도 화면 밖으로 밀려나지 않는다 (이 화면은 굴릴 수 없다).
-			int[] box = context.computeOnClient(minecraft -> {
-				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
-				return new int[] {widget.getX(), widget.getY(), widget.getX() + widget.getWidth(), widget.getY() + widget.getHeight(), minecraft.screen.width, minecraft.screen.height};
-			});
-			check(box[0] >= 0 && box[1] >= 0 && box[2] <= box[4] && box[3] <= box[5], "설정 화면에서 " + setting.id() + " 의 위젯이 화면 밖에 있습니다: " + Arrays.toString(box));
+			check(problem == null, "설정 화면에서 " + setting.id() + ": " + problem);
 		}
 
 		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) minecraft.screen).settingWidget("fastpack_no_such_setting") == null), "없는 설정의 위젯이 나옵니다");
 
-		// 스위치의 값을 바꾼 뒤에도 설명 툴팁이 남는다: 눌러서 켜고, 휠을 굴려서 다시 끈다.
-		// 바닐라의 이 버튼은 값이 바뀔 때마다 툴팁을 다시 정하므로, 화면을 연 직후에만 보면 사라지는 것을 놓친다.
+		// 스위치를 누르면 값이 바뀌고, 다시 누르면 돌아온다.
 		String switchId = Modules.FASTPACK.reapplyOnDone.id();
-		boolean keptAfterClick = context.computeOnClient(minecraft -> {
-			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(switchId);
-			double x = widget.getX() + widget.getWidth() / 2.0;
-			double y = widget.getY() + widget.getHeight() / 2.0;
-			minecraft.screen.mouseClicked(x, y, 0);
-			minecraft.screen.mouseReleased(x, y, 0);
-			return widget.getTooltip() != null;
-		});
-		check(Modules.FASTPACK.reapplyOnDone.get(), "설정 화면에서 스위치를 눌렀는데 값이 바뀌지 않았습니다");
-		check(keptAfterClick, "스위치를 누른 뒤 설명 툴팁이 사라졌습니다");
-		boolean keptAfterScroll = context.computeOnClient(minecraft -> {
-			AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(switchId);
-			minecraft.screen.mouseScrolled(widget.getX() + widget.getWidth() / 2.0, widget.getY() + widget.getHeight() / 2.0, -1);
-			return widget.getTooltip() != null;
-		});
-		check(!Modules.FASTPACK.reapplyOnDone.get(), "설정 화면에서 스위치에 휠을 굴렸는데 값이 돌아오지 않았습니다");
-		check(keptAfterScroll, "스위치에 휠을 굴린 뒤 설명 툴팁이 사라졌습니다");
+		boolean was = Modules.FASTPACK.reapplyOnDone.get();
+		context.runOnClient(minecraft -> Inputs.press((net.minecraft.client.gui.components.AbstractButton) ((ModuleSettingsScreen) io.github.lhj080902.cafeteria.compat.Game.screen()).settingWidget(switchId)));
+		check(Modules.FASTPACK.reapplyOnDone.get() != was, "설정 화면에서 스위치를 눌렀는데 값이 바뀌지 않았습니다");
+		context.runOnClient(minecraft -> Inputs.press((net.minecraft.client.gui.components.AbstractButton) ((ModuleSettingsScreen) io.github.lhj080902.cafeteria.compat.Game.screen()).settingWidget(switchId)));
+		check(Modules.FASTPACK.reapplyOnDone.get() == was, "설정 화면에서 스위치를 다시 눌렀는데 값이 돌아오지 않았습니다");
 
 		// 남겨 둔 팩이 없으므로 상태 줄은 "없음"이고, 정리 버튼을 눌러도 아무 일도 일어나지 않는다.
 		String status = context.computeOnClient(minecraft -> Modules.FASTPACK.status().getString());
 		String none = context.computeOnClient(minecraft -> Component.translatable("cafeteria.fastpack.kept_none").getString());
 		check(status.equals(none), "남겨 둔 팩이 없는데 상태 줄이 \"없음\"이 아닙니다: " + status);
 		int before = reloads.get();
-		context.clickScreenButton("cafeteria.action.fastpack_cleanup");
+		Inputs.pressScreenButton(context, "cafeteria.action.fastpack_cleanup");
 		context.waitTicks(20);
 		check(reloads.get() == before && context.computeOnClient(minecraft -> minecraft.getOverlay() == null && minecraft.screen instanceof ModuleSettingsScreen),
 			"남겨 둔 팩이 없는데 정리 버튼이 리소스를 다시 읽거나 화면을 바꿨습니다");
 
-		// 선택지 버튼·슬라이더·색 버튼의 설명 툴팁도 값을 바꾼 뒤에 남는다.
-		// 설명 번역이 있는 그런 설정은 아직 없어서, 설명이 있는 설정의 id 를 빌린 임시 모듈(어디에도 등록되지 않는다)의 설정 화면으로 본다.
+		// 선택지 버튼·슬라이더·색 버튼도 누르면 값이 바뀐다 (색 버튼은 사용자 지정 색상 화면을 연다).
+		// FastPack 에는 그런 설정이 없어서, FastPack 설정의 id 를 빌린 임시 모듈(어디에도 등록되지 않는다)의 설정 화면으로 본다.
 		List<Setting<?>> described = Modules.FASTPACK.settings();
 		Module borrowed = new Module("gametest_tooltips", false) {
 			{
@@ -156,20 +147,16 @@ final class TreeHelpers {
 			}
 		};
 		context.setScreen(() -> new ModuleSettingsScreen(null, borrowed));
+		context.waitTicks(2);
 
 		for (Setting<?> setting : borrowed.settings()) {
 			String kind = setting.getClass().getSimpleName();
 			String oldValue = setting.toJson().toString();
-			boolean[] tooltips = context.computeOnClient(minecraft -> {
-				AbstractWidget widget = ((ModuleSettingsScreen) minecraft.screen).settingWidget(setting.id());
-				boolean atOpen = widget.getTooltip() != null;
-				double x = widget.getX() + widget.getWidth() / 2.0;
-				double y = widget.getY() + widget.getHeight() / 2.0;
-				minecraft.screen.mouseClicked(x, y, 0);
-				minecraft.screen.mouseReleased(x, y, 0);
-				return new boolean[] {atOpen, widget.getTooltip() != null};
+			double[] center = context.computeOnClient(minecraft -> {
+				AbstractWidget widget = ((ModuleSettingsScreen) io.github.lhj080902.cafeteria.compat.Game.screen()).settingWidget(setting.id());
+				return new double[] {widget.getX() + widget.getWidth() / 2.0, widget.getY() + widget.getHeight() / 2.0};
 			});
-			check(tooltips[0], kind + " 의 위젯에 설명 툴팁이 달리지 않았습니다");
+			Inputs.clickAt(context, center[0], center[1]);
 
 			// 색 버튼은 값을 바로 바꾸지 않고 사용자 지정 색상 화면을 연다. 취소하고 설정 화면으로 돌아온다.
 			if (setting instanceof ColorSetting) {
@@ -180,10 +167,9 @@ final class TreeHelpers {
 			}
 
 			check(!setting.toJson().toString().equals(oldValue), kind + " 의 위젯을 눌렀는데 값이 바뀌지 않았습니다: " + oldValue);
-			check(tooltips[1], kind + " 의 위젯을 누른 뒤 설명 툴팁이 사라졌습니다");
 		}
 
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 설정 화면 — 값을 바꾼 뒤에도 설명 툴팁이 남아 있습니다 (스위치 클릭·휠, 선택지 버튼, 슬라이더, 색 버튼)");
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 설정 화면 — 스위치, 선택지 버튼, 슬라이더, 색 버튼을 누르면 값이 바뀝니다");
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> minecraft.screen == null);
 	}

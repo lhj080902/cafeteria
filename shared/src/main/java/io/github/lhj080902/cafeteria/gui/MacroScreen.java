@@ -94,7 +94,7 @@ public class MacroScreen extends PanelScreen {
 			macros().add(new MacroModule.Macro(Keys.UNKNOWN, ""));
 			listening = macros().size() - 1;
 			rebuildWidgets();
-			scrollTo(listening);
+			scrollTo(listening * ROW);
 		}).bounds(left, footerY, 110, 20).build());
 		add.active = macros().size() < MacroModule.MAX_MACROS;
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose()).bounds(right - 80, footerY, 80, 20).build());
