@@ -1116,6 +1116,7 @@ final class ScreenTests {
 			CafeteriaScreen.forgetPlace();
 			context.setScreen(() -> new CafeteriaScreen(null));
 			context.runOnClient(minecraft -> Motion.setEnabled(true));
+			waitOpened(context);
 			int[] list = menuList(context);
 			int listX = context.computeOnClient(minecraft -> Game.screen().width / 2);
 			checkWheelSlide(context, "목록", "motion-list-wheel", minecraft -> ((CafeteriaScreen) Game.screen()).scrollBar(), listX, (list[0] + list[1]) / 2.0);
@@ -1168,6 +1169,7 @@ final class ScreenTests {
 			context.runOnClient(minecraft -> Motion.setEnabled(false));
 			context.setScreen(() -> new ModuleSettingsScreen(null, Modules.HEALTH_BAR));
 			context.runOnClient(minecraft -> Motion.setEnabled(true));
+			waitOpened(context);
 			int[] body = context.computeOnClient(minecraft -> ((PanelScreen) Game.screen()).bodyBounds());
 			checkWheelSlide(context, "세부 화면", "motion-detail-wheel", minecraft -> ((PanelScreen) Game.screen()).scrollThumb(), body[0] + body[2] / 2.0, body[1] + body[3] / 2.0);
 			HudTests.checkHelpUnfold(context, input);
@@ -1236,6 +1238,15 @@ final class ScreenTests {
 		} finally {
 			context.runOnClient(minecraft -> Modules.ZOOM.smooth.set(before));
 		}
+	}
+
+	/**
+	 * 움직임을 끈 채로 연 화면도 연 시각은 적어 두므로, 움직임을 켠 직후에는 남은 올라오기가 그려진다 (게임에서는 움직임이 늘 켜져 있다).
+	 * 휠의 미끄러짐만 재려면 그것이 끝날 때까지 기다린다.
+	 */
+	static void waitOpened(ClientGameTestContext context) {
+		long now = context.computeOnClient(minecraft -> Motion.now());
+		context.waitFor(minecraft -> Motion.now() >= now + Motion.OPEN + 50);
 	}
 
 	/** 목록이 열린 시각 at 에서 +20 ms 와 +250 ms 의 패널 위 끝과 전체 스위치 바탕의 위 끝 (switchX 줄에서 처음 강조색인 곳)을 본다. */
@@ -1882,10 +1893,10 @@ final class ScreenTests {
 					bottom = screen.statusY() + 9;
 				}
 
-				// 본문 끝에 빈 줄이 없다: 내용의 끝이 마지막 것의 아래 끝에서 6px 안이다.
+				// 본문 끝에 빈 줄이 없다: 내용의 끝이 마지막 것(상태 글은 첫 줄)의 아래 끝에서 반 단위(12px) 안이다.
 				int end = body[1] + screen.contentHeight();
 
-				if (end - bottom > 6 || end < bottom) {
+				if (end - bottom >= 12 || end < bottom) {
 					found.add("본문 끝(" + end + ")이 마지막 것의 아래 끝(" + bottom + ")과 맞지 않습니다");
 				}
 

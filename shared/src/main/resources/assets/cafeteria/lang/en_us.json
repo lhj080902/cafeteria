@@ -17,6 +17,8 @@
 	"cafeteria.screen.reset_again": "Sure? Click again",
 	"cafeteria.screen.reset_value": "Reset to: %s",
 	"cafeteria.screen.key": "Key: %s",
+	"cafeteria.screen.key_row": "Key",
+	"cafeteria.screen.key_row.desc": "Click, then press a new key or mouse button (Esc: none).",
 	"cafeteria.screen.search": "Search",
 	"cafeteria.screen.search_empty": "No results",
 	"cafeteria.screen.reset_all": "Reset All Positions",

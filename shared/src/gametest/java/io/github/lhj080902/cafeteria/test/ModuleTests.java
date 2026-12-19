@@ -194,7 +194,7 @@ final class ModuleTests {
 		check(selection(context).contains(Modules.FPS), "꺼 둔 동안 배치 화면에 켜 두었던 FPS 가 없습니다: " + names(selection(context)));
 		context.takeScreenshot("master-off-layout");
 		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.FPS));
-		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) Game.screen()).enabledButton() instanceof io.github.lhj080902.cafeteria.gui.SwitchButton toggle && toggle.on()), "꺼 둔 동안 세부 화면의 [사용] 이 저장된 값(켜짐)이 아닙니다");
+		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) Game.screen()).enabledButton().on()), "꺼 둔 동안 세부 화면의 [사용] 이 저장된 값(켜짐)이 아닙니다");
 		int[] card = openMenuAt(context, Modules.FREELOOK);
 		int[] switchColor = colorAt(context, readImage(context.takeScreenshot("master-off-menu")), card[2] - 8, card[1] + 12);
 		check(switchColor[0] > switchColor[2] + 30, "꺼 둔 동안 켜 두었던 카드의 스위치가 꺼진 모양입니다: " + Arrays.toString(switchColor));

@@ -314,6 +314,12 @@ public class ColorPickerScreen extends PanelScreen {
 		canvas.fill(previewX + PREVIEW_WIDTH, pickY, previewX + PREVIEW_WIDTH * 2, pickY + 20, color());
 	}
 
+	/** 열릴 때 패널과 같이 올라온다 (16진수 칸과 색 칸은 PanelScreen 이 옮긴다). */
+	@Override
+	protected void moved(int dy) {
+		pickY += dy;
+	}
+
 	/** 기본 색상표의 한 칸. 누르면 그 색으로 바꾼다. */
 	private class SwatchButton extends BaseButton {
 		private final int swatch;

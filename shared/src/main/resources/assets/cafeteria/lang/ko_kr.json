@@ -17,6 +17,8 @@
 	"cafeteria.screen.reset_again": "정말로? 한 번 더",
 	"cafeteria.screen.reset_value": "기본값으로: %s",
 	"cafeteria.screen.key": "키: %s",
+	"cafeteria.screen.key_row": "키",
+	"cafeteria.screen.key_row.desc": "누른 뒤 새 키나 마우스 버튼을 누르면 바뀝니다 (Esc: 키 없음).",
 	"cafeteria.screen.search": "검색",
 	"cafeteria.screen.search_empty": "검색 결과가 없습니다",
 	"cafeteria.screen.reset_all": "전체 위치 초기화",
