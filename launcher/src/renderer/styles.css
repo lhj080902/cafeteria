@@ -385,9 +385,12 @@ input:focus-visible {
   background: rgba(229, 100, 90, 0.08);
 }
 
-/* 한글 낱말 가운데에서 줄을 바꾸지 않는다. 띄어쓰기가 없는 긴 글(파일 이름)은 칸 밖으로 나가지 않게 어디서든 바꾼다. */
+/* 한글 낱말 가운데에서 줄을 바꾸지 않는다 (안내, 플레이 상태, 알림, 대화상자, 설정 창). 띄어쓰기가 없는 긴 글(파일 이름)은 칸 밖으로 나가지 않게 어디서든 바꾼다. */
 .notice,
-.play-status {
+.play-status,
+.toast-text,
+.dialog,
+.settings-scroll {
   overflow-wrap: anywhere;
   word-break: keep-all;
 }
@@ -2478,15 +2481,17 @@ body.page-window .page-header a {
   overflow-y: auto;
 }
 
+/* 칸이 좁으면 버튼이 글 아래로 내려간다 (글이 버튼 옆에서 몇 글자 폭으로 눌리지 않게). */
 .skins-login-notice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-top: 0;
 }
 
 .skins-login-notice span {
-  flex: 1;
+  flex: 1 1 220px;
   min-width: 0;
 }
 

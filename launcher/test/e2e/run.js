@@ -1748,15 +1748,17 @@ async function main() {
     await page.locator('#home-profile-note').waitFor({ state: 'hidden' });
     assert.equal(await text('#hero-subtitle'), 'Minecraft 1.21.4 · Fabric Loader 0.20.1');
     assert.equal(await page.locator('#home-notice').isHidden(), true, '다른 프로필을 고르면 앞 프로필의 플레이 안내는 지운다');
-    // 홈의 안내는 낱말 가운데에서 줄이 바뀌지 않는다. 띄어쓰기가 없는 긴 글(파일 이름)은 칸 밖으로 나가지 않게 어디서든 바꾼다.
+    // 홈의 안내와 알림은 낱말 가운데에서 줄이 바뀌지 않는다. 띄어쓰기가 없는 긴 글(파일 이름)은 칸 밖으로 나가지 않게 어디서든 바꾼다.
     const playMessage = await text('#play-message');
     await page.evaluate(() => {
       const words = `${'플레이를누르면 설치확인하고 공식런처를엽니다 '.repeat(8)}${'a'.repeat(300)}`;
       document.querySelector('#play-message').textContent = words;
       setNotice(words);
+      document.querySelector('#toasts').replaceChildren();
+      toast(words, 'error');
     });
 
-    for (const selector of ['#play-message', '#home-notice']) {
+    for (const selector of ['#play-message', '#home-notice', '#toasts .toast-text']) {
       assert.deepEqual((await brokenWords(selector)).filter((word) => !word.startsWith('a')), [], `${selector} 의 낱말이 중간에서 잘린다`);
       assert.ok(await page.locator(selector).evaluate((node) => node.scrollWidth <= node.clientWidth), `${selector} 의 글이 칸 밖으로 나간다`);
     }
@@ -3129,6 +3131,8 @@ async function main() {
     await exportMacros.waitFor();
     assert.equal(await exportMacros.innerText(), macroNoticeText);
     await shot('profile-export-macros');
+    // 창의 안내 둘(매크로 문구, 파일째 포함되는 모드)은 낱말 가운데에서 줄이 바뀌지 않는다.
+    assert.deepEqual(await brokenWords('#profile-export-dialog'), [], '모드팩 내보내기 창의 안내가 낱말 가운데에서 줄이 바뀐다');
     await page.locator('#profile-export-settings').uncheck();
     assert.equal(await exportMacros.isHidden(), true, 'Cafeteria 설정을 빼면 매크로 안내도 사라진다');
     await page.locator('#profile-export-settings').check();
@@ -4167,6 +4171,10 @@ async function main() {
       };
     });
     assert.ok(!macroLayout.clipped && macroLayout.right <= macroLayout.controlsLeft && macroLayout.sideways <= 0, `720x500 에서도 매크로 안내가 다 보인다 (${JSON.stringify(macroLayout)})`);
+    // 설정 창의 글은 낱말 가운데에서 줄이 바뀌지 않는다 (띄어쓰기에서만 바꾼다).
+    for (const selector of ['#settings-share', '#settings-curseforge']) {
+      assert.deepEqual(await brokenWords(selector), [], `720x500 에서 ${selector} 의 낱말이 중간에서 잘린다`);
+    }
     await shot('settings-share-macros-minimum-window');
     await resizeWindow(...shareSize, settingsWindow);
     await backToSettings(clientSettings);
@@ -4462,6 +4470,9 @@ async function main() {
     assert.ok(layout.overflow <= 0, '스킨 화면이 가로로 넘치면 안 된다');
     assert.ok(layout.panelRight <= layout.width && layout.applyRight <= layout.width, '미리보기 칸이 창 안에 있어야 한다');
     assert.ok(layout.applyBottom <= layout.height, `적용 버튼이 창 아래로 밀려나면 안 된다 (${JSON.stringify(layout)})`);
+    // 로그인 안내의 글은 버튼 옆에서 몇 글자 폭으로 눌리지 않는다 (칸이 좁으면 버튼이 글 아래로 내려간다).
+    const loginTextWidth = await page.locator('#skins-login-notice span').evaluate((node) => node.getBoundingClientRect().width);
+    assert.ok(loginTextWidth >= 200, `로그인 안내의 글이 좁게 눌린다 (${loginTextWidth}px)`);
     await shot('skins-minimum-window');
 
     // 로그인해서 망토가 많을 때: 큰 미리보기가 먼저 줄어들고 망토 목록은 안에서 스크롤해서, 적용 버튼은 그대로 창 안에 있다.
