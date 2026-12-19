@@ -821,7 +821,15 @@ public class HudEditScreen extends BaseScreen implements PanelStyled {
 		if (!menu.isEmpty()) {
 			// 메뉴 밖을 누르면 메뉴만 닫는다. 그 자리의 버튼이나 요소까지 눌리지 않는다.
 			if (mouseX >= menuPanel[0] && mouseX < menuPanel[0] + menuPanel[2] && mouseY >= menuPanel[1] && mouseY < menuPanel[1] + menuPanel[3]) {
-				super.mouseDown(click);
+				// 메뉴는 버튼 막대 위에 겹쳐 뜰 수 있다. children() 에서 막대의 버튼이 메뉴의 줄보다 앞이라, 누르는 동안만 숨겨서 메뉴의 줄이 받게 한다.
+				boolean shown = Widgets.visible(buttons.get(0));
+				showButtons(false);
+
+				try {
+					super.mouseDown(click);
+				} finally {
+					showButtons(shown);
+				}
 			} else {
 				closeMenu();
 			}
