@@ -158,7 +158,7 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 		addRenderableWidget(search);
 		int masterWidth = Math.max(font.width(masterText(true)), font.width(masterText(false))) + 10;
 		masterSwitch = addRenderableWidget(Button.builder(masterText(MasterSwitch.isOn()), button -> {
-			MasterSwitch.set(minecraft, !MasterSwitch.isOn());
+			MasterSwitch.set(!MasterSwitch.isOn());
 			ConfigManager.save();
 			button.setMessage(masterText(MasterSwitch.isOn()));
 		}).bounds(panelX + PADDING + (titleShown() ? font.width(title) + 8 : 0), panelY + 7, masterWidth, 16)

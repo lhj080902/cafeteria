@@ -374,7 +374,7 @@ final class ScreenTests {
 		for (boolean master : new boolean[] {false, true}) {
 			context.runOnClient(minecraft -> {
 				Modules.SERVER_LIST.setEnabled(!master);
-				MasterSwitch.set(minecraft, master);
+				MasterSwitch.set(master);
 			});
 			openPauseMenu(context);
 			boolean listed = hasButton(context, servers);
@@ -382,7 +382,7 @@ final class ScreenTests {
 			int quit = buttonBox(context, "menu.returnToMenu")[1];
 			context.runOnClient(minecraft -> {
 				Modules.SERVER_LIST.setEnabled(true);
-				MasterSwitch.set(minecraft, true);
+				MasterSwitch.set(true);
 			});
 			check(!listed && Arrays.equals(alone, new int[] {width / 2 - 102, quit + 24, 204, 20}),
 				(master ? "서버 목록을" : "전체 스위치를") + " 껐을 때의 Esc 메뉴가 다릅니다: 서버 목록 " + listed + ", Cafeteria " + Arrays.toString(alone) + ", 저장하고 나가기의 위 끝 " + quit);
@@ -446,7 +446,7 @@ final class ScreenTests {
 				buttons.add(net.minecraft.client.gui.components.Button.builder(text, button -> {}).bounds(box[0], box[1], box[2], box[3]).build());
 			}
 
-			PauseButtons.add(minecraft, (PauseScreen) Game.screen(), buttons);
+			PauseButtons.add((PauseScreen) Game.screen(), buttons);
 			List<AbstractWidget> shown = new ArrayList<>(List.of(buttons.get(0)));
 			shown.addAll(buttons.subList(given.size(), buttons.size()));
 			return shown.stream().map(widget -> new int[] {widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight()}).toArray(int[][]::new);
@@ -783,10 +783,10 @@ final class ScreenTests {
 		BufferedImage off = readImage(context.takeScreenshot("menu-card-off"));
 		context.runOnClient(minecraft -> {
 			Modules.FREELOOK.setEnabled(true);
-			MasterSwitch.set(minecraft, false);
+			MasterSwitch.set(false);
 		});
 		BufferedImage master = readImage(context.takeScreenshot("menu-card-master-off"));
-		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, true));
+		context.runOnClient(minecraft -> MasterSwitch.set(true));
 		context.setScreen(() -> null);
 
 		int accent = CafeteriaScreen.ACCENT & 0xFFFFFF;
@@ -1600,7 +1600,7 @@ final class ScreenTests {
 		boolean off = !MasterSwitch.isOn();
 		context.setScreen(() -> null);
 		context.runOnClient(minecraft -> {
-			MasterSwitch.set(minecraft, true);
+			MasterSwitch.set(true);
 			minecraft.setLastInputType(net.minecraft.client.InputType.MOUSE);
 			ConfigManager.save();
 		});

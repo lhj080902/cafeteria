@@ -120,7 +120,7 @@ final class PairModuleTests {
 		BufferedImage without = readImage(context.takeScreenshot("master-switch-no-fps"));
 		context.runOnClient(minecraft -> {
 			Modules.FPS.setEnabled(true);
-			MasterSwitch.set(minecraft, false);
+			MasterSwitch.set(false);
 		});
 		BufferedImage off = readImage(context.takeScreenshot("master-switch-off"));
 		// 하늘은 낮으로 바꾼 뒤에도 몇 초 동안 조금씩 밝아진다 (사진 사이에 색 하나에 1~2). 그만한 차이는 세지 않는다.
@@ -153,7 +153,7 @@ final class PairModuleTests {
 		check(Modules.FPS.isSwitchedOn() && !Modules.FPS.isEnabled(), "꺼 둔 동안 FPS 를 켰더니 저장된 값이 바뀌지 않았거나 바로 동작합니다");
 
 		context.runOnClient(minecraft -> {
-			MasterSwitch.set(minecraft, true);
+			MasterSwitch.set(true);
 			minecraft.gui.hud.getChat().clearMessages(false);
 		});
 

@@ -97,7 +97,7 @@ public class CafeteriaClient implements ClientModInitializer {
 		// Esc 메뉴에 "Cafeteria" 와 "서버 목록" 버튼을 붙인다.
 		ScreenEvents.AFTER_INIT.register((minecraft, screen, width, height) -> {
 			if (screen instanceof net.minecraft.client.gui.screens.PauseScreen pause) {
-				PauseButtons.add(minecraft, pause, Game.buttons(pause));
+				PauseButtons.add(pause, Game.buttons(pause));
 			}
 
 			// 채팅 검색: 채팅 화면에 검색칸을 붙인다.
@@ -140,7 +140,7 @@ public class CafeteriaClient implements ClientModInitializer {
 		}
 
 		// 전체 스위치가 꺼져 있으면 여기서 모듈 키의 누름을 모두 버린다. 아래는 켜져 있을 때만 할 일이 남는다.
-		MasterSwitch.tick(minecraft);
+		MasterSwitch.tick();
 
 		while (KeyState.consumeClick(macroKey)) {
 			if (Game.screen() == null && Modules.MACRO.isEnabled()) {

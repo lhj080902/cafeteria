@@ -123,7 +123,7 @@ final class ModuleTests {
 	 */
 	static void testMasterSwitchKeys(ClientGameTestContext context, TestInput input) {
 		String notice = "cafeteria.message.master_off";
-		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
+		context.runOnClient(minecraft -> MasterSwitch.set(false));
 		context.waitTicks(2);
 		boolean fullbright = Modules.FULLBRIGHT.isSwitchedOn();
 		clearOverlayMessage(context);
@@ -154,7 +154,7 @@ final class ModuleTests {
 		check(near(zoomFactor(context), 1.0) && !Modules.FREELOOK.isActive() && cameraType(context) == CameraType.FIRST_PERSON,
 			"꺼 둔 동안 줌이나 프리룩이 걸렸습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
 
-		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, true));
+		context.runOnClient(minecraft -> MasterSwitch.set(true));
 		context.waitTicks(10);
 		check(near(zoomFactor(context), 1.0) && !Modules.FREELOOK.isActive(),
 			"전체 스위치를 켜는 순간 누르고 있던 키가 걸렸습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
@@ -171,7 +171,7 @@ final class ModuleTests {
 			"켠 뒤에 떼었다 다시 눌렀는데 꺼 둔 핫바 빠른 변경의 키는 아직 무시됩니다");
 
 		// 걸려 있던 줌과 프리룩은 전체 스위치를 끄면 키를 떼지 않아도 풀린다.
-		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
+		context.runOnClient(minecraft -> MasterSwitch.set(false));
 		context.waitTicks(20);
 		check(near(zoomFactor(context), 1.0) && !Modules.FREELOOK.isActive() && cameraType(context) == CameraType.FIRST_PERSON,
 			"전체 스위치를 껐는데 걸려 있던 줌이나 프리룩이 풀리지 않았습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
@@ -199,7 +199,7 @@ final class ModuleTests {
 		int[] switchColor = colorAt(context, readImage(context.takeScreenshot("master-off-menu")), card[2] - 8, card[1] + 12);
 		check(switchColor[0] > switchColor[2] + 30, "꺼 둔 동안 켜 두었던 카드의 스위치가 꺼진 모양입니다: " + Arrays.toString(switchColor));
 		context.setScreen(() -> null);
-		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, true));
+		context.runOnClient(minecraft -> MasterSwitch.set(true));
 		clearOverlayMessage(context);
 		context.waitTicks(2);
 	}
@@ -216,7 +216,7 @@ final class ModuleTests {
 			String original = Files.readString(file, StandardCharsets.UTF_8);
 			JsonObject on = com.google.gson.JsonParser.parseString(original).getAsJsonObject();
 			context.runOnClient(minecraft -> {
-				MasterSwitch.set(minecraft, false);
+				MasterSwitch.set(false);
 				ConfigManager.save();
 			});
 			JsonObject off = com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
@@ -224,7 +224,7 @@ final class ModuleTests {
 			check(on.get("modules").equals(off.get("modules")), "전체 스위치를 끄고 저장했더니 모듈마다의 값이 바뀌었습니다");
 
 			context.runOnClient(minecraft -> {
-				MasterSwitch.set(minecraft, true);
+				MasterSwitch.set(true);
 				ConfigManager.load();
 			});
 			check(!MasterSwitch.isOn() && Modules.FPS.isSwitchedOn() && !Modules.FPS.isEnabled(), "끈 채로 저장한 설정을 다시 읽었는데 전체 스위치가 꺼져 있지 않습니다");
@@ -235,7 +235,7 @@ final class ModuleTests {
 				String text = value == null ? root.toString() : "{\"enabled\":" + value + "," + root.toString().substring(1);
 				Files.writeString(file, text, StandardCharsets.UTF_8);
 				context.runOnClient(minecraft -> {
-					MasterSwitch.set(minecraft, false);
+					MasterSwitch.set(false);
 					ConfigManager.load();
 				});
 				check(MasterSwitch.isOn(), "enabled 가 " + value + " 인 설정 파일을 읽었더니 전체 스위치가 꺼져 있습니다");

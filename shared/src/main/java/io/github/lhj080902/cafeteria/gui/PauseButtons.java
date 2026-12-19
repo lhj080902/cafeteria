@@ -3,7 +3,6 @@ package io.github.lhj080902.cafeteria.gui;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.compat.Widgets;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -30,11 +29,8 @@ public final class PauseButtons {
 	private PauseButtons() {
 	}
 
-	/**
-	 * 버튼 묶음 바로 아래에 한 줄로 놓는다. Mod Menu 의 "모드" 버튼이 있으면 [서버 목록] 은 그것을 반으로 줄인 오른쪽으로 간다.
-	 * minecraft 는 쓰지 않는다 (화면은 Game.setScreen 으로 바꾼다). 부르는 쪽(CafeteriaClient, 게임 테스트)과 모양을 맞춰 둔다.
-	 */
-	public static void add(Minecraft minecraft, PauseScreen screen, List<AbstractWidget> buttons) {
+	/** 버튼 묶음 바로 아래에 한 줄로 놓는다. Mod Menu 의 "모드" 버튼이 있으면 [서버 목록] 은 그것을 반으로 줄인 오른쪽으로 간다. */
+	public static void add(PauseScreen screen, List<AbstractWidget> buttons) {
 		if (!Game.showsPauseMenu(screen)) {
 			return;
 		}

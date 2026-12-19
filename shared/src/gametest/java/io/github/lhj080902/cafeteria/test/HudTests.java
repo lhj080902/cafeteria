@@ -587,11 +587,11 @@ final class HudTests {
 			check(markerBounds(context, name + "-hide")[0] == 0, name + ": 숨기기를 켰는데 화면에 남아 있습니다");
 
 			// 전체 스위치나 모듈을 끄면 숨기기와 상관없이 바닐라 그대로다.
-			context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
+			context.runOnClient(minecraft -> MasterSwitch.set(false));
 			context.waitTicks(3);
 			double[] masterOff = markerBounds(context, name + "-hide-master-off");
 			context.runOnClient(minecraft -> {
-				MasterSwitch.set(minecraft, true);
+				MasterSwitch.set(true);
 				element.setEnabled(false);
 			});
 			context.waitTicks(3);
@@ -641,7 +641,7 @@ final class HudTests {
 			openHudEditor(context, input, element);
 			int[] box = elementBox(context, element);
 			BufferedImage on = readImage(context.takeScreenshot(name + "-edit-master-on"));
-			context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
+			context.runOnClient(minecraft -> MasterSwitch.set(false));
 			context.waitTicks(3);
 			int[] offBox = elementBox(context, element);
 			int changed = differentPixels(context, on, readImage(context.takeScreenshot(name + "-edit-master-off")), box);
@@ -657,7 +657,7 @@ final class HudTests {
 			int uncovered = countPixels(context, readImage(context.takeScreenshot(name + "-edit-master-off-hidden")), elementBox(context, element), bright);
 			context.runOnClient(minecraft -> {
 				hidden.reset();
-				MasterSwitch.set(minecraft, true);
+				MasterSwitch.set(true);
 			});
 			closeHudEditor(context);
 			check(Arrays.equals(box, offBox) && changed < 20, name + ": 전체 스위치를 끈 배치 화면에 실제 내용과 예시가 겹쳐 보입니다: 상자 " + Arrays.toString(box) + " → " + Arrays.toString(offBox) + ", 달라진 픽셀 " + changed);

@@ -57,7 +57,7 @@ final class PairModuleTests {
 		BufferedImage without = readImage(context.takeScreenshot("master-switch-no-fps"));
 		context.runOnClient(minecraft -> {
 			Modules.FPS.setEnabled(true);
-			MasterSwitch.set(minecraft, false);
+			MasterSwitch.set(false);
 		});
 		BufferedImage off = readImage(context.takeScreenshot("master-switch-off"));
 		int drawn = differentPixels(context, on, without, fps);
@@ -89,7 +89,7 @@ final class PairModuleTests {
 		check(Modules.FPS.isSwitchedOn() && !Modules.FPS.isEnabled(), "꺼 둔 동안 FPS 를 켰더니 저장된 값이 바뀌지 않았거나 바로 동작합니다");
 
 		context.runOnClient(minecraft -> {
-			MasterSwitch.set(minecraft, true);
+			MasterSwitch.set(true);
 			minecraft.gui.getChat().clearMessages(false);
 		});
 

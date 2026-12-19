@@ -3,7 +3,6 @@ package io.github.lhj080902.cafeteria;
 import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.module.Module;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -22,7 +21,7 @@ public final class MasterSwitch {
 	}
 
 	/** 켜거나 끈다. 저장은 부른 쪽이 ConfigManager.save() 로 한다. */
-	public static void set(Minecraft minecraft, boolean value) {
+	public static void set(boolean value) {
 		if (value == on) {
 			return;
 		}
@@ -54,7 +53,7 @@ public final class MasterSwitch {
 	 * 꺼져 있는 동안 모듈의 키를 누르면 핫바 위에 꺼져 있다고 알리고 누름은 버린다.
 	 * 켜져 있어도 일하지 않을 키(따로 꺼 둔 모듈의 키)에는 알리지 않는다. 풀브라이트와 히트박스의 키는 꺼진 모듈을 켜는 키라서 늘 알린다.
 	 */
-	public static void tick(Minecraft minecraft) {
+	public static void tick() {
 		if (on) {
 			return;
 		}
