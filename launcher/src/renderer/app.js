@@ -3992,7 +3992,8 @@ function scrollSettingsTo(sectionId, smooth) {
   const scroller = $('#settings-scroll');
   const section = sectionId ? document.getElementById(sectionId) : null;
   const top = section ? section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop : 0;
-  scroller.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+  // 움직임을 끈 사람에게는 부드럽게 구르지 않고 바로 간다.
+  scroller.scrollTo({ top, behavior: smooth && motionMs('--motion-in') > 0 ? 'smooth' : 'auto' });
 }
 
 /** 초안을 저장한다. 저장했거나 바꾼 것이 없으면 true, 저장하지 못하면 알리고 false. 저장하는 동안 다시 부르면 같은 작업을 돌려준다. */

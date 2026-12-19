@@ -3845,6 +3845,25 @@ async function main() {
     // 다른 클라이언트 가져오기가 남긴 백업은 뒤의 설정 공유 검사(백업이 없는 상태에서 시작)와 섞이지 않게 치운다.
     fs.rmSync(backupsDir, { recursive: true });
 
+    // ── 설정 목차: 움직임을 끈 사람에게는 부드럽게 구르지 않고 바로 간다 (누른 바로 그때 이미 그 자리). 움직임을 켜면 부드럽게 구른다 ──
+    // (가져올 설정은 위에서 찾아 두었으므로 설정 가져오기를 지나쳐 가도 다시 찾지 않는다.)
+    /** 맨 위에서 목차의 그 섹션을 눌렀을 때: [누른 바로 그때의 스크롤 위치, 1초 뒤의 스크롤 위치]. */
+    const tocJump = (id) =>
+      settingsWindow.evaluate(async (sectionId) => {
+        const scroller = document.querySelector('#settings-scroll');
+        scroller.scrollTo({ top: 0 });
+        document.querySelector(`.settings-toc [data-section="${sectionId}"]`).click();
+        const right = scroller.scrollTop;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return [right, scroller.scrollTop];
+      }, id);
+    const [jumped, jumpEnd] = await tocJump('settings-update');
+    assert.ok(jumpEnd > 0 && jumped === jumpEnd, `움직임을 끈 사람에게는 목차를 누르면 바로 간다: ${jumped} → ${jumpEnd}`);
+    await settingsWindow.emulateMedia({ reducedMotion: 'no-preference' });
+    const [glided, glideEnd] = await tocJump('settings-update');
+    assert.ok(glided < glideEnd, `움직임을 켜면 부드럽게 구른다: ${glided} → ${glideEnd}`);
+    await settingsWindow.emulateMedia({ reducedMotion: 'reduce' });
+
     // ── 설정: 폴더. 세 [열기] 는 차례로 런처 폴더(게임 폴더), 선택한 프로필의 폴더, 그 프로필의 로그 폴더를 연다 ──
     // (가져올 설정을 찾는 검사가 끝난 뒤에 간다. 폴더 섹션 바로 아래가 설정 가져오기라 먼저 가면 찾기가 시작된다.)
     await settingsWindow.locator('.settings-toc [data-section="settings-folders"]').click();
