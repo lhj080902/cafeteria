@@ -316,10 +316,18 @@ public class HudEditScreen extends BaseScreen implements PanelStyled {
 			actions.add(() -> Game.setScreen(new ModuleSettingsScreen(this, settings)));
 		}
 
-		texts.add(Component.translatable("cafeteria.hud_edit.menu.front"));
-		actions.add(() -> changeOrder(true));
-		texts.add(Component.translatable("cafeteria.hud_edit.menu.back"));
-		actions.add(() -> changeOrder(false));
+		// 옮길 수 없는 요소(채팅창)는 늘 맨 뒤라서 앞뒤 차례를 바꿀 수 없다. 줄을 보이면 눌러도 아무 일이 없다.
+		if (element.movable()) {
+			texts.add(Component.translatable("cafeteria.hud_edit.menu.front"));
+			actions.add(() -> changeOrder(true));
+			texts.add(Component.translatable("cafeteria.hud_edit.menu.back"));
+			actions.add(() -> changeOrder(false));
+		}
+
+		if (texts.isEmpty()) {
+			return;
+		}
+
 		int rowWidth = 0;
 
 		for (Component text : texts) {
@@ -1238,7 +1246,11 @@ public class HudEditScreen extends BaseScreen implements PanelStyled {
 		}
 
 		if (key.is(Keys.H)) {
-			toggleHelp();
+			// 끌거나 크기를 바꾸거나 네모로 고르는 도중에는 열지 않는다 (판이 열려도 끌기가 이어졌다).
+			if (dragging == null && resizing == null && !boxSelecting) {
+				toggleHelp();
+			}
+
 			return true;
 		}
 
