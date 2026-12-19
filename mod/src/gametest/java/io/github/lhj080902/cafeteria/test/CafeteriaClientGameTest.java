@@ -2803,8 +2803,9 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 * (다 찬 인벤토리 HUD 는 81번 바뀌었다).
 	 */
 	private static void testHudDrawCalls(ClientGameTestContext context, TestServerContext server) {
-		// 흉갑은 닳은 것이라 게이지가 있다. 왼손의 토템은 내구도가 없어 아이콘만 그린다.
-		String[] slots = {"armor.head with minecraft:diamond_helmet", "armor.chest with " + Inputs.item("minecraft:diamond_chestplate", 200), "armor.legs with minecraft:diamond_leggings", "armor.feet with minecraft:diamond_boots", "weapon.mainhand with minecraft:netherite_sword", "weapon.offhand with minecraft:totem_of_undying"};
+		// 흉갑과 부츠는 닳은 것이라 게이지가 있다. 게이지를 줄마다 아이콘과 번갈아 그리면 닳은 줄마다 그리는 종류가 두 번씩 더 바뀐다 (모아 그리면 3번, 번갈아 그리면 6번).
+		// 왼손의 토템은 내구도가 없어 아이콘만 그린다.
+		String[] slots = {"armor.head with minecraft:diamond_helmet", "armor.chest with " + Inputs.item("minecraft:diamond_chestplate", 200), "armor.legs with minecraft:diamond_leggings", "armor.feet with " + Inputs.item("minecraft:diamond_boots", 100), "weapon.mainhand with minecraft:netherite_sword", "weapon.offhand with minecraft:totem_of_undying"};
 
 		for (String slot : slots) {
 			server.runCommand("item replace entity @a " + slot);
