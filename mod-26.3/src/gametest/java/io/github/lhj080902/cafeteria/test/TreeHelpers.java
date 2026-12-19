@@ -1,25 +1,54 @@
 package io.github.lhj080902.cafeteria.test;
 
+import io.github.lhj080902.cafeteria.mixin.GuiGraphicsExtractorAccessor;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
+import net.minecraft.client.renderer.state.gui.GuiRenderState;
+import net.minecraft.client.renderer.fog.FogData;
+import net.minecraft.client.renderer.fog.FogRenderer;
+import net.minecraft.network.chat.Style;
 import org.lwjgl.sdl.SDLKeyboard;
 import org.lwjgl.sdl.SDLKeycode;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.Options;
 
+import static io.github.lhj080902.cafeteria.test.Checks.*;
+
 /**
- * 게임 테스트의 26.3 만의 부분: Inputs 가 부르는 입력 이벤트(MouseButtonEvent, KeyEvent), 그리고 26.4 와 이름이 다른 바닐라 호출.
- * 공통 코드(shared/src/gametest)는 이것을 import static 으로 이름만 불러 쓴다. 같은 이름은 판마다 TreeHelpers 나 PairHelpers 한 곳에만 있다.
+ * 게임 테스트의 26.3 만의 부분: Inputs 가 부르는 입력 이벤트(MouseButtonEvent, KeyEvent), 26.4 와 이름이 다른 바닐라 호출,
+ * 그리고 shared-26 의 테스트가 부르지만 26.4 와 다른 도우미(fog, hoveredStyleAt).
+ * 공통 코드(shared, shared-26)는 이것을 import static 으로 이름만 불러 쓴다. 같은 이름은 판마다 한 클래스에만 있다.
  */
 final class TreeHelpers {
 	private TreeHelpers() {
+	}
+
+	/**
+	 * 열린 화면을 마우스가 (x, y) 에 있는 것으로 한 번 그렸을 때, 바닐라가 마우스 아래에서 찾은 툴팁 글자 모양. 툴팁이 달린 글자가 없으면 null.
+	 * 26.3 의 바닐라는 그리는 동안 마우스 아래 글자를 찾아 그리기 도구(GuiGraphicsExtractor)에 적어 두고 그 프레임 끝에 툴팁을 띄운다 (적어 둔 값은 모드의 접근자로 읽는다).
+	 * 따로 만든 그리기 상태에 그리고 버리므로 화면에는 나오지 않는다.
+	 */
+	static Style hoveredStyleAt(Minecraft minecraft, double x, double y) {
+		GuiGraphicsExtractor graphics = new GuiGraphicsExtractor(minecraft, new GuiRenderState(), (int) x, (int) y);
+		minecraft.gui.screen().extractRenderState(graphics, (int) x, (int) y, 0.0F);
+		return ((GuiGraphicsExtractorAccessor) graphics).cafeteria$hoveredTextStyle();
+	}
+
+	/**
+	 * 지금 카메라가 있는 곳에서 바닐라가 쓰게 될 안개 값 (렌더 거리 12청크 = 192칸 기준).
+	 * 26.3 에서는 게임 렌더러가 가진 FogRenderer 가 프레임마다 구한다 (그 칸을 형식으로 찾는다).
+	 */
+	static FogData fog(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> ((FogRenderer) fieldOfType(minecraft.gameRenderer, FogRenderer.class))
+			.setupFog(minecraft.gameRenderer.mainCamera(), 12, minecraft.getDeltaTracker(), 0.0F, minecraft.level));
 	}
 
 	/** 화면에 직접 넘기는 마우스 이벤트. 버튼은 숫자가 아니라 InputConstants.MOUSE_BUTTON_* 로 준다 (26.3 은 SDL 번호: 왼쪽 1, 가운데 2, 오른쪽 3). */

@@ -38,7 +38,8 @@ import static io.github.lhj080902.cafeteria.test.WorldTests.*;
 
 /**
  * 1.20.1 과 1.21.4 의 게임 테스트가 함께 쓰는 판 의존 도우미 (26.x 는 shared-26 의 같은 이름 클래스).
- * 공통 코드(shared/src/gametest)는 이것을 import static 으로 이름만 불러 쓴다. 같은 이름은 판마다 PairHelpers 나 TreeHelpers 한 곳에만 있다.
+ * 공통 코드(shared/src/gametest)와 이 폴더의 테스트는 이것을 import static 으로 이름만 불러 쓴다.
+ * 같은 이름은 판마다 한 클래스에만 있다.
  */
 final class PairHelpers {
 	private PairHelpers() {
@@ -67,6 +68,25 @@ final class PairHelpers {
 		}
 
 		return messages;
+	}
+
+	/** 두 줄 목록이 같은 줄 객체를 같은 순서로 가지고 있는지 (줄은 record 라서 내용이 같아도 다른 객체일 수 있다). */
+	static boolean sameLines(List<GuiMessage.Line> lines, List<GuiMessage.Line> expected) {
+		if (lines.size() != expected.size()) {
+			return false;
+		}
+
+		for (int i = 0; i < lines.size(); i++) {
+			if (lines.get(i) != expected.get(i)) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/** 조작 설정의 키 줄 하나가 보이는 모습: 키 버튼의 글자, 빨간 [ ] 인지, 툴팁 글자 (공백 없이, 없으면 빈 글자). */
+	record ControlsKeyShown(String text, boolean red, String tooltip) {
 	}
 
 	/** 위와 같고, 휠은 wheel 이 돌린다 (그 뒤 그 틱을 보낸다). up 은 휠을 위로 돌렸는지 (바뀐 방향 -1, 아니면 +1), move 는 실패 메시지에 쓰는 이름. */

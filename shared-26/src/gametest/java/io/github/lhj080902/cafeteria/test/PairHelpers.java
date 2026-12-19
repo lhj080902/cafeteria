@@ -42,7 +42,8 @@ import static io.github.lhj080902.cafeteria.test.WorldTests.*;
 
 /**
  * 26.3 과 26.4 의 게임 테스트가 함께 쓰는 판 의존 도우미 (1.x 는 shared-1x 의 같은 이름 클래스).
- * 공통 코드(shared/src/gametest)는 이것을 import static 으로 이름만 불러 쓴다. 같은 이름은 판마다 PairHelpers 나 TreeHelpers 한 곳에만 있다.
+ * 공통 코드(shared/src/gametest)와 이 폴더의 테스트는 이것을 import static 으로 이름만 불러 쓴다.
+ * 같은 이름은 판마다 한 클래스에만 있다.
  */
 final class PairHelpers {
 	private PairHelpers() {
@@ -71,6 +72,21 @@ final class PairHelpers {
 		}
 
 		return messages;
+	}
+
+	/** 두 줄 목록이 같은 줄 객체를 같은 순서로 가지고 있는지 (줄은 record 라서 내용이 같아도 다른 객체일 수 있다). */
+	static boolean sameLines(List<GuiMessage.Line> lines, List<GuiMessage.Line> expected) {
+		if (lines.size() != expected.size()) {
+			return false;
+		}
+
+		for (int i = 0; i < lines.size(); i++) {
+			if (lines.get(i) != expected.get(i)) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/** 위젯에 달린 툴팁. 없으면 null. 26.3 의 위젯은 툴팁을 WidgetTooltipHolder 에 넣고 꺼내는 메서드를 두지 않아서 그 칸을 형식으로 찾는다. */
@@ -123,6 +139,20 @@ final class PairHelpers {
 		check(sent.equals(expected), move + " 에 서버로 보낸 클릭이 다릅니다 (" + sent.size() + "번, 기대 " + expected.size() + "번): " + sent);
 		int[] settled = clientLayout(context);
 		check(Arrays.equals(settled, layout), move + " 뒤 서버와 주고받고 나니 인벤토리 배치가 바뀌었습니다: " + Arrays.toString(settled));
+	}
+
+	/** 그 자리에서 색이 눈에 띄게(8 넘게) 달라진 픽셀 수. */
+	static int changedPixels(ClientGameTestContext context, BufferedImage first, BufferedImage second, int[] area) {
+		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
+		int count = 0;
+
+		for (int y = area[1] * scale; y < (area[1] + area[3]) * scale; y++) {
+			for (int x = area[0] * scale; x < (area[0] + area[2]) * scale; x++) {
+				count += near(first.getRGB(x, y), second.getRGB(x, y), 8) ? 0 : 1;
+			}
+		}
+
+		return count;
 	}
 
 	/** 두 스크린샷에서 GUI 좌표 상자 area 안의 픽셀 가운데 색이 다른 것의 수. skip 상자 안의 픽셀은 세지 않는다. 상자는 {x, y, 너비, 높이}. */
@@ -179,6 +209,29 @@ final class PairHelpers {
 		public void close() {
 			channel.pipeline().remove(this);
 		}
+	}
+
+	/**
+	 * 두 스크린샷에서 상자(x, y, 너비, 높이) 안의 색이 뚜렷이 다른 픽셀 수: 빨강·초록·파랑 가운데 하나라도 32 이상 차이 나는 픽셀.
+	 * 틱을 멈춰도 화면의 색은 찍을 때마다 조금씩(CI 에서 1~15) 흔들려서, 조금이라도 다른 픽셀을 세면 글자가 없는 상자에서도 10~360 개가 나온다.
+	 * 글자는 훨씬 크게 다르다 (흰 글자와 배경은 100 이상, 흰 글자와 검은 글자는 255).
+	 */
+	static int changedPixels(BufferedImage before, BufferedImage after, int[] box) {
+		int count = 0;
+
+		for (int y = Math.max(0, box[1]); y < Math.min(before.getHeight(), box[1] + box[3]); y++) {
+			for (int x = Math.max(0, box[0]); x < Math.min(before.getWidth(), box[0] + box[2]); x++) {
+				int first = before.getRGB(x, y);
+				int second = after.getRGB(x, y);
+
+				if (Math.abs((first >> 16 & 0xFF) - (second >> 16 & 0xFF)) >= 32 || Math.abs((first >> 8 & 0xFF) - (second >> 8 & 0xFF)) >= 32
+					|| Math.abs((first & 0xFF) - (second & 0xFF)) >= 32) {
+					count++;
+				}
+			}
+		}
+
+		return count;
 	}
 
 	/** 방향키 key 를 눌렀다 떼고 (shift 면 Shift 를 누른 채로, 틱은 보내지 않는다) 선택한 FPS 가 (dx, dy) 만큼 옮겨 갔는지 본다. */

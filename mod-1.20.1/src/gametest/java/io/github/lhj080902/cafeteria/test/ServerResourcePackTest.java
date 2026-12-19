@@ -1416,7 +1416,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	private static void doneWithoutChanges(ClientGameTestContext context) {
 		context.runOnClient(minecraft -> minecraft.options.resourcePacks.add(MISSING_PACK));
 		FastPackTests.openPackScreen(context);
-		List<List<String>> compared = CafeteriaClientGameTest.packListsVanillaCompares(context);
+		List<List<String>> compared = PairFastPackTests.packListsVanillaCompares(context);
 
 		if (compared.get(0).equals(compared.get(1))) {
 			throw new AssertionError("변경 없는 완료: 바닐라가 리소스를 다시 읽을 상황이 아니라서 검사할 수 없습니다: " + compared);
