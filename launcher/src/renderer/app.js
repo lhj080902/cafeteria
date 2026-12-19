@@ -2222,6 +2222,15 @@ function renderMods() {
       playOnce(row, 'switched');
     }
   }
+
+  // 이미 그 상태가 된 모드는 그리지 않았어도(걸러 보는 동안 목록에서 빠졌어도) 지운다. 남겨 두면 나중에 보일 때 아무도 바꾸지 않은 줄이 움직인다.
+  for (const mod of state.mods.list) {
+    const name = mod.fileName.replace(/\.disabled$/, '');
+
+    if (state.mods.switched.get(name) === mod.enabled) {
+      state.mods.switched.delete(name);
+    }
+  }
 }
 
 /** 모드 여러 개를 한꺼번에 켜거나 끈다. undoable 이면 알림에 [되돌리기] 를 단다. 되돌리기는 이번에 바뀐 것만 바꾼다. */

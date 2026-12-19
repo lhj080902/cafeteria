@@ -2906,6 +2906,45 @@ async function main() {
     await waitForText('#mods-list', '조건에 맞는 모드가 없습니다');
     assert.deepEqual(await bulkButtons(), [['모두 끄기', true], ['모두 켜기', true]]);
     await filterMods('전체');
+    // 걸러 보는 동안 목록에서 빠진 모드는 [전체] 로 돌아와도 다시 움직이지 않는다 (방금 바꾼 표시는 그리지 않았어도 다음에 그릴 때 지운다).
+    // 보이는 줄을 바꾸면 그 줄은 그대로 움직인다. 움직임은 움직임을 켠 사람에게만 붙으므로(playOnce) 이 검사만 움직임을 켠다.
+    // 앞의 [2개 모두 켜기] 알림에도 [되돌리기] 가 있으므로 먼저 치운다.
+    await toastGone();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await modsQuery.fill('bulk');
+    await filterMods('켜짐');
+    assert.deepEqual(await shownMods(), ['bulk-a-1.0.jar', 'bulk-c-1.0.jar']);
+    await page.locator('#mods-disable-visible').click();
+    await waitForText('.toast', '모드 2개를 껐습니다');
+    await waitForText('#mods-list', '조건에 맞는 모드가 없습니다');
+    const replayed = await page.evaluate(() => {
+      document.querySelector('#mods-filter [data-filter="all"]').click();
+      return document.querySelectorAll('#mods-list .row.switched').length;
+    });
+    assert.equal(replayed, 0, '걸러 보는 동안 끈 모드는 [전체] 로 돌아와도 다시 움직이지 않는다');
+    await page.evaluate(() => {
+      const seen = [];
+      const observer = new MutationObserver((records) => {
+        for (const { target } of records) {
+          if (target.classList.contains('switched')) {
+            seen.push(target.querySelector('.row-meta').textContent.split(' · ')[1]);
+          }
+        }
+      });
+      observer.observe(document.querySelector('#mods-list'), { subtree: true, attributeFilter: ['class'] });
+      globalThis.e2eSwitched = { seen, observer };
+    });
+    await page.locator('.toast .button', { hasText: '되돌리기' }).click();
+    await waitForText('.toast', '모드 2개를 켰습니다');
+    await page.waitForFunction(() => globalThis.e2eSwitched.seen.length === 2);
+    const switchedRows = await page.evaluate(() => {
+      globalThis.e2eSwitched.observer.disconnect();
+      return globalThis.e2eSwitched.seen.sort();
+    });
+    assert.deepEqual(switchedRows, ['bulk-a-1.0.jar', 'bulk-c-1.0.jar'], '보이는 줄을 켜거나 끄면 그 줄은 움직인다');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await modsQuery.fill('');
+    await toastGone();
 
     // ── 내 모드: 다른 버전용 모드와 Fabric 모드가 아닌 파일은 넣되 알려 준다 ──
     const problemJars = [
