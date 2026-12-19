@@ -1,6 +1,7 @@
 package io.github.lhj080902.cafeteria.test;
 
 import io.github.lhj080902.cafeteria.Modules;
+import net.minecraft.client.gui.components.AbstractButton;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -31,6 +32,7 @@ import java.util.List;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.Options;
 import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 
 import static io.github.lhj080902.cafeteria.test.Checks.*;
 import static io.github.lhj080902.cafeteria.test.HudTests.*;
@@ -39,6 +41,7 @@ import static io.github.lhj080902.cafeteria.test.WorldTests.*;
 /**
  * 1.20.1 과 1.21.4 의 게임 테스트가 함께 쓰는 판 의존 도우미 (26.x 는 shared-26 의 같은 이름 클래스).
  * 공통 코드(shared/src/gametest)와 이 폴더의 테스트는 이것을 import static 으로 이름만 불러 쓴다.
+ * Inputs 가 넘기는 입력도 여기서 보낸다 (click, release, drag, pressButton, pressHeld. 휠(scroll)은 두 판이 달라 판마다 있는 TreeHelpers 에 있다).
  * 같은 이름은 판마다 한 클래스에만 있다.
  */
 final class PairHelpers {
@@ -332,5 +335,30 @@ final class PairHelpers {
 	/** 누르면 채팅창에 command 를 넣는 클릭 동작. */
 	static ClickEvent suggestCommand(String command) {
 		return new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command);
+	}
+
+	/** Inputs.mouseClicked 를 1.x 의 방법으로 넘긴다. */
+	static boolean click(GuiEventListener target, double x, double y, int button) {
+		return target.mouseClicked(x, y, button);
+	}
+
+	/** Inputs.mouseReleased 를 1.x 의 방법으로 넘긴다. */
+	static boolean release(GuiEventListener target, double x, double y, int button) {
+		return target.mouseReleased(x, y, button);
+	}
+
+	/** Inputs.mouseDragged 를 1.x 의 방법으로 넘긴다. */
+	static boolean drag(GuiEventListener target, double x, double y, int button, double dragX, double dragY) {
+		return target.mouseDragged(x, y, button, dragX, dragY);
+	}
+
+	/** Inputs.press 를 1.x 의 방법으로 넘긴다. */
+	static void pressButton(AbstractButton button) {
+		button.onPress();
+	}
+
+	/** Inputs.pressKeyWithModifiers 를 1.x 의 방법으로 넘긴다. */
+	static void pressHeld(ClientGameTestContext context, TestInput input, int key) {
+		input.pressKey(key);
 	}
 }

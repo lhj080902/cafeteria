@@ -52,7 +52,6 @@ import static io.github.lhj080902.cafeteria.test.PairModuleTests.*;
 import static io.github.lhj080902.cafeteria.test.PairScreenTests.*;
 import static io.github.lhj080902.cafeteria.test.PairWorldTests.*;
 import static io.github.lhj080902.cafeteria.test.ScreenTests.*;
-import static io.github.lhj080902.cafeteria.test.TreeHelpers.*;
 import static io.github.lhj080902.cafeteria.test.WorldTests.*;
 
 /**

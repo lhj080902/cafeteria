@@ -11,11 +11,13 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 
 import static io.github.lhj080902.cafeteria.test.PairHelpers.*;
 import static io.github.lhj080902.cafeteria.test.ScreenTests.*;
+import static io.github.lhj080902.cafeteria.test.TreeHelpers.*;
 
 /**
  * 게임 테스트가 화면에 넣는 입력 (마우스 누르기·떼기·끌기·휠, 버튼 누르기, Ctrl 과 함께 누르는 키).
  * 판마다 다른 부분(1.x 는 좌표와 버튼 번호, 26.x 는 MouseButtonEvent·KeyEvent, 26.4 는 마지막 입력을 마우스로 바꾸기)은
- * 판마다 있는 TreeHelpers 가 맡는다. 버튼 번호는 compat 의 Keys.MOUSE_* 로 준다.
+ * 짝 폴더(shared-1x, shared-26)의 PairHelpers 가, 짝 안에서도 다른 것은 판마다 있는 TreeHelpers 가 맡는다.
+ * 버튼 번호는 compat 의 Keys.MOUSE_* 로 준다.
  */
 final class Inputs {
 	private Inputs() {
@@ -68,32 +70,32 @@ final class Inputs {
 
 	/** 화면이나 위젯(target)의 (x, y) 를 마우스 버튼(Keys.MOUSE_*)으로 누른다. */
 	static boolean mouseClicked(GuiEventListener target, double x, double y, int button) {
-		return TreeHelpers.click(target, x, y, button);
+		return click(target, x, y, button);
 	}
 
 	/** 화면이나 위젯(target)의 (x, y) 에서 마우스 버튼을 뗀다. */
 	static boolean mouseReleased(GuiEventListener target, double x, double y, int button) {
-		return TreeHelpers.release(target, x, y, button);
+		return release(target, x, y, button);
 	}
 
 	/** 마우스 버튼을 누른 채 (x, y) 에서 (dragX, dragY) 만큼 끈다. */
 	static boolean mouseDragged(GuiEventListener target, double x, double y, int button, double dragX, double dragY) {
-		return TreeHelpers.drag(target, x, y, button, dragX, dragY);
+		return drag(target, x, y, button, dragX, dragY);
 	}
 
 	/** (x, y) 에서 휠을 세로로 amount 만큼 굴린다. */
 	static boolean mouseScrolled(GuiEventListener target, double x, double y, double amount) {
-		return TreeHelpers.scroll(target, x, y, amount);
+		return scroll(target, x, y, amount);
 	}
 
 	/** 버튼을 누른 것처럼 버튼의 일을 시킨다 (마우스를 거치지 않는다). */
 	static void press(AbstractButton button) {
-		TreeHelpers.pressButton(button);
+		pressButton(button);
 	}
 
 	/** 지금 누르고 있는 Ctrl·Shift·Alt 와 함께 key 를 누른다 (1.x 는 TestInput.pressKey 가 그렇게 하고, 26.x 는 바닐라 KeyboardHandler 에 직접 넘긴다). */
 	static void pressKeyWithModifiers(ClientGameTestContext context, TestInput input, int key) {
-		TreeHelpers.pressHeld(context, input, key);
+		pressHeld(context, input, key);
 	}
 
 	/** Ctrl 을 누른 채 key 를 누른다. */

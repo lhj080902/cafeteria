@@ -4,13 +4,11 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.gui.ModuleSettingsScreen;
 import io.github.lhj080902.cafeteria.module.Module;
-import net.minecraft.client.gui.components.AbstractButton;
 import io.github.lhj080902.cafeteria.gui.ColorPickerScreen;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
 import io.github.lhj080902.cafeteria.module.setting.ModeSetting;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
 import io.github.lhj080902.cafeteria.module.setting.Setting;
-import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
@@ -34,8 +32,9 @@ import static io.github.lhj080902.cafeteria.test.PairHelpers.*;
 import static io.github.lhj080902.cafeteria.test.ScreenTests.*;
 
 /**
- * 게임 테스트의 1.20.1 만의 부분: Inputs 가 부르는 입력 이벤트, 1.21.4 와 이름이 다른 바닐라 호출,
- * 그리고 shared-1x 의 테스트가 부르지만 1.21.4 와 다른 도우미(checkFastPackSettingsScreen, checkFreelookKeyConflict, controlsKeyButton).
+ * 게임 테스트의 1.20.1 만의 부분: Inputs 가 부르는 휠 입력(scroll. 1.21.4 와 인수 수가 다르다), 1.21.4 와 이름이 다른 바닐라 호출(toasts, splashPotion),
+ * 그리고 shared-1x 의 테스트가 부르지만 1.21.4 와 다른 도우미(checkFastPackSettingsScreen. checkFreelookKeyConflict 와 controlsKeyButton 은
+ * 글자는 같지만 쓰는 조작 설정 화면 클래스의 패키지가 다르다).
  * 공통 코드(shared, shared-1x)는 이것을 import static 으로 이름만 불러 쓴다. 같은 이름은 판마다 한 클래스에만 있다.
  */
 final class TreeHelpers {
@@ -189,34 +188,9 @@ final class TreeHelpers {
 		context.waitFor(minecraft -> minecraft.screen == null);
 	}
 
-	/** Inputs.mouseClicked 를 이 판의 방법으로 넘긴다. */
-	static boolean click(GuiEventListener target, double x, double y, int button) {
-		return target.mouseClicked(x, y, button);
-	}
-
-	/** Inputs.mouseReleased 를 이 판의 방법으로 넘긴다. */
-	static boolean release(GuiEventListener target, double x, double y, int button) {
-		return target.mouseReleased(x, y, button);
-	}
-
-	/** Inputs.mouseDragged 를 이 판의 방법으로 넘긴다. */
-	static boolean drag(GuiEventListener target, double x, double y, int button, double dragX, double dragY) {
-		return target.mouseDragged(x, y, button, dragX, dragY);
-	}
-
 	/** Inputs.mouseScrolled 를 이 판의 방법으로 넘긴다. */
 	static boolean scroll(GuiEventListener target, double x, double y, double amount) {
 		return target.mouseScrolled(x, y, amount);
-	}
-
-	/** Inputs.press 를 이 판의 방법으로 넘긴다. */
-	static void pressButton(AbstractButton button) {
-		button.onPress();
-	}
-
-	/** Inputs.pressKeyWithModifiers 를 이 판의 방법으로 넘긴다. */
-	static void pressHeld(ClientGameTestContext context, TestInput input, int key) {
-		input.pressKey(key);
 	}
 
 	/** 알림(토스트) 관리자. 1.21.4 는 getToastManager, 26.x 는 gui.toastManager 다. */

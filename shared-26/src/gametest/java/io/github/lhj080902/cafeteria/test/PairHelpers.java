@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.test;
 
 import io.github.lhj080902.cafeteria.Modules;
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.components.AbstractButton;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -27,6 +28,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.phys.Vec3;
+import org.lwjgl.sdl.SDLKeycode;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -34,6 +36,7 @@ import java.util.Arrays;
 import java.util.List;
 import net.minecraft.client.gui.components.toasts.ToastManager;
 import net.minecraft.world.item.alchemy.Potion;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 
 import static io.github.lhj080902.cafeteria.test.Checks.*;
 import static io.github.lhj080902.cafeteria.test.HudTests.*;
@@ -43,6 +46,7 @@ import static io.github.lhj080902.cafeteria.test.WorldTests.*;
 /**
  * 26.3 과 26.4 의 게임 테스트가 함께 쓰는 판 의존 도우미 (1.x 는 shared-1x 의 같은 이름 클래스).
  * 공통 코드(shared/src/gametest)와 이 폴더의 테스트는 이것을 import static 으로 이름만 불러 쓴다.
+ * Inputs 가 넘기는 입력도 여기서 보낸다 (click, release, drag, scroll, pressButton, pressHeld. 이벤트를 만드는 mouse, key 는 두 판이 달라 판마다 있는 TreeHelpers 에 있다).
  * 같은 이름은 판마다 한 클래스에만 있다.
  */
 final class PairHelpers {
@@ -360,6 +364,27 @@ final class PairHelpers {
 		return context.computeOnClient(minecraft -> minecraft.gameRenderer.mainCamera().yRot());
 	}
 
+	/**
+	 * TestInput 으로 누르고 있는 조합 키(holdShift·holdControl·holdAlt)를 실제 SDL 입력처럼 이벤트에 싣는 값 (왼쪽 키를 누른 것으로).
+	 * 26.3 의 TestInput 은 키·마우스 이벤트에 조합 키를 싣지 않는다 (늘 0). 바닐라와 모드는 이벤트의 조합 키를 보므로,
+	 * 조합 키를 누른 채 누르는 검사는 이 값을 실어 보낸다. 클라이언트 스레드에서 부른다.
+	 */
+	static int heldModifiers(Minecraft minecraft) {
+		return (minecraft.hasShiftDown() ? SDLKeycode.SDL_KMOD_LSHIFT : 0)
+			| (minecraft.hasControlDown() ? SDLKeycode.SDL_KMOD_LCTRL : 0)
+			| (minecraft.hasAltDown() ? SDLKeycode.SDL_KMOD_LALT : 0);
+	}
+
+	/** 실제 키보드처럼(바닐라 KeyboardHandler 를 거쳐) key 를 눌렀다 뗀다. 누르고 있는 조합 키를 싣는다. */
+	static void pressKeyWithModifiers(ClientGameTestContext context, int key) {
+		context.runOnClient(minecraft -> {
+			KeyEvent event = key(key, heldModifiers(minecraft));
+			minecraft.keyboardHandler.keyPress(minecraft.getWindow().handle(), InputConstants.PRESS, event);
+			minecraft.keyboardHandler.keyPress(minecraft.getWindow().handle(), InputConstants.RELEASE, event);
+		});
+		context.waitTick();
+	}
+
 	/** 빈 채팅 화면. */
 	static ChatScreen chatScreen(String text) {
 		return new ChatScreen(text, false);
@@ -378,5 +403,35 @@ final class PairHelpers {
 	/** 그 물약이 든 투척용 물약. */
 	static ItemStack splashPotion(Holder<Potion> potion) {
 		return PotionContents.createItemStack(Items.SPLASH_POTION, potion);
+	}
+
+	/** Inputs.mouseClicked 를 26.x 의 방법으로 넘긴다. */
+	static boolean click(GuiEventListener target, double x, double y, int button) {
+		return target.mouseClicked(mouse(x, y, button), false);
+	}
+
+	/** Inputs.mouseReleased 를 26.x 의 방법으로 넘긴다. */
+	static boolean release(GuiEventListener target, double x, double y, int button) {
+		return target.mouseReleased(mouse(x, y, button));
+	}
+
+	/** Inputs.mouseDragged 를 26.x 의 방법으로 넘긴다. */
+	static boolean drag(GuiEventListener target, double x, double y, int button, double dragX, double dragY) {
+		return target.mouseDragged(mouse(x, y, button), dragX, dragY);
+	}
+
+	/** Inputs.mouseScrolled 를 26.x 의 방법으로 넘긴다. */
+	static boolean scroll(GuiEventListener target, double x, double y, double amount) {
+		return target.mouseScrolled(x, y, 0, amount);
+	}
+
+	/** Inputs.press 를 26.x 의 방법으로 넘긴다. */
+	static void pressButton(AbstractButton button) {
+		button.onPress(mouse(0, 0, InputConstants.MOUSE_BUTTON_LEFT));
+	}
+
+	/** Inputs.pressKeyWithModifiers 를 26.x 의 방법으로 넘긴다. */
+	static void pressHeld(ClientGameTestContext context, TestInput input, int key) {
+		pressKeyWithModifiers(context, key);
 	}
 }
