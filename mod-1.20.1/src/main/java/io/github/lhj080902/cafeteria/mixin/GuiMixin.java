@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
 import io.github.lhj080902.cafeteria.Modules;
+import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.hud.HudLayers;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -74,7 +75,7 @@ public abstract class GuiMixin {
 	 */
 	@Inject(method = "render", at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/util/profiling/ProfilerFiller;push(Ljava/lang/String;)V", args = "ldc=titleAndSubtitle"), require = 0)
 	private void cafeteria$placeTitle(GuiGraphics graphics, float partialTick, CallbackInfo ci, @Share("titleTransformed") LocalBooleanRef transformed) {
-		transformed.set(Modules.TITLE.begin(graphics, title, subtitle));
+		transformed.set(Modules.TITLE.begin(new Canvas(graphics), title, subtitle));
 	}
 
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/SubtitleOverlay;render(Lnet/minecraft/client/gui/GuiGraphics;)V"), require = 0)
@@ -104,7 +105,7 @@ public abstract class GuiMixin {
 			return;
 		}
 
-		boolean transformed = Modules.SCOREBOARD.begin(graphics, objective);
+		boolean transformed = Modules.SCOREBOARD.begin(new Canvas(graphics), objective);
 
 		try {
 			original.call(graphics, objective);

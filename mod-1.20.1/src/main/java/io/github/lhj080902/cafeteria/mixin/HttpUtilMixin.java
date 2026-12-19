@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import io.github.lhj080902.cafeteria.compat.PackDownload;
 import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.fastpack.ParallelDownload;
 import net.minecraft.network.chat.Component;
@@ -74,7 +75,7 @@ public abstract class HttpUtilMixin {
 			}
 		};
 
-		return CompletableFuture.supplyAsync(() -> ParallelDownload.tryDownload(file, url, headers, maxSize, proxy, progress), HttpUtil.DOWNLOAD_EXECUTOR)
+		return CompletableFuture.supplyAsync(() -> PackDownload.tryDownload(file, url, headers, maxSize, proxy, progress), HttpUtil.DOWNLOAD_EXECUTOR)
 			.thenCompose(done -> done ? CompletableFuture.completedFuture(null) : original.call(file, url, headers, maxSize, listener, proxy).thenApply(result -> null));
 	}
 }
