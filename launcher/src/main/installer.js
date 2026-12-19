@@ -194,7 +194,7 @@ async function installOptiFine({ minecraftDir, dataDir, profile, id, repair, onP
     onProgress: (progress) => onProgress({ message: progress.message, fraction: 0.7 + progress.fraction * 0.15 }),
   });
 
-  onProgress({ message: '공식 런처에 옵티파인을 넣는 중...', fraction: 0.85 });
+  onProgress({ message: '공식 런처에 옵티파인을 추가하는 중...', fraction: 0.85 });
   await optiFine.copyLibraries({ pins, from: layout.librariesDir, to: path.join(minecraftDir, 'libraries'), repair });
 
   // 시간은 sha1 을 확인한 바닐라 버전 정보의 것을 그대로 쓴다 (Mojang·Fabric·옵티파인 설치기가 쓰는 버전 정보에는 모두 있다).

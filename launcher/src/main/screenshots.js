@@ -184,7 +184,7 @@ function createThumbnails(make) {
  */
 async function deleteScreenshots(directory, names, trash) {
   if (!Array.isArray(names) || names.length === 0 || names.length > MAX_DELETE) {
-    throw new LauncherError('BAD_REQUEST', '지울 스크린샷 목록이 올바르지 않습니다.');
+    throw new LauncherError('BAD_REQUEST', '삭제할 스크린샷 목록이 올바르지 않습니다.');
   }
 
   names.forEach((name) => screenshotPath(directory, name));

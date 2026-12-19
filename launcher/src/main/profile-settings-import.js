@@ -96,7 +96,7 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
   for (const part of PARTS) chosen[part] = parts?.[part] === true;
   const selected = PARTS.filter((part) => chosen[part] && part !== 'mods');
   if (selected.length === 0 && !chosen.mods) {
-    throw new LauncherError('BAD_REQUEST', '가져올 설정을 하나 이상 골라 주세요.');
+    throw new LauncherError('BAD_REQUEST', '가져올 설정을 하나 이상 선택해 주세요.');
   }
 
   const writes = []; // { rel, file, content } rel 은 프로필 폴더 기준 상대 경로 ('/')
@@ -106,7 +106,7 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
     const have = await availableParts(source.dir);
     for (const part of selected) {
       if (!have[part]) {
-        throw new LauncherError('NO_SOURCE_PART', '고른 설정이 원본 프로필에 없습니다. 그 프로필로 게임을 한 번 켜야 생깁니다.');
+        throw new LauncherError('NO_SOURCE_PART', '선택한 설정이 그 프로필에 없습니다. 한 번 이상 플레이한 프로필만 가져올 수 있습니다.');
       }
     }
 
@@ -193,7 +193,7 @@ async function importSettings({ source, target, parts, isTargetRunning, writeFil
       if (!rolledBack) {
         throw new LauncherError(
           'PROFILE_ROLLBACK_FAILED',
-          '모드 파일을 바꾸다 멈췄고 되돌리지 못했습니다. 새로 넣던 모드 파일 일부가 mods 폴더에 남아 있을 수 있습니다.',
+          '모드 파일을 바꾸다 멈췄고 되돌리지 못했습니다. 새로 추가하던 모드 파일 일부가 mods 폴더에 남아 있을 수 있습니다.',
           { cause: error.code },
         );
       }

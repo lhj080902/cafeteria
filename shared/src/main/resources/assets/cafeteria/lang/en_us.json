@@ -139,7 +139,7 @@
 	"cafeteria.setting.coords_direction": "Show Facing",
 	"cafeteria.setting.coords_direction.desc": "Also shows which way you face (N, S, E or W).",
 	"cafeteria.setting.armor_hand": "Held Item",
-	"cafeteria.setting.armor_hand.desc": "Also shows the durability of the item in your hand.",
+	"cafeteria.setting.armor_hand.desc": "Also shows the durability of the items in both hands.",
 	"cafeteria.setting.armor_display": "Display",
 	"cafeteria.setting.armor_display.desc": "Durability as uses left or as a percentage.",
 	"cafeteria.mode.value": "Durability",

@@ -13,6 +13,17 @@
   --radius: 10px;
   --titlebar-height: 38px;
   --sidebar-width: 190px;
+  /* 움직임의 길이: 나타날 때(ease-out)와 사라질 때(ease-in). 누른 것에 대한 대답만 움직이고, 200ms 를 넘는 것은 없다 (test/unit/motion.test.js). */
+  --motion-in: 160ms;
+  --motion-out: 110ms;
+}
+
+/* Windows 의 애니메이션 효과를 끈 사람에게는 움직이지 않는다. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-in: 0ms;
+    --motion-out: 0ms;
+  }
 }
 
 * {
@@ -133,6 +144,7 @@ input {
 }
 
 .sidebar {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -143,7 +155,29 @@ input {
   background: var(--bg-raised);
 }
 
+/*
+ * 선택한 탭의 표시. 탭을 누르면 새 탭으로 옮겨 간다 (자리와 높이는 app.js 의 placeTabMarker, 좌우는 사이드바의 안쪽 여백).
+ * 탭을 처음 누르기 전에는 움직이지 않는다 (켤 때의 첫 화면). 탭 글은 표시 위에 그린다 (.nav-item 의 position).
+ */
+.sidebar::before {
+  position: absolute;
+  top: 0;
+  right: 10px;
+  left: 10px;
+  height: var(--tab-height, 0px);
+  border-radius: 8px;
+  background: rgba(242, 166, 90, 0.14);
+  content: "";
+  pointer-events: none;
+  transform: translateY(var(--tab-top, 0px));
+}
+
+body.tab-moved .sidebar::before {
+  transition: transform var(--motion-in) ease-out;
+}
+
 .nav-item {
+  position: relative;
   padding: 10px 14px;
   border: 0;
   border-radius: 8px;
@@ -160,7 +194,7 @@ input {
 }
 
 .nav-item.active {
-  background: rgba(242, 166, 90, 0.14);
+  background: transparent;
   color: var(--accent);
 }
 
@@ -194,6 +228,17 @@ input {
 
 .view.active {
   display: flex;
+}
+
+/* 탭을 누르면 본문은 투명도만 0 → 1 로 나타난다 (showView 가 body 에 tab-moved 를 붙인 뒤로. 켤 때의 첫 화면은 움직이지 않는다). */
+body.tab-moved .view.active {
+  animation: view-in var(--motion-in) ease-out;
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .view-header {
@@ -238,10 +283,20 @@ input {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  transition: transform var(--motion-out) ease-out;
 }
 
 .button:hover {
   background: var(--bg-hover);
+}
+
+/* 누르는 동안 버튼이 조금 작아지고 바탕색이 바뀐다 (마우스를 올리기만 해서는 움직이지 않는다). */
+.button:active:not(:disabled) {
+  background: var(--border);
+  transform: scale(0.97);
+  transition:
+    transform var(--motion-out) ease-out,
+    background-color var(--motion-out) ease-out;
 }
 
 .button.primary {
@@ -253,6 +308,11 @@ input {
 .button.primary:hover {
   border-color: var(--accent-hover);
   background: var(--accent-hover);
+}
+
+.button.primary:active:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
 .button.danger {
@@ -325,9 +385,12 @@ input:focus-visible {
   background: rgba(229, 100, 90, 0.08);
 }
 
-/* 한글 낱말 가운데에서 줄을 바꾸지 않는다. 띄어쓰기가 없는 긴 글(파일 이름)은 칸 밖으로 나가지 않게 어디서든 바꾼다. */
+/* 한글 낱말 가운데에서 줄을 바꾸지 않는다 (안내, 플레이 상태, 알림, 대화상자, 설정 창). 띄어쓰기가 없는 긴 글(파일 이름)은 칸 밖으로 나가지 않게 어디서든 바꾼다. */
 .notice,
-.play-status {
+.play-status,
+.toast-text,
+.dialog,
+.settings-scroll {
   overflow-wrap: anywhere;
   word-break: keep-all;
 }
@@ -352,7 +415,7 @@ input:focus-visible {
   height: 100%;
   border-radius: 999px;
   background: var(--accent);
-  transition: width 0.15s ease-out;
+  transition: width var(--motion-in) ease-out;
 }
 
 /* ── 홈 ──────────────────────────────────────── */
@@ -462,7 +525,7 @@ input:focus-visible {
   margin: 0 0 14px;
 }
 
-/* 플레이 버튼 왼쪽의 프로필 고르기. 목록은 버튼 위로 펼쳐진다. */
+/* 프로필 선택 칸 (createProfilePicker): 홈의 플레이 버튼 왼쪽, 내 모드·모드 찾기의 제목 아래. 홈의 목록은 버튼 위로, 나머지는 아래로 펼쳐진다 (data-opens). */
 .profile-picker-wrap {
   position: relative;
   flex: none;
@@ -503,7 +566,7 @@ input:focus-visible {
 
 .profile-picker-text > *,
 .profile-menu-name,
-.profile-card-name {
+.profile-card-name > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -536,6 +599,38 @@ input:focus-visible {
   border-radius: 12px;
   background: var(--bg-raised);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  /* [⋯] 메뉴처럼 버튼 쪽 모서리에서 펼쳐지고, 닫힐 때는 흐려지기만 한다 (.closing). */
+  transform-origin: left bottom;
+  animation: popup-menu-in var(--motion-in) ease-out;
+}
+
+.profile-picker-wrap[data-opens="down"] .profile-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+  transform-origin: left top;
+}
+
+/* 내 모드·모드 찾기 머리글의 선택 칸은 한 줄이다 (이름 옆에 `버전 · 로더`). 긴 이름은 … 로 잘린다. */
+.view-header .profile-picker-wrap {
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px 0 6px;
+}
+
+.view-header .profile-picker {
+  width: 300px;
+  max-width: 100%;
+  padding: 6px 12px;
+}
+
+.view-header .profile-picker-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.view-header .profile-picker-kind {
+  flex: none;
 }
 
 .profile-menu-list {
@@ -613,6 +708,7 @@ input:focus-visible {
 }
 
 .profile-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -621,10 +717,33 @@ input:focus-visible {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-raised);
+  transition: border-color var(--motion-out) ease-in;
 }
 
+/* 고른 카드는 테두리 색이 바뀌고 `선택됨` 표시가 나타난다 (카드는 다시 만들지 않는다. app.js 의 markSelectedCard). */
 .profile-card.selected {
   border-color: var(--accent);
+  transition: border-color var(--motion-in) ease-out;
+}
+
+.profile-card .chip.appearing {
+  animation: fade-in var(--motion-in) ease-out;
+}
+
+.profile-card .chip.leaving {
+  opacity: 0;
+  transition: opacity var(--motion-out) ease-in;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 카드의 빈 곳을 누르면 그 프로필이 선택된다 (이름 버튼이 카드 전체로 늘어나 있다). 선택한 카드와 폴더를 찾을 수 없는 카드는 누를 수 없다. */
+.profile-card:has(.profile-card-name:enabled:hover) {
+  background: var(--bg-hover);
 }
 
 .profile-card-head {
@@ -639,8 +758,41 @@ input:focus-visible {
 }
 
 .profile-card-name {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   font-size: 15px;
   font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profile-card-name:disabled {
+  cursor: default;
+}
+
+.profile-card-name > span {
+  display: block;
+}
+
+.profile-card-name::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+  content: "";
+}
+
+/* 키보드로 이름에 오면 카드 전체에 테두리를 그린다. */
+.profile-card-name:focus-visible {
+  outline: none;
+}
+
+.profile-card-name:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .profile-card-kind {
@@ -655,23 +807,84 @@ input:focus-visible {
 
 .profile-card-actions {
   display: flex;
-  flex-wrap: wrap;
+  justify-content: space-between;
   gap: 6px;
   margin-top: auto;
   padding-top: 4px;
 }
 
+/* [플레이] 와 [⋯] 는 카드 전체로 늘린 이름 버튼 위에 있다. */
 .profile-card-actions .button {
+  position: relative;
+  z-index: 1;
   padding: 5px 10px;
   font-size: 12px;
 }
 
-/* 내 모드·모드 찾기 머리글 위의 프로필 줄 */
-.view-profile {
-  margin: 0 0 4px;
-  color: var(--accent);
-  font-size: 12px;
+/* 카드의 [⋯] 를 누르면 열리는 메뉴. 자리는 app.js 의 openMenu 가 정하고, 누른 버튼 쪽 모서리에서 펼쳐진다. */
+.popup-menu {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  animation: popup-menu-in var(--motion-in) ease-out;
+  -webkit-app-region: no-drag;
+}
+
+@keyframes popup-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* 닫히는 메뉴와 목록은 흐려지기만 하고 누를 수 없다. 다 흐려지면 app.js 가 숨긴다 (fadeOut). */
+.popup-menu.closing,
+.profile-menu.closing {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-out) ease-in;
+}
+
+.popup-menu-item {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
   font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.popup-menu-item:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.popup-menu-item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.popup-menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.popup-menu-item.danger {
+  color: var(--danger);
+}
+
+.popup-menu-separator {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--border);
 }
 
 /* 설정 창: 고른 프로필에 일하는 항목의 대상 프로필 */
@@ -686,7 +899,7 @@ input:focus-visible {
   margin: 0 0 8px;
 }
 
-/* 설정 창의 주황색 안내: Cafeteria 설정 공유를 막은 까닭, 메모리를 많이 줄 때 */
+/* 설정 창의 주황색 안내: Cafeteria 설정 공유를 막은 까닭, 매크로 문구도 내보낸다는 안내, 메모리를 많이 줄 때. 줄을 바꿔 다 보인다 (자르지 않는다). */
 .setting-blocked {
   margin-top: 4px;
   color: var(--accent);
@@ -753,12 +966,18 @@ input:focus-visible {
   opacity: 0.55;
 }
 
-/* 보내는 프로필을 윗줄에, "→ 받는 프로필" 을 아랫줄에 둔다. 한 줄에 두면 이름이 잘린다. */
+/* 가져올 프로필을 윗줄에, "→ 적용할 프로필" 을 아랫줄에 둔다. 한 줄에 두면 이름이 잘린다. 칸마다 위에 작은 제목이 한 줄씩 있다. */
 .import-direction {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.import-label {
+  flex: 1 1 100%;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .import-direction .select {
@@ -805,6 +1024,29 @@ input:focus-visible {
 .row.disabled .row-title,
 .row.disabled .row-description {
   opacity: 0.5;
+}
+
+/* 스위치로 켜고 끈 줄만 흐려지는 정도가 바뀐다 (app.js 의 renderMods 가 붙인다. 목록을 다시 열 때는 움직이지 않는다). */
+.row.switched .row-title,
+.row.switched .row-description {
+  animation: row-on var(--motion-in) ease-out;
+}
+
+.row.disabled.switched .row-title,
+.row.disabled.switched .row-description {
+  animation: row-off var(--motion-out) ease-in;
+}
+
+@keyframes row-on {
+  from {
+    opacity: 0.5;
+  }
+}
+
+@keyframes row-off {
+  from {
+    opacity: 1;
+  }
 }
 
 .row-icon {
@@ -1117,7 +1359,7 @@ input::placeholder {
   object-fit: contain;
   cursor: grab;
   transform-origin: center center;
-  transition: transform 0.08s ease-out;
+  transition: transform var(--motion-out) ease-out;
 }
 
 .shot-preview.zoomed {
@@ -1193,7 +1435,8 @@ input::placeholder {
   gap: 10px;
 }
 
-.settings-section .setting:last-child {
+/* 섹션의 마지막으로 보이는 줄에는 구분선이 없다 (뒤에 숨은 줄이 있어도. 바로 실행일 때의 공식 런처 위치 줄). */
+.settings-section .setting:not(:has(~ .setting:not([hidden]))) {
   border-bottom: 0;
 }
 
@@ -1278,7 +1521,7 @@ input[type="range"] {
   border-radius: 999px;
   background: var(--border);
   pointer-events: none;
-  transition: background 0.15s;
+  transition: background var(--motion-in);
 }
 
 .switch span::after {
@@ -1290,7 +1533,7 @@ input[type="range"] {
   border-radius: 50%;
   background: var(--text);
   content: "";
-  transition: transform 0.15s;
+  transition: transform var(--motion-in);
 }
 
 .switch input:checked + span {
@@ -1346,6 +1589,21 @@ body:not(.page-window):has(#view-home.active) .toasts {
   border-radius: 8px;
   background: var(--bg-hover);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  animation: toast-in var(--motion-in) ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* 사라지는 알림은 흐려지기만 하고 누를 수 없다. 셀 때도 빠진다 (app.js 의 dismissToast). */
+.toast.leaving {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-out) ease-in;
 }
 
 /* 오류 안내문에는 띄어쓰기 없는 긴 파일 이름이 들어 있을 수 있다. 어디서든 줄을 바꾸고, 그래도 길면 글만 스크롤한다 (버튼은 늘 보인다). */
@@ -1513,34 +1771,17 @@ body:not(.page-window):has(#view-home.active) .toasts {
   background: rgba(242, 166, 90, 0.08);
 }
 
+/* 한 줄이다: 첫 마디(업데이트 N개 등) 뒤에 확인하지 못한 모드의 수. 넘치면 … 로 잘리고, 이름과 까닭은 이 줄의 title 로 보인다. */
 .update-bar-text {
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  gap: 3px;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .update-bar-text .muted {
   font-size: 12px;
-  white-space: pre-line;
-}
-
-/* 새 버전이 없을 때는 한 줄로 줄인다. 잘린 글은 title 로 보인다. */
-.update-bar.compact .update-bar-text {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.update-bar.compact strong {
-  flex: none;
-}
-
-.update-bar.compact .muted {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .chip.update {
@@ -1548,8 +1789,13 @@ body:not(.page-window):has(#view-home.active) .toasts {
   color: var(--accent);
 }
 
-/* ── 창 (모드 묶음 내보내기·가져오기, 프로필) ─── */
+/* ── 창 (모드팩 내보내기·가져오기, 프로필) ─── */
 
+/*
+ * 대화상자를 열면 뒤가 어두워지고 상자가 조금 작은 데서 나타난다. 닫을 때는 둘 다 흐려지기만 한다.
+ * showModal()·close() 를 부르는 때는 그대로고, 닫힌 뒤에도 흐려지는 동안은 보이도록 display·overlay 를 함께 옮긴다.
+ * 닫히는 동안에는 상자도 뒤의 어두운 곳도 누를 수 없고, 상자 안은 키보드 포커스를 받지 않는다.
+ */
 .dialog {
   width: min(460px, calc(100vw - 48px));
   /* 제목 표시줄(창을 끄는 곳)을 덮지 않는 높이까지만 커진다. */
@@ -1563,6 +1809,11 @@ body:not(.page-window):has(#view-home.active) .toasts {
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
   /* 프로필에 적힌 이름은 길고 띄어쓰기가 없을 수 있다. 창 밖으로 나가지 않게 어디서든 줄을 바꾼다. */
   overflow-wrap: anywhere;
+  opacity: 0;
+  transition:
+    opacity var(--motion-out) ease-in,
+    display var(--motion-out) allow-discrete,
+    overlay var(--motion-out) allow-discrete;
 }
 
 .dialog.wide {
@@ -1572,10 +1823,52 @@ body:not(.page-window):has(#view-home.active) .toasts {
 .dialog[open] {
   display: flex;
   flex-direction: column;
+  opacity: 1;
+  transition:
+    opacity var(--motion-in) ease-out,
+    transform var(--motion-in) ease-out,
+    display var(--motion-in) allow-discrete,
+    overlay var(--motion-in) allow-discrete;
+}
+
+@starting-style {
+  .dialog[open] {
+    opacity: 0;
+    transform: scale(0.98);
+  }
 }
 
 .dialog::backdrop {
   background: rgba(10, 8, 6, 0.65);
+  opacity: 0;
+  transition:
+    opacity var(--motion-out) ease-in,
+    display var(--motion-out) allow-discrete,
+    overlay var(--motion-out) allow-discrete;
+}
+
+.dialog[open]::backdrop {
+  opacity: 1;
+  transition:
+    opacity var(--motion-in) ease-out,
+    display var(--motion-in) allow-discrete,
+    overlay var(--motion-in) allow-discrete;
+}
+
+@starting-style {
+  .dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+/* interactivity: inert 는 Chromium 135 부터 안다. pointer-events 는 그것을 모를 때도 누를 수 없게 남겨 둔다. */
+.dialog:not([open]) {
+  interactivity: inert;
+}
+
+.dialog:not([open]),
+.dialog:not([open])::backdrop {
+  pointer-events: none;
 }
 
 .dialog-body {
@@ -1635,6 +1928,11 @@ body:not(.page-window):has(#view-home.active) .toasts {
 
 .dialog .notice {
   margin-top: 0;
+}
+
+/* 창 안의 주황색 안내 한 줄 (모드팩 내보내기의 매크로 안내). 줄을 바꿔 다 보인다. */
+.dialog-warning {
+  color: var(--accent);
 }
 
 /* 경고에 붙는 파일 이름들. 많으면 이 칸 안에서 스크롤한다. */
@@ -1723,7 +2021,7 @@ body:not(.page-window):has(#view-home.active) .toasts {
   line-height: 1;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.1s;
+  transition: opacity var(--motion-out);
 }
 
 .shot:hover .shot-delete,
@@ -1735,7 +2033,7 @@ body:not(.page-window):has(#view-home.active) .toasts {
   background: #c0392b;
 }
 
-/* 여러 장 고르기: 카드 왼쪽 위의 네모. 마우스를 올리거나 고르는 동안 보인다. */
+/* 여러 장 선택: 카드 왼쪽 위의 네모. 마우스를 올리거나 고르는 동안 보인다. */
 .shot-pick {
   position: absolute;
   top: 6px;
@@ -1746,7 +2044,7 @@ body:not(.page-window):has(#view-home.active) .toasts {
   accent-color: var(--accent);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.1s;
+  transition: opacity var(--motion-out);
 }
 
 .shot:hover .shot-pick,
@@ -1894,7 +2192,7 @@ body:not(.page-window):has(#view-home.active) .toasts {
   display: flex;
   flex-direction: column;
   background: var(--bg);
-  animation: page-in 0.16s ease-out;
+  animation: page-in var(--motion-in) ease-out;
 }
 
 .page:focus {
@@ -1905,12 +2203,6 @@ body:not(.page-window):has(#view-home.active) .toasts {
   from {
     opacity: 0;
     transform: translateX(16px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .page {
-    animation: none;
   }
 }
 
@@ -2189,15 +2481,17 @@ body.page-window .page-header a {
   overflow-y: auto;
 }
 
+/* 칸이 좁으면 버튼이 글 아래로 내려간다 (글이 버튼 옆에서 몇 글자 폭으로 눌리지 않게). */
 .skins-login-notice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-top: 0;
 }
 
 .skins-login-notice span {
-  flex: 1;
+  flex: 1 1 220px;
   min-width: 0;
 }
 

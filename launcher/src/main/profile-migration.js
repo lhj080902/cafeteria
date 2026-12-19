@@ -365,7 +365,7 @@ function migrationBlocksPlay(migration, leftovers) {
 }
 
 /** assertMigrationFinished 가 거절한 일. */
-const REFUSED = { play: '게임을 켜지 않았습니다', remove: '프로필을 지우지 않았습니다' };
+const REFUSED = { play: '게임을 켜지 않았습니다', remove: '프로필을 삭제하지 않았습니다' };
 
 /**
  * 옮기기가 끝나지 않았으면(migrationBlocksPlay) 플레이와 프로필 지우기를 MIGRATION_UNFINISHED 로 거절한다. 다음에 런처를 켤 때 이어서 옮긴다.
@@ -395,11 +395,11 @@ function migrationNotices({ result, incomplete, conflicts }) {
   } else if (result === 'pending') {
     notices.push('게임이 켜져 있어서 옛 게임 폴더를 프로필 폴더로 옮기지 않았습니다. 게임을 끄고 런처를 다시 켜면 옮깁니다.');
   } else if (result === 'unreachable') {
-    notices.push('설정에 정해 둔 게임 폴더를 열 수 없어서 새 기본 프로필을 만들었습니다. 그 폴더의 파일은 건드리지 않았습니다. 폴더를 다시 연결하면 다음에 런처를 켤 때 프로필로 더합니다.');
+    notices.push('설정에 정해 둔 게임 폴더를 열 수 없어서 새 기본 프로필을 만들었습니다. 그 폴더의 파일은 건드리지 않았습니다. 폴더를 다시 연결하면 다음에 런처를 켤 때 프로필로 추가합니다.');
   } else if (result === 'adopted') {
-    notices.push('예전 게임 폴더를 찾아서 프로필로 더했습니다.');
+    notices.push('예전 게임 폴더를 찾아서 프로필로 추가했습니다.');
   } else if (result === 'not-adopted') {
-    notices.push(`예전 게임 폴더를 프로필로 더하지 못했습니다. 프로필이 ${MAX_PROFILES}개이거나, 이름이 '${RECONNECTED_PROFILE.name}' 인 프로필이 있거나, 폴더에 쓸 수 없습니다. 원인을 없애면 다음에 런처를 켤 때 다시 더합니다.`);
+    notices.push(`예전 게임 폴더를 프로필로 추가하지 못했습니다. 프로필이 ${MAX_PROFILES}개이거나, 이름이 '${RECONNECTED_PROFILE.name}' 인 프로필이 있거나, 폴더에 쓸 수 없습니다. 원인을 없애면 다음에 런처를 켤 때 다시 추가합니다.`);
   }
 
   if (conflicts && conflicts.length > 0) {

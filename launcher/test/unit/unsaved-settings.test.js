@@ -2,6 +2,8 @@
 
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const path = require('node:path');
 const { test } = require('node:test');
 const { createUnsavedSettings } = require('../../src/main/unsaved-settings');
 const { UpdateManager } = require('../../src/main/updater');
@@ -105,4 +107,12 @@ test('설정 페이지에 저장하지 않은 변경 사항이 있는 동안은 
   assert.equal(timers.length, 2);
   timers[1].callback();
   assert.deepEqual(updater.installed, [[false, true]]);
+});
+
+test('설정 창에 저장하지 않은 변경 사항이 있어 플레이와 업데이트 설치를 거절할 때 같은 말을 한다', () => {
+  // 두 곳(main.js 의 play 와 update:install)이 따로 거절한다. 설정 창에는 [저장] 과 [변경 취소] 가 있으므로 둘 다 말한다.
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'main.js'), 'utf8');
+  const messages = [...source.matchAll(/new LauncherError\('SETTINGS_UNSAVED', '([^']*)'\)/g)].map((match) => match[1]);
+  assert.equal(messages.length, 2, 'main.js 에서 SETTINGS_UNSAVED 로 거절하는 곳 둘(플레이, 업데이트 설치)을 찾아야 한다');
+  assert.deepEqual(messages, Array(2).fill('설정 창에 저장하지 않은 변경 사항이 있습니다. 저장하거나 변경을 취소한 뒤에 다시 눌러 주세요.'));
 });

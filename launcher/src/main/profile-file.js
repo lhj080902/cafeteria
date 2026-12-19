@@ -49,7 +49,7 @@ const SETTINGS_ENTRY = 'config/cafeteria.json';
 const MODS_ENTRY_PREFIX = 'mods/';
 const KINDS = ['modrinth', 'file'];
 
-const DEFAULT_NAME = 'Cafeteria 모드 묶음';
+const DEFAULT_NAME = 'Cafeteria 모드팩';
 const MAX_NAME_LENGTH = 60;
 const MAX_TEXT_LENGTH = 200;
 const SHA1_PATTERN = /^[0-9a-f]{40}$/i;
@@ -63,8 +63,8 @@ const ZIP_STORED = 0;
 /** 프로필 zip 의 항목 이름에 들어갈 수 있는 폴더 깊이. 프로필이 쓰는 항목은 한 단계다 (mods/<파일 이름>, config/cafeteria.json). */
 const MAX_ENTRY_DEPTH = 8;
 
-const NOT_A_PROFILE = '올바른 Cafeteria 모드 묶음 파일이 아닙니다.';
-const BAD_MOD_LIST = '모드 묶음의 모드 목록이 올바르지 않습니다.';
+const NOT_A_PROFILE = '올바른 Cafeteria 모드팩 파일이 아닙니다.';
+const BAD_MOD_LIST = '모드팩의 모드 목록이 올바르지 않습니다.';
 
 function badProfile(reason, details) {
   return new LauncherError('BAD_PROFILE', reason, details);
@@ -252,22 +252,22 @@ function readMods(zip, list, limits) {
 
     if (!isAllowedFileName(raw.fileName)) {
       const name = shown(raw.fileName, MAX_FILE_NAME_LENGTH);
-      throw badProfile(name ? `모드 묶음에 쓸 수 없는 모드 파일 이름이 있습니다: ${name}` : '모드 묶음에 쓸 수 없는 모드 파일 이름이 있습니다.');
+      throw badProfile(name ? `모드팩에 쓸 수 없는 모드 파일 이름이 있습니다: ${name}` : '모드팩에 쓸 수 없는 모드 파일 이름이 있습니다.');
     }
 
     if (!Number.isInteger(raw.size) || raw.size <= 0) {
-      throw badProfile(`모드 묶음에 크기가 올바르지 않은 모드가 있습니다: ${raw.fileName}`);
+      throw badProfile(`모드팩에 크기가 올바르지 않은 모드가 있습니다: ${raw.fileName}`);
     }
 
     if (raw.size > limits.jarBytes) {
-      throw badProfile(`모드 묶음에 너무 큰 모드가 있습니다: ${raw.fileName}`);
+      throw badProfile(`모드팩에 너무 큰 모드가 있습니다: ${raw.fileName}`);
     }
 
     const mod = { kind: raw.kind, title: shown(raw.title), version: text(raw.version), fileName: raw.fileName, sha1: raw.sha1.toLowerCase(), size: raw.size };
     const twin = hashes.get(mod.sha1) || names.get(mod.fileName.toLowerCase());
 
     if (twin) {
-      throw badProfile(`모드 묶음에 같은 모드가 두 번 들어 있습니다: ${twin}, ${mod.fileName}`);
+      throw badProfile(`모드팩에 같은 모드가 두 번 들어 있습니다: ${twin}, ${mod.fileName}`);
     }
 
     hashes.set(mod.sha1, mod.fileName);
@@ -278,7 +278,7 @@ function readMods(zip, list, limits) {
       const entry = findEntry(zip, MODS_ENTRY_PREFIX + mod.fileName);
 
       if (!entry || entry.header.size !== mod.size) {
-        throw badProfile(`모드 묶음에 모드 파일이 들어 있지 않거나 적힌 크기와 다릅니다: ${mod.fileName}`);
+        throw badProfile(`모드팩에 모드 파일이 들어 있지 않거나 적힌 크기와 다릅니다: ${mod.fileName}`);
       }
     }
 
@@ -290,7 +290,7 @@ function readMods(zip, list, limits) {
   const embeddedBytes = mods.reduce((sum, mod) => sum + (mod.kind === 'file' ? mod.size : 0), 0);
 
   if (embeddedBytes > limits.fileBytes) {
-    throw badProfile('모드 묶음에 파일째 들어 있는 모드가 모두 합쳐 너무 큽니다.');
+    throw badProfile('모드팩에 파일이 포함된 모드가 모두 합쳐 너무 큽니다.');
   }
 
   return mods;
@@ -328,12 +328,12 @@ function parseProfile(buffer, limits, { minecraft } = {}) {
   }
 
   if (manifest.format !== FILE_FORMAT) {
-    throw badProfile('이 런처로는 읽을 수 없는 형식의 모드 묶음입니다. 런처를 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.');
+    throw badProfile('이 런처로는 읽을 수 없는 형식의 모드팩입니다. 런처를 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.');
   }
 
   // 고른 프로필과 다른 버전용 묶음도 읽는다 (적용할 때 받는 버전의 파일로 바꿔 넣는다). 적힌 값은 화면에 나가므로 모양만 본다.
   if (typeof manifest.minecraft !== 'string' || !MINECRAFT_PATTERN.test(manifest.minecraft)) {
-    throw badProfile('모드 묶음의 Minecraft 버전이 올바르지 않습니다.');
+    throw badProfile('모드팩의 Minecraft 버전이 올바르지 않습니다.');
   }
 
   if (!Array.isArray(manifest.mods)) {
@@ -341,7 +341,7 @@ function parseProfile(buffer, limits, { minecraft } = {}) {
   }
 
   if (manifest.mods.length > limits.mods) {
-    throw badProfile(`모드 묶음에 모드가 너무 많습니다 (최대 ${limits.mods}개).`);
+    throw badProfile(`모드팩에 모드가 너무 많습니다 (최대 ${limits.mods}개).`);
   }
 
   const mods = readMods(zip, manifest.mods, limits);
@@ -351,7 +351,7 @@ function parseProfile(buffer, limits, { minecraft } = {}) {
     try {
       settings = validateClientSettings(readJsonEntry(zip, SETTINGS_ENTRY, limits.settingsBytes));
     } catch {
-      throw badProfile('모드 묶음에 들어 있는 Cafeteria 설정이 올바르지 않습니다.');
+      throw badProfile('모드팩에 들어 있는 Cafeteria 설정이 올바르지 않습니다.');
     }
   }
 
@@ -387,17 +387,17 @@ async function readProfile(filePath, limits, { minecraft } = {}) {
 
     // 통째로 메모리에 올리기 전에 크기부터 본다.
     if (info.size > limits.fileBytes) {
-      throw badProfile('모드 묶음 파일이 너무 큽니다.');
+      throw badProfile('모드팩 파일이 너무 큽니다.');
     }
 
     buffer = await fsp.readFile(filePath);
 
     // 크기를 본 뒤에 파일이 커졌을 수 있다.
     if (buffer.length > limits.fileBytes) {
-      throw badProfile('모드 묶음 파일이 너무 큽니다.');
+      throw badProfile('모드팩 파일이 너무 큽니다.');
     }
   } catch (error) {
-    throw error instanceof LauncherError ? error : badProfile('모드 묶음 파일을 읽지 못했습니다.', { cause: error.code });
+    throw error instanceof LauncherError ? error : badProfile('모드팩 파일을 읽지 못했습니다.', { cause: error.code });
   }
 
   // 한 번 읽은 그 내용으로 지문도 구하고 zip 도 연다. 파일을 다시 읽으면 그 사이에 바뀔 수 있다.

@@ -67,7 +67,7 @@ function checkLoader(value) {
 }
 
 function noProfile() {
-  return new LauncherError('NO_PROFILE', '그 프로필을 찾을 수 없습니다. 이미 지워졌을 수 있습니다.');
+  return new LauncherError('NO_PROFILE', '그 프로필을 찾을 수 없습니다. 이미 삭제됐을 수 있습니다.');
 }
 
 async function readJson(file) {
@@ -472,11 +472,11 @@ class ProfileStore {
       }
 
       if (this.profiles.length <= 1) {
-        throw new LauncherError('LAST_PROFILE', '마지막 프로필은 지울 수 없습니다.');
+        throw new LauncherError('LAST_PROFILE', '마지막 프로필은 삭제할 수 없습니다.');
       }
 
       if (await this.isProfileRunning({ ...profile })) {
-        throw new LauncherError('GAME_RUNNING', '게임이 켜져 있는 동안에는 프로필을 지울 수 없습니다. 게임을 끄고 다시 시도해 주세요.');
+        throw new LauncherError('GAME_RUNNING', '게임이 켜져 있는 동안에는 프로필을 삭제할 수 없습니다. 게임을 끄고 다시 시도해 주세요.');
       }
 
       // 사용자가 이미 폴더를 지웠으면 휴지통으로 보낼 것이 없다. 목록에서만 뺀다.
@@ -502,7 +502,7 @@ class ProfileStore {
 
   /** profiles/ 바로 아래의 진짜 폴더(링크 아님)만 휴지통으로 보낸다. 폴더가 이미 없으면 false. */
   async assertTrashable(profile) {
-    const unsafe = () => new LauncherError('UNSAFE_PROFILE_DIR', '프로필 폴더가 프로필 보관 위치 바로 아래에 있지 않거나 링크라서 지우지 않았습니다.');
+    const unsafe = () => new LauncherError('UNSAFE_PROFILE_DIR', '프로필 폴더가 프로필 보관 위치 바로 아래에 있지 않거나 링크라서 삭제하지 않았습니다.');
 
     if (path.dirname(path.resolve(profile.dir)) !== path.resolve(this.root)) {
       throw unsafe();

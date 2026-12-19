@@ -18,7 +18,7 @@ const { entryFor } = require('./versions');
  * - CurseForge: 런처로 받은 모드만 확인한다 (API 키 필요).
  * - 기본 모드(Cafeteria, Fabric API)는 런처가 관리하므로 런처 업데이트와 함께 바뀐다.
  * - Cafeteria 에 같은 기능이 들어 있어서 따로 켤 수 없는 모드(mods.js 의 superseded)는 확인하지 않는다. 새 버전을 받아도 쓸 수 없다.
- * - 어느 사이트에도 없는 모드(직접 만든 모드 등)는 새 jar 를 "모드 파일 추가"로 넣으면 예전 파일과 교체된다.
+ * - 어느 사이트에도 없는 모드(직접 만든 모드 등)는 새 jar 를 "모드 추가"로 넣으면 예전 파일과 교체된다.
  */
 
 const SAFE_FILE_NAME = /^[^\\/:*?"<>|\u0000-\u001f]+\.jar$/i;

@@ -186,18 +186,20 @@ final class PairHudTests {
 		server.runCommand("item replace entity @a armor.chest with minecraft:iron_chestplate[damage=200]");
 		server.runCommand("item replace entity @a armor.feet with minecraft:golden_boots[damage=85]");
 		server.runCommand("item replace entity @a weapon.mainhand with minecraft:diamond_sword");
+		server.runCommand("item replace entity @a weapon.offhand with " + Inputs.item("minecraft:shield", 100));
 		server.runCommand("effect give @a minecraft:speed 90 1");
 		server.runCommand("effect give @a minecraft:strength 45 0");
 		context.waitTicks(5);
 		check(context.computeOnClient(Modules.ARMOR::hasContent), "갑옷을 입었는데 갑옷 HUD 가 비어 있습니다");
 		check(context.computeOnClient(Modules.POTIONS::hasContent), "효과가 있는데 포션 HUD 가 비어 있습니다");
-		// 손에 든 아이템 표시를 끄면 한 줄이 줄어든다.
+		// 줄: 투구 0, 흉갑 1, 부츠 2, 검 3, 방패 4. 손에 든 것 표시를 끄면 두 손의 줄이 함께 빠진다.
 		int withHand = context.computeOnClient(Modules.ARMOR::height);
-		context.runOnClient(minecraft -> Modules.ARMOR.mainHand.set(false));
+		check(withHand == 5 * 17 - 1, "갑옷 HUD 가 갑옷 셋과 두 손의 다섯 줄이 아닙니다: 높이 " + withHand);
+		context.runOnClient(minecraft -> Modules.ARMOR.hands.set(false));
 		int withoutHand = context.computeOnClient(Modules.ARMOR::height);
-		check(withHand - withoutHand == 17, "손에 든 아이템 줄 높이가 예상과 다릅니다: " + withHand + " → " + withoutHand);
-		context.runOnClient(minecraft -> Modules.ARMOR.mainHand.set(true));
-		context.takeScreenshot("status-huds");
+		check(withHand - withoutHand == 34, "손에 든 것의 줄 높이가 예상과 다릅니다: " + withHand + " → " + withoutHand);
+		context.runOnClient(minecraft -> Modules.ARMOR.hands.set(true));
+		checkArmorGauges(context, server);
 		testPotionIcons(context, server);
 
 		server.runCommand("effect clear @a");
