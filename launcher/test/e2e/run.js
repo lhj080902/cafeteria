@@ -783,6 +783,26 @@ async function main() {
       renderProfileCards();
     });
     assert.deepEqual(await coveredByToasts('#profiles-list .profile-card-actions button'), []);
+    // [⋯] 메뉴를 연 채 본문을 굴려 그 [⋯] 가 보이지 않게 되면 메뉴는 닫힌다. 키보드 포커스는 [⋯] 로 돌아오되, 본문을 그쪽으로 되돌려 굴리지는 않는다.
+    await page.locator('.content').evaluate((content) => content.scrollTo({ top: 0 }));
+    await page.locator('#profiles-list .profile-card .profile-more').first().click();
+    await popupMenu.waitFor();
+    const scrolledAway = await page.evaluate(async () => {
+      const content = document.querySelector('.content');
+      const more = document.querySelector('#profiles-list .profile-card .profile-more');
+      content.scrollTop = content.scrollHeight;
+      const target = content.scrollTop;
+      // 굴렀다는 알림(scroll)은 다음 그리기 때 온다.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return {
+        moved: target > 0,
+        hidden: more.getBoundingClientRect().bottom <= content.getBoundingClientRect().top,
+        kept: content.scrollTop === target,
+        closed: state.menu === null,
+        focused: document.activeElement === more,
+      };
+    });
+    assert.deepEqual(scrolledAway, { moved: true, hidden: true, kept: true, closed: true, focused: true }, '굴려서 닫힌 메뉴는 본문을 [⋯] 쪽으로 되돌려 굴리지 않는다');
     await page.evaluate(() => refreshState());
     await cardCount(2);
     await resizeWindow(...firstSize);

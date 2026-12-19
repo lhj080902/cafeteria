@@ -1296,8 +1296,11 @@ function closeMenu() {
   anchor.setAttribute('aria-expanded', 'false');
   state.menu = null;
 
+  // 본문이 구르거나 창 크기가 바뀌어 닫을 때 그 버튼이 보이지 않게 됐어도 본문을 그쪽으로 되돌려 굴리지 않는다.
   if (menu.contains(document.activeElement)) {
-    (anchor.isConnected ? anchor : document.querySelector(`#profiles-list .profile-card[data-profile-id="${CSS.escape(card || '')}"] .profile-more`))?.focus();
+    (anchor.isConnected ? anchor : document.querySelector(`#profiles-list .profile-card[data-profile-id="${CSS.escape(card || '')}"] .profile-more`))?.focus({
+      preventScroll: true,
+    });
   }
 
   fadeOut(menu, 'closing', () => {
