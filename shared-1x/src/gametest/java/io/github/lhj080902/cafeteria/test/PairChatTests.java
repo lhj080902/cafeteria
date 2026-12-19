@@ -30,7 +30,7 @@ import static io.github.lhj080902.cafeteria.test.ChatTests.*;
 import static io.github.lhj080902.cafeteria.test.Checks.*;
 
 /**
- * 1.20.1 과 1.21.4 가 함께 쓰는 게임 테스트: 채팅, 채팅 검색, 한글 입력, 멘션 알림.
+ * 1.20.1 과 1.21.4 가 함께 쓰는 게임 테스트: 한글 채팅, 채팅 복사, 채팅 검색 입력, 채팅 들여쓰기와 크기 슬라이더, 멘션 알림.
  * 네 판이 같은 것은 shared 의 ChatTests 에, 26.x 는 shared-26 의 같은 이름 클래스에 있다.
  * 판마다 있는 CafeteriaClientGameTest.runTest 가 그 판의 차례대로 부른다.
  */

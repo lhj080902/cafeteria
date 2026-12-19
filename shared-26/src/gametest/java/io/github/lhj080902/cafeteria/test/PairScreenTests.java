@@ -40,7 +40,7 @@ import static io.github.lhj080902.cafeteria.test.ScreenTests.*;
 import static io.github.lhj080902.cafeteria.test.TreeHelpers.*;
 
 /**
- * 26.3 과 26.4 가 함께 쓰는 게임 테스트: Cafeteria 메뉴·세부 설정·매크로·색 화면과 바닐라 화면.
+ * 26.3 과 26.4 가 함께 쓰는 게임 테스트: Cafeteria 메뉴·세부 설정·매크로 화면과 바닐라 화면.
  * 네 판이 같은 것은 shared 의 ScreenTests 에, 1.x 는 shared-1x 의 같은 이름 클래스에 있다.
  * 판마다 있는 CafeteriaClientGameTest.runTest 가 그 판의 차례대로 부른다.
  */

@@ -31,7 +31,7 @@ import static io.github.lhj080902.cafeteria.test.PairChatTests.*;
 import static io.github.lhj080902.cafeteria.test.PairHelpers.*;
 
 /**
- * 26.3 과 26.4 가 함께 쓰는 게임 테스트: 설정 파일, 전체 스위치, 실행 표지, 키 겹침 등 모듈 전반.
+ * 26.3 과 26.4 가 함께 쓰는 게임 테스트: 실제 우클릭 입력, 전체 스위치, 설정 파일.
  * 네 판이 같은 것은 shared 의 ModuleTests 에, 1.x 는 shared-1x 의 같은 이름 클래스에 있다.
  * 판마다 있는 CafeteriaClientGameTest.runTest 가 그 판의 차례대로 부른다.
  */

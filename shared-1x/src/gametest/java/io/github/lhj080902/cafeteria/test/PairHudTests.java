@@ -24,7 +24,7 @@ import static io.github.lhj080902.cafeteria.test.ScreenTests.*;
 import static io.github.lhj080902.cafeteria.test.WorldTests.*;
 
 /**
- * 1.20.1 과 1.21.4 가 함께 쓰는 게임 테스트: HUD 요소, 배치 화면, 바닐라 HUD, 체력바.
+ * 1.20.1 과 1.21.4 가 함께 쓰는 게임 테스트: HUD 배치 화면 (고르기, 크기 손잡이, 점수판 자리, 메뉴 키)과 체력바 자리.
  * 네 판이 같은 것은 shared 의 HudTests 에, 26.x 는 shared-26 의 같은 이름 클래스에 있다.
  * 판마다 있는 CafeteriaClientGameTest.runTest 가 그 판의 차례대로 부른다.
  */

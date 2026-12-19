@@ -29,7 +29,7 @@ import static io.github.lhj080902.cafeteria.test.PairHelpers.*;
 import static io.github.lhj080902.cafeteria.test.ScreenTests.*;
 
 /**
- * 1.20.1 과 1.21.4 가 함께 쓰는 게임 테스트: Cafeteria 메뉴·세부 설정·매크로·색 화면과 바닐라 화면.
+ * 1.20.1 과 1.21.4 가 함께 쓰는 게임 테스트: Cafeteria 메뉴 (카드 스위치, 열), 매크로 화면, 스크린샷 복사.
  * 네 판이 같은 것은 shared 의 ScreenTests 에, 26.x 는 shared-26 의 같은 이름 클래스에 있다.
  * 판마다 있는 CafeteriaClientGameTest.runTest 가 그 판의 차례대로 부른다.
  */
