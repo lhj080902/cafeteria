@@ -317,11 +317,12 @@ final class ScreenTests {
 
 	/**
 	 * Esc 메뉴의 [Cafeteria]: 메뉴 키를 몰라도 배치 화면으로 들어가는 길이고, 닫으면 Esc 메뉴로 돌아온다. 전체 스위치를 꺼도 있다.
-	 * [서버 목록]과 한 줄로 바닐라 버튼 묶음 바로 아래에 (바닐라의 두 칸에 맞춰) 있어서 다른 버튼이나 왼쪽 위의 HUD 를 덮지 않는다.
+	 * [게임으로 돌아가기] 오른쪽의 정사각형이다 (묶음 아래에 두면 맨 아래의 [저장하고 나가기]·[연결 끊기] 를 누르려다 잘못 눌렀다).
+	 * [서버 목록] 은 바닐라 버튼 묶음 바로 아래 줄의 왼쪽 칸이다. 둘 다 다른 버튼이나 왼쪽 위의 HUD 를 덮지 않는다.
 	 */
 	static void testPauseButtons(ClientGameTestContext context, TestInput input) {
 		String servers = "cafeteria.server_list.button";
-		String cafeteria = "cafeteria.pause.button";
+		String cafeteria = "cafeteria.pause.button.short";
 		HudElement[] corner = {Modules.FPS, Modules.CPS, Modules.PING};
 		context.runOnClient(minecraft -> {
 			for (HudElement element : corner) {
@@ -336,11 +337,14 @@ final class ScreenTests {
 				context.takeScreenshot("pause-buttons-" + size[0] + "x" + size[1]);
 				int[] left = buttonBox(context, servers);
 				int[] right = buttonBox(context, cafeteria);
+				int[] back = buttonBox(context, "menu.returnToGame");
 				int quit = buttonBox(context, "menu.returnToMenu")[1];
-				// 아주 낮은 창(320x180)에는 묶음 아래에 자리가 없어서 제목 위로 간다.
+				// 아주 낮은 창(320x180)에는 묶음 아래에 자리가 없어서 [서버 목록] 은 제목 위로 간다.
 				int y = size[1] >= 240 ? quit + 24 : 6;
-				String where = "GUI " + size[0] + "x" + size[1] + " 의 Esc 메뉴: 서버 목록 " + Arrays.toString(left) + ", Cafeteria " + Arrays.toString(right) + ", 저장하고 나가기의 위 끝 " + quit;
-				check(Arrays.equals(left, new int[] {size[0] / 2 - 102, y, 98, 20}) && Arrays.equals(right, new int[] {size[0] / 2 + 4, y, 98, 20}) && y + 20 <= size[1], where);
+				String where = "GUI " + size[0] + "x" + size[1] + " 의 Esc 메뉴: 서버 목록 " + Arrays.toString(left) + ", Cafeteria " + Arrays.toString(right)
+					+ ", 게임으로 돌아가기 " + Arrays.toString(back) + ", 저장하고 나가기의 위 끝 " + quit;
+				check(Arrays.equals(left, new int[] {size[0] / 2 - 102, y, 98, 20}) && Arrays.equals(right, new int[] {back[0] + back[2] + 4, back[1], 20, 20})
+					&& y + 20 <= size[1] && right[0] + 20 <= size[0], where);
 				context.computeOnClient(ScreenTests::visibleWidgets).forEach((name, box) -> {
 					if (!Arrays.equals(box, left) && !Arrays.equals(box, right)) {
 						check(!overlaps(box, left) && !overlaps(box, right), where + " 이(가) 다른 버튼과 겹칩니다: " + name + " " + Arrays.toString(box));
@@ -371,7 +375,7 @@ final class ScreenTests {
 			check(onScreen(context, PauseScreen.class) && hasButton(context, cafeteria), "Esc 메뉴에서 연 배치 화면을 닫았는데 Esc 메뉴로 돌아오지 않았습니다 (" + (escape ? "Esc" : "완료") + ")");
 		}
 
-		// 서버 목록이 꺼져 있으면(전체 스위치를 꺼도 그렇다) [Cafeteria] 만 줄을 다 쓴다.
+		// 서버 목록이 꺼져 있으면(전체 스위치를 꺼도 그렇다) 묶음 아래에는 아무것도 없고, [Cafeteria] 는 그대로 [게임으로 돌아가기] 오른쪽이다.
 		int width = guiSize(context)[0];
 
 		for (boolean master : new boolean[] {false, true}) {
@@ -382,13 +386,16 @@ final class ScreenTests {
 			openPauseMenu(context);
 			boolean listed = hasButton(context, servers);
 			int[] alone = buttonBox(context, cafeteria);
+			int[] back = buttonBox(context, "menu.returnToGame");
 			int quit = buttonBox(context, "menu.returnToMenu")[1];
+			List<String> below = context.computeOnClient(ScreenTests::visibleWidgets).entrySet().stream().filter(entry -> entry.getValue()[1] > quit).map(Map.Entry::getKey).toList();
 			context.runOnClient(minecraft -> {
 				Modules.SERVER_LIST.setEnabled(true);
 				MasterSwitch.set(true);
 			});
-			check(!listed && Arrays.equals(alone, new int[] {width / 2 - 102, quit + 24, 204, 20}),
-				(master ? "서버 목록을" : "전체 스위치를") + " 껐을 때의 Esc 메뉴가 다릅니다: 서버 목록 " + listed + ", Cafeteria " + Arrays.toString(alone) + ", 저장하고 나가기의 위 끝 " + quit);
+			check(!listed && below.isEmpty() && Arrays.equals(alone, new int[] {back[0] + back[2] + 4, back[1], 20, 20}),
+				(master ? "서버 목록을" : "전체 스위치를") + " 껐을 때의 Esc 메뉴가 다릅니다: 서버 목록 " + listed + ", Cafeteria " + Arrays.toString(alone)
+					+ ", 게임으로 돌아가기 " + Arrays.toString(back) + ", 저장하고 나가기 아래의 버튼 " + below);
 		}
 
 		// 버튼 없이 멈추기만 하는 화면(F3+Esc)에는 넣지 않는다.
@@ -396,17 +403,19 @@ final class ScreenTests {
 		context.waitTicks(2);
 		check(!hasButton(context, servers) && !hasButton(context, cafeteria), "F3+Esc 로 멈춘 화면에 버튼이 있습니다");
 
-		// Mod Menu 의 "모드" 버튼(글자 modmenu.title + 모드 수)이 있으면 그것을 반으로 줄인 오른쪽이 서버 목록이고, [Cafeteria] 는 묶음 아래 한 줄이다.
-		// 화면 구석에 있는 다른 모드의 버튼은 줄을 밀지 않고, 묶음 바로 아래에 있으면 그 아래로 간다.
+		// Mod Menu 의 "모드" 버튼(글자 modmenu.title + 모드 수)이 있으면 그것을 반으로 줄인 오른쪽이 서버 목록이다. [게임으로 돌아가기] 가 없으면
+		// [Cafeteria] 는 묶음 맨 윗줄의 오른쪽 정사각형이다. 화면 구석에 있는 다른 모드의 버튼은 줄을 밀지 않고, 묶음 바로 아래에 있으면 그 아래로 간다.
 		openPauseMenu(context);
 		int center = width / 2 - 102;
 		int[] mods = {center, 80, 204, 20};
 		int[] quit = {center, 128, 204, 20};
-		checkPauseRow(context, "Mod Menu", List.of(mods, quit, new int[] {2, 200, 60, 20}), new int[] {center, 80, 100, 20}, new int[] {center + 104, 80, 100, 20}, new int[] {center, 152, 204, 20});
-		checkPauseRow(context, "Mod Menu 와 아래의 다른 버튼", List.of(mods, quit, new int[] {center, 152, 204, 20}), new int[] {center, 80, 100, 20}, new int[] {center + 104, 80, 100, 20}, new int[] {center, 176, 204, 20});
+		checkPauseRow(context, "Mod Menu", List.of(mods, quit, new int[] {2, 200, 60, 20}), new int[] {center, 80, 100, 20}, new int[] {center + 104, 80, 100, 20}, new int[] {center + 208, 80, 20, 20});
+		checkPauseRow(context, "Mod Menu 와 아래의 다른 버튼", List.of(mods, quit, new int[] {center, 152, 204, 20}), new int[] {center, 80, 100, 20}, new int[] {center + 104, 80, 100, 20}, new int[] {center + 208, 80, 20, 20});
 		// "모드" 버튼이 그림만 있는 작은 버튼이면 나누지 않는다.
 		int[] icon = {center + 208, 80, 20, 20};
-		checkPauseRow(context, "작은 Mod Menu 버튼", List.of(icon, quit), icon, new int[] {center, 152, 98, 20}, new int[] {center + 106, 152, 98, 20});
+		checkPauseRow(context, "작은 Mod Menu 버튼", List.of(icon, quit), icon, new int[] {center, 152, 98, 20}, new int[] {center + 208, 128, 20, 20});
+		// 정사각형 자리에 다른 버튼이 있으면 한 칸 더 오른쪽이다.
+		checkPauseRow(context, "정사각형 자리의 다른 버튼", List.of(icon, new int[] {center, 80, 204, 20}, quit), icon, new int[] {center, 152, 98, 20}, new int[] {center + 232, 80, 20, 20});
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> Game.screen() == null);
 	}
