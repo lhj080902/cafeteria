@@ -1198,6 +1198,7 @@ async function main() {
     };
     // 모드를 쓰는 프로필에서만 되는 머리글 버튼은 숨긴다. [⋯] 는 남고, 메뉴에는 바닐라에서도 되는 모드 폴더 열기만 있다.
     assert.deepEqual(await modsHeaderButtons(), ['mods-menu']);
+    assert.equal(await page.locator('#mods-drop-hint').isHidden(), true, '모드를 넣을 수 없으니 끌어다 놓기 안내도 없다');
     await openModsMenu();
     assert.deepEqual(await cardMenuTexts(), ['모드 폴더 열기']);
     await page.keyboard.press('Escape');
@@ -1236,8 +1237,8 @@ async function main() {
     );
     assert.equal(await text('#import-part-mods-note'), 'Fabric 프로필끼리만 옮길 수 있습니다', '받는 쪽이 바닐라라서 모드는 막혀 있다');
     assert.match(await text('#import-part-cafeteria-note'), /한 번 이상 플레이한 프로필만 가져올 수 있습니다/, '1.21.4 에는 Cafeteria 가 있으니 켜서 만들라고 안내한다');
-    assert.equal(await text('#import-part-servers-note'), '그 프로필에 서버를 추가하면 생깁니다');
-    assert.match(await text('#import-part-cafeteria-note'), /이 프로필에서는 지금 쓰이지 않습니다/, '받는 쪽(바닐라)에는 Cafeteria 가 없다');
+    assert.equal(await text('#import-part-servers-note'), '가져올 프로필에 서버를 추가하면 생깁니다');
+    assert.match(await text('#import-part-cafeteria-note'), /적용할 프로필에서는 지금 쓰이지 않습니다/, '받는 쪽(바닐라)에는 Cafeteria 가 없다');
     await shot('settings-import-dialog');
     await page.locator('#import-part-options').uncheck();
     const importAsked = page.waitForEvent('dialog');
@@ -1247,8 +1248,8 @@ async function main() {
       '‘1.21.4 Fabric’의 설정을 ‘26.3 바닐라’에 적용할까요?\n바뀌는 설정: 조작키\n지금 설정은 백업됩니다. 프로필의 [⋯] → 이전 설정으로 되돌리기에서 되돌릴 수 있습니다.',
     );
     await settingsImportDialog.waitFor({ state: 'hidden' });
-    await waitForText('.toast.success', '26.3 바닐라 에 설정을 가져왔습니다: 조작키');
-    assert.equal(await text('.toast.success'), '26.3 바닐라 에 설정을 가져왔습니다: 조작키\n되돌리려면 프로필의 [⋯] → 이전 설정으로 되돌리기를 누르세요.');
+    await waitForText('.toast.success', '‘26.3 바닐라’에 설정을 가져왔습니다: 조작키');
+    assert.equal(await text('.toast.success'), '‘26.3 바닐라’에 설정을 가져왔습니다: 조작키\n되돌리려면 프로필의 [⋯] → 이전 설정으로 되돌리기를 누르세요.');
     assert.equal(
       fs.readFileSync(path.join(vanillaDir, 'options.txt'), 'utf8'),
       'version:5023\nkey_key.attack:key.mouse.left\nkey_key.use:key.mouse.right\n',
@@ -1306,10 +1307,10 @@ async function main() {
       '‘26.3 바닐라’의 설정을 ‘1.21.4 Fabric’에 적용할까요?\n바뀌는 설정: 조작키\n지금 설정은 백업됩니다. 프로필의 [⋯] → 이전 설정으로 되돌리기에서 되돌릴 수 있습니다.',
     );
     await settingsImportDialog.waitFor({ state: 'hidden' });
-    await waitForText('.toast.success', '1.21.4 Fabric 에 설정을 가져왔습니다: 조작키');
+    await waitForText('.toast.success', '‘1.21.4 Fabric’에 설정을 가져왔습니다: 조작키');
     assert.equal(
       await text('.toast.success'),
-      '1.21.4 Fabric 에 설정을 가져왔습니다: 조작키\n이 버전에 없는 키라서 옮기지 않은 조작키: key.drop\n되돌리려면 프로필의 [⋯] → 이전 설정으로 되돌리기를 누르세요.',
+      '‘1.21.4 Fabric’에 설정을 가져왔습니다: 조작키\n이 버전에 없는 키라서 옮기지 않은 조작키: key.drop\n되돌리려면 프로필의 [⋯] → 이전 설정으로 되돌리기를 누르세요.',
     );
     assert.notEqual(fs.readFileSync(firstOptions, 'utf8'), firstOptionsBefore, '받는 프로필의 조작키가 바뀌었다');
     assert.equal(fs.existsSync(`${firstOptions}.bak`), false);
@@ -1364,7 +1365,7 @@ async function main() {
     await cardMenu(firstProfile.id, 'restore');
     const restoreDialog = page.locator('#settings-restore-dialog');
     await restoreDialog.waitFor();
-    assert.equal(await text('#settings-restore-title'), '설정 되돌리기');
+    assert.equal(await text('#settings-restore-title'), '이전 설정으로 되돌리기');
     const restoreRows = restoreDialog.locator('#settings-restore-list label');
     assert.equal(await restoreRows.count(), 1);
     assert.match(await restoreRows.first().innerText(), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} · 다른 프로필\(26\.3 바닐라\)에서 가져오기 전 · 조작키·게임 설정$/);
@@ -1377,7 +1378,7 @@ async function main() {
       /^‘1\.21\.4 Fabric’의 설정을 \d{4}-\d{2}-\d{2} \d{2}:\d{2} 상태로 되돌릴까요\?\n되돌릴 설정: 조작키·게임 설정\n지금 설정도 백업됩니다\.$/,
     );
     await restoreDialog.waitFor({ state: 'hidden' });
-    await waitForText('.toast.success', '1.21.4 Fabric 의 설정을 되돌렸습니다: 조작키·게임 설정');
+    await waitForText('.toast.success', '‘1.21.4 Fabric’의 설정을 되돌렸습니다: 조작키·게임 설정');
     assert.equal(fs.readFileSync(firstOptions, 'utf8'), firstOptionsBefore, '가져오기 전 파일과 같다');
     await shot('settings-restore-done');
     await toastGone();
@@ -1726,6 +1727,7 @@ async function main() {
     assert.equal(await page.locator('#mods-list').evaluate((list) => list.hidden), false);
     // 머리글에는 자주 쓰는 버튼만 보인다: [모드 추가](주 버튼), [업데이트 확인], [⋯]. 나머지는 [⋯] 메뉴에 있다.
     assert.deepEqual(await modsHeaderButtons(), ['mods-add', 'mods-check-updates', 'mods-menu']);
+    assert.equal(await page.locator('#mods-drop-hint').isVisible(), true, '모드를 쓰는 프로필이 되면 끌어다 놓기 안내가 보인다');
     assert.equal(await page.locator('#view-mods .view-header .actions .button.primary').getAttribute('id'), 'mods-add');
     await openModsMenu();
     assert.deepEqual(await cardMenuTexts(), ['모드 폴더 열기', '모드팩 내보내기', '모드팩 가져오기']);

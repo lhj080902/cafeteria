@@ -849,7 +849,7 @@ function play() {
     // 설정 창에 저장하지 않은 변경 사항이 있으면 실행하지 않는다. 그대로 켜면 저장하기 전의 설정으로 게임이 켜진다.
     if (unsavedSettings.active()) {
       pageWindows.open('settings');
-      throw new LauncherError('SETTINGS_UNSAVED', '설정 창에 저장하지 않은 변경 사항이 있습니다. 저장하거나 되돌린 뒤에 다시 눌러 주세요.');
+      throw new LauncherError('SETTINGS_UNSAVED', '설정 창에 저장하지 않은 변경 사항이 있습니다. 저장하거나 변경을 취소한 뒤에 다시 눌러 주세요.');
     }
 
     // 고른 프로필을 한 번 읽어 끝까지 쓴다. 준비하는 동안 다른 프로필을 고르거나 이 프로필이 지워져도 이 프로필로 켠다.

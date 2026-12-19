@@ -165,7 +165,7 @@
               </button>
               <div id="mods-profile-menu" class="profile-menu" role="menu" aria-label="프로필" hidden></div>
             </div>
-            <p class="muted" title="모드팩 파일(.cafeteria-profile)을 끌어다 놓으면 모드팩을 가져옵니다.">jar 파일을 끌어다 놓아도 추가됩니다.</p>
+            <p id="mods-drop-hint" class="muted" title="모드팩 파일(.cafeteria-profile)을 끌어다 놓으면 모드팩을 가져옵니다.">jar 파일을 끌어다 놓아도 추가됩니다.</p>
           </div>
           <!-- 자주 쓰는 버튼만 보인다. 모드 폴더 열기와 모드팩 내보내기·가져오기는 [⋯] 메뉴에 있다 (app.js 의 openModsMenu). -->
           <div class="actions">
@@ -730,7 +730,7 @@
   <!-- 설정 되돌리기: 그 프로필의 백업(가져오기 전 설정)을 하나 골라 그 상태로 되돌린다. 백업은 id 로만 가리킨다. -->
   <dialog id="settings-restore-dialog" class="dialog" aria-labelledby="settings-restore-title">
     <form id="settings-restore-form" class="dialog-body">
-      <div id="settings-restore-title" class="dialog-title">설정 되돌리기</div>
+      <div id="settings-restore-title" class="dialog-title">이전 설정으로 되돌리기</div>
       <div id="settings-restore-profile" class="muted"></div>
       <div id="settings-restore-list" class="list dialog-list"></div>
       <div id="settings-restore-empty" class="muted" hidden>되돌릴 설정이 없습니다</div>

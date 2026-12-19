@@ -1012,8 +1012,8 @@ function renderModsProfile() {
   renderModsTools();
   $('#browse-form').hidden = Boolean(reason);
 
-  // 모드를 쓰는 프로필에서만 되는 머리글 버튼도 숨긴다 (눌러도 메인이 거절한다). [⋯] 는 남는다 (모드 폴더 열기는 바닐라에서도 된다).
-  for (const id of ['#mods-check-updates', '#mods-add']) {
+  // 모드를 쓰는 프로필에서만 되는 머리글 버튼과 끌어다 놓기 안내도 숨긴다 (눌러도, 놓아도 메인이 거절한다). [⋯] 는 남는다 (모드 폴더 열기는 바닐라에서도 된다).
+  for (const id of ['#mods-check-updates', '#mods-add', '#mods-drop-hint']) {
     $(id).hidden = Boolean(reason);
   }
 }
@@ -1751,10 +1751,10 @@ function importPartReason(partId, source) {
   }
 
   if (partId === 'cafeteria') {
-    return source.cafeteria ? '한 번 이상 플레이한 프로필만 가져올 수 있습니다' : '이 프로필에는 Cafeteria 가 없습니다';
+    return source.cafeteria ? '한 번 이상 플레이한 프로필만 가져올 수 있습니다' : '가져올 프로필에는 Cafeteria 가 없습니다';
   }
 
-  return partId === 'servers' ? '그 프로필에 서버를 추가하면 생깁니다' : '한 번 이상 플레이한 프로필만 가져올 수 있습니다';
+  return partId === 'servers' ? '가져올 프로필에 서버를 추가하면 생깁니다' : '한 번 이상 플레이한 프로필만 가져올 수 있습니다';
 }
 
 /**
@@ -1777,7 +1777,7 @@ function renderSettingsImportParts() {
             !have && (source.loader !== 'fabric' || target.loader !== 'fabric' ? 'Fabric 프로필끼리만 옮길 수 있습니다' : '옮길 모드가 없습니다'),
             have && source.minecraft !== target.minecraft && `Minecraft ${target.minecraft}에 맞는 파일로 바꿔서 옮깁니다`,
           ].filter(Boolean)
-        : [!have && importPartReason(part.id, source), part.id === 'cafeteria' && !target.cafeteria && '이 프로필에서는 지금 쓰이지 않습니다'].filter(Boolean);
+        : [!have && importPartReason(part.id, source), part.id === 'cafeteria' && !target.cafeteria && '적용할 프로필에서는 지금 쓰이지 않습니다'].filter(Boolean);
     box.disabled = !have;
     box.checked = have && part.checked;
     note.hidden = notes.length === 0;
@@ -1851,7 +1851,7 @@ function settingsImportMessage(result, target) {
   const labels = IMPORT_PARTS.filter((part) => result.copied.includes(part.id))
     .map((part) => (part.id === 'mods' && result.mods ? movedModsLabel(result.mods, target) : part.label))
     .join(', ');
-  const lines = [`${target.name} 에 설정을 가져왔습니다: ${labels}`];
+  const lines = [`‘${target.name}’에 설정을 가져왔습니다: ${labels}`];
 
   if (result.skippedKeys?.length > 0) {
     lines.push(`이 버전에 없는 키라서 옮기지 않은 조작키: ${result.skippedKeys.join(', ')}`);
@@ -1969,7 +1969,7 @@ async function runSettingsRestore(event) {
   try {
     const result = await unwrap(api.restoreSettingsBackup(profile.id, entry.id));
     dialog.close();
-    toast(`${profile.name} 의 설정을 되돌렸습니다: ${backupFileNames(result.files)}`, 'success');
+    toast(`‘${profile.name}’의 설정을 되돌렸습니다: ${backupFileNames(result.files)}`, 'success');
   } catch (error) {
     dialog.close();
     showError(error);
