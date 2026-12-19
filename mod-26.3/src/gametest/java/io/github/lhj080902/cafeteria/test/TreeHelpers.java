@@ -1,0 +1,98 @@
+package io.github.lhj080902.cafeteria.test;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import org.lwjgl.sdl.SDLKeyboard;
+import org.lwjgl.sdl.SDLKeycode;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.Options;
+
+/**
+ * 게임 테스트의 26.3 만의 부분: Inputs 가 부르는 입력 이벤트(MouseButtonEvent, KeyEvent), 그리고 26.4 와 이름이 다른 바닐라 호출.
+ * 공통 코드(shared/src/gametest)는 이것을 import static 으로 이름만 불러 쓴다. 같은 이름은 판마다 TreeHelpers 나 PairHelpers 한 곳에만 있다.
+ */
+final class TreeHelpers {
+	private TreeHelpers() {
+	}
+
+	/** 화면에 직접 넘기는 마우스 이벤트. 버튼은 숫자가 아니라 InputConstants.MOUSE_BUTTON_* 로 준다 (26.3 은 SDL 번호: 왼쪽 1, 가운데 2, 오른쪽 3). */
+	static MouseButtonEvent mouse(double x, double y, int button) {
+		return mouse(x, y, button, 0);
+	}
+
+	/** 조합 키(SDL 값, heldModifiers)를 실은 마우스 이벤트. */
+	static MouseButtonEvent mouse(double x, double y, int button, int modifiers) {
+		return new MouseButtonEvent(x, y, new MouseButtonInfo(button, modifiers));
+	}
+
+	/**
+	 * 키 이벤트. 둘째 값은 SDL 이 같은 키에 함께 보내는 키 코드다 (바닐라의 Ctrl+A·지우기 같은 단축키는 이 값을 본다).
+	 * TestInput 이 키를 누를 때와 같은 방법으로 구한다. 클라이언트 스레드에서 부른다.
+	 */
+	static KeyEvent key(int key, int modifiers) {
+		return new KeyEvent(key, SDLKeyboard.SDL_GetKeyFromScancode(key, (short) 0, false), modifiers);
+	}
+
+	/**
+	 * TestInput 으로 누르고 있는 조합 키(holdShift·holdControl·holdAlt)를 실제 SDL 입력처럼 이벤트에 싣는 값 (왼쪽 키를 누른 것으로).
+	 * 26.3 의 TestInput 은 키·마우스 이벤트에 조합 키를 싣지 않는다 (늘 0). 바닐라와 모드는 이벤트의 조합 키를 보므로,
+	 * 조합 키를 누른 채 누르는 검사는 이 값을 실어 보낸다. 클라이언트 스레드에서 부른다.
+	 */
+	static int heldModifiers(Minecraft minecraft) {
+		return (minecraft.hasShiftDown() ? SDLKeycode.SDL_KMOD_LSHIFT : 0)
+			| (minecraft.hasControlDown() ? SDLKeycode.SDL_KMOD_LCTRL : 0)
+			| (minecraft.hasAltDown() ? SDLKeycode.SDL_KMOD_LALT : 0);
+	}
+
+	/** 실제 키보드처럼(바닐라 KeyboardHandler 를 거쳐) key 를 눌렀다 뗀다. 누르고 있는 조합 키를 싣는다. */
+	static void pressKeyWithModifiers(ClientGameTestContext context, int key) {
+		context.runOnClient(minecraft -> {
+			KeyEvent event = key(key, heldModifiers(minecraft));
+			minecraft.keyboardHandler.keyPress(minecraft.getWindow().handle(), InputConstants.PRESS, event);
+			minecraft.keyboardHandler.keyPress(minecraft.getWindow().handle(), InputConstants.RELEASE, event);
+		});
+		context.waitTick();
+	}
+
+	/** Inputs.mouseClicked 를 이 판의 방법으로 넘긴다. */
+	static boolean click(GuiEventListener target, double x, double y, int button) {
+		return target.mouseClicked(mouse(x, y, button), false);
+	}
+
+	/** Inputs.mouseReleased 를 이 판의 방법으로 넘긴다. */
+	static boolean release(GuiEventListener target, double x, double y, int button) {
+		return target.mouseReleased(mouse(x, y, button));
+	}
+
+	/** Inputs.mouseDragged 를 이 판의 방법으로 넘긴다. */
+	static boolean drag(GuiEventListener target, double x, double y, int button, double dragX, double dragY) {
+		return target.mouseDragged(mouse(x, y, button), dragX, dragY);
+	}
+
+	/** Inputs.mouseScrolled 를 이 판의 방법으로 넘긴다. */
+	static boolean scroll(GuiEventListener target, double x, double y, double amount) {
+		return target.mouseScrolled(x, y, 0, amount);
+	}
+
+	/** Inputs.press 를 이 판의 방법으로 넘긴다. */
+	static void pressButton(AbstractButton button) {
+		button.onPress(mouse(0, 0, InputConstants.MOUSE_BUTTON_LEFT));
+	}
+
+	/** Inputs.pressKeyWithModifiers 를 이 판의 방법으로 넘긴다. */
+	static void pressHeld(ClientGameTestContext context, TestInput input, int key) {
+		pressKeyWithModifiers(context, key);
+	}
+
+	/** 플레이어 목록(소셜 상호작용) 키. 26.4 는 keyOtherPlayers 다. */
+	static KeyMapping socialKey(Options options) {
+		return options.keySocialInteractions;
+	}
+}

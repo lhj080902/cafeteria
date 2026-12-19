@@ -1228,7 +1228,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 	 */
 	private static void doneWithoutChanges(ClientGameTestContext context) {
 		context.runOnClient(minecraft -> minecraft.options.resourcePacks.add(MISSING_PACK));
-		CafeteriaClientGameTest.openPackScreen(context);
+		FastPackTests.openPackScreen(context);
 		List<List<String>> compared = CafeteriaClientGameTest.packListsVanillaCompares(context);
 
 		if (compared.get(0).equals(compared.get(1))) {
@@ -1236,7 +1236,7 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 		}
 
 		// 월드 밖에서는 화면을 닫으면 타이틀 화면으로 돌아간다.
-		CafeteriaClientGameTest.clickDoneOnPackScreen(context);
+		FastPackTests.clickDoneOnPackScreen(context);
 	}
 
 	/**

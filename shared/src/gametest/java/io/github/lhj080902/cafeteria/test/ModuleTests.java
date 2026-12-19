@@ -2,20 +2,38 @@ package io.github.lhj080902.cafeteria.test;
 
 import com.google.gson.JsonObject;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.RunningMarker;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
+import io.github.lhj080902.cafeteria.gui.HudEditScreen;
+import io.github.lhj080902.cafeteria.gui.ModuleSettingsScreen;
+import com.mojang.blaze3d.platform.InputConstants;
+import io.github.lhj080902.cafeteria.gui.MacroScreen;
+import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.client.tutorial.TutorialSteps;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
+import io.github.lhj080902.cafeteria.compat.Game;
+import io.github.lhj080902.cafeteria.compat.Keys;
 
 import static io.github.lhj080902.cafeteria.test.Checks.*;
+import static io.github.lhj080902.cafeteria.test.HudTests.*;
+import static io.github.lhj080902.cafeteria.test.Inputs.*;
+import static io.github.lhj080902.cafeteria.test.PairHelpers.*;
+import static io.github.lhj080902.cafeteria.test.ScreenTests.*;
+import static io.github.lhj080902.cafeteria.test.TreeHelpers.*;
+import static io.github.lhj080902.cafeteria.test.WorldTests.*;
 
 /**
  * 네 판이 함께 쓰는 게임 테스트: 설정 파일, 전체 스위치, 실행 표지, 키 겹침 등 모듈 전반.
@@ -62,6 +80,127 @@ final class ModuleTests {
 		context.waitTicks(2);
 		check(context.computeOnClient(minecraft -> minecraft.options.tutorialStep) == TutorialSteps.MOVEMENT, "모듈을 껐는데도 튜토리얼 단계를 바꿨습니다");
 		context.runOnClient(minecraft -> Modules.NO_TUTORIAL.setEnabled(true));
+		context.waitTicks(2);
+	}
+
+	/**
+	 * 다른 키 설정이 같은 키를 차지하고 있어도 Cafeteria 키는 동작해야 한다.
+	 * (바닐라는 키 하나에 키 설정 하나만 연결하므로, 겹치면 한쪽은 눌림을 받지 못한다.)
+	 */
+	static void testKeysWorkDespiteConflicts(ClientGameTestContext context, TestInput input) {
+		context.runOnClient(minecraft -> {
+			// 바닐라 키 두 개를 Cafeteria 메뉴 키·풀브라이트 키와 같은 키로 바꿔 놓는다.
+			socialKey(minecraft.options).setKey(Keys.bound(CafeteriaClient.menuKey));
+			minecraft.options.keyAdvancements.setKey(Keys.bound(CafeteriaClient.fullbrightKey));
+			KeyMapping.resetMapping();
+		});
+
+		input.pressKey(Keys.bound(CafeteriaClient.fullbrightKey));
+		context.waitTicks(2);
+		check(Modules.FULLBRIGHT.isEnabled(), "키가 겹친 상태에서 풀브라이트 키가 동작하지 않았습니다");
+		// 같은 키를 쓰는 바닐라 화면(발전 과제)이 같이 열렸을 수 있으므로 닫고 다시 누른다.
+		context.setScreen(() -> null);
+		input.pressKey(Keys.bound(CafeteriaClient.fullbrightKey));
+		context.waitTicks(2);
+		check(!Modules.FULLBRIGHT.isEnabled(), "키가 겹친 상태에서 풀브라이트 키를 다시 눌러도 꺼지지 않았습니다");
+		context.setScreen(() -> null);
+
+		input.pressKey(Keys.bound(CafeteriaClient.menuKey));
+		context.waitTicks(3);
+		context.waitForScreen(HudEditScreen.class);
+		context.setScreen(() -> null);
+
+		context.runOnClient(minecraft -> {
+			socialKey(minecraft.options).setKey(socialKey(minecraft.options).getDefaultKey());
+			minecraft.options.keyAdvancements.setKey(minecraft.options.keyAdvancements.getDefaultKey());
+			KeyMapping.resetMapping();
+		});
+	}
+
+	/**
+	 * 전체 스위치를 꺼 둔 동안 모듈의 키는 일하지 않고, 누를 때마다 핫바 위에 꺼져 있다고 한 번 알린다. 메뉴 키는 그대로 듣고 화면들은 저장된 켜짐 값을 보여 준다.
+	 * 키를 누르고 있는 채로 켜면 줌과 프리룩은 그 키를 뗄 때까지 걸리지 않는다.
+	 */
+	static void testMasterSwitchKeys(ClientGameTestContext context, TestInput input) {
+		String notice = "cafeteria.message.master_off";
+		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
+		context.waitTicks(2);
+		boolean fullbright = Modules.FULLBRIGHT.isSwitchedOn();
+		clearOverlayMessage(context);
+		input.pressKey(CafeteriaClient.fullbrightKey);
+		context.waitTicks(2);
+		check(Modules.FULLBRIGHT.isSwitchedOn() == fullbright, "꺼 둔 동안 풀브라이트 키가 저장된 켜짐 값을 바꿨습니다");
+		check(overlayShows(context, notice), "꺼 둔 동안 풀브라이트 키를 눌렀는데 꺼져 있다는 안내가 나오지 않았습니다");
+
+		// 화면을 여는 키는 화면을 열지 않는다. (같은 키를 쓰는 다른 모드의 화면이 열릴 수 있으므로 우리 화면인지만 본다.)
+		for (KeyMapping key : List.of(CafeteriaClient.chatSearchKey, CafeteriaClient.macroKey)) {
+			clearOverlayMessage(context);
+			input.pressKey(key);
+			context.waitTicks(2);
+			check(context.computeOnClient(minecraft -> !(Game.screen() instanceof ChatScreen) && !(Game.screen() instanceof MacroScreen)), "꺼 둔 동안 " + key.getName() + " 키가 화면을 열었습니다");
+			check(overlayShows(context, notice), "꺼 둔 동안 " + key.getName() + " 키를 눌렀는데 안내가 나오지 않았습니다");
+			context.setScreen(() -> null);
+		}
+
+		// 누르고 있는 키: 안내는 누른 순간에 한 번뿐이고 줌과 프리룩은 걸리지 않는다.
+		clearOverlayMessage(context);
+		input.holdKey(CafeteriaClient.zoomKey);
+		input.holdKey(CafeteriaClient.freelookKey);
+		context.waitTicks(5);
+		check(overlayShows(context, notice), "꺼 둔 동안 줌 키를 눌렀는데 안내가 나오지 않았습니다");
+		clearOverlayMessage(context);
+		context.waitTicks(10);
+		check(!overlayShows(context, notice), "키를 누르고 있는 동안 안내가 되풀이됐습니다");
+		check(near(zoomFactor(context), 1.0) && !Modules.FREELOOK.isActive() && cameraType(context) == CameraType.FIRST_PERSON,
+			"꺼 둔 동안 줌이나 프리룩이 걸렸습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
+
+		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, true));
+		context.waitTicks(10);
+		check(near(zoomFactor(context), 1.0) && !Modules.FREELOOK.isActive(),
+			"전체 스위치를 켜는 순간 누르고 있던 키가 걸렸습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
+		input.releaseKey(CafeteriaClient.zoomKey);
+		input.releaseKey(CafeteriaClient.freelookKey);
+		context.waitTicks(3);
+		input.holdKey(CafeteriaClient.zoomKey);
+		input.holdKey(CafeteriaClient.freelookKey);
+		context.waitTicks(20);
+		check(near(zoomFactor(context), Modules.ZOOM.factor.get()) && Modules.FREELOOK.isActive(),
+			"켠 뒤에 떼었다 다시 눌렀는데 줌이나 프리룩이 걸리지 않았습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
+		// 꺼져 있어서 키를 물어보지 않는 모듈의 키도 떼면 다시 듣는다. 핫바 빠른 변경은 꺼져 있고 프리룩과 같은 키(왼쪽 Alt)를 쓴다.
+		check(!Modules.HOTBAR_CYCLE.isSwitchedOn() && context.computeOnClient(minecraft -> KeyState.isHeld(CafeteriaClient.hotbarCycleKey)),
+			"켠 뒤에 떼었다 다시 눌렀는데 꺼 둔 핫바 빠른 변경의 키는 아직 무시됩니다");
+
+		// 걸려 있던 줌과 프리룩은 전체 스위치를 끄면 키를 떼지 않아도 풀린다.
+		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, false));
+		context.waitTicks(20);
+		check(near(zoomFactor(context), 1.0) && !Modules.FREELOOK.isActive() && cameraType(context) == CameraType.FIRST_PERSON,
+			"전체 스위치를 껐는데 걸려 있던 줌이나 프리룩이 풀리지 않았습니다: 배율 " + zoomFactor(context) + ", 프리룩 " + Modules.FREELOOK.isActive());
+		input.releaseKey(CafeteriaClient.zoomKey);
+		input.releaseKey(CafeteriaClient.freelookKey);
+		context.waitTicks(3);
+
+		// 따로 꺼 둔 모듈의 키는 전체 스위치를 켜도 일하지 않으므로 안내도 나오지 않는다.
+		context.runOnClient(minecraft -> Modules.ZOOM.setEnabled(false));
+		clearOverlayMessage(context);
+		input.pressKey(CafeteriaClient.zoomKey);
+		context.waitTicks(2);
+		check(!overlayShows(context, notice), "따로 꺼 둔 줌의 키를 눌렀는데 전체 스위치 안내가 나왔습니다");
+		context.runOnClient(minecraft -> Modules.ZOOM.setEnabled(true));
+
+		input.pressKey(CafeteriaClient.menuKey);
+		context.waitForScreen(HudEditScreen.class);
+		int[] fps = elementBox(context, Modules.FPS);
+		clickAt(context, fps[0] + 2, fps[1] + 2);
+		check(selection(context).contains(Modules.FPS), "꺼 둔 동안 배치 화면에 켜 두었던 FPS 가 없습니다: " + names(selection(context)));
+		context.takeScreenshot("master-off-layout");
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.FPS));
+		check(context.computeOnClient(minecraft -> ((ModuleSettingsScreen) Game.screen()).enabledButton().getValue()), "꺼 둔 동안 세부 화면의 [사용] 이 저장된 값(켜짐)이 아닙니다");
+		int[] card = openMenuAt(context, Modules.FREELOOK);
+		int[] switchColor = colorAt(context, readImage(context.takeScreenshot("master-off-menu")), card[2] - 8, card[1] + 12);
+		check(switchColor[0] > switchColor[2] + 30, "꺼 둔 동안 켜 두었던 카드의 스위치가 꺼진 모양입니다: " + Arrays.toString(switchColor));
+		context.setScreen(() -> null);
+		context.runOnClient(minecraft -> MasterSwitch.set(minecraft, true));
+		clearOverlayMessage(context);
 		context.waitTicks(2);
 	}
 
@@ -115,9 +254,78 @@ final class ModuleTests {
 		}
 	}
 
+	/**
+	 * 처음 쓰는 사람(설정 파일이 없던 사람)에게는 월드에 들어와 화면이 걷혔을 때 한 번만 핫바 위에 메뉴 키를 알린다.
+	 * 이미 쓰던 사람(설정 파일이 있던 사람)에게는 알리지 않는다. 알렸는지는 설정 파일 맨 위의 "hinted" 에 남는다.
+	 */
+	static void testFirstHint(ClientGameTestContext context) {
+		Path file = FabricLoader.getInstance().getConfigDir().resolve("cafeteria.json");
+		InputConstants.Key key = Keys.bound(CafeteriaClient.menuKey);
+
+		try {
+			// 설정 파일 없이 켠 게임(CI)에서는 이 월드에 들어올 때 이미 알렸다. 이미 쓰던 폴더에서 켠 게임이어도 알린 것으로 적힌다.
+			context.runOnClient(minecraft -> ConfigManager.save());
+			String original = Files.readString(file, StandardCharsets.UTF_8);
+			JsonObject root = com.google.gson.JsonParser.parseString(original).getAsJsonObject();
+			check(hinted(file), "월드에 들어왔는데 메뉴 키를 알린 것으로 적히지 않았습니다: " + root.get("hinted"));
+			Component hint = context.computeOnClient(minecraft -> Component.translatable("cafeteria.message.menu_hint", CafeteriaClient.menuKey.getTranslatedKeyMessage()));
+
+			// 1) 설정 파일이 없던 사람. 화면이 열려 있는 동안에는 기다렸다가, 닫히면 알리고 적어 둔다.
+			Files.delete(file);
+			context.setScreen(() -> chatScreen(""));
+			clearOverlayMessage(context);
+			context.runOnClient(minecraft -> ConfigManager.load());
+			context.waitTicks(3);
+			check(!overlayShows(context, hint) && !Files.exists(file), "화면이 열려 있는데 메뉴 키를 알렸습니다");
+			context.setScreen(() -> null);
+			context.waitTicks(2);
+			check(overlayShows(context, hint), "처음 쓰는 사람이 월드에 들어왔는데 메뉴 키를 알리지 않았습니다");
+			context.takeScreenshot("first-hint");
+			check(hinted(file), "메뉴 키를 알렸는데 설정 파일에 적히지 않았습니다");
+
+			// 2) 두 번째부터는 나오지 않는다: 같은 게임에서도, 게임을 껐다 켜도(설정을 다시 읽어도).
+			clearOverlayMessage(context);
+			context.waitTicks(3);
+			check(!overlayShows(context, hint), "메뉴 키를 두 번 알렸습니다");
+			check(!hintShownAfter(context, file, Files.readString(file, StandardCharsets.UTF_8), hint), "게임을 껐다 켰더니 메뉴 키를 다시 알렸습니다");
+
+			// 3) 2.3.1 까지의 설정 파일에는 hinted 가 없다: 이미 쓰던 사람이다. 월드에 들어가지 않고 껐으면 false 로 남아 있어서 다음에 알린다.
+			root.remove("hinted");
+			check(!hintShownAfter(context, file, root.toString(), hint), "이미 쓰던 사람에게 메뉴 키를 알렸습니다");
+			root.addProperty("hinted", false);
+			check(hintShownAfter(context, file, root.toString(), hint) && hinted(file), "월드에 들어가 본 적이 없는 사람에게 메뉴 키를 알리지 않았습니다");
+
+			// 4) 키를 바꿨으면 그 키를, 키를 비웠으면 아무것도 알리지 않는다.
+			context.runOnClient(minecraft -> CafeteriaClient.menuKey.setKey(Keys.keyboard(TestKeys.F9)));
+			Component changed = context.computeOnClient(minecraft -> Component.translatable("cafeteria.message.menu_hint", CafeteriaClient.menuKey.getTranslatedKeyMessage()));
+			check(!changed.equals(hint) && hintShownAfter(context, file, root.toString(), changed), "바꾼 메뉴 키를 알리지 않았습니다");
+			context.runOnClient(minecraft -> CafeteriaClient.menuKey.setKey(InputConstants.UNKNOWN));
+			Component none = context.computeOnClient(minecraft -> Component.translatable("cafeteria.message.menu_hint", CafeteriaClient.menuKey.getTranslatedKeyMessage()));
+			check(!hintShownAfter(context, file, root.toString(), none), "메뉴 키가 없는데 안내가 나왔습니다");
+
+			Files.writeString(file, original, StandardCharsets.UTF_8);
+			context.runOnClient(minecraft -> ConfigManager.load());
+		} catch (java.io.IOException e) {
+			throw new AssertionError("설정 파일을 다룰 수 없습니다: " + file, e);
+		} finally {
+			context.runOnClient(minecraft -> CafeteriaClient.menuKey.setKey(key));
+		}
+
+		clearOverlayMessage(context);
+	}
+
 	static boolean hinted(Path file) throws java.io.IOException {
 		com.google.gson.JsonElement value = com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject().get("hinted");
 		return value != null && value.getAsBoolean();
+	}
+
+	/** 설정 파일이 이 내용일 때 게임을 켜고 월드에 들어가면 그 안내가 나오는지. */
+	static boolean hintShownAfter(ClientGameTestContext context, Path file, String config, Component hint) throws java.io.IOException {
+		Files.writeString(file, config, StandardCharsets.UTF_8);
+		clearOverlayMessage(context);
+		context.runOnClient(minecraft -> ConfigManager.load());
+		context.waitTicks(3);
+		return overlayShows(context, hint);
 	}
 
 	/**
