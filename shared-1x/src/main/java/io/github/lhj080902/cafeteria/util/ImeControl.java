@@ -70,9 +70,17 @@ public final class ImeControl {
 				return;
 			}
 
-			boolean done = imm32.ImmAssociateContextEx(new Pointer(hwnd), null, disable ? 0 : IACE_DEFAULT);
 			disabled = disable;
-			CafeteriaClient.LOGGER.info("[한글 채팅] 윈도우 입력기를 {}{}", disable ? "껐습니다" : "되돌렸습니다", done ? "" : " (윈도우가 거절함)");
+			// 입력기는 창을 만든 스레드에서 떼고 붙여야 창의 입력기가 따라온다 (Ixeris 와 함께면 그 스레드가 렌더 스레드가 아니다: WindowThread).
+			WindowThread.run(() -> {
+				try {
+					boolean done = imm32.ImmAssociateContextEx(new Pointer(hwnd), null, disable ? 0 : IACE_DEFAULT);
+					CafeteriaClient.LOGGER.info("[한글 채팅] 윈도우 입력기를 {}{}", disable ? "껐습니다" : "되돌렸습니다", done ? "" : " (윈도우가 거절함)");
+				} catch (Throwable e) {
+					failed = true;
+					CafeteriaClient.LOGGER.warn("[한글 채팅] 윈도우 입력기를 바꾸지 못했습니다: {}", e.toString());
+				}
+			});
 		} catch (Throwable e) {
 			failed = true;
 			CafeteriaClient.LOGGER.warn("[한글 채팅] 윈도우 입력기를 바꾸지 못했습니다: {}", e.toString());
@@ -93,9 +101,9 @@ public final class ImeControl {
 		});
 	}
 
-	/** 게임 창의 윈도우 입력기를 한글(참) 또는 영문(거짓) 상태로 바꾼다. */
+	/** 게임 창의 윈도우 입력기를 한글(참) 또는 영문(거짓) 상태로 바꾼다. 윈도우는 입력기 문맥을 가진 창의 스레드에서만 받아들여서 그 스레드에서 한다 (WindowThread). */
 	public static void setKorean(long glfwWindow, boolean korean) {
-		withContext(glfwWindow, (imm, context) -> {
+		WindowThread.run(() -> withContext(glfwWindow, (imm, context) -> {
 			IntByReference conversion = new IntByReference();
 			IntByReference sentence = new IntByReference();
 
@@ -109,7 +117,7 @@ public final class ImeControl {
 
 			imm.ImmSetConversionStatus(context, korean ? conversion.getValue() | IME_CMODE_NATIVE : conversion.getValue() & ~IME_CMODE_NATIVE, sentence.getValue());
 			return null;
-		});
+		}));
 	}
 
 	/** 게임 창의 입력기 문맥을 빌려 action 을 부르고 돌려준다. */
