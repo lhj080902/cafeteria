@@ -2282,14 +2282,17 @@ async function enableCafeteria() {
 
 /* ── 모드 업데이트 ─────────────────────────────── */
 
-/** 업데이트 확인 결과의 첫 마디. "모두 최신 버전입니다" 는 모든 모드를 확인했을 때만 쓴다 (확인하지 못한 모드가 있으면 "확인한 모드는"). */
+/**
+ * 업데이트 확인 결과의 첫 마디. "모두 최신 버전입니다" 는 모든 모드를 확인했을 때만 쓴다 (확인하지 못한 모드가 있으면 "확인한 모드는").
+ * 하나도 확인하지 못했으면, 확인하다 실패한 모드(notes)가 있을 때는 "업데이트를 확인하지 못했습니다", 없을 때만 "확인할 수 있는 모드가 없습니다".
+ */
 function modUpdatesHeadline({ updates, checked, unknown, notes }) {
   if (updates.length > 0) {
     return `업데이트 ${updates.length}개`;
   }
 
   if (checked === 0) {
-    return '확인할 수 있는 모드가 없습니다';
+    return notes.length > 0 ? '업데이트를 확인하지 못했습니다' : '확인할 수 있는 모드가 없습니다';
   }
 
   return unknown.length + notes.length > 0 ? '확인한 모드는 모두 최신 버전입니다' : '모두 최신 버전입니다';
@@ -2297,10 +2300,10 @@ function modUpdatesHeadline({ updates, checked, unknown, notes }) {
 
 /**
  * 사이드바의 숫자 표시와 "내 모드" 위쪽의 업데이트 줄을 그린다. 줄은 한 줄이다: 첫 마디 뒤에 확인하지 못한 모드의 수를 ` · ` 로 잇고,
- * 이름과 까닭은 마우스를 올리면 보인다. 모두 확인했고 업데이트가 없으면 줄은 없다 (확인했을 때 알림만 뜬다).
+ * 이름과 까닭은 그 줄에 마우스를 올리면 보인다. 모두 확인했고 업데이트가 없으면 줄은 없다 (확인했을 때 알림만 뜬다).
  */
 function renderModUpdates() {
-  const { updates, unknown, notes, checkedAt } = state.modUpdates;
+  const { updates, checked, unknown, notes, checkedAt } = state.modUpdates;
   const badge = $('#mods-update-badge');
   badge.hidden = updates.length === 0;
   badge.textContent = String(updates.length);
@@ -2310,7 +2313,12 @@ function renderModUpdates() {
 
   if (unknown.length > 0) {
     const part = `직접 추가한 모드 ${unknown.length}개는 확인할 수 없습니다`;
-    parts.push(part);
+
+    // 확인할 것이 하나도 없었으면 첫 마디("확인할 수 있는 모드가 없습니다")와 같은 말이라 줄에는 붙이지 않는다 (이름은 그대로 title 로 보인다).
+    if (checked > 0 || notes.length > 0) {
+      parts.push(part);
+    }
+
     titles.push(`${part}: ${unknown.join(', ')}`);
   }
 
@@ -2320,11 +2328,11 @@ function renderModUpdates() {
     titles.push(...notes);
   }
 
-  const note = $('#mods-update-note');
-  $('#mods-update-bar').hidden = checkedAt === null || (updates.length === 0 && parts.length === 0);
+  $('#mods-update-bar').hidden = checkedAt === null || (updates.length === 0 && titles.length === 0);
   $('#mods-update-summary').textContent = modUpdatesHeadline(state.modUpdates);
-  note.textContent = parts.map((part) => ` · ${part}`).join('');
-  note.title = titles.join('\n');
+  $('#mods-update-note').textContent = parts.map((part) => ` · ${part}`).join('');
+  // 꼬리가 없어도(확인할 수 있는 모드가 없을 때) 마우스를 올릴 곳이 있게 줄 전체에 단다.
+  $('#mods-update-bar .update-bar-text').title = titles.join('\n');
   $('#mods-update-all').hidden = updates.length === 0;
 }
 
@@ -2337,7 +2345,7 @@ async function checkModUpdates() {
     state.modUpdates = await unwrap(api.checkModUpdates());
     renderModUpdates();
     const { updates, checked } = state.modUpdates;
-    // 확인할 수 있는 모드가 없었으면 성공 알림이 아니다.
+    // 하나도 확인하지 못했으면(확인할 수 있는 모드가 없었거나 모두 실패했으면) 성공 알림이 아니다.
     toast(
       updates.length > 0 ? `업데이트할 모드가 ${updates.length}개 있습니다.` : `${modUpdatesHeadline(state.modUpdates)}.`,
       updates.length > 0 || checked === 0 ? 'info' : 'success',

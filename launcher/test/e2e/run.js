@@ -2683,7 +2683,7 @@ async function main() {
     assert.equal(foundText, '업데이트 2개 · 직접 추가한 모드 1개는 확인할 수 없습니다');
     assert.ok(foundHeight > 0 && foundHeight <= 24, `업데이트 줄은 한 줄이다 (${foundHeight}px)`);
     assert.equal(await page.locator('#mods-update-all').isVisible(), true);
-    assert.match(await page.locator('#mods-update-note').getAttribute('title'), /직접 추가한 모드 1개는 확인할 수 없습니다: 내가 만든 모드/, '이름은 마우스를 올리면 보인다');
+    assert.match(await page.locator('#mods-update-bar .update-bar-text').getAttribute('title'), /직접 추가한 모드 1개는 확인할 수 없습니다: 내가 만든 모드/, '이름은 마우스를 올리면 보인다');
     const [sodiumOld, lithiumOld] = outdated;
     const outdatedRow = page.locator('#mods-list .row').filter({ hasText: sodiumOld.oldFile });
     assert.equal(await outdatedRow.locator('.chip.update').innerText(), `새 버전 ${sodiumOld.newest}`);
@@ -2739,27 +2739,49 @@ async function main() {
     await waitForText('.toast', '확인한 모드는 모두 최신 버전입니다.');
     await toastGone();
     // 메인의 확인 결과가 다를 때의 업데이트 줄 (결과를 바꿔 넣어 그려 보고 되돌린다). 모두 확인했고 업데이트가 없으면 줄은 없다 (알림만 뜬다).
-    // 확인할 수 있는 모드가 없거나 확인하다 실패한 모드가 있으면 그 수를 적고, 자세한 것은 마우스를 올리면 보인다.
+    // 확인할 수 있는 모드가 없거나 확인하다 실패한 모드가 있으면 그 수를 적고, 자세한 것은 그 줄에 마우스를 올리면 보인다.
+    // 확인할 수 있는 모드가 하나도 없으면 첫 마디가 이미 그 말이라 꼬리를 붙이지 않는다 (이름은 title 로 보인다).
     const barFor = (result) =>
       page.evaluate((next) => {
         const saved = state.modUpdates;
         state.modUpdates = { updates: [], checkedAt: Date.now(), ...next };
         renderModUpdates();
         const bar = document.querySelector('#mods-update-bar');
-        const shown = bar.hidden ? null : [bar.querySelector('.update-bar-text').innerText.replace(/\s+/g, ' ').trim(), document.querySelector('#mods-update-note').title];
+        const line = bar.querySelector('.update-bar-text');
+        const shown = bar.hidden ? null : [line.innerText.replace(/\s+/g, ' ').trim(), line.title];
         state.modUpdates = saved;
         renderModUpdates();
         return shown;
       }, result);
     assert.equal(await barFor({ checked: 2, unknown: [], notes: [] }), null);
     assert.deepEqual(await barFor({ checked: 0, unknown: ['가 모드', '나 모드'], notes: [] }), [
-      '확인할 수 있는 모드가 없습니다 · 직접 추가한 모드 2개는 확인할 수 없습니다',
+      '확인할 수 있는 모드가 없습니다',
       '직접 추가한 모드 2개는 확인할 수 없습니다: 가 모드, 나 모드',
+    ]);
+    assert.deepEqual(await barFor({ checked: 0, unknown: [], notes: ['"다 모드"의 새 버전을 확인하지 못했습니다: 끊김'] }), [
+      '업데이트를 확인하지 못했습니다 · 모드 1개는 확인하지 못했습니다',
+      '"다 모드"의 새 버전을 확인하지 못했습니다: 끊김',
     ]);
     assert.deepEqual(await barFor({ checked: 1, unknown: [], notes: ['"다 모드"의 새 버전을 확인하지 못했습니다: 끊김'] }), [
       '확인한 모드는 모두 최신 버전입니다 · 모드 1개는 확인하지 못했습니다',
       '"다 모드"의 새 버전을 확인하지 못했습니다: 끊김',
     ]);
+    // 첫 마디는 줄과 알림(업데이트가 없을 때는 첫 마디 + '.')이 함께 쓴다: 업데이트 있음, 모두 확인했고 최신, 일부만 확인, 모두 실패, 확인할 수 있는 모드 없음.
+    const failedNote = '"다 모드"의 새 버전을 확인하지 못했습니다: 끊김';
+    assert.deepEqual(
+      await page.evaluate(
+        (note) =>
+          [
+            { updates: [{}, {}], checked: 3, unknown: [], notes: [] },
+            { updates: [], checked: 3, unknown: [], notes: [] },
+            { updates: [], checked: 2, unknown: ['가 모드'], notes: [note] },
+            { updates: [], checked: 0, unknown: [], notes: [note] },
+            { updates: [], checked: 0, unknown: ['가 모드'], notes: [] },
+          ].map(modUpdatesHeadline),
+        failedNote,
+      ),
+      ['업데이트 2개', '모두 최신 버전입니다', '확인한 모드는 모두 최신 버전입니다', '업데이트를 확인하지 못했습니다', '확인할 수 있는 모드가 없습니다'],
+    );
 
     // 사이트에 없는 모드는 새 jar 를 넣으면 예전 파일과 바뀐다
     const newerLocalJar = path.join(root, 'my-local-mod-0.2.jar');
