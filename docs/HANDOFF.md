@@ -1,4 +1,4 @@
-# Cafeteria 인수인계 (2026-12-18 기준)
+# Cafeteria 인수인계 (2026-12-19 기준)
 
 Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)로 넘기기 위한 문서다.
 코드 규칙과 명령어는 저장소 루트의 `CLAUDE.md`, 사용자용 설명은 `README.md` 에 있다. 여기에는 **지금 상태, 남은 일, 왜 이렇게 만들었는지**만 적는다.
@@ -82,7 +82,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `chat_search` | 설정 없음. 검색칸 위치(`x`, `y` 비율)만 모듈 JSON 에 저장하고, 모듈 설정의 "위치 초기화" 버튼(`chat_search_reset_position`), 배치 화면의 R, "전체 위치 초기화"가 지운다 (1.9.1 부터 배치 화면에서도 옮긴다). 키 `key.cafeteria.chat_search`(기본 Y) | `module/ChatSearchModule.java`, `gui/ChatSearchBar.java`, `util/ChatSearchView.java`, 믹스인 `ChatScreenAccessor`, `MinecraftInvoker`, `ScreenInvoker`, 그리고 `ChatComponentMixin`·`ChatScreenMixin` 의 걸이. 이번 게임에서 받은 채팅의 기록(메모리, 메시지 최대 10만 개)을 모듈이 켜져 있는 동안 쌓고, 채팅창이 열려 있으면 검색칸이 위에 붙는다. 자세한 것은 5번 "1.9.0 의 채팅 검색" |
 | `mention` | `mention_volume`(30, 5~100), `mention_system`(켜짐) | `module/MentionModule.java`. 믹스인 없음 (Fabric `ClientReceiveMessageEvents`, `ClientSendMessageEvents`) |
 
-코드 길잡이 (경로는 패키지 `io.github.lhj080902.cafeteria` 안의 것이다. 파일은 대부분 `shared/src/main/java/` 아래에 있고, 믹스인과 `compat/` 은 판마다나 짝마다 있다. 한 파일이 어느 폴더에 있는지는 `git ls-files '*/src/main/java/io/github/lhj080902/cafeteria/<경로>'`, 폴더의 역할은 5번 "공통 코드 합치기"):
+코드 길잡이 (경로는 패키지 `io.github.lhj080902.cafeteria` 안의 것이다. 파일은 대부분 `shared/src/main/java/` 아래에 있고, 믹스인 대부분과 `compat/` 은 판마다나 짝마다 있다. 한 파일이 어느 폴더에 있는지는 `git ls-files '*/src/main/java/io/github/lhj080902/cafeteria/<경로>'`, 폴더의 역할은 5번 "공통 코드 합치기"):
 
 | 파일 | 역할 |
 | --- | --- |
@@ -103,7 +103,8 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 | `gui/ChatSearchBar.java`, `util/ChatSearchView.java` | 검색칸 위젯(왼쪽 끌기 손잡이 포함, 배치 화면 예시 `drawPreview`)과, 믹스인이 모듈에 묻는 보기 인터페이스 |
 | `hud/ChatSearchHud.java` | 배치 화면에서 채팅 검색칸을 옮기는 자리 표시 (`Modules.CHAT_SEARCH_BAR`). `Modules.HUD`·`ALL` 과 설정 파일에는 없고 자리·켜짐은 채팅 검색 모듈의 것을 쓴다 (1.9.1) |
 | `Module.keyMapping()`, `gui/ModuleSettingsScreen.java` | 모듈의 키. 재정의한 모듈은 세부 설정 화면 맨 위에 키 버튼이 나온다 (1.9.1) |
-| `mixin/ChatScreenAccessor.java`, `mixin/MinecraftInvoker.java`, `mixin/ScreenInvoker.java` | 채팅 화면의 필드·메서드를 모듈에서 부르기 위한 접근자 (`cafeteria$` 접두) |
+| `mixin/ChatScreenAccessor.java`, `mixin/ScreenInvoker.java` | 채팅 화면의 필드·메서드를 모듈에서 부르기 위한 접근자 (`cafeteria$` 접두). 네 판이 함께 쓴다 (`shared/`) |
+| `mixin/MinecraftInvoker.java` | 채팅 검색 키가 바닐라 채팅 키와 같은 방법(`Minecraft.openChatScreen`)으로 채팅을 열기 위한 접근자 (`cafeteria$` 접두). 1.x 만 쓴다 (`shared-1x/`. 26.x 는 `Gui.openChatScreen` 을 바로 부른다) |
 
 테스트용 도구 (`shared/tools/`): `pack_server.py` 는 테스트용 리소스팩을 만들어 HTTP 로 내보내고(`--pack-format` 은 팩 형식 번호. 기본 46 은 1.21.4 의 번호이고 26.x 검사도 쓴다. 1.20.1 은 15), `stub_mod.py` 는 `fabric.mod.json` 만 든 빈 모드 jar 를 만든다 (FastPack 잠김 검사에 쓴다).
 
@@ -273,7 +274,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 26. **로그인용 Azure 앱 등록** (사용자 결정 2026-12-17: 나중에). 지금 로그인은 공식 런처의 공개 클라이언트 ID 를 쓰는 비공식 방식이다 (아래). 우리 앱을 Azure 에 등록하고 Minecraft API 사용 허가를 받으면 그 ID 로 바꾼다 (`constants.js` 의 `MSA`, `ms-auth.js`, `login-window.js`. 주소가 바뀌고, 이미 로그인한 사람은 다시 로그인해야 할 수 있다). 사용자는 정식 등록은 나중에 생각하고 우선 비공개로만 진행한다고 했다. **그 "비공개"가 이 저장소와 릴리스까지인지는 물어봐야 한다**: 저장소를 비공개로 돌리면 설치된 런처의 자동 업데이트가 릴리스를 읽지 못해 멈춘다.
 27. **실제 PC 에서 2.3.1 의 적용 시간**: 사용자 PC 는 확인했다 (2026-12-17, `latest.log`): 72~101초 걸리던 서버 팩이 6.2초가 됐고 `전체 훑기` 는 0번이다. 느린 PC(5~10분)의 사용자는 그때 2.3.0 이었다: 게임을 켜면서 지난번 서버 팩을 미리 불러오느라 4분 30초가 넘게 검은 화면이었다 (2.3.1 이 고친 문제). 2.3.1 로 올린 뒤의 시간은 아직 모른다 (그래픽 메모리나 램이 모자라 생기는 시간이 섞였을 수 있다).
 28. **2.3.1 전체 리뷰에서 미룬 작은 것**: FastPack 의 오래된 로그 몇 줄(`FastPackState` 의 기록 읽기·쓰기·표지, `DownloadedPackSourceMixin` 의 저장 실패)은 예외를 그대로 적어서 PC 의 경로가 들어갈 수 있다. `ReloadableResourceManagerMixin` 이 다른 모드와 겹쳐 붙지 않으면 걸린 시간을 몰라 채팅 알림이 "NaN초"로 나온다. 같은 주소로 다시 들어갔는데 그 서버(로비 등)가 팩을 보내지 않으면 남겨 둔 팩이 계속 보인다 (2.3.0 까지와 같다). 닫힌 팩의 zip 색인은 다음에 색인을 찾을 때까지 메모리에 남는다 (큰 팩 하나에 몇 MB).
-29. ~~공통 코드 합치기~~ (사용자 결정 2026-12-17: 2.4.0 다음에 한다. 네 벌을 따로 고치느라 작업이 오래 걸린다는 이야기에서 나왔다). **2026-12-19 에 합쳤다** (5번 "공통 코드 합치기". 따로 릴리스하지 않고 2.5.0 에 함께 낸다). 설계와 계획을 썼다 (2026-12-18, 저장소에는 올리지 않았다): 똑같은 파일은 `shared/`(네 버전)·`shared-1x/`(1.20.1·1.21.4)·`shared-26/`(26.3·26.4)로 옮기고, 버전마다 다른 바닐라 호출은 이름이 같은 함수(`compat` 패키지)로 감싼다. Gradle 프로젝트 넷과 jar 의 이름은 그대로이고, 본 코드의 Java 파일은 587개에서 303개가 됐다 (계획은 280개쯤). 런처는 원래 한 벌이라 이 일로 빨라지지 않는다. 잰 것 (2.4.0 의 코드): `mod/` 와 줄 단위로 견주면 다른 트리의 본 코드는 1.20.1 이 94%, 26.3 이 92% 같고, 26.4 는 26.3 과 98% 같다. 게임 테스트는 91·91·99%. 본 코드 144개 파일 가운데 38개는 네 트리가 글자까지 같다.
+29. ~~공통 코드 합치기~~ (사용자 결정 2026-12-17: 2.4.0 다음에 한다. 네 벌을 따로 고치느라 작업이 오래 걸린다는 이야기에서 나왔다). **2026-12-19 에 합쳤다** (5번 "공통 코드 합치기". 따로 릴리스하지 않고 2.5.0 에 함께 낸다). 설계와 계획을 썼다 (2026-12-18, 저장소에는 올리지 않았다): 똑같은 파일은 `shared/`(네 버전)·`shared-1x/`(1.20.1·1.21.4)·`shared-26/`(26.3·26.4)로 옮기고, 버전마다 다른 바닐라 호출은 이름이 같은 함수(`compat` 패키지)로 감싼다. Gradle 프로젝트 넷과 jar 의 이름은 그대로이고, 본 코드의 Java 파일은 587개에서 302개가 됐다 (계획은 280개쯤). 런처는 원래 한 벌이라 이 일로 빨라지지 않는다. 잰 것 (2.4.0 의 코드): `mod/` 와 줄 단위로 견주면 다른 트리의 본 코드는 1.20.1 이 94%, 26.3 이 92% 같고, 26.4 는 26.3 과 98% 같다. 게임 테스트는 91·91·99%. 본 코드 144개 파일 가운데 38개는 네 트리가 글자까지 같다.
 30. **2.4.0 에서 미룬 작은 것**: (가) 히트박스 대상이 "전체"이고 엔티티가 아주 많으면(주민 200명) 프레임마다 1.4ms 가 든다. 선을 모아 한 번에 그리면 줄지만 그리는 차례가 바뀐다. (나) 배치 화면의 채팅 예시 줄이 꽉 찬 실제 채팅의 맨 윗줄과 겹친다 (2.4.0 전부터). (다) 검사가 없는 것: 배치 화면에서 끄는 도중 창 크기가 바뀌거나 화면이 강제로 닫히는 경우, 전체 스위치를 끌 때 FastPack 이 남겨 둔 팩을 내리는 것, 영어 패널의 줄 배치. (라) 런처는 켤 때만 새 버전을 확인한다: 켜 둔 채로 두면 새 버전을 모르고, 받는 중에 플레이를 누르면 옛 버전으로 켜진다. 켜 둔 동안에도 확인하는 것을 사용자가 넣기로 했다 (33번). (마) 런처의 오래된 문제: 예전 jar 가 잠겨 있을 때 모드를 업데이트하면 두 jar 가 다 남는다. 켜고 끌 때 바꿀 이름의 파일이 이미 있으면 그 파일을 휴지통이 아니라 바로 지운다. `installer.js` 의 `NO_OFFICIAL_LAUNCHER`·`BAD_PROFILES` 는 `details` 에 PC 의 경로를 넣는다. (바) 런처의 드문 경우 (전체 리뷰에서 찾음): 설치본이 깨져 electron-updater 를 읽지 못하면 Electron 의 오류 창이 그대로 뜬다. 꺼 둔 Cafeteria 를 새 버전으로 바꾸다 복사에 실패하면 꺼 둔 것을 잊고 다음에는 켠 채 넣는다. 예전 jar 를 휴지통으로 보낸 뒤 새 jar 를 넣지 못하면 예전 것이 휴지통에 있다고 말해 주지 않는다. 모드를 알아보는 일(`identifyLocalMods`)이 도는 동안 넣은 모드의 기록은 지워질 수 있다. (사) 런처 화면의 작은 것: 모드 목록을 읽는 사이에 프로필을 바꾸면 앞 프로필의 목록이 잠깐 보일 수 있다. 업데이트를 받는 중에 찾기 칸에 글자를 치면 그 줄의 [업데이트] 가 다시 누를 수 있는 모습이 된다. 한꺼번에 끄고 켠 뒤 목록을 다시 읽지 못하면 그 버튼들이 잠긴 채 남는다. 크게 보기의 [복사] 가 실패하면 알림이 그림 뒤에 뜬다. 홈의 프로필 목록을 펼쳐 둔 동안 상태가 새로 오면 목록을 다시 그려 키보드 초점이 풀린다.
 31. **2.4.0 실제 확인** (실제 Windows 설치본에서만 알 수 있는 것): 2.3.1 → 2.4.0 자동 업데이트, 런처 창이 뜨는 시간, 켜자마자 [플레이] 를 눌렀을 때의 로그인, 첫 내려받기의 작업 표시줄 막대와 남은 시간, 지운 모드·스크린샷이 휴지통에 가는지, 게임이 켜져 있을 때 모드를 끄거나 지우면 나오는 글, 스크린샷 [복사] 뒤 붙여 넣기.
 32. **갑옷 HUD** (사용자 요청 2026-12-18): 아이콘 아래에 바닐라의 내구도 게이지도 보이게 하고, 왼손에 든 물건도 한 줄로 보여 준다. 원인은 확인했다: `ArmorHud` 가 주 손(`getMainHandItem()`)만 읽고, 바닐라의 아이템 꾸밈(`renderItemDecorations`)을 부르지 않는다. 네 트리가 모두 같다. 왼손까지 여섯 줄이 되면 GUI 높이 240 에서 10줄 점수판의 맨 아랫줄을 12픽셀 덮는다 (270 부터는 닿지 않는다. 기본 자리는 그대로 두기로 했다). 공통 코드를 합친 다음에 한 곳만 고친다. 설계와 계획을 썼다.
@@ -608,6 +609,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
   - **키 값**: `cafeteria.json` 의 매크로 키(`macros[].key`)는 GLFW 코드 그대로다. 26.3 은 SDL 번호를 쓰므로 `util/KeyCodes` 가 읽을 때 GLFW → 26.3, 쓸 때 26.3 → GLFW 로 바꾼다 (그래서 1.21.4 에서 만든 설정을 26.3 프로필로 가져와도, 그 반대도 같은 키다). 26.3 에 없는 키(F25 등)는 키 없음으로 읽고 로그에 한 줄 남긴다. 정하지 않은 -1 은 로그 없이 키 없음이 된다. 숫자패드 `.`(GLFW 330 ↔ SDL 99)와 메뉴 키(GLFW 348 ↔ SDL 101 APPLICATION)는 이름이 달라서 따로 짝을 지어 놓았다. 한계: Windows 의 ISO 자판 전용 키(GLFW 162)는 이름으로만 바꾸므로 안 맞을 수 있다. 바닐라 `options.txt` 에도 같은 틈이 있다.
   - **마우스 버튼 상수**: 26.3 은 SDL 번호(왼쪽 1, 가운데 2, 오른쪽 3, 그다음 4~8)를 쓴다. 숫자 리터럴(0/1/2)은 컴파일이 통과해서 조용히 틀리므로 `InputConstants.MOUSE_BUTTON_*` 를 쓴다. 매크로의 마우스 버튼도 GLFW(0~7) ↔ SDL 로 바꾼다.
   - **글자 색 알파**: 26.3 의 `text()` 는 알파가 0 이면 아무것도 그리지 않는다. 색 리터럴은 8자리 `0xAARRGGBB`, RGB 만 주는 값(`ChatFormatting.getColor()`, `TextColor.getValue()`)은 `ARGB.opaque(...)` 로 감싼다. `testEveryHudElementVisible` 이 글자가 실제로 그려지는지 (배경을 끈 채) 잰다.
+  - **공통 코드에서는** (2026-12-19 부터): 위 두 가지를 `InputConstants`·`ARGB` 대신 `compat/Keys.MOUSE_*`·`Click.isLeft()`·`isRight()` 와 `0xFF000000 | rgb` 로 쓴다 (네 판이 함께 쓰는 코드이고 1.20.1 에는 `ARGB` 가 없다. `CLAUDE.md` 의 "26.x 모드의 조용히 틀리기 쉬운 것", 5번 "공통 코드 합치기").
   - **그리기**: `GuiGraphics` 대신 `GuiGraphicsExtractor`, HUD 층은 `HudElementRegistry`. 키·마우스 이벤트를 받는 믹스인은 창을 `window == minecraft.getWindow().handle()` 로 확인한다 (바닐라 26.3 과 같은 검사, Fabric `TestInput` 도 실제 창 핸들을 넘긴다). Ctrl+클릭은 `hasControlDownWithQuirk()` 로 1.21.4 와 같게 (macOS 의 Cmd).
   - **채팅 지연 대기열**: 26.3 에는 `chatListener().clearQueue()` 가 없어서 `GuiMixin` 은 `flushQueue()` 를 부른다. 효과: 채팅 지연이 0 보다 큰 상태에서 서버를 바꾸면, 옛 서버의 지연 채팅이 버려지지 않고 서버 바꿈 구분선 위에 나타난다 (바닐라 26.3 의 `clearMessages` 도 같게 비운다). 1.21.4 처럼 버리려면 `ChatListener.delayedMessageQueue` 접근자를 더해야 한다.
   - **키 겹침 표시**: 26.3 의 모드 키 버튼은 26.3 바닐라 조작 설정의 노란 `[ ]` 표시를 쓰되, 겹침 규칙은 1.21.4 것을 그대로 둔다 — 기본값끼리인 두 키도 겹친 것으로 센다. 두 모듈이 모두 켜져 있을 때 프리룩과 핫바 빠른 변경의 왼쪽 Alt 겹침은 실제로 문제이기 때문이다.
@@ -621,7 +623,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 - **고침을 세 트리에 옮기던 법** (공통 코드를 합치기 전, 2.4.0 까지. 지금은 5번 "공통 코드 합치기"): `mod/` 나 `mod-26.3/` 를 고치면 `mod-26.4/` 에도 같은 고침을 한다. 복사 이후 `mod-26.3/` 에서 바뀐 것은 `git diff 3a5261d <커밋> -- mod-26.3` 으로 본다. 파일 이름과 클래스는 같게 유지했다. 게임 테스트도 `mod-26.4/src/gametest` 에 둔다.
 - **26.3 과 다른 곳** (설계 `docs/superpowers/specs/2026-12-11-mod-26.4-design.md`, 저장소에는 올리지 않았다):
   - **`Mth.clamp` 가 없어졌다**: `util/MathUtil.clamp`(int·float·double)을 두고 모든 호출을 바꿨다. `Math.clamp` 로 바꾸지 않는다 — 최솟값이 최댓값보다 크면 예외를 던지는데, 화면보다 큰 HUD 요소나 화면보다 짧은 목록의 스크롤이 그 경우다. `MathUtilTest` 가 26.3 `Mth.clamp` 의 결과를 고정한다.
-  - **그리기 서명**: 화면의 `extractRenderState`·`extractBackground`, 위젯의 `extractWidgetRenderState`·`extractContents`, `CommandSuggestions.extractRenderState` 가 마우스 좌표와 partialTick 인수를 잃었다. 마우스 좌표는 `g.mouseX()`·`g.mouseY()` 로 얻는다. Fabric 의 `HudElement` 도 `extractRenderState(GuiGraphicsExtractor)` 하나다 (DeltaTracker 없음). `HealthBarRenderer.render` 는 `graphics.deltaTracker()` 를 쓴다.
+  - **그리기 서명**: 화면의 `extractRenderState`·`extractBackground`, 위젯의 `extractWidgetRenderState`·`extractContents`, `CommandSuggestions.extractRenderState` 가 마우스 좌표와 partialTick 인수를 잃었다. 마우스 좌표는 `g.mouseX()`·`g.mouseY()` 로 얻는다. Fabric 의 `HudElement` 도 `extractRenderState(GuiGraphicsExtractor)` 하나다 (DeltaTracker 없음). 그래서 체력바 층은 26.4 의 `compat/Hooks` 가 `graphics.deltaTracker()` 로 얻은 것을 `WorldToScreen.PartialTicks` 로 감싸 `HealthBarRenderer.render` 에 넘긴다.
   - **`GuiGraphicsExtractor.partialTicks()` 는 위치 보간 값이 아니다**: 지난 프레임 뒤에 지난 틱 수(`DeltaTracker.getGameTimeDeltaTicks()`)를 돌려준다. 26.3 의 화면 `extractRenderState` 가 받던 float 와 같은 값이라 화면에서는 그 float 대신 써도 되지만, 엔티티 위치 보간(체력바)에는 `graphics.deltaTracker().getGameTimeDeltaPartialTick(...)` 을 쓴다. 움직이지 않는 테스트 엔티티로는 이 차이를 게임 테스트가 잡지 못하므로 `HealthBarRenderer` 를 고칠 때 눈으로 확인한다.
   - **이름이 바뀐 것**: `RenderPipelines.GUI_TEXTURED` → `GuiPipeline.TEXTURED`, `SimpleSoundInstance.forUI` 가 `Holder<SoundEvent>` 를 받음(`forUI(holder)` 가 높이 1, 크기 0.25 로 26.3 의 `forUI(holder, 1.0F)` 와 같은 소리), `camera.getFluidInCamera()` → `getFogType()`, `AbstractWidget.visible` 이 protected 가 돼서 `isVisible()`·`setVisible()`.
   - **믹스인 일곱 곳**: 서술자가 바뀐 것은 ChatComponentMixin(`extractRenderState` 에서 int 둘 빠짐), ChatScreenMixin, EditBoxMixin, GuiMixin(DeltaTracker 인수가 빠짐), FogRendererMixin(`setupFog` 끝에 boolean 이 더해짐)이다. PlayerTabOverlayMixin 은 탭 칸 폭 상수(13)가 `extractRenderState` 에서 `extractContents` 로 옮겨 갔다. `require = 0` 믹스인은 대상이 옮겨 가도 오류 없이 꺼지므로 엄격 검사(`-PstrictMixins`)가 있는 CI 작업과 `testTabPing`, `testNoFog` 가 지킨다. 필수 믹스인(줌, 프리룩, 히트박스, 키 입력)의 대상은 그대로다.
@@ -757,26 +759,26 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 - **새 코드를 둘 곳**: 공통 폴더에 쓴다 → 바닐라가 판마다 달라 쓸 수 없으면 `compat` 에 함수를 더한다 → 그래도 안 되는 것(믹스인 대부분)은 판 폴더나 짝 폴더에 둔다. 한 빌드의 두 소스 폴더에 같은 경로의 파일이 있으면 빌드가 실패한다.
 - **Java 17**: 1.20.1 이 `release 17` 로 컴파일하므로 `shared/` 와 `shared-1x/` 는 Java 17 수준으로 쓴다. 1.21.4 는 `release 21` 이라 이것을 잡지 못한다. 그래서 `shared/` 나 `shared-1x/` 를 고치면 `mod-1.20.1` 도 빌드하고, `shared/` 를 고치면 넷을 모두 빌드한다. 게임 테스트 워크플로도 그 판이 쓰는 공통 폴더가 바뀌면 돈다 (`shared/` 는 넷 모두).
 
-잰 것 (2026-12-19, `5cdb419`. 본 코드 `src/main/java` 의 Java 파일을 `git ls-files` 로 셌다):
+잰 것 (2026-12-19, `40e4044`. 본 코드 `src/main/java` 의 Java 파일을 `git ls-files` 로 셌다):
 
 | 폴더 | Java 파일 | 그 가운데 믹스인 | 그 가운데 `compat` |
 | --- | --- | --- | --- |
 | `shared/` | 97 | 8 | 0 |
 | `shared-1x/` | 28 | 17 | 6 |
-| `shared-26/` | 57 | 35 | 15 |
+| `shared-26/` | 58 | 36 | 15 |
 | `mod/` (1.21.4) | 42 | 24 | 16 |
 | `mod-1.20.1/` | 44 | 25 | 16 |
-| `mod-26.3/` | 18 | 10 | 7 |
-| `mod-26.4/` | 17 | 9 | 7 |
-| 합계 | 303 | 128 | 67 |
+| `mod-26.3/` | 17 | 9 | 7 |
+| `mod-26.4/` | 16 | 8 | 7 |
+| 합계 | 302 | 127 | 67 |
 
-2.4.0 에는 네 트리에 587개(믹스인 204개, 63,379 줄)였고 지금은 303개(28,221 줄)다. 한 빌드가 컴파일하는 본 코드는 1.21.4 가 167개, 1.20.1 이 169개, 26.3 이 172개, 26.4 가 171개이고, 판마다의 믹스인 수(49·50·53·52)는 그대로다. 게임 테스트(1.20.1 에 옮겨 둔 게임 테스트 API 74개 파일을 뺀 것)는 58,966 줄에서 31,428 줄이 됐다.
+2.4.0 에는 네 트리에 587개(믹스인 204개, 63,379 줄)였고 지금은 302개(28,087 줄)다. 한 빌드가 컴파일하는 본 코드는 1.21.4 가 167개, 1.20.1 이 169개, 26.3 이 172개, 26.4 가 171개이고, 판마다의 믹스인 수(49·50·53·52)는 그대로다. 게임 테스트(1.20.1 에 옮겨 둔 게임 테스트 API 74개 파일을 뺀 것)는 58,966 줄에서 31,428 줄이 됐다.
 
-- **`shared/` 밖에 남은 것과 까닭** (짝 폴더 둘과 판 폴더 넷의 본 코드 206개):
-  - 믹스인 120개: 대상(클래스, 메서드, 서술자, `@At` 의 자리)이 1.x 와 26.x 에서, 또는 판마다 다르다. 네 판에서 같은 8개만 `shared/` 에 있다 (같은데 두 벌인 것은 아래 "주석을 빼면 같은 파일").
+- **`shared/` 밖에 남은 것과 까닭** (짝 폴더 둘과 판 폴더 넷의 본 코드 205개):
+  - 믹스인 119개: 대상(클래스, 메서드, 서술자, `@At` 의 자리)이 1.x 와 26.x 에서, 또는 판마다 다르다. 네 판에서 같은 8개만 `shared/` 에 있다 (같은데 두 벌인 것은 아래 "주석을 빼면 같은 파일").
   - `compat` 67개 (위).
   - 그 밖의 19개: `gui/PanelConfirmScreen`(네 벌. 바닐라 `ConfirmScreen` 을 이어서 `BaseScreen` 을 쓸 수 없고, 재정의하는 배경 메서드의 모양이 판마다 다르다), 1.20.1 의 `hud/HudLayers`(HUD 세 자리와 `HudRenderCallback`)와 `fastpack/ServerJoinKeeper`(1.20.1 의 서버 팩 클래스는 서버에 들어가고 나가는 것과 팩을 거절하는 것을 스스로 알지 못해서, 그 일이 일어나는 바닐라 코드의 믹스인이 여기로 알린다), 짝마다 한 벌인 `module/ChatCopyModule`, `module/ChatSearchModule`, `module/ScreenshotModule`, `util/ChatLineLookup`, `util/ImeControl`(채팅 줄 `GuiMessage` 의 패키지, 클릭 이벤트(26.x 는 `ClickEvent.OpenFile` 레코드), 창의 입력(GLFW 와 SDL) 등이 1.x 와 26.x 에서 다르다), 26.x 의 `util/KeyCodes`, 겉날개 스왑 `module/ElytraSwapModule`(`mod/` 와 `shared-26/`).
-- **주석을 빼면 같은 파일**: 1.21.4 와 26.x 가 같고 1.20.1 은 다르거나 없는 15개가 `mod/` 와 `shared-26/` 에 한 벌씩 있다. 1.21.4·26.3·26.4 셋만 함께 쓰는 폴더가 없어서다: `compat/` 의 `Features`, `PackDownload`, `Packs`, `Sidebar`, `Stacks`, 믹스인 `ClientPacketListenerMixin`, `ConnectScreenMixin`, `FilePackResourcesMixin`, `FontManagerMixin`, `FontSetMixin`, `FramerateLimitTrackerMixin`, `HttpUtilMixin`, `KeyBindsListKeyEntryMixin`, `ReloadableResourceManagerMixin`, `ServerPackManagerAccessor`. `compat/Sounds` 도 `shared-1x/` 와 `mod-26.3/` 의 것이 같고 (26.4 만 다르다), `mixin/MultilineTextFieldMixin` 은 26.3 과 26.4 의 것이 같은데 판 폴더에 한 벌씩 있다 (머리 주석만 그 판의 다른 믹스인 이름을 든다). 한쪽을 고치면 다른 쪽도 같게 고친다. 특히 `PackDownload` 는 받은 팩을 바닐라와 똑같이 만들어야 하는 곳이다 (같은 폴더, 같은 이름, 같은 해시 검사, 같은 크기 제한).
+- **주석을 빼면 같은 파일**: 1.21.4 와 26.x 가 같고 1.20.1 은 다르거나 없는 15개가 `mod/` 와 `shared-26/` 에 한 벌씩 있다. 1.21.4·26.3·26.4 셋만 함께 쓰는 폴더가 없어서다: `compat/` 의 `Features`, `PackDownload`, `Packs`, `Sidebar`, `Stacks`, 믹스인 `ClientPacketListenerMixin`, `ConnectScreenMixin`, `FilePackResourcesMixin`, `FontManagerMixin`, `FontSetMixin`, `FramerateLimitTrackerMixin`, `HttpUtilMixin`, `KeyBindsListKeyEntryMixin`, `ReloadableResourceManagerMixin`, `ServerPackManagerAccessor`. `compat/Sounds` 도 `shared-1x/` 와 `mod-26.3/` 의 것이 같다 (26.4 만 다르다). 한쪽을 고치면 다른 쪽도 같게 고친다. 특히 `PackDownload` 는 받은 팩을 바닐라와 똑같이 만들어야 하는 곳이다 (같은 폴더, 같은 이름, 같은 해시 검사, 같은 크기 제한).
 - **겉날개 스왑**은 1.20.1 에 넣지 않는다 (사용자 결정, 4번 17). 공통 코드는 `compat/Features.elytraSwap()` 으로 모듈을 받고, 1.20.1 은 null 이라 모듈 목록에 들어가지 않는다.
 - **동작이 바뀐 곳** (이 밖에 보이는 동작은 바꾸지 않았다). 1 과 2 는 26.4 에서 고친 색 화면의 코드(위 "2.4.0 의 모드"의 "26.4 의 마지막 입력")를 네 판이 함께 쓰게 되어 생겼다. 1.20.1·1.21.4·26.3 은 Enter 로 마지막 입력이 바뀌지 않아서 Enter 때의 마지막 입력도 함께 본다 (`ColorPickerScreen.keyDown`):
   1. 색상표의 색 칸을 마우스로 누른 뒤 초점을 옮기지 못하는 방향키를 누르고 Enter 를 치면, 1.20.1·1.21.4·26.3 도 26.4 처럼 [완료] 를 누른다 (전에는 그 색을 다시 골랐다).
