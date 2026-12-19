@@ -792,7 +792,7 @@ final class ScreenTests {
 		context.runOnClient(minecraft -> MasterSwitch.set(true));
 		context.setScreen(() -> null);
 
-		int accent = CafeteriaScreen.ACCENT & 0xFFFFFF;
+		int accent = Palette.ACCENT & 0xFFFFFF;
 		check(pixelsOf(context, on, text, accent) > 20 && pixelsOf(context, on, text, 0x8A8A8A) == 0, "켜진 카드의 스위치 옆에 켜짐 글자가 없습니다: " + pixelsOf(context, on, text, accent) + "픽셀");
 		check(pixelsOf(context, off, text, 0x8A8A8A) > 20 && pixelsOf(context, off, text, accent) == 0, "꺼진 카드의 스위치 옆에 꺼짐 글자가 없습니다: " + pixelsOf(context, off, text, 0x8A8A8A) + "픽셀");
 		int plain = rgbAt(context, on, card[0] + 5, card[1] + 3);
@@ -953,7 +953,7 @@ final class ScreenTests {
 	static int tabUnderline(ClientGameTestContext context) {
 		int y = context.computeOnClient(minecraft -> ((CafeteriaScreen) Game.screen()).tabCenter(0)[1]) + 7;
 		int width = context.computeOnClient(minecraft -> Game.screen().width);
-		return pixelsOf(context, readImage(context.takeScreenshot("menu-tab-underline")), new int[] {0, y, width, 2}, CafeteriaScreen.ACCENT & 0xFFFFFF);
+		return pixelsOf(context, readImage(context.takeScreenshot("menu-tab-underline")), new int[] {0, y, width, 2}, Palette.ACCENT & 0xFFFFFF);
 	}
 
 	/**
@@ -1460,7 +1460,7 @@ final class ScreenTests {
 
 			check(brightest <= 0x14 + 26, module.id() + " 세부 화면의 바탕 뒤가 비칩니다: 가장 밝은 값 " + brightest + " (패널 " + Arrays.toString(panel) + ")");
 			int accent = rgbAt(context, image, panel[0] + panel[2] / 2, panel[1]);
-			check(accent == (CafeteriaScreen.ACCENT & 0xFFFFFF), module.id() + " 세부 화면 위쪽에 강조선이 없습니다: " + Integer.toHexString(accent));
+			check(accent == (Palette.ACCENT & 0xFFFFFF), module.id() + " 세부 화면 위쪽에 강조선이 없습니다: " + Integer.toHexString(accent));
 		}
 
 		context.setScreen(() -> null);

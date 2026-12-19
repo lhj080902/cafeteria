@@ -320,7 +320,7 @@ public class ModuleSettingsScreen extends PanelScreen {
 			List<FormattedCharSequence> lines = font.split(status, panel[2] - PADDING * 2);
 
 			for (int i = 0; i < Math.min(2, lines.size()); i++) {
-				canvas.text(font, lines.get(i), panel[0] + PADDING, y + 3 + i * 10, 0xFF9A9A9A, false);
+				canvas.text(font, lines.get(i), panel[0] + PADDING, y + 3 + i * 10, Palette.DIM_TEXT, false);
 			}
 		}
 	}
@@ -359,15 +359,15 @@ public class ModuleSettingsScreen extends PanelScreen {
 
 		@Override
 		protected void drawSlider(Canvas canvas, int mouseX, int mouseY) {
-			canvas.fill(getX(), getY(), getX() + width, getY() + height, Widgets.highlighted(this) ? 0xFF3A3A3A : 0xFF2A2A2A);
+			canvas.fill(getX(), getY(), getX() + width, getY() + height, Widgets.highlighted(this) ? Palette.CARD_HOVER : Palette.CARD);
 			int valueX = getX() + width - 6 - font.width(setting.format());
 			canvas.text(font, CafeteriaScreen.ellipsize(font, setting.label().getString(), valueX - getX() - 10), getX() + 6, getY() + 3, 0xFFFFFFFF);
 			canvas.text(font, setting.format(), valueX, getY() + 3, 0xFFFFFFFF);
 
 			int left = getX() + BAR_MARGIN;
 			int handle = left + (int) Math.round(value * (width - BAR_MARGIN * 2));
-			canvas.fill(left, getY() + 15, left + width - BAR_MARGIN * 2, getY() + 17, 0xFF555555);
-			canvas.fill(left, getY() + 15, handle, getY() + 17, CafeteriaScreen.ACCENT);
+			canvas.fill(left, getY() + 15, left + width - BAR_MARGIN * 2, getY() + 17, Palette.SWITCH_OFF);
+			canvas.fill(left, getY() + 15, handle, getY() + 17, Palette.ACCENT);
 			canvas.fill(handle - 2, getY() + 13, handle + 2, getY() + 19, 0xFFFFFFFF);
 		}
 

@@ -2,6 +2,7 @@ package io.github.lhj080902.cafeteria.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import io.github.lhj080902.cafeteria.gui.Palette;
 import io.github.lhj080902.cafeteria.gui.PanelStyled;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -19,7 +20,7 @@ public abstract class PanelWidgetMixin {
 	private void cafeteria$flatBackground(GuiGraphics graphics, ResourceLocation texture, int x, int y, int width, int height, int sliceWidth, int sliceHeight, int sourceWidth, int sourceHeight, int sourceX, int sourceY, Operation<Void> original) {
 		if (Minecraft.getInstance().screen instanceof PanelStyled) {
 			AbstractButton button = (AbstractButton) (Object) this;
-			graphics.fill(x, y, x + width, y + height, !button.active ? 0xFF1C1C1C : button.isHoveredOrFocused() ? 0xFF3A3A3A : 0xFF2A2A2A);
+			graphics.fill(x, y, x + width, y + height, !button.active ? 0xFF1C1C1C : button.isHoveredOrFocused() ? Palette.CARD_HOVER : Palette.CARD);
 			return;
 		}
 

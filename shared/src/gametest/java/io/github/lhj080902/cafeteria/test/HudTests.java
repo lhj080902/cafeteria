@@ -5,9 +5,9 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.MasterSwitch;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
-import io.github.lhj080902.cafeteria.gui.CafeteriaScreen;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import io.github.lhj080902.cafeteria.gui.ModuleSettingsScreen;
+import io.github.lhj080902.cafeteria.gui.Palette;
 import io.github.lhj080902.cafeteria.hud.HudElement;
 import io.github.lhj080902.cafeteria.hud.InventoryHud;
 import io.github.lhj080902.cafeteria.hud.VanillaHudElement;
@@ -527,7 +527,7 @@ final class HudTests {
 		BufferedImage tagged = readImage(context.takeScreenshot("hud-edit-tag-over-ping"));
 		int[] tag = {299, 137, 30, 10};
 		int white = countPixels(context, tagged, tag, rgb -> (rgb >> 16 & 0xFF) > 0xC0 && (rgb >> 8 & 0xFF) > 0xC0 && (rgb & 0xFF) > 0xC0);
-		int accent = countPixels(context, tagged, tag, rgb -> near(rgb, CafeteriaScreen.ACCENT, 8));
+		int accent = countPixels(context, tagged, tag, rgb -> near(rgb, Palette.ACCENT, 8));
 		check(accent >= 20 && white == 0, "이름표에 덮인 PING 의 글자가 비쳐 보입니다: 흰 글자 " + white + "픽셀, 이름표 글자 " + accent + "픽셀");
 		closeHudEditor(context);
 	}
@@ -538,7 +538,7 @@ final class HudTests {
 		place(context, Modules.CPS, 100, 120);
 		place(context, Modules.PING, 110, 124);
 		int[] tag = {99, 107, 9, 10};
-		java.util.function.IntPredicate accent = rgb -> near(rgb, CafeteriaScreen.ACCENT, 8);
+		java.util.function.IntPredicate accent = rgb -> near(rgb, Palette.ACCENT, 8);
 		int scale = context.computeOnClient(minecraft -> (int) minecraft.getWindow().getGuiScale());
 		context.waitTicks(2);
 		int away = countPixels(context, readImage(context.takeScreenshot("hud-edit-hover-none")), tag, accent);

@@ -139,7 +139,7 @@ public abstract class PanelScreen extends BaseScreen implements PanelStyled {
 		canvas.text(font, CafeteriaScreen.ellipsize(font, title.getString(), titleWidth()), panelX + PADDING, panelY + 11, 0xFFFFFFFF);
 
 		for (int i = 0; i < descriptionLines.size(); i++) {
-			canvas.text(font, descriptionLines.get(i), panelX + PADDING, panelY + DESCRIPTION_TOP + i * DESCRIPTION_LINE, 0xFF9A9A9A, false);
+			canvas.text(font, descriptionLines.get(i), panelX + PADDING, panelY + DESCRIPTION_TOP + i * DESCRIPTION_LINE, Palette.DIM_TEXT, false);
 		}
 
 		scrollBar().render(canvas, scroll);

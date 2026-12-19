@@ -414,19 +414,19 @@ public class HudEditScreen extends BaseScreen {
 		if (dragging != null) {
 			if (guideX != NO_GUIDE) {
 				int x = Math.min(guideX, width - 1);
-				canvas.fill(x, 0, x + 1, height, CafeteriaScreen.ACCENT);
+				canvas.fill(x, 0, x + 1, height, Palette.ACCENT);
 			}
 
 			if (guideY != NO_GUIDE) {
 				int y = Math.min(guideY, height - 1);
-				canvas.fill(0, y, width, y + 1, CafeteriaScreen.ACCENT);
+				canvas.fill(0, y, width, y + 1, Palette.ACCENT);
 			}
 		}
 
 		if (boxSelecting) {
 			int[] box = box();
 			canvas.fill(box[0], box[1], box[2], box[3], BOX_FILL);
-			canvas.outline(box[0], box[1], Math.max(1, box[2] - box[0]), Math.max(1, box[3] - box[1]), CafeteriaScreen.ACCENT);
+			canvas.outline(box[0], box[1], Math.max(1, box[2] - box[0]), Math.max(1, box[3] - box[1]), Palette.ACCENT);
 		}
 
 		// 크기를 바꾸는 동안에는 여러 개를 선택했더라도 잡은 요소의 크기를 보여 준다.
@@ -462,7 +462,7 @@ public class HudEditScreen extends BaseScreen {
 			canvas.fill(x, y, x + element.width(minecraft), y + element.height(minecraft), HIDDEN_COVER);
 		}
 
-		int color = selection.contains(element) ? CafeteriaScreen.ACCENT : pointed ? 0xFFFFFFFF : 0x80FFFFFF;
+		int color = selection.contains(element) ? Palette.ACCENT : pointed ? 0xFFFFFFFF : 0x80FFFFFF;
 		canvas.outline(x - 1, y - 1, element.width(minecraft) + 2, element.height(minecraft) + 2, color);
 	}
 
@@ -473,7 +473,7 @@ public class HudEditScreen extends BaseScreen {
 			boolean active = element == resizing ? corner[0] == resizeDirectionX && corner[1] == resizeDirectionY
 				: hovered != null && hovered.element() == element && hovered.directionX() == corner[0] && hovered.directionY() == corner[1];
 			canvas.fill(left, top, left + HANDLE_SIZE, top + HANDLE_SIZE, 0xFF000000);
-			canvas.fill(left + 1, top + 1, left + HANDLE_SIZE - 1, top + HANDLE_SIZE - 1, active ? CafeteriaScreen.ACCENT : 0xFFFFFFFF);
+			canvas.fill(left + 1, top + 1, left + HANDLE_SIZE - 1, top + HANDLE_SIZE - 1, active ? Palette.ACCENT : 0xFFFFFFFF);
 		}
 	}
 
@@ -521,7 +521,7 @@ public class HudEditScreen extends BaseScreen {
 		int infoX = Math.max(0, Math.min(left - 1, width - infoWidth));
 		int infoY = top - 13 >= 0 ? top - 13 : bottom + 2;
 		canvas.fill(infoX, infoY, infoX + infoWidth, infoY + 11, 0xE0000000);
-		canvas.text(font, info, infoX + 3, infoY + 2, CafeteriaScreen.ACCENT, false);
+		canvas.text(font, info, infoX + 3, infoY + 2, Palette.ACCENT, false);
 	}
 
 	/** 켜져 있는 요소들. 아래에 그려지는 것부터. */

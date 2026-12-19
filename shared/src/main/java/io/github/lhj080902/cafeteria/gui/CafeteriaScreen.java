@@ -17,26 +17,29 @@ import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.util.MathUtil;
 import io.github.lhj080902.cafeteria.module.setting.Setting;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 모듈 목록(설정) 화면. 오른쪽 Shift 로 여는 HUD 배치 화면의 [설정] 버튼으로 들어온다.
- * 제목 옆의 버튼은 전체 스위치(MasterSwitch)다. 카드의 스위치를 누르면 그 모듈을 켜고 끄고, 카드를 누르면 세부 설정으로 들어간다.
+ * 제목 옆의 스위치는 전체 스위치(MasterSwitch)다. 카드의 스위치를 누르면 그 모듈을 켜고 끄고, 카드를 누르면 세부 설정으로 들어간다.
  * 위쪽 탭으로 묶음을 고르고, 아래쪽에는 실수로 누르지 않도록 확인을 거치는 "전체 위치 초기화"가 있다.
  * 오른쪽 위 검색칸에 글자를 넣으면 탭과 상관없이 이름·설명·설정 이름에 그 글자가 들어간 모듈만 보인다.
+ * 움직임(Motion): 화면에 들어올 때 패널이 아래에서 올라오고, 카드 스위치의 손잡이가 미끄러지고, 탭 밑줄이 새 탭으로 옮겨 가고, 휠로 굴린 목록이 미끄러진다.
  */
 public class CafeteriaScreen extends BaseScreen implements PanelStyled {
-	public static final int ACCENT = 0xFFF2A65A;
-
-	private static final int MAX_PANEL_WIDTH = 520;
+	private static final int MAX_PANEL_WIDTH = 600;
 	private static final int MAX_PANEL_HEIGHT = 300;
 	/** 제목 줄과 탭 줄을 합친 높이. 탭은 제목 아래 TAB_TOP 에서 TAB_HEIGHT 만큼. */
 	private static final int HEADER = 48;
@@ -49,12 +52,15 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 	private static final int GAP = 4;
 	/** 휠 한 칸에 움직이는 거리: 카드 한 줄. */
 	public static final int WHEEL_STEP = CARD_HEIGHT + GAP;
-	private static final int SWITCH_WIDTH = 24;
-	private static final int SWITCH_HEIGHT = 12;
-	/** 이름, 켜짐·꺼짐 글자, 스위치 사이의 틈. */
+	/** 카드 폭이 이보다 좁아지지 않는 가장 많은 칸 수(3, 2, 1)로 늘어놓는다. */
+	private static final int MIN_CARD_WIDTH = 160;
+	/** 카드 이름과 그 뒤(켜짐·꺼짐 글자나 스위치) 사이의 틈. */
 	private static final int STATE_GAP = 3;
-	/** 패널이 이보다 좁으면 제목 글자를 빼고 전체 스위치만 둔다 (검색칸과 겹치지 않게). */
+	/** 패널이 이보다 좁으면 제목 대신 전체 스위치의 이름("Cafeteria")만 적는다 (검색칸과 겹치지 않게). */
 	private static final int TITLE_MIN_WIDTH = 360;
+	/** 화면에 들어올 때 패널이 이만큼 아래에서 올라온다. */
+	private static final int OPEN_OFFSET = 6;
+	private static final Component MASTER_LABEL = Component.translatable("cafeteria.screen.master");
 
 	private static final int SECTION_TITLE = 13;
 	private static final int SECTION_GAP = 8;
@@ -111,12 +117,19 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 	private final List<SectionTitle> sectionTitles = new ArrayList<>();
 	private int contentHeight;
 	private int panelX;
+	/** 패널의 위 끝. 화면에 들어온 직후에는 제자리(restY)보다 아래이고, 그리기 전에 animate 가 위젯과 함께 옮긴다. */
 	private int panelY;
+	private int restY;
 	private int panelWidth;
 	private int panelHeight;
 	private int columns;
 	private int cardWidth;
+	/** 스크롤의 목표 (휠·막대가 정한 값, 다음에 열 때 기억하는 값). */
 	private double scroll = lastScroll;
+	/** 그리고 누르는 스크롤. 휠로 굴리면 scrollFrom 에서 scroll 로 SCROLL 동안 미끄러지고, 그 밖에는 scroll 과 같다. */
+	private double shownScroll = lastScroll;
+	private double scrollFrom = lastScroll;
+	private long scrolledAt = Motion.NEVER;
 	private final ScrollBar scrollBar = new ScrollBar();
 	/** 지난 프레임에 그린 카드 수 (게임 테스트용). */
 	private int renderedCards;
@@ -124,25 +137,46 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 	/** 검색어 (비어 있으면 탭대로). 다시 열어도 남지 않는다. */
 	private String query = "";
 	private EditBox search;
-	private Button masterSwitch;
+	private SwitchButton masterSwitch;
+	/** 화면에 들어왔다 (added). 그 뒤 처음 init 에서 패널이 올라오기 시작한다. */
+	private boolean opening;
+	private long openedAt = Motion.NEVER;
+	/** 탭 밑줄이 옮겨 가기 시작한 자리(왼쪽 X, 폭)와 시각. */
+	private int underlineFromX;
+	private int underlineFromWidth;
+	private long tabChangedAt = Motion.NEVER;
+	/** 카드의 스위치를 누른 시각 (모듈마다). 누를 때만 바뀐다. */
+	private final Map<Module, Long> switchedAt = new HashMap<>();
+	/** 지난번 init 의 화면 크기. 창 크기나 GUI 배율이 바뀌어 init 이 다시 불리면 남은 움직임을 버린다. */
+	private int laidOutWidth = -1;
+	private int laidOutHeight = -1;
 
 	public CafeteriaScreen(Screen parent) {
 		super(Component.translatable("cafeteria.screen.title"));
 		this.parent = parent;
 	}
 
+	/** 화면에 들어올 때마다(세부 화면이나 확인 화면에서 돌아올 때도) 패널이 올라온다. 탭을 바꾸거나 창 크기가 바뀌어 init 이 다시 불릴 때는 아니다. */
+	@Override
+	public void added() {
+		super.added();
+		opening = true;
+	}
+
 	@Override
 	protected void init() {
 		// 양옆에 게임 화면이 조금은 보이게 남긴다 (깨끗한 메뉴 배경 검사도 왼쪽 가장자리를 본다).
 		panelWidth = Math.min(MAX_PANEL_WIDTH, width - 48);
-		// 세 칸이 130 보다 좁아지면 두 칸, 그래도 100 보다 좁으면 한 칸.
-		columns = cardWidth(3) >= 130 ? 3 : cardWidth(2) >= 100 ? 2 : 1;
+		// 카드 폭이 MIN_CARD_WIDTH 이상인 가장 많은 칸 (그래도 모자라면 한 칸).
+		columns = cardWidth(3) >= MIN_CARD_WIDTH ? 3 : cardWidth(2) >= MIN_CARD_WIDTH ? 2 : 1;
 		cardWidth = cardWidth(columns);
 		layout();
 		// 높이는 내용과 상관없이 정한다. 탭을 바꾸거나 검색해도 [완료] 가 제자리에 있다.
 		panelHeight = Math.min(height - 12, MAX_PANEL_HEIGHT);
 		panelX = (width - panelWidth) / 2;
-		panelY = (height - panelHeight) / 2;
+		restY = (height - panelHeight) / 2;
+		// 위젯은 제자리에 만들고, 올라오는 중이면 animate 가 함께 내린다.
+		panelY = restY;
 		// 검색칸: 제목 줄 오른쪽. 글자를 칠 때마다 목록만 다시 늘어놓는다 (검색칸이 다시 만들어지지 않게).
 		int searchWidth = Math.min(160, panelWidth / 2 - PADDING);
 		search = new EditBox(font, panelX + panelWidth - PADDING - searchWidth, panelY + 7, searchWidth, 16, Component.translatable("cafeteria.screen.search"));
@@ -156,19 +190,61 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 			scrollTo(value.isBlank() ? lastScroll : 0);
 		});
 		addRenderableWidget(search);
-		int masterWidth = Math.max(font.width(masterText(true)), font.width(masterText(false))) + 10;
-		masterSwitch = addRenderableWidget(Button.builder(masterText(MasterSwitch.isOn()), button -> {
-			MasterSwitch.set(!MasterSwitch.isOn());
+		// 전체 스위치: 제목(좁은 패널에서는 "Cafeteria") 오른쪽. 켜짐·꺼짐 글자가 제목과 같은 줄에 오게 둔다.
+		masterSwitch = addRenderableWidget(new SwitchButton(panelX + PADDING + font.width(titleShown() ? title : MASTER_LABEL) + 8, panelY + 6, MASTER_LABEL, MasterSwitch.isOn(), on -> {
+			MasterSwitch.set(on);
 			ConfigManager.save();
-			button.setMessage(masterText(MasterSwitch.isOn()));
-		}).bounds(panelX + PADDING + (titleShown() ? font.width(title) + 8 : 0), panelY + 7, masterWidth, 16)
-			.tooltip(Tooltip.create(Component.translatable("cafeteria.screen.master.desc"))).build());
+		}));
+		masterSwitch.setTooltip(Tooltip.create(Component.translatable("cafeteria.screen.master.desc")));
 		int buttonY = panelY + panelHeight - FOOTER + 5;
 		addRenderableWidget(Button.builder(Component.translatable("cafeteria.screen.reset_all"), button -> confirmResetAll())
 			.bounds(panelX + PADDING, buttonY, 120, 20).build());
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
 			.bounds(panelX + panelWidth - PADDING - 80, buttonY, 80, 20).build());
 		scrollTo(scroll);
+
+		if (width != laidOutWidth || height != laidOutHeight) {
+			// 창 크기나 GUI 배율이 바뀌었다: 남은 움직임 없이 새 자리에 바로 그린다 (스크롤은 위 scrollTo 가 이미 멈췄다).
+			openedAt = Motion.NEVER;
+			tabChangedAt = Motion.NEVER;
+			switchedAt.clear();
+		}
+
+		if (opening) {
+			opening = false;
+			openedAt = Motion.now();
+		}
+
+		laidOutWidth = width;
+		laidOutHeight = height;
+		animate();
+	}
+
+	/**
+	 * 이번 프레임의 자리: 올라오는 패널의 높이(위젯도 같은 만큼 옮겨서 누르는 자리가 그림과 같다)와 미끄러지는 스크롤.
+	 * 그리기 전(drawBackground 의 맨 앞, 모든 판에서 위젯과 목록보다 먼저 불린다)과 init 의 끝에서 부른다.
+	 */
+	private void animate() {
+		int y = restY + Motion.lerp(OPEN_OFFSET, 0, Motion.progress(openedAt, Motion.OPEN));
+
+		if (y != panelY) {
+			int shift = y - panelY;
+			panelY = y;
+			List<? extends GuiEventListener> children = children();
+
+			for (int i = 0; i < children.size(); i++) {
+				if (children.get(i) instanceof AbstractWidget widget) {
+					widget.setY(widget.getY() + shift);
+				}
+			}
+		}
+
+		updateShownScroll();
+
+		// 전체 스위치는 화면 밖에서 바뀔 수도 있다 (예전 글자 버튼처럼 누를 때 지금 값을 뒤집게 맞춰 둔다).
+		if (masterSwitch.on() != MasterSwitch.isOn()) {
+			masterSwitch.set(MasterSwitch.isOn());
+		}
 	}
 
 	/** 바닐라는 키보드를 쓰던 사람의 초점을 첫 위젯에 둔다(1.20.1 은 두지 않는다). 여기서는 검색칸이라, 초점이 있으면 메뉴 키로 닫히지 않는다 (KeyState#closesMenu). */
@@ -181,13 +257,31 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 		return (panelWidth - PADDING * 2 - GAP * (columns - 1)) / columns;
 	}
 
-	/** 목록을 그 자리로 옮긴다 (양 끝을 넘지 않는다). 검색 중이 아니면 다음에 열 때를 위해 기억한다. */
+	/** 목록을 그 자리로 바로 옮긴다 (양 끝을 넘지 않는다. 미끄러지던 것도 멈춘다). 검색 중이 아니면 다음에 열 때를 위해 기억한다. */
 	private void scrollTo(double value) {
 		scroll = MathUtil.clamp(value, 0.0, maxScroll());
+		scrollFrom = scroll;
+		shownScroll = scroll;
+		scrolledAt = Motion.NEVER;
 
 		if (query.isBlank()) {
 			lastScroll = scroll;
 		}
+	}
+
+	/** 휠: 목표는 바로 바뀌고(다음 칸은 새 목표에서 센다), 그림은 지금 보이는 자리에서 새 목표로 SCROLL 동안 미끄러진다. */
+	private void slideTo(double value) {
+		double from = shownScroll;
+		scrollTo(value);
+		scrollFrom = from;
+		scrolledAt = Motion.now();
+		updateShownScroll();
+	}
+
+	/** 보이는 스크롤: 미끄러지는 동안은 scrollFrom 과 목표 사이, 끝나면(움직임을 껐으면 바로) 목표 그대로. */
+	private void updateShownScroll() {
+		float t = Motion.progress(scrolledAt, Motion.SCROLL);
+		shownScroll = t >= 1 ? scroll : scrollFrom + (scroll - scrollFrom) * t;
 	}
 
 	/** 기억해 둔 탭과 스크롤을 버린다 (게임 테스트용). */
@@ -196,21 +290,13 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 		lastScroll = 0;
 	}
 
-	private static Component masterText(boolean on) {
-		return Component.translatable("cafeteria.screen.master", stateText(on));
-	}
-
-	private static Component stateText(boolean on) {
-		return Component.translatable(on ? "cafeteria.screen.on" : "cafeteria.screen.off");
-	}
-
 	private boolean titleShown() {
 		return panelWidth >= TITLE_MIN_WIDTH;
 	}
 
-	/** 전체 스위치 (게임 테스트용). 아직 공통 스위치가 아니어서 없다. */
+	/** 전체 스위치 (게임 테스트용). */
 	public SwitchButton masterSwitch() {
-		return null;
+		return masterSwitch;
 	}
 
 	/** 전체 스위치 버튼의 가운데 화면 좌표 (게임 테스트용). */
@@ -285,10 +371,11 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 	private Card card(Module module, int column, int top) {
 		String fullName = module.name().getString();
 		String description = module.description().getString();
-		int nameWidth = cardWidth - 16 - SWITCH_WIDTH - STATE_GAP;
-		int stateWidth = Math.max(font.width(stateText(true)), font.width(stateText(false)));
+		int nameWidth = cardWidth - 16 - SwitchButton.TRACK_WIDTH - STATE_GAP;
+		int stateWidth = Math.max(font.width(SwitchButton.stateText(true)), font.width(SwitchButton.stateText(false)));
 		String name = ellipsize(font, fullName, nameWidth);
-		boolean stateShown = font.width(fullName) <= nameWidth - stateWidth - STATE_GAP;
+		// 켜짐·꺼짐 글자는 스위치 바탕의 TEXT_GAP 왼쪽에 붙고, 이름과는 STATE_GAP 만큼 떨어진다.
+		boolean stateShown = font.width(fullName) <= nameWidth - stateWidth - SwitchButton.TEXT_GAP;
 
 		if (module.isLocked()) {
 			// 설명 자리에 잠긴 까닭을 적고, 어떻게 풀 수 있는지는 툴팁으로 알려 준다.
@@ -351,8 +438,19 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 		return tab;
 	}
 
-	/** 탭을 바꾸고 목록을 맨 위로 올린다. */
+	/** 탭을 바꾸고 목록을 맨 위로 올린다. 밑줄은 지금 보이는 자리에서 새 탭으로 TAB 동안 옮겨 간다 (검색 중이라 밑줄이 없었으면 바로 새 탭 아래). */
 	public void selectTab(Tab tab) {
+		if (query.isBlank()) {
+			int[] from = tabBounds(this.tab.ordinal());
+			float t = Motion.progress(tabChangedAt, Motion.TAB);
+			int left = Motion.lerp(underlineFromX, from[0], t);
+			underlineFromWidth = Motion.lerp(underlineFromX + underlineFromWidth, from[0] + from[1], t) - left;
+			underlineFromX = left;
+			tabChangedAt = Motion.now();
+		} else {
+			tabChangedAt = Motion.NEVER;
+		}
+
 		// 탭을 누르면 검색은 지운다 (검색 중에는 탭과 상관없이 결과만 보이므로).
 		this.query = "";
 		this.tab = tab;
@@ -417,6 +515,7 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 		return columns;
 	}
 
+	/** 스크롤의 목표 (휠로 굴려 미끄러지는 중에도 다 간 값). */
 	public double scroll() {
 		return scroll;
 	}
@@ -433,9 +532,9 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 		return Math.max(0, contentHeight + PADDING * 2 - (listBottom() - listTop()));
 	}
 
-	/** 목록 내용 기준 세로 위치를 화면 좌표로 바꾼다. */
+	/** 목록 내용 기준 세로 위치를 화면 좌표로 바꾼다 (보이는 스크롤로. 누르는 자리도 그림과 같다). */
 	private int contentY(int top) {
-		return listTop() + PADDING + top - (int) Math.round(scroll);
+		return listTop() + PADDING + top - (int) Math.round(shownScroll);
 	}
 
 	public int cardX(int index) {
@@ -446,36 +545,35 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 		return contentY(cards.get(index).top());
 	}
 
+	/** 모든 판에서 위젯과 목록보다 먼저 불린다: 이번 프레임의 자리를 여기서 정한다 (animate). */
 	@Override
 	protected void drawBackground(Canvas canvas, int mouseX, int mouseY, float partial) {
+		animate();
 		super.drawBackground(canvas, mouseX, mouseY, partial);
 		renderPanel(canvas, panelX, panelY, panelWidth, panelHeight);
 	}
 
 	/** Cafeteria 화면들이 함께 쓰는 짙은 바탕과 위쪽 강조선. */
 	static void renderPanel(Canvas canvas, int x, int y, int width, int height) {
-		canvas.fill(x, y, x + width, y + height, 0xE6141414);
-		canvas.fill(x, y, x + width, y + 2, ACCENT);
+		canvas.fill(x, y, x + width, y + height, Palette.PANEL);
+		canvas.fill(x, y, x + width, y + 2, Palette.ACCENT);
 	}
 
 	@Override
 	protected void draw(Canvas canvas, int mouseX, int mouseY, float partial) {
 		super.draw(canvas, mouseX, mouseY, partial);
-
-		if (titleShown()) {
-			canvas.text(font, title, panelX + PADDING, panelY + 12, 0xFFFFFFFF);
-		}
-
+		// 넓은 패널에는 제목, 제목을 뺀 좁은 패널에는 전체 스위치의 이름을 스위치 왼쪽에 적는다.
+		canvas.text(font, titleShown() ? title : MASTER_LABEL, panelX + PADDING, panelY + 12, 0xFFFFFFFF);
 		renderTabs(canvas, mouseX, mouseY);
 
 		if (!query.isBlank() && cards.isEmpty()) {
-			canvas.centeredText(font, Component.translatable("cafeteria.screen.search_empty"), panelX + panelWidth / 2, listTop() + PADDING + 4, 0xFF8A8A8A);
+			canvas.centeredText(font, Component.translatable("cafeteria.screen.search_empty"), panelX + panelWidth / 2, listTop() + PADDING + 4, Palette.OFF_TEXT);
 		}
 		canvas.clip(panelX, listTop(), panelX + panelWidth, listBottom());
 		boolean mouseInList = mouseY >= listTop() && mouseY < listBottom();
 
 		for (SectionTitle section : sectionTitles) {
-			canvas.text(font, section.title(), panelX + PADDING + 2, contentY(section.top()) + 2, ACCENT, false);
+			canvas.text(font, section.title(), panelX + PADDING + 2, contentY(section.top()) + 2, Palette.ACCENT, false);
 		}
 
 		renderedCards = 0;
@@ -500,13 +598,18 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 		}
 
 		canvas.endClip();
-		bar().render(canvas, scroll);
+		bar().render(canvas, shownScroll);
 	}
 
-	/** 제목 아래의 탭 줄. 고른 탭은 강조색 밑줄과 흰 글자, 마우스를 올린 탭은 밝은 바탕. 검색 중에는 결과가 탭과 상관없으므로 강조하지 않는다. */
+	/**
+	 * 제목 아래의 탭 줄. 고른 탭은 강조색 밑줄과 흰 글자, 마우스를 올린 탭은 밝은 바탕. 검색 중에는 결과가 탭과 상관없으므로 강조하지 않는다.
+	 * 탭을 바꾸면 글자와 바탕은 바로 바뀌고 밑줄만 앞 탭의 자리·폭에서 TAB 동안 옮겨 간다.
+	 */
 	private void renderTabs(Canvas canvas, int mouseX, int mouseY) {
 		int y = panelY + TAB_TOP;
 		canvas.fill(panelX + PADDING, y + TAB_HEIGHT, panelX + panelWidth - PADDING, y + TAB_HEIGHT + 1, 0xFF333333);
+		int selectedX = 0;
+		int selectedWidth = 0;
 
 		for (int i = 0; i < Tab.values().length; i++) {
 			Tab each = Tab.values()[i];
@@ -515,14 +618,22 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 			boolean hovered = mouseX >= bounds[0] && mouseX < bounds[0] + bounds[1] && mouseY >= y && mouseY < y + TAB_HEIGHT;
 
 			if (selected || hovered) {
-				canvas.fill(bounds[0], y, bounds[0] + bounds[1], y + TAB_HEIGHT, selected ? 0xFF2A2A2A : 0xFF222222);
+				canvas.fill(bounds[0], y, bounds[0] + bounds[1], y + TAB_HEIGHT, selected ? Palette.CARD : 0xFF222222);
 			}
 
 			if (selected) {
-				canvas.fill(bounds[0], y + TAB_HEIGHT - 1, bounds[0] + bounds[1], y + TAB_HEIGHT + 1, ACCENT);
+				selectedX = bounds[0];
+				selectedWidth = bounds[1];
 			}
 
-			canvas.text(font, each.title(), bounds[0] + TAB_PADDING, y + 4, selected ? 0xFFFFFFFF : hovered ? 0xFFCCCCCC : 0xFF8A8A8A, false);
+			canvas.text(font, each.title(), bounds[0] + TAB_PADDING, y + 4, selected ? 0xFFFFFFFF : hovered ? 0xFFCCCCCC : Palette.OFF_TEXT, false);
+		}
+
+		if (selectedWidth > 0) {
+			float t = Motion.progress(tabChangedAt, Motion.TAB);
+			int left = Motion.lerp(underlineFromX, selectedX, t);
+			int right = Motion.lerp(underlineFromX + underlineFromWidth, selectedX + selectedWidth, t);
+			canvas.fill(left, y + TAB_HEIGHT - 1, right, y + TAB_HEIGHT + 1, Palette.ACCENT);
 		}
 	}
 
@@ -532,39 +643,38 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 
 	/** 스크롤 막대 {x, y, 폭, 높이} (게임 테스트용). 목록이 화면보다 길 때만 뜻이 있다. */
 	public int[] scrollBar() {
-		return bar().thumb(scroll);
+		return bar().thumb(shownScroll);
 	}
 
 	private void renderCard(Canvas canvas, Card card, int x, int y, boolean hovered) {
 		Module module = card.module();
-		canvas.fill(x, y, x + cardWidth, y + CARD_HEIGHT, hovered ? 0xFF3A3A3A : 0xFF2A2A2A);
+		canvas.fill(x, y, x + cardWidth, y + CARD_HEIGHT, hovered ? Palette.CARD_HOVER : Palette.CARD);
 		boolean locked = module.isLocked();
 		// 잠긴 모듈은 저장된 켜짐 값과 상관없이 꺼진 모양으로 그린다.
 		boolean on = module.isSwitchedOn() && !locked;
 
 		if (on) {
-			canvas.fill(x, y, x + 2, y + CARD_HEIGHT, ACCENT);
+			canvas.fill(x, y, x + 2, y + CARD_HEIGHT, Palette.ACCENT);
 		}
 
-		canvas.text(font, card.name(), x + 8, y + 7, locked ? 0xFF8A8A8A : 0xFFFFFFFF);
-		canvas.text(font, card.note(), x + 8, y + 22, card.noKey() ? 0xFFFFFF55 : 0xFF9A9A9A, false);
+		canvas.text(font, card.name(), x + 8, y + 7, locked ? Palette.OFF_TEXT : 0xFFFFFFFF);
+		canvas.text(font, card.note(), x + 8, y + 22, card.noKey() ? 0xFFFFFF55 : Palette.DIM_TEXT, false);
 
 		if (!locked && hasDetails(module)) {
 			Component settingsHint = Component.translatable("cafeteria.screen.settings");
-			canvas.text(font, settingsHint, x + cardWidth - 8 - font.width(settingsHint), y + 22, hovered ? ACCENT : 0xFF6E6E6E, false);
+			canvas.text(font, settingsHint, x + cardWidth - 8 - font.width(settingsHint), y + 22, hovered ? Palette.ACCENT : Palette.DIM_TEXT, false);
 		}
 
-		int switchX = switchX(x);
-		int switchY = y + 6;
+		// 스위치는 전체 스위치와 같은 그림이다. 누른 카드는 손잡이가 SWITCH 동안 미끄러진다.
+		Long pressed = switchedAt.get(module);
+		float t = pressed == null ? 1 : Motion.progress(pressed, Motion.SWITCH);
+		int right = switchX(x) + SwitchButton.TRACK_WIDTH;
 
 		if (card.stateShown()) {
-			Component state = stateText(on);
-			canvas.text(font, state, switchX - STATE_GAP - font.width(state), y + 8, on ? ACCENT : 0xFF8A8A8A, false);
+			SwitchButton.draw(canvas, font, right, y + 6, on, t);
+		} else {
+			SwitchButton.drawTrack(canvas, right, y + 6, on, t);
 		}
-
-		canvas.fill(switchX, switchY, switchX + SWITCH_WIDTH, switchY + SWITCH_HEIGHT, on ? ACCENT : 0xFF555555);
-		int knobX = on ? switchX + SWITCH_WIDTH - 11 : switchX + 1;
-		canvas.fill(knobX, switchY + 1, knobX + 10, switchY + SWITCH_HEIGHT - 1, 0xFFFFFFFF);
 
 		// 전체 스위치가 꺼져 있으면 카드를 흐리게 덮는다. 켜짐·꺼짐은 저장된 값 그대로 보인다.
 		if (!MasterSwitch.isOn()) {
@@ -582,12 +692,12 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 	}
 
 	private int switchX(int cardX) {
-		return cardX + cardWidth - 8 - SWITCH_WIDTH;
+		return cardX + cardWidth - 8 - SwitchButton.TRACK_WIDTH;
 	}
 
 	/** index 번째 카드에 있는 켜기/끄기 스위치의 가운데 X 좌표. */
 	public int switchCenterX(int index) {
-		return switchX(cardX(index)) + SWITCH_WIDTH / 2;
+		return switchX(cardX(index)) + SwitchButton.TRACK_WIDTH / 2;
 	}
 
 	/** 카드, 탭, 빈 곳은 위젯이 아니다. 누르면 검색칸의 초점을 푼다 (PanelScreen 과 같다). */
@@ -620,7 +730,7 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 			return false;
 		}
 
-		if (click.isLeft() && bar().press(mouseX, mouseY, scroll)) {
+		if (click.isLeft() && bar().press(mouseX, mouseY, shownScroll)) {
 			scrollTo(scrollBar.scrollAt(mouseY));
 			return true;
 		}
@@ -641,14 +751,15 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 			}
 
 			// 스위치와 그 옆의 켜짐·꺼짐 글자(카드 오른쪽 위)를 왼쪽 클릭하면 켜고 끄기, 그 밖의 곳이나 오른쪽 클릭은 세부 설정.
-			int stateWidth = cards.get(i).stateShown() ? font.width(stateText(module.isSwitchedOn())) + STATE_GAP : 0;
+			int stateWidth = cards.get(i).stateShown() ? font.width(SwitchButton.stateText(module.isSwitchedOn())) + SwitchButton.TEXT_GAP : 0;
 
-			if (click.isLeft() && mouseX >= switchX(x) - stateWidth - 4 && mouseY < y + 6 + SWITCH_HEIGHT + 4) {
+			if (click.isLeft() && mouseX >= switchX(x) - stateWidth - 4 && mouseY < y + 6 + SwitchButton.TRACK_HEIGHT + 4) {
 				minecraft.getSoundManager().play(Sounds.buttonClick());
 				module.toggle();
 				ConfigManager.save();
 				// 켜져 있을 때만 적는 글("키 없음")이 있다.
 				layout();
+				switchedAt.put(module, Motion.now());
 			} else if (hasDetails(module)) {
 				minecraft.getSoundManager().play(Sounds.buttonClick());
 				Game.setScreen(new ModuleSettingsScreen(this, module));
@@ -683,7 +794,7 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 
 	@Override
 	protected boolean wheel(double mouseX, double mouseY, double amount) {
-		scrollTo(scroll - amount * WHEEL_STEP);
+		slideTo(scroll - amount * WHEEL_STEP);
 		return true;
 	}
 

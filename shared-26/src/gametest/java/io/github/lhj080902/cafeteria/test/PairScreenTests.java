@@ -7,6 +7,7 @@ import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.gui.CafeteriaScreen;
 import io.github.lhj080902.cafeteria.gui.ChatSearchBar;
 import io.github.lhj080902.cafeteria.gui.ModuleSettingsScreen;
+import io.github.lhj080902.cafeteria.gui.Palette;
 import io.github.lhj080902.cafeteria.module.MacroModule;
 import io.github.lhj080902.cafeteria.module.Module;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -659,7 +660,7 @@ final class PairScreenTests {
 				BufferedImage image = readImage(context.takeScreenshot("macro-panel-" + size[0] + "x" + size[1]));
 				int[] row = context.computeOnClient(minecraft -> new int[] {firstEditBox(minecraft).getY()});
 				int bar = rgbAt(context, image, panel[0] + panel[2] - 4, row[0] + 2);
-				check(near(bar, CafeteriaScreen.ACCENT & 0xFFFFFF, 2), where + ": 줄이 넘치는데 스크롤 막대가 없습니다: " + Integer.toHexString(bar));
+				check(near(bar, Palette.ACCENT & 0xFFFFFF, 2), where + ": 줄이 넘치는데 스크롤 막대가 없습니다: " + Integer.toHexString(bar));
 				context.runOnClient(minecraft -> minecraft.gui.screen().mouseScrolled(panel[0] + panel[2] / 2.0, panel[1] + panel[3] / 2.0, 0, -50));
 				check(shownMacros(context).contains("매크로 20"), where + ": 끝까지 굴렸는데 마지막 매크로가 보이지 않습니다: " + shownMacros(context));
 				context.setScreen(() -> null);
