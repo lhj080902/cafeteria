@@ -6,6 +6,7 @@ import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.compat.Click;
 import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.compat.KeyPress;
+import io.github.lhj080902.cafeteria.compat.Keys;
 import io.github.lhj080902.cafeteria.compat.Widgets;
 import io.github.lhj080902.cafeteria.config.ConfigManager;
 import io.github.lhj080902.cafeteria.util.MathUtil;
@@ -368,6 +369,10 @@ public abstract class PanelScreen extends BaseScreen implements PanelStyled {
 		}
 	}
 
+	/**
+	 * Tab 은 본문 밖으로 굴러 나가 감춘 위젯도 차례대로 지나간다 (바닐라는 감춘 위젯을 건너뛴다). 초점을 받은 위젯은 setFocused 가 보이게 굴린다.
+	 * 줄 안에서 부품이 아래쪽에 있으면(글자 설정의 글자칸) 앞 부품을 따라 구른 자리에서 아직 안 보일 수 있어서다.
+	 */
 	@Override
 	protected boolean keyDown(KeyPress key) {
 		if (KeyState.closesMenu(this, key)) {
@@ -376,7 +381,21 @@ public abstract class PanelScreen extends BaseScreen implements PanelStyled {
 			return true;
 		}
 
-		return super.keyDown(key);
+		if (!key.is(Keys.TAB)) {
+			return super.keyDown(key);
+		}
+
+		for (AbstractWidget widget : body.keySet()) {
+			if (shownInBody(widget)) {
+				Widgets.setVisible(widget, true);
+			}
+		}
+
+		try {
+			return super.keyDown(key);
+		} finally {
+			layoutBody();
+		}
 	}
 
 	/**
