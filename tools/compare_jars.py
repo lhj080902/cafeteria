@@ -44,14 +44,16 @@ def main():
     parser.add_argument("--allow", action="append", default=[])
     args = parser.parse_args()
 
+    # 깨진 jar 는 zipfile 이 망가진 자리에 따라 여러 예외로 알린다 (BadZipFile, OSError, zlib.error, 이름의 UnicodeDecodeError,
+    # 모르는 압축 방식의 NotImplementedError, 암호화 표시의 RuntimeError, lzma.LZMAError 등). 이 try 에는 jar 읽기만 있어서 무엇이 나든 읽을 수 없는 jar 다.
     try:
         old = read_entries(args.old)
-    except (OSError, zipfile.BadZipFile):
+    except Exception:
         print("읽을 수 없는 jar: " + args.old)
         return 2
     try:
         new = read_entries(args.new)
-    except (OSError, zipfile.BadZipFile):
+    except Exception:
         print("읽을 수 없는 jar: " + args.new)
         return 2
     allowed = set(args.allow)
