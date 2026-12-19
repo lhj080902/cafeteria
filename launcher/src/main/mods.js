@@ -465,7 +465,7 @@ class ModManager {
     const modId = await this.modIdOf(file);
 
     if (BUILTIN_MOD_IDS.includes(modId) && !(allowCafeteria && modId === CAFETERIA_MOD_ID)) {
-      throw new LauncherError('BUILTIN_MOD', '카페테리아 기본 모드는 끄거나 지울 수 없습니다.');
+      throw new LauncherError('BUILTIN_MOD', '카페테리아 기본 모드는 끄거나 삭제할 수 없습니다.');
     }
   }
 }

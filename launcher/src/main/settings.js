@@ -20,7 +20,7 @@ const DEFAULTS = Object.freeze({
   /** 1.x 의 Java 실행 파일 설정. 이제 프로필마다 정하고, 처음 켤 때 옮기기(profile-migration.js)가 첫 프로필로 옮길 때만 읽는다. */
   javaPath: '',
   closeOnLaunch: false,
-  /** 런처를 켤 때 새 버전이 있는지 확인하고 자동으로 내려받을지 여부. */
+  /** 런처를 켤 때와 켜 둔 동안(한 시간마다) 새 버전이 있는지 확인하고 자동으로 내려받을지 여부. */
   autoUpdate: true,
   /** 런처를 켤 때 설치된 모드의 새 버전이 있는지 확인할지 여부. 확인만 하고, 바꾸는 것은 사용자가 누를 때 한다. */
   modUpdateCheck: true,

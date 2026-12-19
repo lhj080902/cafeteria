@@ -20,8 +20,9 @@ const state = {
   /**
    * 내 모드: list 는 마지막으로 받은 목록(아직 없으면 null), query·filter 는 검색칸의 글과 골라 보기('all' | 'on' | 'off' | 'update').
    * shown 은 그 목록의 비교할 값(modsFingerprint), requestId·shownId 는 마지막 요청과 지금 그려 둔 요청의 번호.
+   * switched 는 방금 켜거나 끈 모드 (.disabled 를 뺀 파일 이름 → 켰는지). 그 모드의 줄을 그 상태로 다시 그릴 때 한 번 움직인다.
    */
-  mods: { list: null, query: '', filter: 'all', shown: null, requestId: 0, shownId: 0 },
+  mods: { list: null, query: '', filter: 'all', shown: null, requestId: 0, shownId: 0, switched: new Map() },
   /** 마지막으로 확인한 모드 업데이트 (메인 프로세스가 알려 준 것) */
   modUpdates: { updates: [], checked: 0, unknown: [], notes: [], checkedAt: null },
   /** play() 가 도는 동안 true. 이때는 play() 가 플레이 버튼과 안내 문구를 직접 쓴다. */
@@ -47,10 +48,11 @@ const state = {
   pageClosing: null,
   /**
    * 설정 페이지: saved 는 마지막으로 저장된 값(메인 프로세스가 들고 있는 값), draft 는 화면에서 고치는 초안.
-   * curseforgeClear 는 "키 지우기"를 눌러 둔 것, saving 은 저장하는 중이면 그 작업.
+   * curseforgeClear 는 "키 삭제"를 눌러 둔 것, saving 은 저장하는 중이면 그 작업.
    * reportedDirty 는 저장하지 않은 변경 사항이 있는지 메인에 마지막으로 알린 값이다 (바뀔 때만 알린다).
+   * macroProfile 은 문구를 적은 매크로가 있다고 마지막으로 답을 받은 프로필의 id(없으면 null), macroRequestId 는 마지막으로 물은 번호다 (checkSettingsMacros).
    */
-  settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null, reportedDirty: false },
+  settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null, reportedDirty: false, macroProfile: null, macroRequestId: 0 },
   /** 창을 닫는 중이면 그 작업 (설정 창은 저장한 뒤에 닫는다). closeApproved 는 닫기로 정해져서 beforeunload 가 다시 막지 않는다는 뜻이다. */
   closing: null,
   closeApproved: false,
@@ -76,6 +78,12 @@ const state = {
   },
   /** 런처 창이 마지막으로 그린 고른 프로필('id:로더', 프로필이 없으면 ''). 바뀌면 앞 프로필의 안내와 모드 목록을 버린다. 그리기 전이면 null. */
   shownProfile: null,
+  /** 프로필 탭의 카드를 마지막으로 그린 값 (renderProfileCards). 같으면 다시 그리지 않아서 열린 [⋯] 메뉴와 키보드 포커스가 그대로 남는다. */
+  shownCards: null,
+  /** 열린 메뉴(#popup-menu, openMenu): anchor 는 그것을 연 버튼, top 은 열 때 그 버튼의 화면 위치 (버튼이 움직이면 닫는다). 닫혀 있으면 null. */
+  menu: null,
+  /** 목록을 펼친 프로필 선택 칸 (createProfilePicker 가 만든 것). 한 번에 하나만 펼친다. 닫혀 있으면 null. */
+  picker: null,
   /**
    * 새 프로필·편집 창: editing 은 고치는 프로필의 id(새 프로필이면 null), loader 는 고른 로더, javaPath 는 고치는 프로필의 Java 경로,
    * autoName 은 이름을 손대지 않아서 버전·로더를 따라 바꾸는지, optiFineRequestId 는 옵티파인 상태를 마지막으로 물은 번호(늦게 온 옛 응답을 버린다).
@@ -93,8 +101,8 @@ const PROFILE_FILE_PATTERN = /\.cafeteria-profile$/i;
 
 /** 플레이 버튼 옆 기본 안내 문구 */
 const PLAY_MESSAGES = {
-  direct: '플레이를 누르면 게임 파일을 확인하고 바로 실행합니다.',
-  official: '플레이를 누르면 설치를 확인하고 공식 Minecraft 런처를 엽니다.',
+  direct: '플레이를 누르면 게임이 실행됩니다.',
+  official: '플레이를 누르면 공식 런처가 열립니다.',
   running: '게임이 실행 중입니다.',
   blocked: '지금은 이 프로필로 플레이할 수 없습니다.',
 };
@@ -136,8 +144,101 @@ function el(tag, { className, text, attrs = {}, on = {} } = {}, children = []) {
   return node;
 }
 
-/** 알림은 많아야 이만큼 쌓아 둔다. */
+/* ── 움직임 ───────────────────────────────────── */
+
+/** styles.css 의 움직임 길이(--motion-in, --motion-out)를 ms 로. 움직임을 끈 사람에게는 0 이다. */
+function motionMs(name) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000) || 0;
+}
+
+/** 흐려지는 중인 요소와, 그 흐려짐을 바로 끝내는 함수. */
+const fading = new Map();
+
+/**
+ * 요소에 className 을 붙여 흐려지게 하고(styles.css 가 투명도를 0 으로 옮긴다), 다 흐려지면 className 을 떼고 done 을 부른다.
+ * 흐려지는 동안에는 누를 수도 키보드 포커스를 받을 수도 없다 (inert). 움직임을 끈 사람에게는 바로 끝난다.
+ * transitionend 가 오지 않아도(나타나는 움직임이 아직 돌고 있었을 때 등) --motion-out 이 지나면 끝낸다.
+ */
+function fadeOut(node, className, done) {
+  const length = motionMs('--motion-out');
+  let timer = null;
+  const ended = (event) => {
+    if (event.target === node && event.propertyName === 'opacity') {
+      finish();
+    }
+  };
+  const finish = () => {
+    clearTimeout(timer);
+    node.removeEventListener('transitionend', ended);
+    fading.delete(node);
+    node.classList.remove(className);
+    node.inert = false;
+    done();
+  };
+
+  node.classList.add(className);
+  node.inert = true;
+  fading.set(node, finish);
+
+  if (length === 0) {
+    finish();
+    return;
+  }
+
+  node.addEventListener('transitionend', ended);
+  timer = setTimeout(finish, length + 50);
+}
+
+/** 흐려지는 중이면 바로 끝내고, 숨긴 것을 화면에 반영한다 (곧바로 다시 펼치면 나타나는 움직임이 처음부터 돈다). */
+function finishFade(node) {
+  fading.get(node)?.();
+  node.getBoundingClientRect();
+}
+
+/**
+ * 한 번만 도는 나타나는 움직임(styles.css 에서 className 에 붙인 animation)을 돌린다. 다 돌면 className 을 뗀다
+ * (탭을 다시 열 때 또 돌지 않게. 탭을 떠나 멈춘 것도 뗀다). 움직임을 끈 사람에게는 붙이지 않는다
+ * (길이가 0 인 움직임은 animationend 가 오지 않을 때가 있어서 className 이 남는다).
+ */
+function playOnce(node, className) {
+  if (motionMs('--motion-in') === 0) {
+    return;
+  }
+
+  const done = () => {
+    node.classList.remove(className);
+    node.removeEventListener('animationend', done);
+    node.removeEventListener('animationcancel', done);
+  };
+  node.classList.add(className);
+  node.addEventListener('animationend', done);
+  node.addEventListener('animationcancel', done);
+}
+
+/**
+ * 대화상자가 닫히며 흐려지는 것(styles.css 의 .dialog)이 끝난 뒤에 run 을 부른다. 흐려지는 동안 안의 그림이 먼저 없어지지 않게 한다.
+ * 그사이 다시 열렸으면 부르지 않는다. 움직임을 끈 사람에게는 바로 부른다.
+ */
+function afterDialogClosed(dialog, run) {
+  Promise.allSettled(dialog.getAnimations().map((animation) => animation.finished)).then(() => {
+    if (!dialog.open) {
+      run();
+    }
+  });
+}
+
+/* ── 알림 ─────────────────────────────────────── */
+
+/** 알림은 많아야 이만큼 쌓아 둔다. 사라지는 중인 알림(.leaving)은 세지 않는다. */
 const MAX_TOASTS = 3;
+
+/** 알림을 흐려지게 한 뒤 지운다. 흐려지는 동안은 셀 때 빠지고 누를 수 없다. */
+function dismissToast(node) {
+  if (node.isConnected && !node.classList.contains('leaving')) {
+    fadeOut(node, 'leaving', () => node.remove());
+  }
+}
 
 /**
  * 알림을 맨 아래에 쌓는다. 같은 글은 하나만 두고(버튼으로 다른 일을 하는 것은 빼고), MAX_TOASTS 를 넘으면 저절로 사라지는 것부터,
@@ -147,27 +248,28 @@ const MAX_TOASTS = 3;
 function showToast(node, lifetime = null) {
   const stack = $('#toasts');
   const textOf = (other) => other.querySelector('.toast-text').textContent;
+  const shown = () => [...stack.children].filter((other) => !other.classList.contains('leaving'));
 
-  for (const other of [...stack.children]) {
+  for (const other of shown()) {
     if (textOf(other) === textOf(node) && !other.querySelector('.toast-action')) {
-      other.remove();
+      dismissToast(other);
     }
   }
 
-  const older = [...stack.children];
+  const older = shown();
 
   if (older.length >= MAX_TOASTS) {
     const plain = older.filter((other) => !other.querySelector('.toast-action'));
-    (plain.find((other) => !other.matches('.error, .warn')) || plain[0] || older[0]).remove();
+    dismissToast(plain.find((other) => !other.matches('.error, .warn')) || plain[0] || older[0]);
   }
 
   stack.append(node);
 
   if (lifetime) {
-    let timer = setTimeout(() => node.remove(), lifetime);
+    let timer = setTimeout(() => dismissToast(node), lifetime);
     node.addEventListener('mouseenter', () => clearTimeout(timer));
     node.addEventListener('mouseleave', () => {
-      timer = setTimeout(() => node.remove(), lifetime);
+      timer = setTimeout(() => dismissToast(node), lifetime);
     });
   }
 }
@@ -182,7 +284,7 @@ function toast(message, kind = 'info', { action } = {}) {
 
   if (action) {
     const press = () => {
-      node.remove();
+      dismissToast(node);
       action.run();
     };
     buttons.push(button(action.label, press, 'toast-action'));
@@ -199,7 +301,7 @@ function toast(message, kind = 'info', { action } = {}) {
         },
       ),
     );
-    buttons.push(copy, button('닫기', () => node.remove(), 'toast-close'));
+    buttons.push(copy, button('닫기', () => dismissToast(node), 'toast-close'));
   }
 
   const node = el('div', { className: `toast ${kind}` }, [el('div', { className: 'toast-text', text: message })]);
@@ -217,7 +319,7 @@ function toast(message, kind = 'info', { action } = {}) {
 function notice(lines) {
   const text = el('div', { className: 'toast-text' }, lines.map((line) => el('div', { text: line })));
   const node = el('div', { className: 'toast warn', attrs: { title: '눌러서 닫기' } }, [text]);
-  node.addEventListener('click', () => node.remove());
+  node.addEventListener('click', () => dismissToast(node));
   showToast(node);
 }
 
@@ -267,6 +369,8 @@ function setChip(node, text, kind) {
 /* ── 화면 전환 ─────────────────────────────────── */
 
 function showView(name) {
+  // 펼쳐 둔 메뉴와 프로필 목록은 닫는다 (떠나는 탭에 남지 않게).
+  closePopups();
   // 탭은 스크롤 칸 하나를 함께 쓴다. 떠나는 탭의 자리를 적어 두고, 돌아오면 그 자리에서 이어 본다.
   const content = $('.content');
   state.scrolled[document.querySelector('.view.active').id] = content.scrollTop;
@@ -278,6 +382,10 @@ function showView(name) {
   for (const view of document.querySelectorAll('.view')) {
     view.classList.toggle('active', view.id === `view-${name}`);
   }
+
+  // 탭을 누른 뒤로는 선택 표시가 새 탭으로 옮겨 가고 본문이 나타난다 (styles.css 의 tab-moved. 켤 때의 첫 화면은 움직이지 않는다).
+  document.body.classList.add('tab-moved');
+  placeTabMarker();
 
   content.scrollTop = state.scrolled[`view-${name}`] || 0;
 
@@ -297,6 +405,23 @@ function showView(name) {
   }
 }
 
+/** 사이드바의 선택 표시(styles.css 의 .sidebar::before)를 선택한 탭의 자리와 높이에 맞춘다. */
+function placeTabMarker() {
+  const tab = document.querySelector('.nav-item.active');
+  const sidebar = $('.sidebar');
+  sidebar.style.setProperty('--tab-top', `${tab.offsetTop}px`);
+  sidebar.style.setProperty('--tab-height', `${tab.offsetHeight}px`);
+}
+
+/** 탭의 크기가 바뀌면(처음 그릴 때, 내 모드 탭의 업데이트 수 표시 등) 선택 표시를 다시 맞춘다. */
+function watchTabMarker() {
+  const observer = new ResizeObserver(placeTabMarker);
+
+  for (const tab of document.querySelectorAll('.nav-item')) {
+    observer.observe(tab);
+  }
+}
+
 /* ── 상태 표시 (홈, 사이드바) ──────────────────── */
 
 async function refreshState() {
@@ -310,7 +435,7 @@ function renderState() {
   $('#version-label').textContent = info.profile ? profileKind(info.profile) : '프로필 없음';
   $('#app-version-label').textContent = `런처 v${info.appVersion}`;
   $('#hero-subtitle').textContent = heroSubtitle(info);
-  $('#browse-subtitle').textContent = info.minecraftVersion ? `Minecraft ${info.minecraftVersion} · Fabric용 모드만 보여 줍니다.` : 'Fabric용 모드만 보여 줍니다.';
+  $('#browse-subtitle').textContent = info.minecraftVersion ? `Minecraft ${info.minecraftVersion} · Fabric 모드` : 'Fabric 모드';
 
   const direct = info.launch.mode === 'direct';
   const chip = $('#install-status');
@@ -483,7 +608,7 @@ async function loadImportSources() {
         text:
           '가져올 수 있는 설정을 찾지 못했습니다.\n' +
           '루나 런처에서 프로필 설정(톱니바퀴) → Mods 탭의 폴더 아이콘을 누르면 실제 폴더가 열립니다.\n' +
-          '그 위치를 확인한 뒤 options.txt 나 config 폴더가 들어 있는 게임 폴더를 "폴더 직접 선택"으로 골라 주세요.',
+          '그 위치를 확인한 뒤 "폴더 직접 선택"을 눌러 options.txt 나 config 폴더가 들어 있는 게임 폴더를 선택해 주세요.',
       }),
     );
     return;
@@ -521,7 +646,7 @@ function sourceCard(source) {
     const itemIds = [...checkboxes].filter(([, checkbox]) => checkbox.checked).map(([id]) => id);
 
     if (itemIds.length === 0) {
-      toast('가져올 항목을 하나 이상 골라 주세요.', 'error');
+      toast('가져올 항목을 하나 이상 선택해 주세요.', 'error');
       return;
     }
 
@@ -567,7 +692,7 @@ async function chooseImportFolder() {
     }
 
     if (source.items.length === 0) {
-      toast('이 폴더에는 가져올 수 있는 설정이 없습니다.\noptions.txt 나 config 폴더가 들어 있는 게임 폴더를 골라 주세요.', 'error');
+      toast('이 폴더에는 가져올 수 있는 설정이 없습니다.\noptions.txt 나 config 폴더가 들어 있는 게임 폴더를 선택해 주세요.', 'error');
       return;
     }
 
@@ -709,7 +834,7 @@ async function play() {
 
     // Cafeteria 에 같은 기능이 들어 있는 모드는 런처가 플레이 전에 꺼 둔다. 사용자가 넣은 모드이므로 무엇을 껐는지 알려 준다.
     if (result.superseded.length > 0) {
-      toast(`Cafeteria 에 같은 기능이 들어 있어서 따로 넣은 모드를 꺼 두었습니다: ${result.superseded.join(', ')}`);
+      toast(`Cafeteria 에 같은 기능이 들어 있어서 따로 추가한 모드를 꺼 두었습니다: ${result.superseded.join(', ')}`);
     }
 
     if (result.mode === 'direct') {
@@ -720,7 +845,7 @@ async function play() {
     } else if (!result.launched) {
       $('#play-message').textContent = '설치는 끝났습니다.';
       setNotice(
-        '설치는 끝났지만 공식 Minecraft 런처를 자동으로 열지 못했습니다.\n공식 런처를 직접 실행해서 "Cafeteria" 항목을 고르거나, 설정에서 런처 위치를 지정해 주세요.',
+        '설치는 끝났지만 공식 Minecraft 런처를 자동으로 열지 못했습니다.\n공식 런처를 직접 실행해서 "Cafeteria" 항목을 선택하거나, 설정에서 런처 위치를 지정해 주세요.',
       );
     } else if (result.wasRunning) {
       $('#play-message').textContent = '공식 런처가 이미 실행 중이었습니다.';
@@ -751,17 +876,17 @@ const LOADER_NAMES = { fabric: 'Fabric', vanilla: '바닐라', optifine: '옵티
  */
 const MODLESS_LOADERS = {
   vanilla: {
-    note: '바닐라: Cafeteria 기능과 모드 없이 켜집니다',
-    mods: '바닐라 프로필은 모드를 쓰지 않습니다. 모드를 쓰려면 로더를 Fabric 으로 바꾸세요.',
-    warning: '바닐라로 켜면 모드가 모두 꺼집니다. 모드가 더한 블록·아이템이 든 싱글 월드를 바닐라로 열면 그것이 사라질 수 있습니다.',
+    note: '바닐라: Cafeteria 와 모드 없이 실행됩니다',
+    mods: '바닐라 프로필에서는 모드를 사용할 수 없습니다.',
+    warning: '바닐라로 켜면 모드가 모두 꺼집니다. 모드가 추가한 블록·아이템이 든 싱글 월드를 바닐라로 열면 그것이 사라질 수 있습니다.',
   },
   optifine: {
-    note: '옵티파인: Cafeteria 기능과 모드 없이 켜집니다',
-    mods: '옵티파인 프로필은 모드를 쓰지 않습니다. 모드를 쓰려면 로더를 Fabric 으로 바꾸세요.',
-    warning: '옵티파인으로 켜면 모드가 모두 꺼집니다. 모드가 더한 블록·아이템이 든 싱글 월드를 옵티파인으로 열면 그것이 사라질 수 있습니다.',
+    note: '옵티파인: Cafeteria 와 모드 없이 실행됩니다',
+    mods: '옵티파인 프로필에서는 모드를 사용할 수 없습니다.',
+    warning: '옵티파인으로 켜면 모드가 모두 꺼집니다. 모드가 추가한 블록·아이템이 든 싱글 월드를 옵티파인으로 열면 그것이 사라질 수 있습니다.',
   },
 };
-const OPTIFINE_HINT = '런처는 옵티파인을 대신 받지 않습니다. optifine.net 에서 받은 파일을 골라 주세요.';
+const OPTIFINE_HINT = 'optifine.net 에서 위 파일을 받은 뒤 선택해 주세요.';
 /** 클라이언트 설정 가져오기의 다섯 가지와 기본값 (메인의 profile-settings-import.js 의 PARTS, DEFAULT_PARTS 와 같다). */
 const IMPORT_PARTS = [
   { id: 'cafeteria', label: 'Cafeteria 설정', checked: true },
@@ -785,7 +910,7 @@ function objectParticle(word) {
 
 /** 옵티파인 정식판이 없는 버전의 옵티파인 프로필 안내 (메인의 OPTIFINE_UNSUPPORTED 문구와 같다). */
 function optiFineWaitingText(minecraft) {
-  return `${minecraft} 용 옵티파인 정식판이 아직 없습니다. 정식판이 나오면 런처 업데이트 뒤에 이 프로필로 플레이할 수 있습니다.`;
+  return `Minecraft ${minecraft} 용 옵티파인이 아직 나오지 않았습니다. 나오면 런처 업데이트 후 플레이할 수 있습니다.`;
 }
 
 /** 그 프로필이 정식판을 기다리는 옵티파인 프로필인가 (버전 표에 그 버전의 옵티파인이 없다). */
@@ -801,7 +926,7 @@ function profileNote(profile) {
   }
 
   if (profile.unavailable) {
-    return '이 프로필의 폴더를 찾을 수 없습니다. 폴더가 연결돼 있는지 확인하거나 다른 프로필을 고르세요.';
+    return '프로필 폴더를 찾을 수 없습니다. 드라이브가 연결돼 있는지 확인하거나 다른 프로필을 선택하세요.';
   }
 
   if (waitingForOptiFine(profile)) {
@@ -821,7 +946,7 @@ function noModsReason(profile) {
   return modless ? modless.mods : '';
 }
 
-/** 고른 프로필을 따르는 런처 창의 화면: 홈의 안내와 프로필 고르기, 프로필 탭의 카드, 내 모드·모드 찾기의 프로필 줄. */
+/** 고른 프로필을 따르는 런처 창의 화면: 홈의 안내, 프로필 선택 칸(홈, 내 모드, 모드 찾기), 프로필 탭의 카드, 내 모드·모드 찾기의 안내. */
 function renderProfiles() {
   const { profile, profiles } = state.info;
   const shown = profile ? `${profile.id}:${profile.loader}` : '';
@@ -840,7 +965,11 @@ function renderProfiles() {
   $('#home-fresh-profile').hidden = !(profile && profile.fresh && profiles.length > 1);
   // 프로필이 그것 하나뿐이면 처음 쓰는 사람이다: 다른 클라이언트에서 쓰던 설정을 가져올 수 있다고 알려 준다.
   $('#home-first-profile').hidden = !(profile && profile.fresh && profiles.length === 1);
-  renderProfilePicker();
+
+  for (const picker of profilePickers) {
+    picker.render();
+  }
+
   renderProfileCards();
   renderModsProfile();
 }
@@ -852,7 +981,9 @@ function renderProfiles() {
 function profileSwitched() {
   setNotice(null);
   state.playMessageFor = null;
-  Object.assign(state.mods, { list: null, query: '', shown: null });
+  // 앞 프로필의 모드 목록을 묻던 요청은 늦게 와도 버린다 (번호가 shownId 보다 작다). 새로 묻는 요청은 이보다 큰 번호를 받는다.
+  state.mods.requestId += 1;
+  Object.assign(state.mods, { list: null, query: '', shown: null, shownId: state.mods.requestId, switched: new Map() });
   $('#mods-query').value = '';
   setModsFilter('all');
   $('#mods-list').replaceChildren();
@@ -868,14 +999,11 @@ function profileSwitched() {
   }
 }
 
-/** 내 모드·모드 찾기 머리글의 프로필 줄. 모드를 쓰지 않는 프로필이면 목록과 검색칸 대신 안내와 [Fabric 으로 바꾸기] 를 보인다. */
+/** 내 모드·모드 찾기의 안내. 모드를 쓰지 않는 프로필이면 목록과 검색칸 대신 안내와 [Fabric 으로 변경] 을 보인다. */
 function renderModsProfile() {
-  const { profile } = state.info;
-  const label = profile ? `프로필: ${profile.name} (${profileKind(profile)})` : '';
-  const reason = noModsReason(profile);
+  const reason = noModsReason(state.info.profile);
 
   for (const view of ['mods', 'browse']) {
-    $(`#${view}-profile-label`).textContent = label;
     $(`#${view}-vanilla-text`).textContent = reason;
     $(`#${view}-vanilla-notice`).hidden = !reason;
   }
@@ -884,10 +1012,24 @@ function renderModsProfile() {
   renderModsTools();
   $('#browse-form').hidden = Boolean(reason);
 
-  // 모드를 쓰는 프로필에서만 되는 머리글 버튼도 숨긴다 (눌러도 메인이 거절한다). 폴더 열기는 바닐라에서도 된다.
-  for (const id of ['#profile-export', '#profile-import', '#mods-check-updates', '#mods-add']) {
+  // 모드를 쓰는 프로필에서만 되는 머리글 버튼과 끌어다 놓기 안내도 숨긴다 (눌러도, 놓아도 메인이 거절한다). [⋯] 는 남는다 (모드 폴더 열기는 바닐라에서도 된다).
+  for (const id of ['#mods-check-updates', '#mods-add', '#mods-drop-hint']) {
     $(id).hidden = Boolean(reason);
   }
+}
+
+/**
+ * 내 모드 머리글의 [⋯] 메뉴: 모드 폴더 열기, 모드팩 내보내기, 모드팩 가져오기 (modpack 은 bindProfileEvents 가 돌려준 함수들).
+ * 모드를 쓰지 않는 프로필(바닐라·옵티파인)에서는 모드 폴더 열기만 있다 (모드팩은 메인이 거절한다).
+ */
+function openModsMenu(anchor, modpack) {
+  const items = [{ action: 'folder', text: '모드 폴더 열기', run: () => unwrap(api.openModsFolder()).catch(showError) }];
+
+  if (!noModsReason(state.info.profile)) {
+    items.push({ action: 'export', text: '모드팩 내보내기', run: modpack.openExport }, { action: 'import', text: '모드팩 가져오기', run: modpack.openImport });
+  }
+
+  openMenu(anchor, items);
 }
 
 /** 바닐라·옵티파인 프로필의 로더를 Fabric 으로 바꾼다 (내 모드·모드 찾기의 안내). 바뀐 프로필은 profiles-changed 알림으로 다시 그린다. */
@@ -906,62 +1048,146 @@ async function switchToFabric(button) {
   }
 }
 
-/** 홈의 프로필 고르기 버튼과 위로 펼쳐지는 목록. 목록 아래에는 "프로필 관리"(프로필 탭으로)와 "새 프로필"이 있다. */
-function renderProfilePicker() {
-  const { profile, profiles } = state.info;
-  $('#profile-picker-name').textContent = profile ? profile.name : '프로필 없음';
-  $('#profile-picker-kind').textContent = profile ? profileKind(profile) : '';
+/** 프로필 선택 칸들 (홈, 내 모드, 모드 찾기). bindProfileScreens 가 만들고 renderProfiles 가 다시 그린다. */
+const profilePickers = [];
 
-  const items = profiles.map((item) => {
-    const chosen = Boolean(profile) && item.id === profile.id;
-    const button = el(
-      'button',
-      {
-        className: 'profile-menu-item',
-        attrs: { type: 'button', role: 'menuitemradio', 'aria-checked': String(chosen), 'data-profile-id': item.id },
-        on: { click: () => chooseProfile(item.id) },
-      },
-      [el('span', { className: 'profile-menu-name', text: item.name }), el('span', { className: 'profile-menu-kind', text: profileKind(item) })],
-    );
-    // 폴더를 찾을 수 없는 프로필로는 플레이할 수 없으므로 고르지 않는다.
-    button.disabled = item.unavailable && !chosen;
-    return button;
-  });
-  /** 목록을 닫고 프로필 탭으로 가는 칸. */
-  const toProfiles = (id, text, then = () => {}) => {
-    const press = () => {
-      setProfileMenuOpen(false);
-      showView('profiles');
-      then();
+/**
+ * 프로필 선택 칸: host 안의 버튼(.profile-picker)을 누르면 목록(.profile-menu)이 펼쳐지고, 목록에서 누른 프로필이 선택된다 (chooseProfile).
+ * 목록 아래에는 "프로필 관리"(프로필 탭으로)와 "새 프로필"이 있다. opens 는 목록이 펼쳐지는 쪽이다 ('up' 은 버튼 위, 'down' 은 아래).
+ * 바깥을 누르거나 Esc 를 누르거나 탭을 바꾸거나 창이 포커스를 잃으면 닫힌다 (bindPopupMenu, showView). Tab 으로 칸 밖으로 나가도 닫힌다.
+ * 목록은 한 번에 하나만 펼친다. 펼쳤는지는 state.picker 로 본다 (닫히는 목록은 흐려지는 동안 아직 보인다).
+ */
+function createProfilePicker(host, { opens }) {
+  const button = host.querySelector('.profile-picker');
+  const menu = host.querySelector('.profile-menu');
+  const picker = { host, button, render, setOpen };
+  /** 목록을 마지막으로 만든 값. 그대로면 다시 만들지 않는다 (펼쳐 둔 동안 상태가 새로 와도 키보드 포커스가 그 항목에 남는다). */
+  let listed = null;
+  /** 내 모드·모드 찾기 머리글의 한 줄짜리 칸인지 (홈의 칸은 아니다). */
+  const inHeader = Boolean(host.closest('.view-header'));
+  host.dataset.opens = opens;
+  host.querySelector('.profile-picker-arrow').textContent = opens === 'up' ? '▴' : '▾';
+
+  function render() {
+    const { profile, profiles } = state.info;
+    const name = host.querySelector('.profile-picker-name');
+    name.textContent = profile ? profile.name : '프로필 없음';
+    // 긴 이름은 … 로 잘리므로 전체 이름은 마우스를 올리면 보인다.
+    name.title = profile ? profile.name : '';
+    // 머리글의 칸은 이름이 `1.21.4 Fabric` 처럼 버전과 로더를 이미 말하면 `버전 · 로더` 를 뺀다 (프로필 카드와 같다). 홈의 칸과 펼친 목록은 늘 적는다.
+    const kind = host.querySelector('.profile-picker-kind');
+    kind.textContent = profile && !(inHeader && hasDefaultName(profile)) ? profileKind(profile) : '';
+    kind.hidden = kind.textContent === '';
+    const shown = JSON.stringify([profile && profile.id, profiles.map((item) => [item.id, item.name, profileKind(item)])]);
+
+    if (shown === listed) {
+      return;
+    }
+
+    listed = shown;
+    // 펼쳐 둔 목록을 새로 만들면 키보드 포커스를 같은 프로필(이나 같은 칸)의 새 항목으로 옮긴다.
+    const focused = menu.contains(document.activeElement) ? document.activeElement : null;
+    const items = profiles.map((item) => {
+      const chosen = Boolean(profile) && item.id === profile.id;
+      const choice = el(
+        'button',
+        {
+          className: 'profile-menu-item',
+          attrs: { type: 'button', role: 'menuitemradio', 'aria-checked': String(chosen), 'data-profile-id': item.id },
+          on: { click: () => chooseProfile(item.id) },
+        },
+        [el('span', { className: 'profile-menu-name', text: item.name }), el('span', { className: 'profile-menu-kind', text: profileKind(item) })],
+      );
+      // 폴더를 찾을 수 없는 프로필로는 플레이할 수 없으므로 선택하지 않는다.
+      choice.disabled = item.unavailable && !chosen;
+      return choice;
+    });
+    /** 목록을 닫고 프로필 탭으로 가는 칸. */
+    const toProfiles = (action, text, then = () => {}) => {
+      const press = () => {
+        setOpen(false);
+        showView('profiles');
+        then();
+      };
+      return el('button', { className: 'profile-menu-item', text, attrs: { type: 'button', role: 'menuitem', 'data-action': action }, on: { click: press } });
     };
-    return el('button', { className: 'profile-menu-item', text, attrs: { type: 'button', role: 'menuitem', id }, on: { click: press } });
-  };
 
-  $('#profile-menu').replaceChildren(
-    el('div', { className: 'profile-menu-list', attrs: { role: 'group' } }, items),
-    el('div', { className: 'profile-menu-separator', attrs: { role: 'separator' } }),
-    toProfiles('profile-manage', '프로필 관리'),
-    toProfiles('profile-menu-new', '새 프로필', () => openProfileDialog(null)),
-  );
+    menu.replaceChildren(
+      el('div', { className: 'profile-menu-list', attrs: { role: 'group' } }, items),
+      el('div', { className: 'profile-menu-separator', attrs: { role: 'separator' } }),
+      toProfiles('manage', '프로필 관리'),
+      toProfiles('new', '새 프로필', () => openProfileDialog(null)),
+    );
+
+    if (focused) {
+      const again = [...menu.querySelectorAll('.profile-menu-item:not(:disabled)')];
+      (again.find((item) => item.dataset.profileId === focused.dataset.profileId && item.dataset.action === focused.dataset.action) || again[0]).focus();
+    }
+  }
+
+  /**
+   * 목록을 펼치거나 닫는다. 다른 칸의 목록이 펼쳐져 있으면 그것을 닫는다. 방향키로 바로 고를 수 있게 펼치면 선택한 프로필로,
+   * 그 안에서 닫으면 칸의 버튼으로 키보드 포커스를 옮긴다. 닫힌 목록은 흐려진 뒤 숨는다.
+   */
+  function setOpen(open) {
+    if (open === (state.picker === picker)) {
+      return;
+    }
+
+    button.setAttribute('aria-expanded', String(open));
+
+    if (open) {
+      state.picker?.setOpen(false);
+      state.picker = picker;
+      finishFade(menu);
+      menu.hidden = false;
+      (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.profile-menu-item')).focus();
+      return;
+    }
+
+    state.picker = null;
+
+    if (menu.contains(document.activeElement)) {
+      button.focus();
+    }
+
+    fadeOut(menu, 'closing', () => {
+      menu.hidden = true;
+    });
+  }
+
+  button.addEventListener('click', () => setOpen(state.picker !== picker));
+  // 키보드 포커스가 칸 밖으로 나가면 닫는다 (Tab). 바깥을 누른 것과 창이 포커스를 잃은 것은 bindPopupMenu 가 닫는다.
+  host.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !host.contains(event.relatedTarget)) {
+      setOpen(false);
+    }
+  });
+  // 위·아래 방향키로 옮겨 다닌다. Enter 는 버튼이라 그대로 눌린다.
+  menu.addEventListener('keydown', (event) => moveMenuFocus(event, menu.querySelectorAll('.profile-menu-item:not(:disabled)')));
+  return picker;
 }
 
-/** 프로필 목록을 펼치거나 닫는다. 방향키로 바로 고를 수 있게 펼치면 고른 프로필로, 그 안에서 닫으면 고르기 버튼으로 키보드 포커스를 옮긴다. */
-function setProfileMenuOpen(open) {
-  const menu = $('#profile-menu');
-  const leaving = !open && menu.contains(document.activeElement);
-  menu.hidden = !open;
-  $('#profile-picker').setAttribute('aria-expanded', String(open));
+/** 메뉴([⋯] 메뉴, 프로필 선택 칸의 목록) 안에서 위·아래 방향키로 옮겨 다닌다. 끝에서 처음으로 돌고, items 에 없는 항목(막힌 항목)은 건너뛴다. */
+function moveMenuFocus(event, items) {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
 
-  if (open) {
-    (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.profile-menu-item')).focus();
-  } else if (leaving) {
-    $('#profile-picker').focus();
+  if (step) {
+    event.preventDefault();
+    const list = [...items];
+    list[(list.indexOf(document.activeElement) + step + list.length) % list.length]?.focus();
   }
 }
 
-/** 프로필을 고른다 (홈의 목록, 프로필 탭의 카드). 메인이 돌려준 새 상태로 다시 그린다. */
+/** 열린 [⋯] 메뉴와 펼친 프로필 목록을 닫는다 (탭을 바꿀 때, 창이 포커스를 잃을 때). 키보드 포커스가 그 안에 있었으면 연 버튼으로 돌아간다. */
+function closePopups() {
+  closeMenu();
+  state.picker?.setOpen(false);
+}
+
+/** 프로필을 고른다 (프로필 선택 칸의 목록, 프로필 탭의 카드). 메인이 돌려준 새 상태로 다시 그린다. */
 async function chooseProfile(id) {
-  setProfileMenuOpen(false);
+  state.picker?.setOpen(false);
 
   if (state.info.profile && state.info.profile.id === id) {
     return;
@@ -993,68 +1219,213 @@ async function playProfile(id) {
   }
 }
 
-/** 프로필 탭의 카드 목록 (프로필 순서). */
-function renderProfileCards() {
-  const { profile, profiles } = state.info;
-  const list = $('#profiles-list');
+/** 메뉴(#popup-menu)와 그것을 연 버튼 사이의 틈, 창 가장자리에서 띄우는 거리 (px) */
+const MENU_GAP = 4;
+const MENU_MARGIN = 8;
 
-  if (profiles.length === 0) {
-    list.replaceChildren(el('div', { className: 'empty', text: '프로필을 불러오지 못했습니다. 런처를 다시 켜 주세요.' }));
+/**
+ * anchor(누른 버튼) 아래에 메뉴(#popup-menu)를 연다. 아래에 자리가 없으면 위에 연다. 메뉴는 한 번에 하나라서 다른 버튼에서 열면 그리로 옮겨 가고,
+ * 같은 버튼을 다시 누르면 닫힌다. items 는 { action, text, run, danger?, disabled? } 이고 null 은 줄이다.
+ * 항목을 누르거나 바깥을 누르거나 Esc 를 누르면 닫히고, 항목과 Esc 는 키보드 포커스를 anchor 로 돌려준다 (bindPopupMenu).
+ */
+function openMenu(anchor, items) {
+  const menu = $('#popup-menu');
+  const again = state.menu !== null && state.menu.anchor === anchor;
+
+  if (state.menu) {
+    closeMenu();
+  }
+
+  if (again) {
     return;
   }
 
-  list.replaceChildren(...profiles.map((item) => profileCard(item, Boolean(profile) && item.id === profile.id, profiles.length > 1)));
+  // 닫히며 흐려지던 메뉴(다른 버튼의 것이나 막 닫은 것)는 바로 숨기고, 펼쳐지는 움직임을 처음부터 한다.
+  finishFade(menu);
+
+  menu.replaceChildren(
+    ...items.map((item) => {
+      if (!item) {
+        return el('div', { className: 'popup-menu-separator', attrs: { role: 'separator' } });
+      }
+
+      const button = el('button', {
+        className: item.danger ? 'popup-menu-item danger' : 'popup-menu-item',
+        text: item.text,
+        attrs: { type: 'button', role: 'menuitem', 'data-action': item.action },
+        on: {
+          click: () => {
+            closeMenu();
+            anchor.focus();
+            item.run();
+          },
+        },
+      });
+      button.disabled = Boolean(item.disabled);
+      return button;
+    }),
+  );
+  anchor.setAttribute('aria-expanded', 'true');
+  menu.style.left = '0px';
+  menu.style.top = '0px';
+  menu.hidden = false;
+
+  // 버튼의 오른쪽 끝에 맞춰 아래에 둔다. 아래가 모자라면 위에, 왼쪽이 모자라면 버튼의 왼쪽 끝에 맞춘다. 펼쳐지는 모서리는 버튼 쪽이다.
+  const box = anchor.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = menu;
+  const below = box.bottom + MENU_GAP + height <= window.innerHeight - MENU_MARGIN || box.top - MENU_GAP - height < MENU_MARGIN;
+  const fromRight = box.right - width >= MENU_MARGIN;
+  menu.style.left = `${fromRight ? box.right - width : Math.max(MENU_MARGIN, Math.min(box.left, window.innerWidth - MENU_MARGIN - width))}px`;
+  menu.style.top = `${below ? box.bottom + MENU_GAP : box.top - MENU_GAP - height}px`;
+  menu.style.transformOrigin = `${fromRight ? 'right' : 'left'} ${below ? 'top' : 'bottom'}`;
+  state.menu = { anchor, top: box.top, card: anchor.closest('.profile-card')?.dataset.profileId };
+  menu.querySelector('.popup-menu-item:not(:disabled)')?.focus();
 }
 
 /**
- * 프로필 카드 하나: 이름, `버전 · 로더`, 모드 수, 마지막 플레이, 사용 중 표시와 버튼들. 설정 가져오기와 지우기는 프로필이 둘 이상일 때만 있다.
- * 폴더를 찾을 수 없는 프로필은 플레이·고르기·편집·폴더 열기·설정 가져오기를 막는다 (목록에서 빼기는 된다).
+ * 열린 메뉴를 닫는다. 메뉴는 흐려진 뒤 숨는다. 키보드 포커스가 메뉴 안에 있었으면 메뉴를 연 버튼으로 돌려준다
+ * (카드를 다시 그려 그 버튼이 없어졌으면 다시 그린 같은 카드의 [⋯] 로). 그 밖에는 키보드 포커스를 옮기지 않는다.
+ */
+function closeMenu() {
+  if (!state.menu) {
+    return;
+  }
+
+  const menu = $('#popup-menu');
+  const { anchor, card } = state.menu;
+  anchor.setAttribute('aria-expanded', 'false');
+  state.menu = null;
+
+  // 본문이 구르거나 창 크기가 바뀌어 닫을 때 그 버튼이 보이지 않게 됐어도 본문을 그쪽으로 되돌려 굴리지 않는다.
+  if (menu.contains(document.activeElement)) {
+    (anchor.isConnected ? anchor : document.querySelector(`#profiles-list .profile-card[data-profile-id="${CSS.escape(card || '')}"] .profile-more`))?.focus({
+      preventScroll: true,
+    });
+  }
+
+  fadeOut(menu, 'closing', () => {
+    menu.hidden = true;
+  });
+}
+
+/**
+ * 프로필 탭의 카드 목록 (프로필 순서). 그릴 것이 그대로면 다시 그리지 않는다 (창에 포커스가 올 때마다 상태를 다시 받는다).
+ * 고른 프로필만 바뀌었으면 카드는 그대로 두고 고른 표시만 옮긴다 (markSelectedCard).
+ * 다시 그려서 열린 [⋯] 메뉴의 버튼이 없어졌으면 메뉴를 닫는다.
+ */
+function renderProfileCards() {
+  const { profile, profiles, game, versions } = state.info;
+  const list = $('#profiles-list');
+  const shown = JSON.stringify([profiles, game.running, versions]);
+
+  if (state.shownCards === shown) {
+    markSelectedCard(profile && profile.id);
+    return;
+  }
+
+  state.shownCards = shown;
+
+  if (profiles.length === 0) {
+    list.replaceChildren(el('div', { className: 'empty', text: '프로필을 불러오지 못했습니다. 런처를 다시 켜 주세요.' }));
+  } else {
+    list.replaceChildren(...profiles.map((item) => profileCard(item, Boolean(profile) && item.id === profile.id, profiles.length > 1)));
+  }
+
+  if (state.menu && !state.menu.anchor.isConnected) {
+    closeMenu();
+  }
+}
+
+/**
+ * 고른 프로필의 카드로 고른 표시를 옮긴다: 테두리 색(.selected), `선택됨` 표시, 이름 버튼(고른 카드는 누를 수 없다).
+ * 새 표시는 나타나고 옛 표시는 흐려진 뒤 없어진다.
+ */
+function markSelectedCard(id) {
+  for (const card of document.querySelectorAll('#profiles-list .profile-card')) {
+    const selected = card.dataset.profileId === id;
+
+    if (selected === card.classList.contains('selected')) {
+      continue;
+    }
+
+    card.classList.toggle('selected', selected);
+    const { unavailable } = state.info.profiles.find((item) => item.id === card.dataset.profileId);
+    card.querySelector('.profile-card-name').disabled = selected || unavailable;
+
+    if (selected) {
+      // 곧바로 다시 골라 흐려지던 표시가 남아 있으면 먼저 치운다.
+      card.querySelectorAll('.profile-selected').forEach((old) => finishFade(old));
+      const badge = el('span', { className: 'chip ok profile-selected', text: '선택됨' });
+      card.querySelector('.profile-card-head').append(badge);
+      playOnce(badge, 'appearing');
+    } else {
+      const badge = card.querySelector('.profile-selected');
+      fadeOut(badge, 'leaving', () => badge.remove());
+    }
+  }
+}
+
+/**
+ * 프로필 카드 하나: 이름, `버전 · 로더`(이름이 이미 그것을 말하면 뺀다), 모드 수, 마지막 플레이, 선택됨 표시, [플레이] 와 [⋯].
+ * 이름은 카드 전체로 늘린 버튼이라서 카드의 빈 곳을 누르거나 이름에서 Enter 를 누르면 그 프로필이 선택된다 ([플레이] 와 [⋯] 는 그 위에 있다).
+ * [⋯] 메뉴는 편집, 폴더 열기, 설정 가져오기, 이전 설정으로 되돌리기, (줄) 삭제다. 설정 가져오기와 삭제는 프로필이 둘 이상일 때만 있다.
+ * 폴더를 찾을 수 없는 프로필은 선택·플레이와 메뉴의 다른 항목을 막는다 (목록에서 제거는 된다).
  */
 function profileCard(profile, selected, several) {
+  // 카드가 state.info 의 값을 더 보이게 되면 그 값을 renderProfileCards 의 shown 에도 넣는다 (shown 이 그대로면 카드를 다시 그리지 않는다).
+  // 고른 프로필에 따라 바뀌는 것(.selected, 선택됨 표시, 이름 버튼)은 markSelectedCard 도 함께 고친다.
   const { unavailable } = profile;
-  const button = (className, text, onClick, disabled = false) => {
-    const node = el('button', { className: `button ${className}`, text, attrs: { type: 'button' }, on: { click: onClick } });
-    node.disabled = disabled;
-    return node;
-  };
   const blocked = playBlocked(profile);
-  const play = button('primary profile-play', '플레이', () => playProfile(profile.id), blocked !== '' || state.info.game.running);
+  const play = el('button', { className: 'button primary profile-play', text: '플레이', attrs: { type: 'button' }, on: { click: () => playProfile(profile.id) } });
+  play.disabled = blocked !== '' || state.info.game.running;
   play.title = blocked;
-  let meta = '폴더가 연결돼 있는지 확인해 주세요. 목록에서 빼도 폴더는 그대로 남습니다.';
+  // 전체 이름(title)은 잘리는 이름 글에 단다. 버튼은 카드 전체로 늘어나 있어서 버튼에 달면 카드의 빈 곳에서도 뜬다.
+  const name = el('button', { className: 'profile-card-name', attrs: { type: 'button' }, on: { click: () => chooseProfile(profile.id) } }, [
+    el('span', { text: profile.name, attrs: { title: profile.name } }),
+  ]);
+  name.disabled = selected || unavailable;
+  const more = el('button', {
+    className: 'button profile-more',
+    text: '⋯',
+    attrs: { type: 'button', title: '더 보기', 'aria-label': '더 보기', 'aria-haspopup': 'menu', 'aria-controls': 'popup-menu', 'aria-expanded': 'false' },
+    on: {
+      click: () =>
+        openMenu(more, [
+          { action: 'edit', text: '편집', run: () => openProfileDialog(profile), disabled: unavailable },
+          { action: 'folder', text: '폴더 열기', run: () => unwrap(api.openProfileFolder(profile.id)).catch(showError), disabled: unavailable },
+          ...(several ? [{ action: 'import', text: '설정 가져오기', run: () => openSettingsImport(profile, more, { keepLabel: true }), disabled: unavailable }] : []),
+          { action: 'restore', text: '이전 설정으로 되돌리기', run: () => openSettingsRestore(profile), disabled: unavailable },
+          ...(several ? [null, { action: 'remove', text: profile.external ? '목록에서 제거' : '삭제', run: () => removeProfile(profile, more), danger: true }] : []),
+        ]),
+    },
+  });
+  let meta = '드라이브가 연결돼 있는지 확인하세요.';
 
   if (!unavailable) {
-    const mods = profile.loader === 'fabric' ? `모드 ${profile.mods}개` : '모드를 쓰지 않음';
-    meta = `${mods} · ${profile.lastPlayedAt ? `마지막 플레이 ${lastPlayedDate.format(profile.lastPlayedAt)}` : '아직 플레이하지 않음'}`;
+    const mods = profile.loader === 'fabric' ? `모드 ${profile.mods}개` : '모드 없음';
+    meta = `${mods} · ${profile.lastPlayedAt ? `마지막 플레이 ${lastPlayedDate.format(profile.lastPlayedAt)}` : '플레이 기록 없음'}`;
   }
 
   return el('div', { className: selected ? 'profile-card selected' : 'profile-card', attrs: { 'data-profile-id': profile.id } }, [
     el('div', { className: 'profile-card-head' }, [
       el('div', { className: 'profile-card-title' }, [
-        el('div', { className: 'profile-card-name', text: profile.name, attrs: { title: profile.name } }),
-        el('div', { className: 'profile-card-kind', text: profileKind(profile) }),
+        name,
+        hasDefaultName(profile) ? null : el('div', { className: 'profile-card-kind', text: profileKind(profile) }),
       ]),
       profile.running ? el('span', { className: 'chip warn', text: '실행 중' }) : null,
-      waitingForOptiFine(profile) ? el('span', { className: 'chip warn', text: '정식판 대기 중' }) : null,
-      selected ? el('span', { className: 'chip ok', text: '사용 중' }) : null,
+      waitingForOptiFine(profile) ? el('span', { className: 'chip warn', text: '옵티파인 출시 대기' }) : null,
+      selected ? el('span', { className: 'chip ok profile-selected', text: '선택됨' }) : null,
     ]),
     el('div', { className: 'profile-card-meta', text: meta }),
-    el('div', { className: 'profile-card-actions' }, [
-      play,
-      button('profile-select', '고르기', () => chooseProfile(profile.id), selected || unavailable),
-      button('profile-edit', '편집', () => openProfileDialog(profile), unavailable),
-      button('profile-folder', '폴더 열기', () => unwrap(api.openProfileFolder(profile.id)).catch(showError), unavailable),
-      several ? button('profile-import', '다른 프로필에서 설정 가져오기', (event) => openSettingsImport(profile, event.currentTarget), unavailable) : null,
-      button('profile-restore', '설정 되돌리기', () => openSettingsRestore(profile), unavailable),
-      several ? button('profile-remove danger', profile.external ? '목록에서 빼기' : '지우기', (event) => removeProfile(profile, event.currentTarget)) : null,
-    ]),
+    el('div', { className: 'profile-card-actions' }, [play, more]),
   ]);
 }
 
 /** 확인을 받고 프로필을 지운다. 프로필 보관 위치 밖의 폴더(external)는 목록에서만 빼고 폴더는 그대로 둔다. */
 async function removeProfile(profile, button) {
   const question = profile.external
-    ? `‘${profile.name}’ 프로필을 목록에서 뺄까요?\n런처의 프로필 보관 위치 밖에 있는 폴더라서 폴더(월드·스크린샷·모드)는 그대로 둡니다.`
-    : `‘${profile.name}’ 프로필을 지울까요?\n프로필 폴더의 월드·스크린샷·모드가 휴지통으로 갑니다.`;
+    ? `‘${profile.name}’ 프로필을 목록에서 제거할까요?\n폴더는 그대로 남습니다.`
+    : `‘${profile.name}’ 프로필을 삭제할까요?\n월드, 스크린샷, 모드도 함께 휴지통으로 이동합니다.`;
 
   if (!window.confirm(question)) {
     return;
@@ -1064,7 +1435,7 @@ async function removeProfile(profile, button) {
 
   try {
     await unwrap(api.removeProfile(profile.id));
-    toast(profile.external ? `‘${profile.name}’ 프로필을 목록에서 뺐습니다.` : `‘${profile.name}’ 프로필을 지웠습니다.`, 'success');
+    toast(profile.external ? `‘${profile.name}’ 프로필을 목록에서 제거했습니다.` : `‘${profile.name}’ 프로필을 삭제했습니다.`, 'success');
   } catch (error) {
     button.disabled = false;
     showError(error);
@@ -1149,7 +1520,6 @@ function renderProfileDialog() {
   $('#profile-optifine').hidden = loader !== 'optifine' || !version.optifine;
   $('#profile-optifine-file').textContent = version.optifine ? version.optifine.fileName : '';
   $('#profile-version-note').hidden = !editing;
-  $('#profile-new-note').hidden = Boolean(editing);
   $('#profile-java-field').hidden = !editing;
   // 비어 있으면 자동: 바로 실행은 런처가 그 버전에 맞는 Java 를 받아서 쓰고, 공식 런처로 실행은 공식 런처의 Java 를 쓴다.
   $('#profile-java').textContent =
@@ -1281,7 +1651,7 @@ async function saveProfileDialog(event) {
       }
     } else {
       const created = await unwrap(api.createProfile({ name, minecraft: $('#profile-version').value, loader }));
-      message = `‘${created.name}’ 프로필을 만들었습니다. 카드의 [플레이] 를 누르면 이 프로필로 시작합니다.`;
+      message = `‘${created.name}’ 프로필을 만들었습니다.`;
     }
 
     dialog.close();
@@ -1295,19 +1665,23 @@ async function saveProfileDialog(event) {
 }
 
 /** 설정 가져오기의 되돌리기 안내 (확인의 셋째 줄과 같은 문장). */
-const BACKUP_NOTE = '바꾸기 전 설정은 남겨 두며, 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다.';
-const UNDO_HINT = '되돌리려면 프로필 카드의 [설정 되돌리기]를 누르세요.';
+const BACKUP_NOTE = '지금 설정은 백업됩니다. 프로필의 [⋯] → 이전 설정으로 되돌리기에서 되돌릴 수 있습니다.';
+const UNDO_HINT = '되돌리려면 프로필의 [⋯] → 이전 설정으로 되돌리기를 누르세요.';
 
 /**
  * 설정 가져오기 창을 연다. 받는 쪽(target)은 버튼(button)을 누른 카드(또는 홈에서 고른) 프로필이다.
  * 받는 쪽이 새 프로필일 때만 보내는 쪽을 가장 최근에 플레이한 다른 프로필로 미리 고른다. 이미 쓰던 프로필이면 직접 고르게 한다.
+ * 프로필 목록을 받는 동안 button 을 막고 글을 '불러오는 중...' 으로 바꾼다. keepLabel 이면(카드의 [⋯]) 막기만 한다.
  */
-async function openSettingsImport(target, button) {
+async function openSettingsImport(target, button, { keepLabel = false } = {}) {
   const dialog = $('#settings-import-dialog');
   const label = button.textContent;
   let loaded;
   button.disabled = true;
-  button.textContent = '불러오는 중...';
+
+  if (!keepLabel) {
+    button.textContent = '불러오는 중...';
+  }
 
   try {
     loaded = await unwrap(api.settingsSources(target.id));
@@ -1334,12 +1708,12 @@ async function openSettingsImport(target, button) {
   dialog.showModal();
 }
 
-/** 방향 줄(보내는 프로필 → 받는 프로필)과 가져올 항목을 그린다. selectedId 가 빈 값이면 보내는 프로필을 고르지 않은 채로 둔다. */
+/** 방향 줄(가져올 프로필 → 적용할 프로필)과 가져올 항목을 그린다. selectedId 가 빈 값이면 가져올 프로필을 고르지 않은 채로 둔다. */
 function fillSettingsImport(target, sources, selectedId) {
   state.settingsImport = { target, sources };
   $('#settings-import-target').textContent = `${target.name} (${profileKind(target)})`;
   $('#settings-import-source').replaceChildren(
-    el('option', { text: '보낼 프로필을 고르세요', attrs: { value: '' } }),
+    el('option', { text: '프로필 선택', attrs: { value: '' } }),
     ...sources.map((source) => el('option', { text: `${source.name} (${profileKind(source)})`, attrs: { value: source.id } })),
   );
   $('#settings-import-source').value = selectedId;
@@ -1373,14 +1747,14 @@ async function swapSettingsImport() {
 /** 막힌 항목에 적는 까닭. */
 function importPartReason(partId, source) {
   if (partId !== 'cafeteria' && waitingForOptiFine(source)) {
-    return '옵티파인 정식판이 나온 뒤 그 프로필로 게임을 한 번 켜야 생깁니다';
+    return '옵티파인이 나온 뒤 한 번 이상 플레이한 프로필만 가져올 수 있습니다';
   }
 
   if (partId === 'cafeteria') {
-    return source.cafeteria ? '그 프로필로 게임을 한 번 켜야 생깁니다' : '이 프로필에는 Cafeteria 가 없습니다';
+    return source.cafeteria ? '한 번 이상 플레이한 프로필만 가져올 수 있습니다' : '가져올 프로필에는 Cafeteria 가 없습니다';
   }
 
-  return partId === 'servers' ? '그 프로필에 서버를 추가하면 생깁니다' : '그 프로필로 게임을 한 번 켜야 생깁니다';
+  return partId === 'servers' ? '가져올 프로필에 서버를 추가하면 생깁니다' : '한 번 이상 플레이한 프로필만 가져올 수 있습니다';
 }
 
 /**
@@ -1403,7 +1777,7 @@ function renderSettingsImportParts() {
             !have && (source.loader !== 'fabric' || target.loader !== 'fabric' ? 'Fabric 프로필끼리만 옮길 수 있습니다' : '옮길 모드가 없습니다'),
             have && source.minecraft !== target.minecraft && `Minecraft ${target.minecraft}에 맞는 파일로 바꿔서 옮깁니다`,
           ].filter(Boolean)
-        : [!have && importPartReason(part.id, source), part.id === 'cafeteria' && !target.cafeteria && '이 프로필에서는 지금 쓰이지 않습니다'].filter(Boolean);
+        : [!have && importPartReason(part.id, source), part.id === 'cafeteria' && !target.cafeteria && '적용할 프로필에서는 지금 쓰이지 않습니다'].filter(Boolean);
     box.disabled = !have;
     box.checked = have && part.checked;
     note.hidden = notes.length === 0;
@@ -1421,7 +1795,7 @@ function renderSettingsImportRun() {
   $('#settings-import-swap').disabled = !picked;
 }
 
-/** 확인을 받고 고른 설정을 가져온다. 바꾸기 전의 파일은 메인이 백업으로 남긴다 (프로필 카드의 [설정 되돌리기]). */
+/** 확인을 받고 고른 설정을 가져온다. 바꾸기 전의 파일은 메인이 백업으로 남긴다 (프로필의 [이전 설정으로 되돌리기]). */
 async function runSettingsImport(event) {
   event.preventDefault();
   const dialog = $('#settings-import-dialog');
@@ -1435,12 +1809,10 @@ async function runSettingsImport(event) {
 
   const withMods = chosen.some((part) => part.id === 'mods');
   const asked = [
-    '설정을 가져올까요?',
-    `${source.name} → ${target.name}`,
-    `받는 프로필(${target.name})의 설정이 바뀝니다: ${chosen.map((part) => part.label).join(', ')}`,
-    `보내는 프로필(${source.name})은 바뀌지 않습니다.`,
+    `‘${source.name}’의 설정을 ‘${target.name}’에 적용할까요?`,
+    `바뀌는 설정: ${chosen.map((part) => part.label).join(', ')}`,
     chosen.some((part) => part.id !== 'mods') && BACKUP_NOTE, // 모드만 옮기면 설정 파일을 바꾸지 않아 백업도 없다
-    withMods && '모드는 받는 프로필에 더하며, 이미 있는 모드는 그대로 둡니다.',
+    withMods && '모드는 추가만 하고, 이미 있는 모드는 그대로 둡니다.',
   ].filter(Boolean);
 
   if (!window.confirm(asked.join('\n'))) {
@@ -1479,7 +1851,7 @@ function settingsImportMessage(result, target) {
   const labels = IMPORT_PARTS.filter((part) => result.copied.includes(part.id))
     .map((part) => (part.id === 'mods' && result.mods ? movedModsLabel(result.mods, target) : part.label))
     .join(', ');
-  const lines = [`${target.name} 에 설정을 가져왔습니다: ${labels}`];
+  const lines = [`‘${target.name}’에 설정을 가져왔습니다: ${labels}`];
 
   if (result.skippedKeys?.length > 0) {
     lines.push(`이 버전에 없는 키라서 옮기지 않은 조작키: ${result.skippedKeys.join(', ')}`);
@@ -1519,7 +1891,7 @@ function backupKindName(entry) {
     case 'settings-file':
       return '설정 파일을 가져오기 전';
     case 'bundle':
-      return '모드 묶음을 적용하기 전';
+      return '모드팩을 적용하기 전';
     case 'other-client':
       return '다른 클라이언트에서 가져오기 전';
     case 'restore':
@@ -1583,9 +1955,9 @@ async function runSettingsRestore(event) {
   }
 
   const question = [
-    '설정을 되돌릴까요?',
-    `${profile.name} 의 설정을 ${backupTime(entry.createdAt)} 의 상태로 되돌립니다: ${backupFileNames(entry.files)}`,
-    '지금 설정도 남겨 두므로 다시 되돌릴 수 있습니다.',
+    `‘${profile.name}’의 설정을 ${backupTime(entry.createdAt)} 상태로 되돌릴까요?`,
+    `되돌릴 설정: ${backupFileNames(entry.files)}`,
+    '지금 설정도 백업됩니다.',
   ].join('\n');
 
   if (!window.confirm(question)) {
@@ -1597,7 +1969,7 @@ async function runSettingsRestore(event) {
   try {
     const result = await unwrap(api.restoreSettingsBackup(profile.id, entry.id));
     dialog.close();
-    toast(`${profile.name} 의 설정을 되돌렸습니다: ${backupFileNames(result.files)}`, 'success');
+    toast(`‘${profile.name}’의 설정을 되돌렸습니다: ${backupFileNames(result.files)}`, 'success');
   } catch (error) {
     dialog.close();
     showError(error);
@@ -1606,31 +1978,70 @@ async function runSettingsRestore(event) {
   }
 }
 
-/** 홈의 프로필 고르기, 프로필 탭, 새 프로필·편집 창, 클라이언트 설정 가져오기 창, 내 모드·모드 찾기의 [Fabric 으로 바꾸기]. */
-function bindProfileScreens() {
-  // 프로필 고르기: 누르면 목록이 위로 펼쳐진다. 바깥을 누르거나 Esc 를 누르면 닫힌다.
-  $('#profile-picker').addEventListener('click', () => setProfileMenuOpen($('#profile-menu').hidden));
+/**
+ * [⋯] 메뉴(#popup-menu, openMenu)와 프로필 선택 칸의 목록(createProfilePicker)을 닫는 때. 바깥을 누르면 닫히고, Esc 는 닫고 연 버튼으로
+ * 키보드 포커스를 돌려준다. 창이 포커스를 잃으면 둘 다 닫는다 (closePopups). bindEvents 가 한 번 부른다.
+ */
+function bindPopupMenu() {
   document.addEventListener('click', (event) => {
-    if (!$('#profile-menu').hidden && !$('#profile-picker-wrap').contains(event.target)) {
-      setProfileMenuOpen(false);
+    if (state.menu && !$('#popup-menu').contains(event.target) && !state.menu.anchor.contains(event.target)) {
+      closeMenu();
+    }
+
+    if (state.picker && !state.picker.host.contains(event.target)) {
+      state.picker.setOpen(false);
     }
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !$('#profile-menu').hidden) {
-      setProfileMenuOpen(false);
-      $('#profile-picker').focus();
+    if (event.key !== 'Escape') {
+      return;
     }
-  });
-  // 위·아래 방향키로 옮겨 다닌다 (끝에서 처음으로 돈다). 고를 수 없는 프로필은 건너뛴다. Enter 는 버튼이라 그대로 눌린다.
-  $('#profile-menu').addEventListener('keydown', (event) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
 
-    if (step) {
-      event.preventDefault();
-      const items = [...document.querySelectorAll('#profile-menu .profile-menu-item:not(:disabled)')];
-      items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+    if (state.menu) {
+      const { anchor } = state.menu;
+      closeMenu();
+      anchor.focus();
+    }
+
+    if (state.picker) {
+      const { button } = state.picker;
+      state.picker.setOpen(false);
+      button.focus();
     }
   });
+  // 위·아래 방향키는 프로필 선택 칸의 목록과 같다 (moveMenuFocus). Tab 은 메뉴를 닫고 메뉴를 연 버튼에서 이어 간다.
+  $('#popup-menu').addEventListener('keydown', (event) => {
+    moveMenuFocus(event, document.querySelectorAll('#popup-menu .popup-menu-item:not(:disabled)'));
+
+    if (event.key === 'Tab' && state.menu) {
+      const { anchor } = state.menu;
+      closeMenu();
+      anchor.focus();
+    }
+  });
+  // 메뉴는 창에 붙어 있어서(position: fixed) 본문이 구르거나 창 크기가 바뀌면 버튼과 떨어진다. 버튼이 움직였거나 창 크기가 바뀌면 닫는다.
+  // 1px 안쪽은 움직인 것으로 보지 않는다 (누른 버튼은 작아졌다가 제자리로 돌아오는 중에 메뉴를 연다).
+  document.addEventListener(
+    'scroll',
+    () => {
+      if (state.menu && Math.abs(state.menu.anchor.getBoundingClientRect().top - state.menu.top) > 1) {
+        closeMenu();
+      }
+    },
+    true,
+  );
+  window.addEventListener('resize', () => closeMenu());
+  window.addEventListener('blur', () => closePopups());
+}
+
+/** 프로필 선택 칸(홈, 내 모드, 모드 찾기), 프로필 탭, 새 프로필·편집 창, 클라이언트 설정 가져오기 창, 내 모드·모드 찾기의 [Fabric 으로 변경]. */
+function bindProfileScreens() {
+  // 프로필 선택 칸: 홈은 플레이 버튼 왼쪽에서 위로, 내 모드와 모드 찾기는 제목 아래에서 아래로 펼쳐진다.
+  profilePickers.push(
+    createProfilePicker($('#profile-picker-wrap'), { opens: 'up' }),
+    createProfilePicker($('#mods-profile-picker'), { opens: 'down' }),
+    createProfilePicker($('#browse-profile-picker'), { opens: 'down' }),
+  );
   $('#home-import-settings').addEventListener('click', (event) => openSettingsImport(state.info.profile, event.currentTarget));
   $('#home-first-import').addEventListener('click', () => openPage('settings', { section: 'settings-import' }));
   $('#home-show-profiles').addEventListener('click', () => showView('profiles'));
@@ -1717,7 +2128,8 @@ async function refreshMods({ quiet = false } = {}) {
   try {
     mods = await unwrap(api.listMods());
   } catch (error) {
-    if (!quiet) {
+    // 그사이 다른 프로필을 골랐으면 떠난 프로필의 목록을 묻던 요청이 실패해도 알리지 않는다 (새 프로필 아래에 오류 알림이 남는다).
+    if (!quiet && requestId >= state.mods.shownId) {
       showError(error);
     }
 
@@ -1749,12 +2161,20 @@ function visibleToSwitch(enabled) {
   return visibleMods().filter((mod) => mod.enabled !== enabled && !mod.builtin && !mod.superseded);
 }
 
-/** 찾기 줄: 모드를 쓰는 프로필에 모드가 하나라도 있을 때만 보인다. */
+/**
+ * 찾기 줄: 모드를 쓰는 프로필에 모드가 하나라도 있을 때만 보인다. 한꺼번에 끄고 켜는 버튼은 바꿀 것이 없으면 막히고,
+ * 검색하거나 걸러 보는 동안에는 몇 개가 바뀌는지 적는다 (`3개 모두 끄기`).
+ */
 function renderModsTools() {
-  const { list } = state.mods;
+  const { list, query, filter } = state.mods;
   $('#mods-tools').hidden = Boolean(noModsReason(state.info.profile)) || !list || list.length === 0;
-  $('#mods-disable-visible').disabled = visibleToSwitch(false).length === 0;
-  $('#mods-enable-visible').disabled = visibleToSwitch(true).length === 0;
+  const narrowed = query.trim() !== '' || filter !== 'all';
+
+  for (const [id, enabled, label] of [['#mods-disable-visible', false, '모두 끄기'], ['#mods-enable-visible', true, '모두 켜기']]) {
+    const count = visibleToSwitch(enabled).length;
+    $(id).disabled = count === 0;
+    $(id).textContent = narrowed && count > 0 ? `${count}개 ${label}` : label;
+  }
 }
 
 function setModsFilter(filter) {
@@ -1774,11 +2194,11 @@ function renderMods() {
 
   if (state.mods.list.length === 0) {
     // Cafeteria 모드는 그 버전에 Cafeteria 가 있는 프로필에만 들어간다. Fabric API 는 모든 Fabric 프로필에 들어간다.
-    const builtin = state.info.profile && state.info.profile.cafeteria ? 'Cafeteria 기본 모드는' : 'Fabric API 는';
+    const builtin = state.info.profile && state.info.profile.cafeteria ? 'Cafeteria 모드는' : 'Fabric API 는';
     list.append(
       el('div', {
         className: 'empty',
-        text: `아직 모드가 없습니다.\n"모드 찾기"에서 받거나 jar 파일을 여기에 끌어다 놓으세요.\n${builtin} 처음 플레이할 때 자동으로 설치됩니다.`,
+        text: `추가한 모드가 없습니다.\n${builtin} 처음 플레이할 때 자동으로 설치됩니다.`,
       }),
     );
     return;
@@ -1792,7 +2212,24 @@ function renderMods() {
   }
 
   for (const mod of visible) {
-    list.append(modRow(mod, updates.get(mod.fileName)));
+    const row = modRow(mod, updates.get(mod.fileName));
+    const name = mod.fileName.replace(/\.disabled$/, '');
+    list.append(row);
+
+    // 방금 켜거나 끈 모드는 흐려지는 정도가 바뀐다 (그 상태로 다시 그릴 때 한 번).
+    if (state.mods.switched.get(name) === mod.enabled) {
+      state.mods.switched.delete(name);
+      playOnce(row, 'switched');
+    }
+  }
+
+  // 이미 그 상태가 된 모드는 그리지 않았어도(걸러 보는 동안 목록에서 빠졌어도) 지운다. 남겨 두면 나중에 보일 때 아무도 바꾸지 않은 줄이 움직인다.
+  for (const mod of state.mods.list) {
+    const name = mod.fileName.replace(/\.disabled$/, '');
+
+    if (state.mods.switched.get(name) === mod.enabled) {
+      state.mods.switched.delete(name);
+    }
   }
 }
 
@@ -1812,10 +2249,14 @@ async function setModsEnabled(fileNames, enabled, { undoable = false } = {}) {
         if (state.info.profile && state.info.profile.id === profileId) {
           setModsEnabled(changed.map((change) => change.to), !enabled);
         } else {
-          toast('다른 프로필을 골라서 되돌리지 않았습니다.', 'error');
+          toast('프로필이 바뀌어서 되돌리지 않았습니다.', 'error');
         }
       };
       toast(`모드 ${changed.length}개를 ${enabled ? '켰습니다' : '껐습니다'}`, 'success', { action: undoable ? { label: '되돌리기', run: undo } : null });
+
+      for (const change of changed) {
+        state.mods.switched.set(change.to.replace(/\.disabled$/, ''), enabled);
+      }
     }
 
     if (failed.length > 0) {
@@ -1826,7 +2267,9 @@ async function setModsEnabled(fileNames, enabled, { undoable = false } = {}) {
     showError(error);
   }
 
-  refreshMods();
+  // 목록을 다시 읽지 못해도(그 오류는 알린다) 두 버튼은 받아 둔 목록대로 다시 눌린다.
+  await refreshMods();
+  renderModsTools();
 }
 
 /** 홈의 안내에서 꺼 둔 Cafeteria 모드를 다시 켠다. */
@@ -1851,27 +2294,57 @@ async function enableCafeteria() {
 
 /* ── 모드 업데이트 ─────────────────────────────── */
 
-/** 사이드바의 숫자 표시와 "내 모드" 위쪽의 업데이트 안내를 그린다. */
+/**
+ * 업데이트 확인 결과의 첫 마디. "모두 최신 버전입니다" 는 모든 모드를 확인했을 때만 쓴다 (확인하지 못한 모드가 있으면 "확인한 모드는").
+ * 하나도 확인하지 못했으면, 확인하다 실패한 모드(notes)가 있을 때는 "업데이트를 확인하지 못했습니다", 없을 때만 "확인할 수 있는 모드가 없습니다".
+ */
+function modUpdatesHeadline({ updates, checked, unknown, notes }) {
+  if (updates.length > 0) {
+    return `업데이트 ${updates.length}개`;
+  }
+
+  if (checked === 0) {
+    return notes.length > 0 ? '업데이트를 확인하지 못했습니다' : '확인할 수 있는 모드가 없습니다';
+  }
+
+  return unknown.length + notes.length > 0 ? '확인한 모드는 모두 최신 버전입니다' : '모두 최신 버전입니다';
+}
+
+/**
+ * 사이드바의 숫자 표시와 "내 모드" 위쪽의 업데이트 줄을 그린다. 줄은 한 줄이다: 첫 마디 뒤에 확인하지 못한 모드의 수를 ` · ` 로 잇고,
+ * 이름과 까닭은 그 줄에 마우스를 올리면 보인다. 모두 확인했고 업데이트가 없으면 줄은 없다 (확인했을 때 알림만 뜬다).
+ */
 function renderModUpdates() {
-  const { updates, unknown, notes, checkedAt } = state.modUpdates;
+  const { updates, checked, unknown, notes, checkedAt } = state.modUpdates;
   const badge = $('#mods-update-badge');
   badge.hidden = updates.length === 0;
   badge.textContent = String(updates.length);
 
-  const lines = [...notes];
+  const parts = [];
+  const titles = [];
 
   if (unknown.length > 0) {
-    const names = unknown.slice(0, 3).join(', ') + (unknown.length > 3 ? ` 외 ${unknown.length - 3}개` : '');
-    lines.push(`직접 넣은 모드(${names})는 모드 사이트에 없어서 확인할 수 없습니다. 새 jar 파일을 추가하면 예전 파일과 자동으로 바뀝니다.`);
+    const part = `직접 추가한 모드 ${unknown.length}개는 확인할 수 없습니다`;
+
+    // 확인할 것이 하나도 없었으면 첫 마디("확인할 수 있는 모드가 없습니다")와 같은 말이라 줄에는 붙이지 않는다 (이름은 그대로 title 로 보인다).
+    if (checked > 0 || notes.length > 0) {
+      parts.push(part);
+    }
+
+    titles.push(`${part}: ${unknown.join(', ')}`);
   }
 
-  const bar = $('#mods-update-bar');
-  const note = $('#mods-update-note');
-  bar.hidden = checkedAt === null || (updates.length === 0 && lines.length === 0);
-  bar.classList.toggle('compact', updates.length === 0);
-  $('#mods-update-summary').textContent = updates.length > 0 ? `새 버전이 나온 모드 ${updates.length}개` : '받은 모드는 모두 최신입니다';
-  note.textContent = lines.join('\n');
-  note.title = lines.join('\n');
+  // 확인하다 실패했거나 CurseForge API 키가 있어야 확인할 수 있는 모드. 까닭(notes)은 모드마다 하나씩 온다.
+  if (notes.length > 0) {
+    parts.push(`모드 ${notes.length}개는 확인하지 못했습니다`);
+    titles.push(...notes);
+  }
+
+  $('#mods-update-bar').hidden = checkedAt === null || (updates.length === 0 && titles.length === 0);
+  $('#mods-update-summary').textContent = modUpdatesHeadline(state.modUpdates);
+  $('#mods-update-note').textContent = parts.map((part) => ` · ${part}`).join('');
+  // 꼬리가 없어도(확인할 수 있는 모드가 없을 때) 마우스를 올릴 곳이 있게 줄 전체에 단다.
+  $('#mods-update-bar .update-bar-text').title = titles.join('\n');
   $('#mods-update-all').hidden = updates.length === 0;
 }
 
@@ -1884,7 +2357,11 @@ async function checkModUpdates() {
     state.modUpdates = await unwrap(api.checkModUpdates());
     renderModUpdates();
     const { updates, checked } = state.modUpdates;
-    toast(updates.length > 0 ? `새 버전이 나온 모드가 ${updates.length}개 있습니다.` : `새 버전이 없습니다. (확인한 모드 ${checked}개)`, updates.length > 0 ? 'info' : 'success');
+    // 하나도 확인하지 못했으면(확인할 수 있는 모드가 없었거나 모두 실패했으면) 성공 알림이 아니다.
+    toast(
+      updates.length > 0 ? `업데이트할 모드가 ${updates.length}개 있습니다.` : `${modUpdatesHeadline(state.modUpdates)}.`,
+      updates.length > 0 || checked === 0 ? 'info' : 'success',
+    );
   } catch (error) {
     showError(error);
   } finally {
@@ -1955,6 +2432,7 @@ function modSwitch(mod) {
 
         try {
           await unwrap(api.setModEnabled(mod.fileName, toggle.checked));
+          state.mods.switched.set(mod.fileName.replace(/\.disabled$/, ''), toggle.checked);
         } catch (error) {
           showError(error);
         }
@@ -2000,7 +2478,7 @@ function modRow(mod, update) {
     }
   } else {
     if (mod.superseded) {
-      actions.append(el('span', { className: 'chip warn', text: 'Cafeteria 에 내장' }));
+      actions.append(el('span', { className: 'chip warn', text: 'Cafeteria 에 포함됨' }));
     }
 
     if (update) {
@@ -2039,13 +2517,13 @@ function modRow(mod, update) {
         attrs: { type: 'button' },
         on: {
           click: async () => {
-            if (!window.confirm(`"${mod.name}" 모드를 휴지통으로 보낼까요?`)) {
+            if (!window.confirm(`‘${mod.name}’ 모드를 삭제할까요?\n파일은 휴지통으로 이동합니다.`)) {
               return;
             }
 
             try {
               await unwrap(api.removeMod(mod.fileName));
-              toast(`${mod.name} 모드를 휴지통으로 보냈습니다`, 'success');
+              toast(`${mod.name} 모드를 삭제했습니다`, 'success');
             } catch (error) {
               showError(error);
             }
@@ -2087,7 +2565,7 @@ async function reportAdded(result) {
   const notFabric = added.filter((mod) => mod.problem === 'not-fabric').map((mod) => mod.name);
   const lines = [
     ...(otherGame.length > 0 ? [`이 프로필(${state.info.minecraftVersion})에서는 게임이 켜지지 않을 수 있습니다:`, ...otherGame] : []),
-    ...(notFabric.length > 0 ? ['Fabric 이 읽지 않는 파일이라 넣어도 쓰이지 않습니다:', ...notFabric] : []),
+    ...(notFabric.length > 0 ? ['Fabric 이 읽지 않는 파일이라 추가해도 쓰이지 않습니다:', ...notFabric] : []),
   ];
 
   if (lines.length > 0) {
@@ -2243,7 +2721,10 @@ function browseRow(item) {
     try {
       const result = await unwrap(api.installMod(item.source, item.id));
       setInstallButton(install, { installed: true });
-      toast(`${result.installed.join(', ')} 설치 완료`, 'success');
+      const names = result.installed.join(', ');
+      // 받는 동안 다른 프로필을 골랐으면 어느 프로필에 넣었는지 적는다 (메인은 요청을 받은 때 고른 프로필에 넣는다).
+      const elsewhere = !state.info.profile || state.info.profile.id !== result.profile.id;
+      toast(elsewhere ? `‘${result.profile.name}’에 ${names} 설치 완료` : `${names} 설치 완료`, 'success');
 
       showWarnings(result.warnings);
     } catch (error) {
@@ -2321,15 +2802,15 @@ function profileModRow(mod, crossVersion) {
     title.append(el('span', { className: 'muted', text: `  ${mod.version}` }));
   }
 
-  let tag = el('span', { className: 'chip warn', text: '파일째 들어 있음' });
+  let tag = el('span', { className: 'chip warn', text: '파일 포함' });
 
   if (crossVersion) {
     // 다른 버전의 파일끼리 해시를 견준 present 는 뜻이 없다. 사이트 모드는 받는 버전의 파일로 바꿔 받고, 파일째 든 모드는 넣지 않는다.
-    tag = mod.kind === 'modrinth' ? el('span', { className: 'chip', text: '이 버전에 맞게 받음' }) : el('span', { className: 'chip warn', text: '다른 버전용 파일 — 넣지 않음' });
+    tag = mod.kind === 'modrinth' ? el('span', { className: 'chip', text: '이 버전용으로 받음' }) : el('span', { className: 'chip warn', text: '다른 버전용 · 제외' });
   } else if (mod.present) {
     tag = el('span', { className: 'chip ok', text: '이미 있음' });
   } else if (mod.kind === 'modrinth') {
-    tag = el('span', { className: 'chip', text: '사이트에서 받음' });
+    tag = el('span', { className: 'chip', text: 'Modrinth 에서 받음' });
   }
 
   return el('div', { className: 'row' }, [
@@ -2343,10 +2824,10 @@ function renderProfileSummary(profile) {
   $('#profile-import-name').textContent = profile.name;
   $('#profile-import-version').hidden = !profile.crossVersion;
   $('#profile-import-version').textContent = profile.crossVersion
-    ? `Minecraft ${profile.minecraft}용 모드 묶음입니다. 이 프로필(${state.info.profile.minecraft})에 맞는 파일로 바꿔서 넣고, 맞는 파일이 없는 모드는 넣지 않습니다.`
+    ? `Minecraft ${profile.minecraft}용 모드팩입니다. 이 프로필(${state.info.profile.minecraft})에 맞는 파일로 추가하고, 맞는 파일이 없는 모드는 제외합니다.`
     : '';
   $('#profile-import-mods').replaceChildren(
-    ...(profile.mods.length > 0 ? profile.mods.map((mod) => profileModRow(mod, profile.crossVersion)) : [el('div', { className: 'empty', text: '이 모드 묶음에는 모드가 없습니다.' })]),
+    ...(profile.mods.length > 0 ? profile.mods.map((mod) => profileModRow(mod, profile.crossVersion)) : [el('div', { className: 'empty', text: '이 모드팩에는 모드가 없습니다.' })]),
   );
   $('#profile-import-disable-others').checked = true;
   $('#profile-import-settings').checked = true;
@@ -2363,7 +2844,10 @@ function renderProfileSummary(profile) {
   $('#profile-import-progress-fill').style.width = '0';
 }
 
-/** 프로필 내보내기·가져오기 창을 연결한다. 끌어다 놓은 프로필 파일을 가져오기로 보내는 함수를 돌려준다. */
+/**
+ * 모드팩 내보내기·가져오기 창을 연결한다. 내 모드의 [⋯] 메뉴가 부르는 두 창을 여는 함수(openExport, openImport)와
+ * 끌어다 놓은 모드팩 파일을 가져오기로 보내는 함수(drop)를 돌려준다.
+ */
 function bindProfileEvents() {
   const exportDialog = $('#profile-export-dialog');
   const importDialog = $('#profile-import-dialog');
@@ -2384,7 +2868,25 @@ function bindProfileEvents() {
   }
 
   // 내보내기
-  $('#profile-export').addEventListener('click', () => exportDialog.showModal());
+  /** 창을 열 때 물은 답: 고른 프로필의 Cafeteria 설정에 문구를 적은 매크로가 있는지. */
+  let exportMacros = false;
+  /** 매크로 안내는 매크로에 문구가 있고 "Cafeteria 설정 포함"을 켰을 때만 보인다. */
+  const renderExportMacros = () => {
+    $('#profile-export-macros').hidden = !(exportMacros && $('#profile-export-settings').checked);
+  };
+  /** 내보내기 창을 연다. 창이 뜰 때 매크로 안내가 이미 맞게 보이도록 먼저 묻는다 (묻지 못하면 안내 없이 연다). */
+  const openExport = async () => {
+    const { profile } = state.info;
+    const found = profile ? await profileHasMacros(profile.id) : false;
+
+    if (!exportDialog.open) {
+      exportMacros = found;
+      renderExportMacros();
+      exportDialog.showModal();
+    }
+  };
+
+  $('#profile-export-settings').addEventListener('change', renderExportMacros);
   $('#profile-export-cancel').addEventListener('click', () => exportDialog.close());
   $('#profile-export-form').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -2401,17 +2903,17 @@ function bindProfileEvents() {
       // 저장할 곳을 고르지 않았으면(null) 창을 그대로 둔다. 이름을 고치거나 취소할 수 있다.
       if (result) {
         exportDialog.close();
-        const embedded = result.embedded.length > 0 ? `, 그중 파일째 넣은 모드 ${result.embedded.length}개` : '';
+        const embedded = result.embedded.length > 0 ? `, 그중 파일이 포함된 모드 ${result.embedded.length}개` : '';
         // 설정을 넣으라고 했어도, 게임이 저장해 둔 설정이 없거나 읽을 수 없으면 프로필은 설정 없이 만들어진다. 들어간 줄 알지 않게 알린다.
         let settings = '';
 
         if (result.hasSettings) {
           settings = ', Cafeteria 설정 포함';
         } else if (includeSettings) {
-          settings = ', Cafeteria 설정은 없거나 읽을 수 없어서 넣지 못함';
+          settings = ', Cafeteria 설정은 없거나 읽을 수 없어서 포함하지 못함';
         }
 
-        toast(`모드 묶음을 저장했습니다. (모드 ${result.mods}개${embedded}${settings})`, 'success');
+        toast(`모드팩을 저장했습니다. (모드 ${result.mods}개${embedded}${settings})`, 'success');
       }
     } catch (error) {
       // 알림은 창 뒤에 깔리므로 창을 닫고 보여 준다.
@@ -2423,16 +2925,16 @@ function bindProfileEvents() {
     }
   });
 
-  // 가져오기. 버튼(대화상자로 고르기)과 끌어다 놓기(아래에서 돌려주는 함수) 모두 여기로 온다.
+  /** 가져올 모드팩 파일을 고르거나 읽는 중인지. */
+  let choosing = false;
+  // 가져오기. [⋯] 의 모드팩 가져오기(대화상자로 고르기)와 끌어다 놓기(아래에서 돌려주는 drop) 모두 여기로 온다.
   const startImport = async (choose) => {
-    const button = $('#profile-import');
-
     // 이미 고르는 중이거나 요약을 보고 있으면 겹쳐 시작하지 않는다.
-    if (button.disabled || importDialog.open) {
+    if (choosing || importDialog.open) {
       return;
     }
 
-    button.disabled = true;
+    choosing = true;
 
     try {
       const profile = await unwrap(choose());
@@ -2446,16 +2948,14 @@ function bindProfileEvents() {
     } catch (error) {
       showError(error);
     } finally {
-      button.disabled = false;
+      choosing = false;
     }
   };
-
-  $('#profile-import').addEventListener('click', () => startImport(() => api.chooseProfile()));
 
   /** 끌어다 놓은 프로필 파일. 경로가 아니라 내용을 읽어서 보낸다 (메인 프로세스가 대화상자로 고른 파일과 같게 검사한다). */
   const dropProfile = (file) => {
     if (file.size > MAX_PROFILE_BYTES) {
-      toast('모드 묶음 파일이 너무 큽니다.', 'error');
+      toast('모드팩 파일이 너무 큽니다.', 'error');
       return;
     }
 
@@ -2486,7 +2986,7 @@ function bindProfileEvents() {
       const replaced = result.replaced.length > 0 ? `, 바꾼 모드 ${result.replaced.length}개` : '';
       const disabled = result.disabled.length > 0 ? `, 끈 모드 ${result.disabled.length}개` : '';
       const settings = result.settingsApplied ? ', Cafeteria 설정 적용' : '';
-      toast(`모드 묶음을 적용했습니다. 새로 넣은 모드 ${result.installed.length}개, 이미 있던 모드 ${result.present}개${replaced}${disabled}${settings}`, 'success');
+      toast(`모드팩을 적용했습니다. 새로 추가한 모드 ${result.installed.length}개, 이미 있던 모드 ${result.present}개${replaced}${disabled}${settings}`, 'success');
 
       // 버전이 다른 묶음에서 옮기지 못한 모드. 사용자가 누를 때까지 남는다.
       if (result.notice && result.notice.length > 0) {
@@ -2502,7 +3002,7 @@ function bindProfileEvents() {
     }
   });
 
-  return dropProfile;
+  return { openExport, openImport: () => startImport(() => api.chooseProfile()), drop: dropProfile };
 }
 
 /* ── 스크린샷 ─────────────────────────────────── */
@@ -2836,7 +3336,7 @@ function screenshotCard(shot) {
       el('span', { className: 'shot-meta', text: `${screenshotDate.format(shot.modified)} · ${formatSize(shot.size)}` }),
       el('input', {
         className: 'shot-pick',
-        attrs: { type: 'checkbox', title: '여러 장 고르기', 'aria-label': `${shot.name} 고르기` },
+        attrs: { type: 'checkbox', title: '선택', 'aria-label': `${shot.name} 선택` },
         on: {
           click: (event) => event.stopPropagation(),
           change: () => pickScreenshot(shot.name),
@@ -2845,7 +3345,7 @@ function screenshotCard(shot) {
       el('button', {
         className: 'shot-delete',
         text: '×',
-        attrs: { type: 'button', title: '지우기 (휴지통으로)', 'aria-label': '스크린샷 지우기' },
+        attrs: { type: 'button', title: '삭제 (휴지통으로)', 'aria-label': '스크린샷 삭제' },
         on: {
           click: (event) => {
             event.stopPropagation();
@@ -2867,7 +3367,7 @@ function pickScreenshot(name) {
 
   if (!picked.delete(name)) {
     if (picked.size >= MAX_PICKED) {
-      toast(`한 번에 ${MAX_PICKED}장까지 고를 수 있습니다.`);
+      toast(`한 번에 ${MAX_PICKED}장까지 선택할 수 있습니다.`);
     } else {
       picked.add(name);
     }
@@ -2882,12 +3382,12 @@ function clearPicked() {
   renderPicked();
 }
 
-/** 고른 칸을 표시한다. 고른 것이 있는 동안에는 머리 줄에 정렬·새로 고침 대신 장 수와 [휴지통으로] 가 보인다. */
+/** 고른 칸을 표시한다. 고른 것이 있는 동안에는 머리 줄에 정렬·새로 고침 대신 장 수와 [삭제] 가 보인다. */
 function renderPicked() {
   const { picked } = state.screenshots;
   $('#screenshots-actions').hidden = picked.size > 0;
   $('#screenshots-picked').hidden = picked.size === 0;
-  $('#screenshots-picked-count').textContent = `${picked.size}장 고름`;
+  $('#screenshots-picked-count').textContent = `${picked.size}장 선택`;
   $('#screenshots-grid').classList.toggle('picking', picked.size > 0);
 
   for (const card of document.querySelectorAll('#screenshots-grid .shot')) {
@@ -2902,7 +3402,7 @@ async function deletePicked() {
   const shots = state.screenshots;
   const { profileId } = shots;
 
-  if (!window.confirm(`고른 스크린샷 ${shots.picked.size}장을 지울까요?\n휴지통으로 옮겨지므로 다시 되살릴 수 있습니다.`)) {
+  if (!window.confirm(`스크린샷 ${shots.picked.size}장을 삭제할까요?\n파일은 휴지통으로 이동합니다.`)) {
     return;
   }
 
@@ -2922,7 +3422,7 @@ async function deletePicked() {
     }
 
     if (failed.length > 0) {
-      toast(`스크린샷 ${failed.length}장은 휴지통으로 옮기지 못했습니다. 고른 채로 남겨 두었습니다.`, 'error');
+      toast(`스크린샷 ${failed.length}장은 휴지통으로 옮기지 못했습니다. 선택한 채로 남겨 두었습니다.`, 'error');
     }
 
     await loadScreenshots();
@@ -2942,7 +3442,7 @@ async function deletePicked() {
  * 크게 보는 중이었으면 같은 자리의 다음 스크린샷을 보여 주고, 남은 것이 없으면 닫는다.
  */
 async function deleteScreenshot(name) {
-  if (!name || !window.confirm(`"${name}" 스크린샷을 지울까요?\n휴지통으로 옮겨지므로 다시 되살릴 수 있습니다.`)) {
+  if (!name || !window.confirm(`‘${name}’ 스크린샷을 삭제할까요?\n파일은 휴지통으로 이동합니다.`)) {
     return;
   }
 
@@ -3171,10 +3671,8 @@ function bindScreenshotEvents() {
       dialog.close();
     }
   });
-  // 큰 그림은 몇 MB 다. 닫으면 놓아준다.
-  dialog.addEventListener('close', () => {
-    image.removeAttribute('src');
-  });
+  // 큰 그림은 몇 MB 다. 닫으면(다 흐려진 뒤) 놓아준다.
+  dialog.addEventListener('close', () => afterDialogClosed(dialog, () => image.removeAttribute('src')));
 }
 
 /* ── 페이지 (스크린샷·패치노트·설정) ───────────── */
@@ -3299,6 +3797,8 @@ function renderSettingsDraft() {
   $('#setting-close').checked = draft.closeOnLaunch;
   $('#setting-auto-update').checked = draft.autoUpdate;
   $('#setting-mod-update-check').checked = draft.modUpdateCheck;
+  // 공식 Minecraft 런처 위치는 공식 런처로 실행할 때만 쓴다. 저장하기 전에도 초안의 실행 방식을 따른다.
+  $('#setting-launcher-row').hidden = mode !== 'official';
   $('#setting-launcher-path').textContent = draft.launcherPath || '자동으로 찾기';
   renderSettingsTargets();
   renderSettingsLocks();
@@ -3313,28 +3813,71 @@ function renderMemory() {
   $('#setting-memory-warning').hidden = memoryGb <= state.info.totalMemoryGb / 2;
 }
 
-/** 고른 프로필에 일하는 항목(다른 클라이언트 설정 가져오기, Cafeteria 설정 공유, 설치 복구, 로그 폴더) 옆에 그 프로필을 적는다. */
+/**
+ * 고른 프로필에 일하는 항목(로그 폴더, 다른 클라이언트 설정 가져오기, Cafeteria 설정 공유, 설치 복구) 옆에 그 프로필을 적는다.
+ * 그 프로필에 무언가를 적용하는 항목(data-applies: 설정 가져오기, Cafeteria 설정 공유의 가져오기, 설치 복구)은 "적용할 프로필",
+ * 여는 것·내보내는 것만 하는 항목(로그 폴더)은 "프로필"이다.
+ * 프로필 폴더 줄은 설명에 이름을 적는다.
+ */
 function renderSettingsTargets() {
   const { profile } = state.info;
-  const target = profile ? `대상 프로필: ${profile.name} (${profileKind(profile)})` : '대상 프로필: 없음';
+  const name = profile ? profile.name : '없음';
 
   for (const node of document.querySelectorAll('#page-settings .setting-profile')) {
-    node.textContent = target;
+    node.textContent = `${node.hasAttribute('data-applies') ? '적용할 프로필' : '프로필'}: ${name}`;
   }
+
+  $('#setting-profile-folder-text').textContent = profile ? `‘${profile.name}’의 모드, 월드, 스크린샷` : '선택한 프로필의 모드, 월드, 스크린샷';
 }
 
 /**
- * 설정 창에서 막아야 하는 버튼을 막고, Cafeteria 설정 공유를 막았으면 그 까닭을 적는다.
- * data-needs-saved 는 저장하지 않은 설정에 기대는 버튼, data-needs-cafeteria 는 고른 프로필에 Cafeteria 모드가 있어야 하는 버튼이다.
+ * 설정 창에서 막아야 하는 버튼을 막고, Cafeteria 설정 공유를 막았으면 그 까닭을, 내보낼 수 있으면 매크로 안내를 적는다.
+ * data-needs-saved 는 저장하지 않은 설정에 기대는 버튼, data-needs-cafeteria 는 고른 프로필에 Cafeteria 모드가 있어야 하는 버튼,
+ * data-needs-profile-folder 는 고른 프로필의 폴더가 있어야 하는 버튼(프로필 폴더, 로그 폴더)이다.
  */
 function renderSettingsLocks() {
-  for (const button of document.querySelectorAll('#page-settings [data-needs-saved], #page-settings [data-needs-cafeteria]')) {
+  for (const button of document.querySelectorAll('#page-settings [data-needs-saved], #page-settings [data-needs-cafeteria], #page-settings [data-needs-profile-folder]')) {
     renderButtonLock(button);
   }
 
   const reason = noCafeteriaReason();
   $('#client-settings-blocked').hidden = !reason;
   $('#client-settings-blocked').textContent = reason;
+  // 매크로 안내는 내보낼 수 있고, 지금 프로필에 문구를 적은 매크로가 있다는 답을 받았을 때만 보인다 (checkSettingsMacros).
+  $('#client-settings-macros').hidden = Boolean(reason) || state.settingsPage.macroProfile !== state.info.profile.id;
+}
+
+/** 그 프로필의 Cafeteria 설정에 문구를 적은 매크로가 있는지. 묻지 못하면 false (안내만 빠지고 내보내기는 막지 않는다). */
+function profileHasMacros(profileId) {
+  return unwrap(api.hasMacros(profileId)).catch(() => false);
+}
+
+/**
+ * 고른 프로필에 문구를 적은 매크로가 있는지 메인에 묻고 설정 창의 매크로 안내를 다시 그린다. 설정 창을 열 때, 프로필이 바뀔 때,
+ * 창으로 돌아올 때(그사이 게임에서 매크로를 적거나 지웠을 수 있다) 묻는다. 늦게 온 옛 답은 버린다.
+ */
+async function checkSettingsMacros() {
+  const page = state.settingsPage;
+  const { profile } = state.info;
+  const requestId = ++page.macroRequestId;
+  // Cafeteria 설정을 내보낼 수 없는 프로필(바닐라, 폴더를 찾을 수 없음 등)이면 묻지 않는다. 안내 대신 그 까닭이 보인다.
+  const found = !noCafeteriaReason() && (await profileHasMacros(profile.id));
+
+  if (requestId === page.macroRequestId) {
+    page.macroProfile = found ? profile.id : null;
+    renderSettingsLocks();
+  }
+}
+
+/** 고른 프로필의 폴더를 열 수 없으면 그 까닭(프로필을 준비하지 못함, 폴더를 찾을 수 없음), 열 수 있으면 ''. */
+function noProfileFolderReason() {
+  const { profile } = state.info;
+
+  if (!profile) {
+    return '프로필을 준비하지 못해서 폴더를 열 수 없습니다.';
+  }
+
+  return profile.unavailable ? profileNote(profile) : '';
 }
 
 /** 고른 프로필로 Cafeteria 설정을 파일로 주고받을 수 없으면 그 까닭(바닐라, 옵티파인, 준비 중인 버전, 폴더를 찾을 수 없음), 있으면 ''. */
@@ -3349,7 +3892,7 @@ function noCafeteriaReason() {
     return `‘${profile.name}’ 프로필의 폴더를 찾을 수 없어서 Cafeteria 설정을 주고받을 수 없습니다.`;
   }
 
-  return profile.cafeteria ? '' : `‘${profile.name}’ 프로필에는 Cafeteria 모드가 없어서 Cafeteria 설정을 주고받을 수 없습니다. Cafeteria 가 있는 프로필을 고르면 쓸 수 있습니다.`;
+  return profile.cafeteria ? '' : `‘${profile.name}’ 프로필에는 Cafeteria 모드가 없어서 Cafeteria 설정을 주고받을 수 없습니다. Cafeteria 가 있는 프로필을 선택하면 쓸 수 있습니다.`;
 }
 
 /**
@@ -3369,10 +3912,11 @@ function unsavedReason(button) {
   return '';
 }
 
-/** 버튼을 막아야 하는 까닭 (Cafeteria 가 없는 프로필, 저장하지 않은 설정). 막을 까닭이 없으면 ''. */
+/** 버튼을 막아야 하는 까닭 (프로필 폴더를 찾을 수 없음, Cafeteria 가 없는 프로필, 저장하지 않은 설정). 막을 까닭이 없으면 ''. */
 function lockReason(button) {
+  const folder = button.hasAttribute('data-needs-profile-folder') ? noProfileFolderReason() : '';
   const cafeteria = button.hasAttribute('data-needs-cafeteria') ? noCafeteriaReason() : '';
-  return cafeteria || (button.dataset.needsSaved ? unsavedReason(button) : '');
+  return folder || cafeteria || (button.dataset.needsSaved ? unsavedReason(button) : '');
 }
 
 /** 버튼을 막거나 푼다. 자기 일을 하는 중(data-busy)이어도 막아 둔다. */
@@ -3394,7 +3938,7 @@ const curseforgePending = () => $('#curseforge-key').value.trim() !== '' || stat
 /** 설정 페이지에 저장하지 않은 변경 사항이 있거나 저장하는 중인지. 그동안은 런처를 닫거나 다시 시작할 때 먼저 저장해야 한다. */
 const settingsPageUnsaved = () => state.page === 'settings' && (settingsChanged() || curseforgePending() || Boolean(state.settingsPage.saving));
 
-/** 아래 줄의 "저장하지 않은 변경 사항"과 되돌리기 버튼. 저장하지 못한 변경 사항도 초안에 남아 있으므로 여기에 보인다. */
+/** 아래 줄의 "저장하지 않은 변경 사항"과 [변경 취소] 버튼. 저장하지 못한 변경 사항도 초안에 남아 있으므로 여기에 보인다. */
 function renderSettingsDirty() {
   const dirty = settingsChanged() || curseforgePending();
   $('#settings-dirty').hidden = !dirty;
@@ -3422,13 +3966,13 @@ function renderCurseforgeState() {
   if (typed) {
     setChip(chip, '저장 전', 'warn');
   } else if (curseforgeClear) {
-    setChip(chip, '저장하면 지워짐', 'warn');
+    setChip(chip, '저장하면 삭제됨', 'warn');
   } else {
     setChip(chip, hasKey ? '저장됨' : '미설정', hasKey ? 'ok' : null);
   }
 
   const clear = $('#curseforge-clear');
-  clear.textContent = curseforgeClear ? '지우기 취소' : '키 지우기';
+  clear.textContent = curseforgeClear ? '삭제 취소' : '키 삭제';
   clear.disabled = !hasKey && !typed && !curseforgeClear;
 }
 
@@ -3451,7 +3995,8 @@ function scrollSettingsTo(sectionId, smooth) {
   const scroller = $('#settings-scroll');
   const section = sectionId ? document.getElementById(sectionId) : null;
   const top = section ? section.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop : 0;
-  scroller.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+  // 움직임을 끈 사람에게는 부드럽게 구르지 않고 바로 간다.
+  scroller.scrollTo({ top, behavior: smooth && motionMs('--motion-in') > 0 ? 'smooth' : 'auto' });
 }
 
 /** 초안을 저장한다. 저장했거나 바꾼 것이 없으면 true, 저장하지 못하면 알리고 false. 저장하는 동안 다시 부르면 같은 작업을 돌려준다. */
@@ -3759,7 +4304,7 @@ function skinCard(entry, removable) {
       box,
       el('span', { className: 'skin-card-name-row' }, [
         el('span', { className: 'skin-card-name', text: entry.name }),
-        entry.current ? el('span', { className: 'chip ok', text: '사용 중' }) : null,
+        entry.current ? el('span', { className: 'chip ok', text: '적용됨' }) : null,
       ]),
     ],
   );
@@ -3784,8 +4329,8 @@ function skinCard(entry, removable) {
   if (removable) {
     const remove = el('button', {
       className: 'button danger skin-delete',
-      text: '지우기',
-      attrs: { type: 'button', title: '등록한 스킨에서 지웁니다 (계정에 적용된 스킨은 그대로)' },
+      text: '삭제',
+      attrs: { type: 'button', title: '등록한 스킨에서 삭제합니다 (계정에 적용된 스킨은 그대로)' },
       on: { click: () => removeSkinEntry(entry) },
     });
     remove.disabled = state.skins.applying;
@@ -3961,7 +4506,7 @@ async function applySkinChoice(options) {
 }
 
 async function removeSkinEntry(entry) {
-  if (state.skins.applying || !window.confirm(`"${entry.name}" 스킨을 지울까요?\n계정에 적용된 스킨은 바뀌지 않습니다.`)) {
+  if (state.skins.applying || !window.confirm(`‘${entry.name}’ 스킨을 삭제할까요?\n계정에 적용된 스킨은 바뀌지 않습니다.`)) {
     return;
   }
 
@@ -4071,12 +4616,15 @@ function bindSkinAddEvents() {
       event.preventDefault();
     }
   });
-  dialog.addEventListener('close', () => {
-    if (state.skins.addViewer) {
-      state.skins.addViewer.destroy();
-      state.skins.addViewer = null;
-    }
-  });
+  // 미리보기는 창이 다 흐려진 뒤에 치운다.
+  dialog.addEventListener('close', () =>
+    afterDialogClosed(dialog, () => {
+      if (state.skins.addViewer) {
+        state.skins.addViewer.destroy();
+        state.skins.addViewer = null;
+      }
+    }),
+  );
   $('#skin-add-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const confirm = $('#skin-add-confirm');
@@ -4133,6 +4681,7 @@ function bindEvents() {
   });
   // 프로필이 바뀌면(만들기·이름·로더·Java·고르기·지우기·설정 가져오기·플레이) 홈, 프로필 탭, 내 모드·모드 찾기를 다시 그린다 (renderState).
   api.onProfilesChanged(() => refreshState().catch(showError));
+  bindPopupMenu();
   bindProfileScreens();
 
   $('#home-patchnote-all').addEventListener('click', () => openPage('patchnotes'));
@@ -4198,7 +4747,6 @@ function bindEvents() {
   $('#mods-check-updates').addEventListener('click', checkModUpdates);
   $('#mods-update-all').addEventListener('click', updateAllMods);
   $('#mods-add').addEventListener('click', () => addMods(api.addModFiles()));
-  $('#mods-open-folder').addEventListener('click', () => unwrap(api.openModsFolder()).catch(showError));
   $('#mods-query').addEventListener('input', () => {
     state.mods.query = $('#mods-query').value;
     renderMods();
@@ -4226,7 +4774,8 @@ function bindEvents() {
       field.select();
     }
   });
-  const dropProfile = bindProfileEvents();
+  const modpack = bindProfileEvents();
+  $('#mods-menu').addEventListener('click', (event) => openModsMenu(event.currentTarget, modpack));
 
   const modsView = $('#view-mods');
   const overlay = $('#drop-overlay');
@@ -4256,9 +4805,9 @@ function bindEvents() {
     }
 
     if (profiles.length > 1) {
-      toast('모드 묶음은 한 번에 하나만 가져올 수 있습니다.', 'error');
+      toast('모드팩은 한 번에 하나만 가져올 수 있습니다.', 'error');
     } else if (profiles.length === 1) {
-      dropProfile(profiles[0]);
+      modpack.drop(profiles[0]);
     }
   });
 
@@ -4298,6 +4847,7 @@ function bindEvents() {
   bindSkinAddEvents();
   bindCommonEvents();
   watchToasts();
+  watchTabMarker();
 }
 
 /** 고른 프로필의 설치를 복구하고, 누른 버튼에 진행률을 적는다 (설정 창의 관리, 홈의 게임 오류 안내). */
@@ -4424,6 +4974,10 @@ function bindSettingsEvents() {
   $('#setting-close').addEventListener('change', (event) => setDraft('closeOnLaunch', event.target.checked));
   $('#setting-auto-update').addEventListener('change', (event) => setDraft('autoUpdate', event.target.checked));
   $('#setting-mod-update-check').addEventListener('change', (event) => setDraft('modUpdateCheck', event.target.checked));
+
+  // 폴더: 누르는 즉시 연다 (초안과 상관없음). 프로필은 id 로만 가리키고, 열 폴더는 메인이 정한다.
+  $('#setting-open-launcher-folder').addEventListener('click', () => unwrap(api.openLauncherFolder()).catch(showError));
+  $('#setting-open-profile-folder').addEventListener('click', () => unwrap(api.openProfileFolder(state.info.profile.id)).catch(showError));
   $('#setting-open-logs').addEventListener('click', () => unwrap(api.openLogsFolder()).catch(showError));
 
   for (const button of document.querySelectorAll('.settings-toc [data-section]')) {
@@ -4479,14 +5033,18 @@ function bindSettingsEvents() {
   $('#client-settings-export').addEventListener('click', () =>
     shareClientSettings(api.exportClientSettings, (result) => `Cafeteria 설정을 내보냈습니다. (모듈 ${result.modules}개)`),
   );
+  // 가져오기는 그 프로필의 설정 파일을 바꾸므로, 끝나면(가져왔든 실패했든) 매크로 안내를 다시 확인한다. 가져오는 도중의 확인
+  // (물음 창이 닫히며 오는 focus)은 메인이 파일을 쓰기 전의 내용을 읽을 수 있다. shareClientSettings 는 거절하지 않는다.
   $('#client-settings-import').addEventListener('click', () =>
-    shareClientSettings(api.importClientSettings, () => 'Cafeteria 설정을 가져왔습니다. 다음에 게임을 켜면 적용됩니다.'),
+    shareClientSettings(api.importClientSettings, () => 'Cafeteria 설정을 가져왔습니다. 다음에 게임을 켜면 적용됩니다.').finally(() =>
+      checkSettingsMacros(),
+    ),
   );
 
   $('#setting-repair').addEventListener('click', (event) => repairInstall(event.currentTarget));
 
   $('#setting-remove-profile').addEventListener('click', async () => {
-    if (!window.confirm('공식 런처의 Cafeteria 항목을 제거할까요?\n프로필 폴더(모드, 설정, 월드)는 지워지지 않습니다.')) {
+    if (!window.confirm('공식 런처의 Cafeteria 항목을 제거할까요?\n프로필 폴더(모드, 설정, 월드)는 삭제되지 않습니다.')) {
       return;
     }
 
@@ -4503,7 +5061,7 @@ function bindSettingsEvents() {
   $('#setting-choose-launcher').addEventListener('click', () => chooseSettingPath(api.chooseLauncher, 'launcherPath'));
   $('#setting-reset-launcher').addEventListener('click', () => resetDraftPath('launcherPath'));
 
-  // CurseForge 키: 입력칸에 쓴 키는 저장할 때 보낸다. "키 지우기"는 저장할 때 지우도록 표시만 하고, 다시 누르면 취소한다.
+  // CurseForge 키: 입력칸에 쓴 키는 저장할 때 보낸다. "키 삭제"는 저장할 때 지우도록 표시만 하고, 다시 누르면 취소한다.
   $('#curseforge-key').addEventListener('input', () => {
     if ($('#curseforge-key').value.trim()) {
       state.settingsPage.curseforgeClear = false;
@@ -4571,20 +5129,27 @@ function bindPageWindowEvents() {
     });
     api.onProgress(showProgress);
     api.onUpdateState(renderUpdate);
-    // 설정 창이 열려 있는데 다른 섹션으로 가라는 요청이 오면(모드 찾기의 "설정에서 키 넣기") 그 섹션을 보여 준다.
+    // 설정 창이 열려 있는데 다른 섹션으로 가라는 요청이 오면(모드 찾기의 "설정으로 이동") 그 섹션을 보여 준다.
     api.onPageSection((section) => scrollSettingsTo(section, true));
-    // 런처 창에서 다른 프로필을 고르면(이름·로더를 바꾸면) 대상 프로필 줄을 고치고 Cafeteria 설정 공유 버튼을 그 프로필에 맞춰 막거나 푼다.
-    // 초안이 생기기 전이면 초안을 만들 때 그린다.
+    // 런처 창에서 다른 프로필을 고르면(이름·로더를 바꾸면) 프로필 줄을 고치고, 폴더·Cafeteria 설정 공유 버튼을 그 프로필에 맞춰 막거나 풀고,
+    // 매크로 안내를 그 프로필로 다시 확인한다. 초안이 생기기 전이면 초안을 만들 때 그린다.
     api.onProfilesChanged(() =>
       refreshState()
         .then(() => {
           if (state.settingsPage.draft !== null) {
             renderSettingsTargets();
             renderSettingsLocks();
+            checkSettingsMacros();
           }
         })
         .catch(showError),
     );
+    // 창으로 돌아오면 매크로 안내를 다시 확인한다 (그사이 게임에서 매크로를 적거나 지웠을 수 있다).
+    window.addEventListener('focus', () => {
+      if (state.settingsPage.draft !== null) {
+        checkSettingsMacros();
+      }
+    });
     bindSettingsEvents();
   } else if (PAGE_WINDOW === 'screenshots') {
     bindScreenshotEvents();
@@ -4621,6 +5186,7 @@ async function startPageWindow() {
 
     startSettingsDraft();
     lockSettingsPage(false);
+    checkSettingsMacros();
     const section = new URLSearchParams(location.search).get('section');
     scrollSettingsTo(section && document.getElementById(section) ? section : null, false);
     loadImportSourcesOnceShown();

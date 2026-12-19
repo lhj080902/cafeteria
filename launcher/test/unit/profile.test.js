@@ -476,7 +476,7 @@ test('너무 큰 jar 는 넣지 않는다', async (t) => {
   // 만든 zip 전체가 한도를 넘는 경우
   await assert.rejects(
     exportFrom(sender, { limits: { ...LIMITS, fileBytes: sizeOfB } }),
-    errorWith('PROFILE_TOO_LARGE', { include: ['모드 묶음 파일이 너무 큽니다'], exclude: ['beta-2.0.jar'] }),
+    errorWith('PROFILE_TOO_LARGE', { include: ['모드팩 파일이 너무 큽니다'], exclude: ['beta-2.0.jar'] }),
   );
   assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
 
@@ -532,9 +532,9 @@ test('프로필 이름은 앞뒤 공백을 떼고 60자까지 쓴다', async (t)
   const sender = senderWorld(t);
   const cases = [
     ['  내 PvP 세팅  ', '내 PvP 세팅'],
-    ['', 'Cafeteria 모드 묶음'],
-    ['   ', 'Cafeteria 모드 묶음'],
-    [undefined, 'Cafeteria 모드 묶음'],
+    ['', 'Cafeteria 모드팩'],
+    ['   ', 'Cafeteria 모드팩'],
+    [undefined, 'Cafeteria 모드팩'],
     ['가'.repeat(61), '가'.repeat(60)],
   ];
 
@@ -842,7 +842,7 @@ test('악성 프로필을 거절한다', async (t) => {
   craftProfile(filePath, { manifest: { minecraft: '1.20\n\u0000.1' } });
   await assert.rejects(
     inspectProfile({ filePath, modManager: receiver.manager }),
-    errorWith('BAD_PROFILE', { include: ['모드 묶음의 Minecraft 버전이 올바르지 않습니다.'], exclude: ['\n', '\u0000', '1.20'] }),
+    errorWith('BAD_PROFILE', { include: ['모드팩의 Minecraft 버전이 올바르지 않습니다.'], exclude: ['\n', '\u0000', '1.20'] }),
   );
 
   // 쓸 수 없는 파일 이름은 어느 것인지 알려 주되, 줄바꿈 같은 제어 문자는 빼고 255자에서 자른다.
@@ -903,7 +903,7 @@ test('너무 큰 프로필 파일은 메모리에 올리지 않는다', async (t
   readFile.mock.mockImplementationOnce(async () => Buffer.concat([content, Buffer.alloc(1)]));
   await assert.rejects(
     inspectProfile({ filePath, modManager: receiver.manager, limits: { ...LIMITS, fileBytes: content.length } }),
-    errorWith('BAD_PROFILE', { include: ['모드 묶음 파일이 너무 큽니다'] }),
+    errorWith('BAD_PROFILE', { include: ['모드팩 파일이 너무 큽니다'] }),
   );
   // 한도와 꼭 같은 크기는 읽는다.
   assert.deepEqual((await inspectProfile({ filePath, modManager: receiver.manager, limits: { ...LIMITS, fileBytes: content.length } })).mods, []);
@@ -972,7 +972,7 @@ test('읽은 값은 화면에 쓰기 좋게 다듬는다', async (t) => {
 
   const info = await inspectProfile({ filePath, modManager: receiver.manager });
 
-  assert.equal(info.name, 'Cafeteria 모드 묶음');
+  assert.equal(info.name, 'Cafeteria 모드팩');
   assert.equal(info.createdWith, '');
   assert.equal(info.hasSettings, false);
   assert.deepEqual(info.mods, [{ title: 'T'.repeat(200), version: '', fileName: 'good-1.0.jar', kind: 'modrinth', size: sizeOf(good), present: true }]);
@@ -1356,7 +1356,7 @@ test('고른 뒤 파일이 바뀌면 적용하지 않는다', async (t) => {
 
   await assertRefused(receiver, () => applyTo(receiver, profile, { disableOthers: true, expectedFingerprint: fingerprint }), {
     code: 'PROFILE_CHANGED',
-    message: '모드 묶음 파일이 고른 뒤에 바뀌었습니다. 다시 골라 주세요.',
+    message: '모드팩 파일이 선택한 뒤에 바뀌었습니다. 다시 선택해 주세요.',
   });
 
   // 지금 파일을 다시 확인한 것이면 적용된다.
@@ -1371,7 +1371,7 @@ test('읽지 못할 프로필은 내보내지 않는다', async (t) => {
   const refused = async (sender, include, options) => {
     await assert.rejects(
       exportFrom(sender, options),
-      errorWith('PROFILE_EXPORT_INVALID', { include: ['지금 모드 구성으로는 모드 묶음을 만들 수 없습니다. ', ...include] }),
+      errorWith('PROFILE_EXPORT_INVALID', { include: ['지금 모드 구성으로는 모드팩을 만들 수 없습니다. ', ...include] }),
     );
     // 내보낸 파일도, 쓰다 만 임시 파일도 없다.
     assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
@@ -1431,13 +1431,13 @@ test('합이 너무 크면 jar 를 읽기 전에 거절한다', async (t) => {
   // 하나씩은 한도 안이지만 둘을 더하면 넘는다.
   await assert.rejects(
     exportFrom(sender, { limits: { ...LIMITS, fileBytes: sum - 1 } }),
-    errorWith('PROFILE_TOO_LARGE', { include: ['모드 묶음 파일이 너무 큽니다'], exclude: ['beta-2.0.jar', 'local-1.0.jar'] }),
+    errorWith('PROFILE_TOO_LARGE', { include: ['모드팩 파일이 너무 큽니다'], exclude: ['beta-2.0.jar', 'local-1.0.jar'] }),
   );
   assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
   assert.deepEqual(jarsRead(), []);
 
   // 합이 한도와 꼭 같으면 미리 거절하지 않는다: 둘 다 읽어 보고, 다 만든 zip 이 넘쳐서 거절한다.
-  await assert.rejects(exportFrom(sender, { limits: { ...LIMITS, fileBytes: sum } }), errorWith('PROFILE_TOO_LARGE', { include: ['모드 묶음 파일이 너무 큽니다'] }));
+  await assert.rejects(exportFrom(sender, { limits: { ...LIMITS, fileBytes: sum } }), errorWith('PROFILE_TOO_LARGE', { include: ['모드팩 파일이 너무 큽니다'] }));
   assert.equal(jarsRead().length, 2);
   assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
   readFile.mock.resetCalls();
@@ -1453,7 +1453,7 @@ test('받는 쪽이 거절할 jar 가 있으면 내보내지 않는다', async (
   const refused = async (sender, include, exclude, options) => {
     await assert.rejects(
       exportFrom(sender, options),
-      errorWith('PROFILE_EXPORT_INVALID', { include: ['지금 모드 구성으로는 모드 묶음을 만들 수 없습니다. ', ...include], exclude }),
+      errorWith('PROFILE_EXPORT_INVALID', { include: ['지금 모드 구성으로는 모드팩을 만들 수 없습니다. ', ...include], exclude }),
     );
     // 내보낸 파일도, 쓰다 만 임시 파일도 없다.
     assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
@@ -1540,7 +1540,7 @@ test('받을 양이 너무 큰 프로필은 내보내지 않는다', async (t) =
   // 1바이트 넘으면 내보내지 않는다.
   await assert.rejects(exportFrom(sender, { limits: { ...LIMITS, downloadBytes: sum - 1 } }), {
     code: 'PROFILE_EXPORT_INVALID',
-    message: '지금 모드 구성으로는 모드 묶음을 만들 수 없습니다. 사이트에서 받을 모드의 크기 합이 너무 큽니다.',
+    message: '지금 모드 구성으로는 모드팩을 만들 수 없습니다. 사이트에서 받을 모드의 크기 합이 너무 큽니다.',
   });
   // 내보낸 파일도, 쓰다 만 임시 파일도 없다.
   assert.deepEqual(fs.readdirSync(path.dirname(sender.filePath)), []);
@@ -1644,7 +1644,7 @@ test('받을 모드의 크기 합이 너무 크면 받지 않는다', async (t) 
   // 1바이트 넘으면 하나도 받지 않는다.
   await assertRefused(receiver, () => apply(receiver, filePath, sum - 1), {
     code: 'PROFILE_TOO_LARGE',
-    message: '모드 묶음이 받으려는 모드가 너무 큽니다. 적용하지 않았습니다.',
+    message: '모드팩이 받으려는 모드가 너무 큽니다. 적용하지 않았습니다.',
   });
   assert.deepEqual(site.downloads, []);
 
@@ -1821,8 +1821,8 @@ test('파일째 든 모드의 크기 합이 너무 크면 거절한다', async (
   });
 
   // 1바이트 넘으면 거절한다.
-  await assert.rejects(inspectProfile(options(49999)), errorWith('BAD_PROFILE', { include: ['파일째'] }));
-  await assertRefused(receiver, () => applyProfile(options(49999)), errorWith('BAD_PROFILE', { include: ['파일째'] }));
+  await assert.rejects(inspectProfile(options(49999)), errorWith('BAD_PROFILE', { include: ['파일이 포함된'] }));
+  await assertRefused(receiver, () => applyProfile(options(49999)), errorWith('BAD_PROFILE', { include: ['파일이 포함된'] }));
   assert.deepEqual(site.lookups, []);
 
   // 합이 한도와 꼭 같으면 받아들인다.
@@ -2598,7 +2598,7 @@ test('다른 버전 묶음: 받은 jar 가 받지 않는 모드 id 이거나 열
     await assertRefused(
       receiver,
       () => applyToOther(receiver, sender, { disableOthers: true, applySettings: true, limits }),
-      errorWith('PROFILE_MODS_UNAVAILABLE', { include: ['모드 묶음의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다', 'Alpha'] }),
+      errorWith('PROFILE_MODS_UNAVAILABLE', { include: ['모드팩의 모드 일부를 준비하지 못해 아무것도 바꾸지 않았습니다', 'Alpha'] }),
       name,
     );
   }

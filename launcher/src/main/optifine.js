@@ -106,7 +106,7 @@ async function readVerified(file, { size, sha1 }) {
 }
 
 function missing(fileName) {
-  return new LauncherError('OPTIFINE_MISSING', `옵티파인 파일이 필요합니다. 프로필 편집에서 받은 파일을 골라 주세요: ${fileName}`);
+  return new LauncherError('OPTIFINE_MISSING', `옵티파인 파일이 필요합니다. 프로필 편집에서 받은 파일을 선택해 주세요: ${fileName}`);
 }
 
 /**
@@ -172,7 +172,7 @@ async function importInstaller({ dataDir, file, deps = {} }) {
   const entries = Object.entries(table);
   const unknown = () => new LauncherError(
     'OPTIFINE_UNKNOWN_FILE',
-    `지원하는 옵티파인 파일이 아닙니다. optifine.net 에서 다음 파일 가운데 하나를 받아 골라 주세요: ${entries.map(([, entry]) => entry.fileName).join(', ')}`,
+    `지원하는 옵티파인 파일이 아닙니다. optifine.net 에서 다음 파일 가운데 하나를 받아 선택해 주세요: ${entries.map(([, entry]) => entry.fileName).join(', ')}`,
   );
 
   try {
@@ -199,7 +199,7 @@ async function importInstaller({ dataDir, file, deps = {} }) {
       throw error;
     }
 
-    throw new LauncherError('OPTIFINE_IMPORT_FAILED', '옵티파인 파일을 읽거나 복사하지 못했습니다. 파일을 다시 골라 주세요.', { cause: causeOf(error) });
+    throw new LauncherError('OPTIFINE_IMPORT_FAILED', '옵티파인 파일을 읽거나 복사하지 못했습니다. 파일을 다시 선택해 주세요.', { cause: causeOf(error) });
   }
 }
 

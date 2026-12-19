@@ -5,9 +5,11 @@ const fs = require('node:fs');
 /*
  * 런처 자동 업데이트.
  *
- * GitHub 릴리스에 올린 새 설치 파일을 electron-updater 로 받아 둔다. 받아 둔 것이 설치되는 길은 두 가지다.
+ * GitHub 릴리스에 올린 새 설치 파일을 electron-updater 로 받아 둔다. 새 버전은 런처를 켤 때 한 번, 그 뒤로 켜 둔 동안에는 한 시간마다와
+ * 한 시간 넘게 지난 뒤 런처 창으로 돌아왔을 때 확인한다 (startPeriodicChecks, checkIfDue). 받아 둔 것이 설치되는 길은 두 가지다.
  * ① 한가할 때 스스로 다시 시작: 런처가 하는 일이 없으면 곧 다시 시작한다고 알리고, 잠깐 뒤에 quitAndInstall(false, true) 로
  *    껐다가 새 버전으로 다시 켠다. "재시작해서 설치" 버튼도 같은 호출을 기다리지 않고 한다.
+ *    켤 때나 직접 누른 확인이 찾은 버전만 이렇게 한다. 켜 둔 동안의 확인이 찾은 버전은 버튼과 ②에 맡긴다.
  *    스스로 하는 시도는 버전마다 한 번뿐이다. 설치가 끝나지 않고 같은 버전으로 다시 켜지면 버튼에 맡긴다 (createAttemptStore).
  *    시도했다는 기록을 읽거나 쓰지 못할 때도 스스로 설치하지 않고 버튼에 맡긴다 (켤 때마다 다시 시작하는 것을 막을 수 없으므로).
  * ② 런처를 끌 때 조용히 설치: 전부터 있던 autoInstallOnAppQuit. 게임을 띄우고 런처를 닫는 설정이면 이쪽으로 설치되는 일이 많다.
@@ -29,7 +31,7 @@ const fs = require('node:fs');
  * @property {number} [percent] 다운로드 진행률(0~100)
  * @property {string} [message] 안내문
  * @property {'off'|'waiting'|'failed'} [auto] 'ready' 일 때만 있다. 스스로 설치하는 일이 어떻게 돼 있는지:
- *   'off' 는 하지 않음(자동 업데이트를 껐거나 스스로 설치할 수 없는 런처), 'waiting' 은 하던 일이 끝나면 함,
+ *   'off' 는 하지 않음(자동 업데이트를 껐거나, 스스로 설치할 수 없는 런처이거나, 켜 둔 동안의 확인이 찾은 버전), 'waiting' 은 하던 일이 끝나면 함,
  *   'failed' 는 이 버전을 이미 한 번 시도함(시도 기록을 읽거나 쓰지 못한 때와, 버튼으로 설치를 시작했는데 런처가 꺼지지 않은 때도 이렇게 본다)
  * @property {boolean} [restarting] 'ready' 일 때만 있다. "재시작해서 설치" 버튼으로 설치를 시작해서 런처가 곧 꺼진다.
  *   이때의 안내문은 auto 가 아니라 이것을 따른다. 런처가 꺼지지 않으면 버튼을 다시 누를 수 있게 status 는 'ready' 로 둔다
@@ -58,8 +60,14 @@ class UpdateManager {
    * @param {{read: () => string | null, write: (version: string) => void}} [options.attempts] 스스로 설치를 시도한 버전을 적어 두는 곳
    * @param {number} [options.delayMs] 곧 다시 시작한다고 알린 뒤 실제로 설치하기까지의 시간
    * @param {{set: (callback: () => void, ms: number) => any, clear: (timer: any) => void}} [options.timers] 타이머 (테스트에서 바꿔 끼운다)
-   * @param {(message: string, code: string | undefined) => void} [options.log] 시도 기록을 읽거나 쓰지 못해 스스로 설치하지 않게 됐을 때 남길 곳.
-   *   짧은 안내문과 오류 코드만 넘긴다 (경로나 운영체제가 준 오류 글은 넘기지 않는다)
+   * @param {(message: string, code: string | undefined, name?: string) => void} [options.log] 시도 기록을 읽거나 쓰지 못해 스스로 설치하지 않게 됐을 때와
+   *   한 시간마다의 확인이 오류로 끝났을 때 남길 곳. 짧은 안내문과 오류 코드만 넘긴다 (경로나 운영체제가 준 오류 글은 넘기지 않는다).
+   *   한 시간마다의 확인은 오류의 종류 이름(name)도 넘긴다: 코드가 없는 오류(코드의 잘못 등)도 무엇이었는지 알 수 있게
+   * @param {number} [options.checkIntervalMs] 켜 둔 동안 새 버전을 다시 확인하는 간격 (startPeriodicChecks, checkIfDue)
+   * @param {() => boolean | Promise<boolean>} [options.mayCheck] 켜 둔 동안의 확인을 지금 해도 되는지 (main.js: 자동 업데이트가 켜져 있고,
+   *   플레이를 준비하는 중이 아니고, 이번 실행에서 공식 런처를 띄운 적이 없고(officialLaunched), 런처가 띄운 게임도 모든 프로필 폴더의
+   *   게임 실행 표지로 아는 게임도 꺼져 있을 때. 표지 파일을 읽어야 해서 Promise 로 답한다)
+   * @param {() => number} [options.now] 지금 시각(ms). 잠든 동안도 시간이 가야 해서 벽시계(Date.now)를 쓴다
    */
   constructor({
     supported,
@@ -72,6 +80,9 @@ class UpdateManager {
     delayMs = 3000,
     timers = { set: setTimeout, clear: clearTimeout },
     log = () => {},
+    checkIntervalMs = 3600000,
+    mayCheck = () => true,
+    now = Date.now,
   }) {
     this.supported = supported;
     this.canInstall = supported && canInstall;
@@ -83,6 +94,9 @@ class UpdateManager {
     this.delayMs = delayMs;
     this.timers = timers;
     this.log = log;
+    this.checkIntervalMs = checkIntervalMs;
+    this.mayCheck = mayCheck;
+    this.now = now;
     /** @type {UpdateState} */
     this.state = supported
       ? { status: 'idle', canInstall: this.canInstall }
@@ -103,6 +117,13 @@ class UpdateManager {
     this.autoUpdater = null;
     /** 붙이기 전에 온 확인. 여러 번 물었어도 붙인 뒤에 한 번만 나간다. */
     this.waitingCheck = null;
+    /** 마지막으로 확인을 청한 때(now 의 값). 한 번도 청하지 않았으면 null. 켜 둔 동안의 확인은 여기서 checkIntervalMs 가 지나야 한다. */
+    this.lastCheckAt = null;
+    /**
+     * 마지막으로 나간 확인이 켜 둔 동안의 확인(checkIfDue)인지. 그 확인이 찾은 새 버전으로는 스스로 다시 시작하지 않는다 (readyState 의 auto 'off').
+     * 받는 중이거나 받아 둔 동안에는 새 확인이 나가지 않으므로, 받아 둔 버전을 찾은 확인의 값이 그대로 남는다.
+     */
+    this.laterCheck = false;
     this.attached = new Promise((resolve) => {
       this.markAttached = resolve;
     });
@@ -156,25 +177,36 @@ class UpdateManager {
   /**
    * 새 버전이 있는지 확인한다.
    * @param {boolean} manual 사용자가 직접 누른 확인이면 true (실패했을 때 안내문을 보여 준다)
+   * @param {boolean} [later] 켜 둔 동안의 확인(checkIfDue)이면 true
    */
-  async check(manual) {
+  async check(manual, later = false) {
     if (!this.supported) {
       return this.state;
     }
 
+    // 다음 확인까지의 한 시간은 확인을 청한 때부터 센다. 붙이기 전에 청해서 기다리는 확인도 청한 때가 그 확인의 때다.
+    this.lastCheckAt = this.now();
+
     if (!this.autoUpdater) {
-      // 하나라도 직접 누른 확인이면 실패를 알려 준다.
+      // 하나라도 직접 누른 확인이면 실패를 알려 준다. 붙이기 전(창이 뜬 뒤 1초 안)에 청한 확인은 켜 둔 동안의 확인이 섞여 있어도
+      // 켤 때의 확인으로 나간다 (later 를 넘기지 않는다): 그 확인이 찾은 버전은 지금처럼 한가하면 스스로 설치한다.
       this.manual = this.manual || manual;
-      this.waitingCheck = this.waitingCheck || this.attached.then(() => this.check(this.manual));
+      this.waitingCheck = this.waitingCheck || this.attached.then(() => this.runCheck(this.manual));
       return this.waitingCheck;
     }
 
+    return this.runCheck(manual, later);
+  }
+
+  /** 붙인 electron-updater 로 지금 확인한다. check() 가 부른다. manual 과 later 는 check() 와 같다. */
+  async runCheck(manual, later = false) {
     // 이미 받는 중이거나 받아 둔 업데이트가 있으면 다시 확인하지 않는다.
     if (['checking', 'downloading', 'ready', 'installing'].includes(this.state.status)) {
       return this.state;
     }
 
     this.manual = manual;
+    this.laterCheck = later;
 
     try {
       await this.autoUpdater.checkForUpdates();
@@ -188,6 +220,60 @@ class UpdateManager {
     return this.state;
   }
 
+  /** 다음 확인까지 남은 시간(ms). 0 이하면 확인할 때가 됐다. 한 번도 청하지 않았으면 0. */
+  untilDue() {
+    return this.lastCheckAt === null ? 0 : this.lastCheckAt + this.checkIntervalMs - this.now();
+  }
+
+  /**
+   * 켜 둔 동안의 확인을 할 때가 됐는지: 마지막으로 확인을 청한 뒤 checkIntervalMs 가 지났다. PC 의 시계를 되돌려 남은 시간이
+   * checkIntervalMs 보다 길어졌으면(마지막 확인이 앞날이 됐다) 그때까지 기다리지 않고 할 때가 된 것으로 본다.
+   * 압축본에서 새 버전이 나왔다고 알린 동안('available')에는 하지 않는다: 실패하면 idle 이 되어 그 알림이 사라진다.
+   */
+  isDue() {
+    const left = this.untilDue();
+    return this.state.status !== 'available' && (left <= 0 || left > this.checkIntervalMs);
+  }
+
+  /**
+   * 켜 둔 동안의 확인: 할 때가 됐고(isDue) 지금 해도 되면(mayCheck) 확인한다.
+   * 한 시간마다의 타이머(startPeriodicChecks)와 main.js(런처 창으로 돌아왔을 때)가 부른다. 둘이 함께 와도 한 번만 확인한다:
+   * mayCheck 의 답을 기다리는 동안 다른 쪽이 먼저 확인했으면 할 때가 지나갔으므로, 답을 들은 뒤에 한 번 더 본다.
+   * 이 확인이 찾은 새 버전으로는 스스로 다시 시작하지 않고(laterCheck), 실패는 켤 때의 확인처럼 알리지 않는다.
+   * @returns {Promise<void>} 확인을 청했거나 하지 않기로 정하면 끝난다 (확인이 끝나기를 기다리지는 않는다).
+   *   mayCheck 가 실패하면 거절하므로 부르는 곳이 받는다 (타이머는 startPeriodicChecks, 런처 창으로 돌아왔을 때는 main.js)
+   */
+  async checkIfDue() {
+    if (this.isDue() && (await this.mayCheck()) && this.isDue()) {
+      this.check(false, true);
+    }
+  }
+
+  /**
+   * 켜 둔 동안 한 시간마다 새 버전을 확인한다. 타이머는 한 번에 하나만, 다음 확인을 할 때에 울리게 건다
+   * (그 사이에 런처 창으로 돌아와서 확인했으면 그 확인에서 한 시간 뒤). 울렸는데 확인하지 못했으면(게임 중 등) 한 시간 뒤에 다시 본다.
+   * 런처 창을 보여 준 뒤 한 번 부른다 (main.js).
+   */
+  startPeriodicChecks() {
+    const left = this.untilDue();
+
+    this.timers.set(
+      // 다음 타이머는 이번 확인을 청한 뒤에 건다 (한 시간은 그때부터 센다). 확인하다 오류가 나도 건다.
+      // 오류는 여기서 받는다: setTimeout 은 이 함수가 거절해도 받아 줄 곳이 없다 (처리되지 않은 거절이 된다).
+      async () => {
+        try {
+          await this.checkIfDue();
+        } catch (error) {
+          this.log('켜 둔 동안의 새 버전 확인을 하지 못했습니다.', error && error.code, error && error.name);
+        } finally {
+          this.startPeriodicChecks();
+        }
+      },
+      // 시계를 되돌려 남은 시간이 한 시간보다 길어져도 한 시간을 넘게 걸지 않는다 (setTimeout 은 약 24.8일이 넘으면 바로 울린다).
+      left > 0 ? Math.min(left, this.checkIntervalMs) : this.checkIntervalMs,
+    );
+  }
+
   /**
    * 받아 둔 버전의 'ready' 상태. auto 와 안내문은 지금 조건에 맞춘다.
    * @param {string} version
@@ -198,7 +284,8 @@ class UpdateManager {
   readyState(version, restarting = this.state.restarting === true && this.state.version === version) {
     let auto = 'waiting';
 
-    if (!this.canInstall || !this.autoInstall()) {
+    if (!this.canInstall || !this.autoInstall() || this.laterCheck) {
+      // 켜 둔 동안의 확인이 찾은 버전으로는 런처를 쓰는 도중에 스스로 다시 시작하지 않는다. 버튼을 누르거나 런처를 끌 때 설치된다.
       auto = 'off';
     } else if (this.alreadyAttempted(version)) {
       // 한 번 시도했는데 같은 버전으로 다시 켜졌다. 끝없이 다시 시작하지 않게 버튼에 맡긴다.

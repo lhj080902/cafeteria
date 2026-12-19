@@ -105,7 +105,7 @@ function importInto(receiver, overrides = {}) {
 
 const modFiles = (receiver) => fs.readdirSync(receiver.modsDir).sort();
 const settingsOf = (world) => path.join(world.gameDir, 'config', 'cafeteria.json');
-const NO_PROFILE = { code: 'NO_PROFILE', message: '적용할 모드 묶음을 먼저 골라 주세요.' };
+const NO_PROFILE = { code: 'NO_PROFILE', message: '적용할 모드팩을 먼저 선택해 주세요.' };
 
 test('내보내기 흐름: 이름이 글자가 아니면 저장할 곳을 묻지 않고 거절한다', async (t) => {
   const sender = senderWorld(t);
@@ -132,9 +132,9 @@ test('내보내기 흐름: 저장 대화상자에 프로필 이름으로 만든 
     ['줄\n바꿈\t탭', '줄바꿈탭.cafeteria-profile'],
     ['  앞뒤 공백  ', '앞뒤 공백.cafeteria-profile'],
     // 남는 글자가 없으면 정해 둔 이름을 쓴다.
-    ['', 'Cafeteria-모드묶음.cafeteria-profile'],
-    ['   ', 'Cafeteria-모드묶음.cafeteria-profile'],
-    ['???', 'Cafeteria-모드묶음.cafeteria-profile'],
+    ['', 'Cafeteria-모드팩.cafeteria-profile'],
+    ['   ', 'Cafeteria-모드팩.cafeteria-profile'],
+    ['???', 'Cafeteria-모드팩.cafeteria-profile'],
     // 화면의 입력 칸은 60자까지지만, 그보다 긴 이름이 와도 60자에서 끊는다.
     ['가'.repeat(200), `${'가'.repeat(60)}.cafeteria-profile`],
   ];
@@ -251,7 +251,7 @@ test('가져오기 흐름: 적용하면 고른 프로필이 게임 폴더에 들
   assert.deepEqual(modFiles(receiver), ['alpha-1.0.jar', 'delta-1.0.jar.disabled']);
   assert.deepEqual(fs.readFileSync(path.join(receiver.modsDir, 'alpha-1.0.jar')), fs.readFileSync(sender.jar));
   assert.deepEqual(JSON.parse(fs.readFileSync(settingsOf(receiver), 'utf8')).modules, SETTINGS.modules);
-  assert.deepEqual(progress.at(-1), { message: '모드 묶음을 적용했습니다.', fraction: 1 });
+  assert.deepEqual(progress.at(-1), { message: '모드팩을 적용했습니다.', fraction: 1 });
 
   assert.equal(flow.isPending(), false);
   await assert.rejects(flow.apply(true, true), NO_PROFILE);
@@ -537,12 +537,12 @@ test('끌어다 놓은 프로필: 고른 파일과 같은 크기 한도를 디�
   const limits = { ...LIMITS, fileBytes: data.length - 1 };
   const { flow, leftovers } = dropInto(t, receiverWorld(t), { limits });
 
-  await assert.rejects(flow.chooseData(data), { code: 'BAD_PROFILE', message: '모드 묶음 파일이 너무 큽니다.' });
+  await assert.rejects(flow.chooseData(data), { code: 'BAD_PROFILE', message: '모드팩 파일이 너무 큽니다.' });
   assert.equal(flow.isPending(), false);
   assert.deepEqual(leftovers(), []);
 
   // 같은 한도로 대화상자에서 고른 파일도 거절된다.
-  await assert.rejects(flow.choose(recorder(filePath)), { code: 'BAD_PROFILE', message: '모드 묶음 파일이 너무 큽니다.' });
+  await assert.rejects(flow.choose(recorder(filePath)), { code: 'BAD_PROFILE', message: '모드팩 파일이 너무 큽니다.' });
 });
 
 test('가져오기 흐름: 고른 프로필의 버전과 다른 모드 묶음도 요약을 보여 주고, 고른 프로필의 버전에 맞춰 적용한다', async (t) => {

@@ -946,7 +946,7 @@ const PLAY_REFUSED = {
 };
 const REMOVE_REFUSED = {
   code: 'MIGRATION_UNFINISHED',
-  message: '옛 게임 폴더를 프로필 폴더로 옮기는 일이 끝나지 않아 프로필을 지우지 않았습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.',
+  message: '옛 게임 폴더를 프로필 폴더로 옮기는 일이 끝나지 않아 프로필을 삭제하지 않았습니다. 게임과 탐색기를 닫고 런처를 다시 켜면 이어서 옮깁니다.',
 };
 
 test('migrationBlocksPlay: 갈라진 채 남았거나, 끝내지 않은 옮기기의 기록·옮기던 폴더가 남았으면 막고, 끝낸 뒤에 남은 기록은 보지 않는다', () => {
@@ -1015,8 +1015,8 @@ function countAdopts(store) {
   return counter;
 }
 
-const UNREACHABLE_NOTICE = '설정에 정해 둔 게임 폴더를 열 수 없어서 새 기본 프로필을 만들었습니다. 그 폴더의 파일은 건드리지 않았습니다. 폴더를 다시 연결하면 다음에 런처를 켤 때 프로필로 더합니다.';
-const ADOPTED_NOTICE = '예전 게임 폴더를 찾아서 프로필로 더했습니다.';
+const UNREACHABLE_NOTICE = '설정에 정해 둔 게임 폴더를 열 수 없어서 새 기본 프로필을 만들었습니다. 그 폴더의 파일은 건드리지 않았습니다. 폴더를 다시 연결하면 다음에 런처를 켤 때 프로필로 추가합니다.';
+const ADOPTED_NOTICE = '예전 게임 폴더를 찾아서 프로필로 추가했습니다.';
 
 /** 처음 켤 때 설정의 게임 폴더를 열 수 없어서 기본 위치에 새로 만든 첫 프로필. */
 function fallbackProfile(env, id) {
@@ -1187,7 +1187,7 @@ test('다시 연결된 설정의 게임 폴더를 읽어 보는데 3초 안에 �
   assert.ok(env.logs.every((line) => !line.includes(custom) && !line.includes(env.base)), env.logs.join('\n'));
 });
 
-const NOT_ADOPTED_NOTICE = "예전 게임 폴더를 프로필로 더하지 못했습니다. 프로필이 20개이거나, 이름이 '1.21.4 Fabric (예전 폴더)' 인 프로필이 있거나, 폴더에 쓸 수 없습니다. 원인을 없애면 다음에 런처를 켤 때 다시 더합니다.";
+const NOT_ADOPTED_NOTICE = "예전 게임 폴더를 프로필로 추가하지 못했습니다. 프로필이 20개이거나, 이름이 '1.21.4 Fabric (예전 폴더)' 인 프로필이 있거나, 폴더에 쓸 수 없습니다. 원인을 없애면 다음에 런처를 켤 때 다시 추가합니다.";
 
 /**
  * 다시 연결된 설정의 게임 폴더를 읽을 수 있는데 프로필로 더하지 못하면: 처음 한 번만 경로 없이 알리고 알렸음을 옮기기 상태(메인만 읽는다)에 적어 두며,

@@ -7,7 +7,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { AccountManager } = require('./account');
-const { SETTINGS_EXTENSION, exportFlow, importFlow } = require('./client-settings');
+const { SETTINGS_EXTENSION, exportFlow, hasMacroText, importFlow } = require('./client-settings');
 const { listBackups, restoreBackup } = require('./settings-backups');
 const { EXTERNAL_HOSTS, LOADER_VERSION, OPTIFINE, RELEASES_URL, SUPPORTED_MINECRAFT, USER_AGENT, VERSIONS } = require('./constants');
 const { LauncherError, unexpectedMessage, withoutPaths } = require('./errors');
@@ -130,7 +130,8 @@ let loggingIn = false;
 let game = null;
 /**
  * 이번 실행에서 공식 런처를 띄운 적이 있는지. 공식 런처에서 켠 게임은 언제 꺼지는지 런처가 알 수 없어서,
- * 한 번 띄운 뒤로는 런처를 끌 때까지 업데이트를 설치하려고 스스로 다시 시작하지 않는다 (createUpdateManager 의 isBusy).
+ * 한 번 띄운 뒤로는 런처를 끌 때까지 업데이트를 설치하려고 스스로 다시 시작하지 않고(createUpdateManager 의 isBusy)
+ * 켜 둔 동안의 새 버전 확인도 하지 않는다 (mayCheck).
  * 받아 둔 업데이트는 런처를 끌 때 조용히 설치되거나(autoInstallOnAppQuit) 다음에 켰을 때 설치된다.
  */
 let officialLaunched = false;
@@ -365,7 +366,9 @@ const profileImport = profileFlow.createProfileImport({
  * 압축본으로 실행 중이면 새 버전이 있다는 것만 알려 준다.
  * 다 받은 업데이트는 자동 업데이트가 켜져 있고 런처가 하는 일이 없을 때(처리 중인 요청, 플레이 준비, 로그인, 켜져 있는 게임,
  * 가져오기 창에서 요약을 보고 있는 프로필, 설정 페이지의 저장하지 않은 변경 사항이 없고 이번 실행에서 공식 런처를 띄운 적도 없을 때)
- * 스스로 다시 시작해서 설치한다.
+ * 스스로 다시 시작해서 설치한다. 켜 둔 동안의 확인(한 시간마다, 런처 창으로 돌아왔을 때)이 찾은 것은 버튼이나 런처를 끌 때 설치한다.
+ * 켜 둔 동안의 확인은 자동 업데이트가 켜져 있고 게임이 켜져 있거나(런처가 띄운 게임, 모든 프로필 폴더의 게임 실행 표지) 플레이를 준비하는 중이
+ * 아닐 때만 한다 (공식 런처를 띄운 뒤로는 하지 않는다).
  * electron-updater 는 읽는 데 오래 걸려서 여기서 읽지 않고 런처 창을 보여 준 뒤에 붙인다 (createWindow).
  */
 function createUpdateManager() {
@@ -384,7 +387,9 @@ function createUpdateManager() {
     isBusy: () =>
       inFlight.active() > 0 || playing || loggingIn || game !== null || officialLaunched || profileImport.isPending() || unsavedSettings.active(),
     attempts: createAttemptStore(path.join(app.getPath('userData'), 'update-state.json')),
-    log: (message, code) => console.error('[update]', message, code),
+    log: (...parts) => console.error('[update]', ...parts),
+    // 런처가 띄우지 않은 게임(런처를 다시 켠 뒤에도 켜져 있는 게임 등)은 프로필 폴더마다의 게임 실행 표지로만 안다 (isGameRunning).
+    mayCheck: async () => settings.get('autoUpdate') && !playing && game === null && !officialLaunched && !(await isGameRunning()),
   });
 }
 
@@ -559,6 +564,11 @@ function createWindow() {
       updates.check(false);
     }
 
+    // 켜 둔 동안에도 한 시간마다, 그리고 한 시간 넘게 지난 뒤 런처 창으로 돌아오면 새 버전을 다시 확인한다 (updater.js 의 checkIfDue).
+    // 켤 때의 확인을 청한 뒤에 건다 (한 시간은 그 확인을 청한 때부터 센다). electron-updater 는 위의 타이머가 붙일 때까지 읽지 않는다.
+    updates.startPeriodicChecks();
+    window.on('focus', () => updates.checkIfDue().catch((error) => console.error('[update]', '켜 둔 동안의 새 버전 확인을 하지 못했습니다.', error && error.code, error && error.name)));
+
     // 모드의 새 버전은 확인만 해 두고 "내 모드"에 표시한다. 인터넷이 없으면 조용히 넘어간다.
     refreshModUpdatesInBackground();
   });
@@ -725,16 +735,17 @@ async function currentState() {
     // PC 의 경로(공식 런처 폴더, 프로필 폴더)는 화면에 넘기지 않는다. 화면은 프로필을 id 로만 가리킨다.
     status: await installStatus(minecraftDir, usable, mode),
     settings: settings.publicView(),
-    update: updates.state,
     releasesUrl: RELEASES_URL,
-    game: { running: Boolean(game) },
     launch: { mode, directSupported },
     profile: profile ? await profileView(profile, { childDir: game ? game.dir : null }) : null,
     profiles: profilesBroken ? [] : await profileViews(),
     versions: VERSION_CHOICES,
     totalMemoryGb: Math.round(os.totalmem() / 1024 ** 3),
-    // 맨 끝에 읽는다. 위에서 기다리는 사이에 로그인이 만료되면 'account' 알림이 먼저 가는데, 옛 값으로 그것을 덮지 않게 한다.
+    // 알림으로도 바뀌는 값은 맨 끝에 읽는다. 위에서 기다리는 사이에 새 버전을 다 받거나 로그인이 만료되거나 게임이 꺼지면
+    // 'update'·'account'·'game' 알림이 먼저 가는데, 이 답이 옛 값으로 그것을 덮지 않게 한다 (화면은 답의 update 로 업데이트 알림을 다시 그린다).
+    update: updates.state,
     account: account.publicView(),
+    game: { running: Boolean(game) },
   };
 }
 
@@ -838,7 +849,7 @@ function play() {
     // 설정 창에 저장하지 않은 변경 사항이 있으면 실행하지 않는다. 그대로 켜면 저장하기 전의 설정으로 게임이 켜진다.
     if (unsavedSettings.active()) {
       pageWindows.open('settings');
-      throw new LauncherError('SETTINGS_UNSAVED', '설정 창에 저장하지 않은 변경 사항이 있습니다. 저장하거나 되돌린 뒤에 다시 눌러 주세요.');
+      throw new LauncherError('SETTINGS_UNSAVED', '설정 창에 저장하지 않은 변경 사항이 있습니다. 저장하거나 변경을 취소한 뒤에 다시 눌러 주세요.');
     }
 
     // 고른 프로필을 한 번 읽어 끝까지 쓴다. 준비하는 동안 다른 프로필을 고르거나 이 프로필이 지워져도 이 프로필로 켠다.
@@ -1025,11 +1036,21 @@ function registerHandlers() {
   );
   handle('game:removeProfile', () => exclusive(() => installer.removeProfile(paths.minecraftDir())));
 
-  // 로그 폴더는 고른 프로필의 것 (프로필 폴더 열기는 프로필 탭의 profiles:openFolder). 파일 시스템 오류의 문구에는 경로가 들어 있다 (withoutPaths).
+  // 로그 폴더는 고른 프로필의 것 (프로필 폴더 열기는 profiles:openFolder). 파일 시스템 오류의 문구에는 경로가 들어 있다 (withoutPaths).
   handle('game:openLogs', async () => {
     const directory = path.join(assertAvailable(selectedProfile()).dir, 'logs');
 
     await withoutPaths('FOLDER_OPEN_FAILED', '로그 폴더를 열지 못했습니다.', async () => {
+      await fsp.mkdir(directory, { recursive: true });
+      await shell.openPath(directory);
+    });
+  });
+
+  // 런처 폴더: 프로필(profiles/)과 게임 파일이 있는 폴더. 경로는 메인이 정하고 화면에서 받지 않는다.
+  handle('launcher:openFolder', async () => {
+    const directory = paths.defaultGameDir();
+
+    await withoutPaths('FOLDER_OPEN_FAILED', '런처 폴더를 열지 못했습니다.', async () => {
       await fsp.mkdir(directory, { recursive: true });
       await shell.openPath(directory);
     });
@@ -1141,7 +1162,8 @@ function registerHandlers() {
   // 찾은 목록의 [설치] 를 다시 맞출 때: 고른 프로필에 설치한 그 사이트의 프로젝트 번호들.
   handle('browse:installed', async (source) => [...(await modManagerFor(moddedProfile()).installedProjects(source))]);
 
-  handle('browse:install', (source, projectId) => {
+  // 요청을 받은 때 고른 프로필에 넣는다. 받는 동안 다른 프로필을 고를 수 있어서 어느 프로필에 넣었는지(id, 이름)도 돌려준다 (화면의 알림).
+  handle('browse:install', async (source, projectId) => {
     const profile = moddedProfile();
     const api = sourceApi(source, profile.minecraft);
 
@@ -1149,13 +1171,14 @@ function registerHandlers() {
       throw new LauncherError('BAD_REQUEST', '모드 정보가 올바르지 않습니다.');
     }
 
-    return installMod({
+    const result = await installMod({
       source,
       projectId,
       resolveFile: api.resolveFile,
       modManager: modManagerFor(profile),
       onProgress: (progress) => sendProgress(`install:${source}:${projectId}`, progress),
     });
+    return { ...result, profile: { id: profile.id, name: profile.name } };
   });
 
   // 스크린샷 창의 홈: 프로필마다 스크린샷 장 수와 가장 최근 1장의 썸네일 (프로필 순서).
@@ -1222,7 +1245,7 @@ function registerHandlers() {
       properties: ['openDirectory'],
     });
 
-    return result.canceled ? null : importer.describeSource(result.filePaths[0], '직접 고른 폴더');
+    return result.canceled ? null : importer.describeSource(result.filePaths[0], '직접 선택한 폴더');
   });
 
   handle('import:run', (sourceDirectory, itemIds, overwrite) =>
@@ -1258,6 +1281,20 @@ function registerHandlers() {
     }),
   );
 
+  // 매크로 안내(Cafeteria 설정 내보내기, 모드팩 내보내기)를 보일지. 화면은 프로필을 id 로만 가리키고, 읽는 파일은 그 프로필 폴더의
+  // config/cafeteria.json 하나다. 프로필이 없거나 폴더를 찾을 수 없거나 읽지 못하면 false (안내만 빠진다. 던지지 않는다).
+  handle('clientSettings:hasMacros', async (id) => {
+    let profile;
+
+    try {
+      profile = requestedProfile(id);
+    } catch {
+      return false;
+    }
+
+    return !profile.unavailable && hasMacroText(profile.dir);
+  });
+
   handle('clientSettings:import', () => {
     const profile = cafeteriaProfile();
 
@@ -1284,7 +1321,7 @@ function registerHandlers() {
           defaultId: 0,
           cancelId: 1,
           message: 'Cafeteria 설정을 가져올까요?',
-          detail: '지금 설정을 덮어씁니다. 바꾸기 전 설정은 남겨 두며, 프로필 카드의 [설정 되돌리기]로 되돌릴 수 있습니다.',
+          detail: '지금 설정을 덮어씁니다. 지금 설정은 백업됩니다. 프로필의 [⋯] → 이전 설정으로 되돌리기에서 되돌릴 수 있습니다.',
         });
 
         return answer.response === 0;
@@ -1309,9 +1346,9 @@ function registerHandlers() {
       cafeteria: await modManagerFor(profile).cafeteriaActive(),
       chooseFile: async (suggestedName) => {
         const result = await dialog.showSaveDialog(senderWindow(), {
-          title: '모드 묶음 내보내기',
+          title: '모드팩 내보내기',
           defaultPath: suggestedName,
-          filters: [{ name: 'Cafeteria 모드 묶음', extensions: [PROFILE_EXTENSION] }],
+          filters: [{ name: 'Cafeteria 모드팩', extensions: [PROFILE_EXTENSION] }],
         });
 
         return result.canceled ? null : result.filePath;
@@ -1319,16 +1356,16 @@ function registerHandlers() {
     });
   });
 
-  // 받은 파일의 확장자가 바뀌어(브라우저·메신저가 이름을 고침) 모드 묶음 필터에 안 보이는 경우가 있어서 "모든 파일"도 고를 수 있게 한다.
+  // 받은 파일의 확장자가 바뀌어(브라우저·메신저가 이름을 고침) 모드팩 필터에 안 보이는 경우가 있어서 "모든 파일"도 고를 수 있게 한다.
   // 어떤 파일을 골라도 inspectProfile 이 내용을 검사한다.
   handle('profile:choose', () => {
     moddedProfile();
 
     return profileImport.choose(async () => {
       const result = await dialog.showOpenDialog(senderWindow(), {
-        title: '가져올 모드 묶음 파일 선택',
+        title: '가져올 모드팩 파일 선택',
         filters: [
-          { name: 'Cafeteria 모드 묶음', extensions: [PROFILE_EXTENSION] },
+          { name: 'Cafeteria 모드팩', extensions: [PROFILE_EXTENSION] },
           { name: '모든 파일 (*.*)', extensions: ['*'] },
         ],
         properties: ['openFile'],
@@ -1384,7 +1421,7 @@ function registerHandlers() {
   handle('update:install', () => {
     if (unsavedSettings.active()) {
       pageWindows.open('settings');
-      throw new LauncherError('SETTINGS_UNSAVED', '설정 창에 저장하지 않은 변경 사항이 있습니다. 저장한 뒤에 다시 눌러 주세요.');
+      throw new LauncherError('SETTINGS_UNSAVED', '설정 창에 저장하지 않은 변경 사항이 있습니다. 저장하거나 변경을 취소한 뒤에 다시 눌러 주세요.');
     }
 
     return updates.install();
@@ -1511,7 +1548,7 @@ function registerHandlers() {
       const target = requestedProfile(id);
       await assertMigrationFinished(readyStore(), paths.defaultGameDir(), 'remove');
       const before = selectedOrNull();
-      await withoutPaths('PROFILE_REMOVE_FAILED', '프로필을 지우지 못했습니다. 그 폴더의 파일을 쓰는 프로그램을 닫고 다시 시도해 주세요.', () =>
+      await withoutPaths('PROFILE_REMOVE_FAILED', '프로필을 삭제하지 못했습니다. 그 폴더의 파일을 쓰는 프로그램을 닫고 다시 시도해 주세요.', () =>
         readyStore().remove(target.id),
       );
       const selected = selectedOrNull();

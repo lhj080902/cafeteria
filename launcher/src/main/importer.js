@@ -54,7 +54,7 @@ const ITEMS = [
   {
     id: 'mod-config',
     label: '다른 모드 설정',
-    description: 'config 폴더의 나머지 파일. Cafeteria 에 같은 모드를 넣었을 때만 의미가 있습니다',
+    description: 'config 폴더의 나머지 파일. Cafeteria 에 같은 모드를 추가했을 때만 의미가 있습니다',
     // Cafeteria 모드가 config 에 두는 파일(설정, 게임이 켜져 있다는 표지, FastPack 의 기록과 서버 팩 순서)은 그 게임 폴더에서만
     // 맞는 내용이라 가져오지 않는다. Cafeteria 설정은 설정 화면의 "Cafeteria 설정 공유"로 옮긴다.
     configMatch: (name) => !/^xaero/i.test(name) && !/^cafeteria/i.test(name) && name.toLowerCase() !== 'fastpack-lastpack.properties',
@@ -70,7 +70,7 @@ const ITEMS = [
   {
     id: 'shaderpacks',
     label: '셰이더팩',
-    description: 'shaderpacks 폴더 (셰이더 모드를 넣었을 때만 쓰입니다)',
+    description: 'shaderpacks 폴더 (셰이더 모드를 추가했을 때만 쓰입니다)',
     paths: ['shaderpacks'],
     selected: false,
   },
@@ -300,7 +300,7 @@ async function importItems({ sourceDirectory, itemIds, gameDir, targetMinecraft,
   const selected = ITEMS.filter((item) => Array.isArray(itemIds) && itemIds.includes(item.id));
 
   if (selected.length === 0) {
-    throw new LauncherError('BAD_REQUEST', '가져올 항목을 하나 이상 골라 주세요.');
+    throw new LauncherError('BAD_REQUEST', '가져올 항목을 하나 이상 선택해 주세요.');
   }
 
   const result = { copied: 0, skipped: 0, optionsMerged: false, backedUp: false, items: [] };

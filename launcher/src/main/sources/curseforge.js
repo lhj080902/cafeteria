@@ -105,7 +105,7 @@ async function resolveFile(projectId, apiKey, { minecraft } = {}) {
   if (!file.downloadUrl) {
     throw new LauncherError(
       'DISTRIBUTION_BLOCKED',
-      `"${title}"은(는) 제작자가 외부 런처에서의 다운로드를 막아 두었습니다. CurseForge 사이트에서 직접 받은 뒤 "모드 파일 추가"로 넣어 주세요.`,
+      `"${title}"은(는) 제작자가 외부 런처에서의 다운로드를 막아 두었습니다. CurseForge 사이트에서 직접 받은 뒤 "모드 추가"를 눌러 주세요.`,
       { pageUrl: mod.links && mod.links.websiteUrl },
     );
   }

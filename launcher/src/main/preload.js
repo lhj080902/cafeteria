@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   /** 공식 런처에 등록한 "Cafeteria" 항목을 지운다 (프로필 폴더는 그대로). 지웠으면 true. */
   removeLauncherProfile: () => invoke('game:removeProfile'),
   openLogsFolder: () => invoke('game:openLogs'),
+  /** 런처 폴더(프로필과 게임 파일이 있는 폴더)를 연다. */
+  openLauncherFolder: () => invoke('launcher:openFolder'),
 
   /** Microsoft 로그인 창을 띄우고, 끝나면 계정 정보({ loggedIn, name })를 돌려준다. */
   login: () => invoke('account:login'),
@@ -53,6 +55,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   exportClientSettings: () => invoke('clientSettings:export'),
   /** 내보낸 Cafeteria 설정 파일을 골라 게임 폴더에 넣는다. 취소하면 null, 아니면 { modules, backedUp }. */
   importClientSettings: () => invoke('clientSettings:import'),
+  /** 그 프로필의 Cafeteria 설정에 문구를 적은 매크로가 있는지 (true/false). 매크로 안내를 보일지 정한다. 읽지 못하면 false. */
+  hasMacros: (profileId) => invoke('clientSettings:hasMacros', profileId),
 
   /** 켜 둔 모드 구성을 프로필 파일로 내보낸다. 저장할 곳을 고르지 않으면 null, 아니면 { mods, embedded, hasSettings }. */
   exportProfile: (name, includeSettings) => invoke('profile:export', name, includeSettings),

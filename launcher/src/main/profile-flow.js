@@ -17,7 +17,7 @@ const UNUSABLE_IN_FILE_NAME = /[\\/:*?"<>|\u0000-\u001f]/g;
 /** 저장 대화상자에 미리 넣어 둘 파일 이름의 최대 길이. 화면에서 받는 프로필 이름의 최대 길이와 같다. */
 const MAX_FILE_NAME_LENGTH = 60;
 /** 프로필 이름에 파일 이름으로 쓸 글자가 하나도 없을 때 쓰는 이름. */
-const FALLBACK_FILE_NAME = 'Cafeteria-모드묶음';
+const FALLBACK_FILE_NAME = 'Cafeteria-모드팩';
 
 /** 저장 대화상자에 미리 넣어 둘 파일 이름: 프로필 이름에서 파일 이름에 쓸 수 없는 글자를 뺀 것에 확장자를 붙인다. */
 function suggestedFileName(name) {
@@ -30,7 +30,7 @@ function suggestedFileName(name) {
  *
  * @param {object} options
  * @param {unknown} options.name 화면이 보낸 프로필 이름
- * @param {unknown} options.includeSettings 화면이 보낸 "Cafeteria 설정도 넣기". true 일 때만 넣는다
+ * @param {unknown} options.includeSettings 화면이 보낸 "Cafeteria 설정 포함". true 일 때만 넣는다
  * @param {(suggestedName: string) => Promise<string | null | undefined>} options.chooseFile 내보낼 파일을 고르게 한다. 취소하면 null
  * @param {(task: () => Promise<any>) => Promise<any>} options.exclusive 다른 설치·모드 작업과 겹치지 않게 돌린다
  * @param {import('./mods').ModManager} options.modManager
@@ -43,7 +43,7 @@ function suggestedFileName(name) {
  */
 async function exportFlow({ name, includeSettings, chooseFile, exclusive, modManager, gameDir, appVersion, identifyFiles, minecraft, cafeteria = true }) {
   if (typeof name !== 'string') {
-    throw new LauncherError('BAD_REQUEST', '모드 묶음 이름이 올바르지 않습니다.');
+    throw new LauncherError('BAD_REQUEST', '모드팩 이름이 올바르지 않습니다.');
   }
 
   const filePath = await chooseFile(suggestedFileName(name));
@@ -159,7 +159,7 @@ function createProfileImport({
 
       // 대화상자로 고른 파일과 같은 한도. readProfile 도 다시 보지만, 디스크에 쓰기 전에 거른다.
       if (data.byteLength > limits.fileBytes) {
-        throw new LauncherError('BAD_PROFILE', '모드 묶음 파일이 너무 큽니다.');
+        throw new LauncherError('BAD_PROFILE', '모드팩 파일이 너무 큽니다.');
       }
 
       const temporary = await fsp.mkdtemp(path.join(temporaryRoot, 'cafeteria-profile-'));
@@ -169,7 +169,7 @@ function createProfileImport({
         await fsp.writeFile(filePath, data);
       } catch (error) {
         await removeTemporary(temporary);
-        throw new LauncherError('BAD_PROFILE', '끌어다 놓은 모드 묶음을 읽지 못했습니다.', { cause: error.code });
+        throw new LauncherError('BAD_PROFILE', '끌어다 놓은 모드팩을 읽지 못했습니다.', { cause: error.code });
       }
 
       return remember(filePath, temporary);
@@ -178,13 +178,13 @@ function createProfileImport({
     /**
      * 방금 요약을 본 프로필을 게임 폴더에 적용한다. 성공하든 실패하든 고른 프로필은 잊는다 (다시 하려면 다시 고른다).
      *
-     * @param {unknown} disableOthers 화면이 보낸 "프로필에 없는 내 모드는 끄기". true 일 때만 끈다
-     * @param {unknown} applySettings 화면이 보낸 "Cafeteria 설정도 적용". true 일 때만 적용한다
+     * @param {unknown} disableOthers 화면이 보낸 "모드팩에 없는 모드 끄기". true 일 때만 끈다
+     * @param {unknown} applySettings 화면이 보낸 "Cafeteria 설정 적용". true 일 때만 적용한다
      * @returns {Promise<object>} applyProfile 의 결과
      */
     async apply(disableOthers, applySettings) {
       if (!pending) {
-        throw new LauncherError('NO_PROFILE', '적용할 모드 묶음을 먼저 골라 주세요.');
+        throw new LauncherError('NO_PROFILE', '적용할 모드팩을 먼저 선택해 주세요.');
       }
 
       const { filePath, fingerprint, temporary } = pending;
