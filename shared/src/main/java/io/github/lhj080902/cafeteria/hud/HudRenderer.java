@@ -7,6 +7,10 @@ import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import net.minecraft.client.Minecraft;
 
 public final class HudRenderer {
+	/** (검사 먼저 쓰기의 빈 구현) */
+	public static java.util.List<HudElement> order() {
+		return java.util.List.copyOf(Modules.HUD);
+	}
 	/** HUD 를 그린 횟수. 바닐라 요소(타이틀 등)가 "방금 프레임에 그려졌는지"를 가리는 기준으로 쓴다. */
 	private static long frame;
 

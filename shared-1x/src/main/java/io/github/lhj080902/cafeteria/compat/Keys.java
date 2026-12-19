@@ -23,6 +23,8 @@ public final class Keys {
 	public static final int TAB = GLFW.GLFW_KEY_TAB;
 	public static final int SPACE = GLFW.GLFW_KEY_SPACE;
 	public static final int DELETE = GLFW.GLFW_KEY_DELETE;
+	public static final int PAGE_UP = GLFW.GLFW_KEY_PAGE_UP;
+	public static final int PAGE_DOWN = GLFW.GLFW_KEY_PAGE_DOWN;
 	public static final int BACKSPACE = GLFW.GLFW_KEY_BACKSPACE;
 	public static final int C = GLFW.GLFW_KEY_C;
 	public static final int F = GLFW.GLFW_KEY_F;

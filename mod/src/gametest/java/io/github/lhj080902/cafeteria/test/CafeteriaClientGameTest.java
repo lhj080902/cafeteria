@@ -243,8 +243,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHudResizeHandles(context);
 			testHudHandleArea(context, input);
 			testHudUndo(context, input);
-			testHudAdd(context, input);
-			testHudHint(context, input);
+			testHudButtons(context, input);
+			testHudHelp(context, input);
+			testHudLabelPlacement(context, input);
+			testHudLayerOrder(context, input);
+			testHudLayerMenu(context, input);
 			testHudLayers(context, input);
 			testHudHoverName(context, input);
 			testHudBoxSelection(context, input);

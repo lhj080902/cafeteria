@@ -24,6 +24,8 @@ public abstract class HudElement extends Module {
 	private final double oldAnchorX;
 	private final double oldAnchorY;
 	private double anchorX;
+	/** (검사 먼저 쓰기의 빈 구현) */
+	private int layer;
 	private double anchorY;
 
 	protected HudElement(String id, boolean defaultEnabled, double anchorX, double anchorY) {
@@ -102,6 +104,16 @@ public abstract class HudElement extends Module {
 	/** 편집 화면에서 우클릭하면 설정을 여는 모듈. 보통은 이 요소 자신이다. */
 	public Module settingsModule() {
 		return this;
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) */
+	public int layer() {
+		return layer;
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) */
+	public void setLayer(int layer) {
+		this.layer = layer;
 	}
 
 	/** 크기를 바꾼다. 요소의 왼쪽 위 모서리는 제자리에 둔다. (편집 화면의 휠) */

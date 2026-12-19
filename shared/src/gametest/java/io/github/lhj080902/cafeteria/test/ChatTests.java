@@ -403,8 +403,8 @@ final class ChatTests {
 		check(snapped[0] == 0 && snapped[1] == home[1] + 20, "Shift 를 누른 채 끌었는데 채팅 검색칸이 화면 왼쪽 끝에 붙지 않았습니다: " + Arrays.toString(snapped));
 		input.pressKey(Keys.R);
 
-		// 7) 우클릭하면 채팅 검색 설정 화면이 열린다 (크기가 있는 HUD 설정이 아니라). 닫으면 배치 화면으로 돌아온다.
-		context.runOnClient(minecraft -> Inputs.mouseClicked(Game.screen(), home[0] + 60, home[1] + 6, Keys.MOUSE_RIGHT));
+		// 7) 우클릭 메뉴의 [설정] 으로 채팅 검색 설정 화면이 열린다 (크기가 있는 HUD 설정이 아니라). 닫으면 배치 화면으로 돌아온다.
+		HudTests.rightClickSettings(context, home[0] + 60, home[1] + 6);
 		context.waitForScreen(ModuleSettingsScreen.class);
 		String title = context.computeOnClient(minecraft -> Game.screen().getTitle().getString());
 		check(title.equals(Modules.CHAT_SEARCH.name().getString()), "채팅 검색칸을 우클릭해서 연 설정이 채팅 검색 설정이 아닙니다: " + title);

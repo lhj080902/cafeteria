@@ -1059,6 +1059,7 @@ final class ScreenTests {
 				"탭을 바꾼 직후 밑줄이 한 줄이 아닙니다: " + Arrays.toString(middle) + " (첫 탭 " + Arrays.toString(firstTab) + ", 새 탭 " + Arrays.toString(newTab) + ")");
 			check(center > tabs[0][0] + 1 && center < tabs[1][0] - 1, "탭을 바꾼 직후 밑줄의 가운데(" + center + ")가 두 탭의 가운데(" + tabs[0][0] + ", " + tabs[1][0] + ") 사이에 있지 않습니다");
 			check(Arrays.equals(end, newTab), "탭을 바꾸고 0.25초 뒤 밑줄 " + Arrays.toString(end) + " 이 움직임을 끈 그림의 밑줄 " + Arrays.toString(newTab) + " 과 다릅니다");
+			HudTests.checkHelpUnfold(context, input);
 		} finally {
 			context.runOnClient(minecraft -> Motion.setEnabled(false));
 		}

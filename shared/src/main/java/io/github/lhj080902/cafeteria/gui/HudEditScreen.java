@@ -265,6 +265,26 @@ public class HudEditScreen extends BaseScreen {
 			Component.translatable("cafeteria.hud_edit.hint3"));
 	}
 
+	/** (검사 먼저 쓰기의 빈 구현) */
+	public boolean helpShown() {
+		return false;
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) */
+	public int[] helpBounds() {
+		return new int[4];
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) */
+	public void toggleHelp() {
+		toggleHint();
+	}
+
+	/** (검사 먼저 쓰기의 빈 구현) */
+	public List<Component> noticeLines() {
+		return hintLines();
+	}
+
 	/** H: 조작법을 펴거나 접는다. 알림이 떠 있으면 알림을 치우고 편다. 직접 편 조작법은 저절로 접히지 않는다. */
 	private void toggleHint() {
 		hintUntil = ticks < noticeUntil || ticks >= hintUntil ? Integer.MAX_VALUE : 0;
