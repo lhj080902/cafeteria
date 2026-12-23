@@ -83,8 +83,9 @@ Module._load = function (request, ...rest) {
   return { autoUpdater };
 };
 
-/** 계정들. 토큰과 코드는 모두 '계정-무엇' 이라서, 로그인 서버들은 받은 것에 적힌 계정으로 답한다. */
-const people = { player: { id: 'e2e', name: 'E2E_Player' }, alex: { id: 'e2e-alex', name: 'E2E_Alex_2345678' } };
+/** 계정들. 토큰과 코드는 모두 '계정-무엇' 이라서, 로그인 서버들은 받은 것에 적힌 계정으로 답한다. 스킨 탭에는 망토 이름으로 누구의 것인지 보인다. */
+const person = (id, name) => ({ id, name, capes: [{ id: `${id}-cape`, state: 'INACTIVE', url: 'http://textures.minecraft.net/texture/cape', alias: `${name} 망토` }] });
+const people = { player: person('e2e', 'E2E_Player'), alex: person('e2e-alex', 'E2E_Alex_2345678') };
 /** 로그인 서버의 답: 호스트 → [상태 코드, 본문]. who 는 계정, sent 는 받은 본문. */
 const logins = {
   'login.live.com': (who, url, sent) => {
@@ -111,11 +112,21 @@ http.setFetch(async (address, { body, headers }) => {
   }
 
   const sent = String(body || '');
+
+  // 진짜 로그인은 창이 닫힌 뒤 서버 다섯 곳에 차례로 묻느라 몇 초 걸린다.
+  if (sent.includes('grant_type=authorization_code')) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+
   const who = Object.keys(people).find((name) => `${sent} ${headers.Authorization}`.includes(`${name}-`));
   const [status, answer] = logins[url.hostname](who, url, sent);
   return Response.json(answer, { status });
 });
-// 로그인 창은 Microsoft 의 진짜 페이지를 띄운다. 창을 띄우지 않고 alex 로 로그인한 것으로 한다.
-require(path.join(launcherDir, 'src', 'main', 'login-window.js')).openLoginWindow = async () => 'alex-code';
+// 로그인 창은 Microsoft 의 진짜 페이지를 띄운다. 창을 띄우지 않고 alex 로 로그인한 것으로 한다. 진짜 창이 닫힐 때처럼 런처 창이 포커스를 받아
+// 상태를 다시 받게 한다 (로그인이 끝나기 전이라 앞 계정이 든 상태다).
+require(path.join(launcherDir, 'src', 'main', 'login-window.js')).openLoginWindow = async ({ parent }) => {
+  await parent.webContents.executeJavaScript("window.dispatchEvent(new Event('focus'))");
+  return 'alex-code';
+};
 // main.js 가 진짜 네트워크(net.fetch)로 바꿔 끼우지 못하게 한다.
 http.setFetch = () => {};

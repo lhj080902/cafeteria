@@ -487,10 +487,14 @@ class SkinService {
    * 지금 상태와 같은 부분은 서버를 부르지 않는다.
    */
   applySkin(options) {
-    return this.serialize(() => this.applySkinNow(options));
+    // 누른 때의 계정을 잡아 둔다. 앞 일을 기다리거나 적용하는 사이에 계정을 바꿔도 적용은 누른 때의 계정의 일이다.
+    const { id } = this.account.publicView();
+    const token = this.token();
+    token.catch(() => {}); // 토큰을 받지 못한 것은 차례가 왔을 때 알린다
+    return this.serialize(() => this.applySkinNow(options, id, token));
   }
 
-  async applySkinNow({ skin, variant, cape }) {
+  async applySkinNow({ skin, variant, cape }, id, pendingToken) {
     if (!VARIANTS.includes(variant)) {
       throw invalid('스킨 모델은 클래식 또는 슬림이어야 합니다.');
     }
@@ -500,9 +504,7 @@ class SkinService {
       throw new LauncherError('SKIN_REJECTED', '망토 값이 올바르지 않습니다.');
     }
 
-    // 끝까지 이 토큰 하나로 한다. 그 사이에 계정을 바꿔도 적용은 시작한 계정의 일이다.
-    const { id } = this.account.publicView();
-    const token = await this.token();
+    const token = await pendingToken;
     let profile = await this.callProfile('GET', PROFILE_URL, token);
     Object.assign(this, { profile, profileError: null, profileOwner: id });
     const library = await this.loadLibrary();

@@ -86,8 +86,7 @@ class AccountManager {
       throw new LauncherError('NO_ACCOUNT', '계정을 찾을 수 없습니다. 다시 선택해 주세요.');
     }
 
-    this.selected = account;
-    await this.save();
+    await this.change({ selected: account });
     return this.publicView();
   }
 
@@ -96,16 +95,32 @@ class AccountManager {
     const account = this.find(id);
 
     if (account) {
-      this.accounts = this.accounts.filter((other) => other !== account);
-
-      if (this.selected === account) {
-        this.selected = this.accounts.find(({ refreshToken }) => refreshToken) || this.accounts[0] || null;
-      }
-
-      await this.save();
+      const accounts = this.accounts.filter((other) => other !== account);
+      const selected = this.selected === account ? accounts.find(({ refreshToken }) => refreshToken) || accounts[0] || null : this.selected;
+      await this.change({ accounts, selected });
     }
 
     return this.publicView();
+  }
+
+  /**
+   * 목록이나 선택을 바꾸고 파일에 쓴다. 쓰지 못하면(다른 프로그램이 파일을 잡고 있는 등) 바꾼 것을 되돌리고 오류를 낸다. 되돌리지 않으면
+   * 화면에는 앞 계정이 있는데 게임은 다른 계정으로 켜지고, 로그아웃은 토큰이 파일에 남은 채 목록에서만 빠져서 다시 눌러도 지워지지 않는다.
+   */
+  async change(next) {
+    const before = Object.fromEntries(Object.keys(next).map((name) => [name, this[name]]));
+    Object.assign(this, next);
+
+    try {
+      await this.save();
+    } catch (error) {
+      // 쓰는 사이에 다른 계정을 선택했거나 로그인했으면 그것이 마지막 상태다.
+      if (this.selected === next.selected) {
+        Object.assign(this, before);
+      }
+
+      throw error;
+    }
   }
 
   /** 게임 실행에 쓸 유효한 세션 (부른 때 선택한 계정의 것). 만료가 가까우면 갱신하고, 동시에 여러 번 불러도 갱신은 계정마다 한 번만 한다. */

@@ -429,3 +429,61 @@ test('한 번 쓰지 못해도 다음 쓰기는 된다', async (t) => {
   await account.completeLogin('A');
   assert.deepEqual(stored(file), { selected: 'uuid-2', accounts: [entry('S', 'S1'), entry('A', 'A1')] });
 });
+
+test('전환이나 로그아웃을 파일에 쓰지 못하면 앞 상태 그대로고, 다시 하면 된다', async (t) => {
+  const { file, create } = setup(t);
+  const account = await create();
+  await account.completeLogin('S');
+  await account.completeLogin('A');
+  /** 다른 프로그램이 파일을 잡고 있는 것처럼, 파일 자리에 폴더를 두고 한다. 바꾸지도 지우지도 못한다. */
+  const whileLocked = async (action) => {
+    const content = fs.readFileSync(file);
+    fs.rmSync(file);
+    fs.mkdirSync(file);
+    await assert.rejects(action());
+    fs.rmdirSync(file);
+    fs.writeFileSync(file, content);
+  };
+  await whileLocked(() => account.select('uuid-1'));
+  assert.equal(listed(account), 'Steve [Alex]');
+  await whileLocked(() => account.logout('uuid-2'));
+  assert.equal(listed(account), 'Steve [Alex]', '목록에서만 빠지면 토큰이 파일에 남은 채 로그아웃한 것으로 보인다');
+  await account.logout('uuid-2');
+  assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('S', 'S1')] });
+  // 마지막 계정이면 파일을 지운다. 지우지 못해도 마찬가지다.
+  await whileLocked(() => account.logout('uuid-1'));
+  assert.equal(listed(account), '[Steve]');
+  await account.logout('uuid-1');
+  assert.equal(fs.existsSync(file), false);
+});
+
+test('쓰지 못한 전환은 그 뒤에 한 전환과 로그아웃을 되돌리지 않는다', async (t) => {
+  const { file, create } = setup(t);
+  const account = await create();
+
+  for (const code of ['S', 'A', 'N']) {
+    await account.completeLogin(code);
+  }
+
+  /** 첫째 일은 쓰지 못하고, 겹쳐서 부른 둘째 일은 쓴다. */
+  const firstFails = async (first, second) => {
+    fs.rmSync(file);
+    fs.mkdirSync(file);
+    const [failed, next] = [first(), second()];
+    await assert.rejects(failed);
+    fs.rmdirSync(file); // 둘째는 아직 임시 파일을 쓰는 중이다
+    await next;
+  };
+  await firstFails(
+    () => account.select('uuid-1'),
+    () => account.select('uuid-2'),
+  );
+  assert.equal(listed(account), 'Steve [Alex] Notch');
+  assert.equal(stored(file).selected, 'uuid-2');
+  await firstFails(
+    () => account.select('uuid-1'),
+    () => account.logout('uuid-3'),
+  );
+  assert.equal(listed(account), 'Steve [Alex]');
+  assert.deepEqual(stored(file), { selected: 'uuid-2', accounts: [entry('S', 'S1'), entry('A', 'A1')] });
+});

@@ -4975,6 +4975,19 @@ async function main() {
           await installedPage.locator('.toast', { hasText: 'E2E_Player 계정으로 전환했습니다.' }).waitFor();
           assert.equal(storedAccounts()[0], 'e2e');
 
+          // 스킨 탭을 연 채 전환하면 탭이 그 계정의 것으로 바뀐다.
+          await installedPage.locator('.nav-item[data-view="skins"]').click();
+          await waitForText('#skins-capes', 'E2E_Player 망토');
+
+          for (const [name, other] of [['E2E_Alex_2345678', 'E2E_Player'], ['E2E_Player', 'E2E_Alex_2345678']]) {
+            await openAccounts();
+            await chooseAccount(name);
+            await waitForText('#skins-capes', `${name} 망토`);
+            assert.equal((await text('#skins-capes')).includes(other), false, '앞 계정의 망토가 남지 않는다');
+          }
+
+          await installedPage.locator('.nav-item[data-view="home"]').click();
+
           // 바로 실행을 지원하는 런처에서는 "공식 Minecraft 런처 위치" 줄이 실행 방식이 공식 런처로 실행일 때만 보인다.
           // 저장하기 전에도 초안에서 바꾸는 즉시 따라 바뀌고, 바로 실행으로 되돌리면 다시 숨는다.
           const [installedSettings] = await Promise.all([
@@ -5031,14 +5044,31 @@ async function main() {
           assert.deepEqual((await happened('refresh:alex')).filter((name) => name.startsWith('refresh:')), ['refresh:player', 'refresh:alex']);
           assert.deepEqual(storedAccounts(), ['e2e-alex', ['E2E_Player', null], ['E2E_Alex_2345678', 'alex-next']]);
 
-          // 로그아웃하면 남은 계정을 쓰고, 어느 계정인지 알린다. 마지막 계정에서 로그아웃하면 저장 파일도 없다.
-          await installedPage.locator('#account-logout').click();
+          // 로그아웃하면 남은 계정이 선택되고, 어느 계정인지 알린다. 더블 클릭해도 한 계정만 로그아웃한다 (사람의 더블 클릭처럼 사이를 둔다).
+          await installedPage.locator('#account-logout').hover();
+
+          for (const clickCount of [1, 2]) {
+            await installedPage.mouse.down({ clickCount });
+            await installedPage.mouse.up({ clickCount });
+            await installedPage.waitForTimeout(200);
+          }
+
           await waitForText('#account-name', 'E2E_Player');
-          await installedPage.locator('.toast', { hasText: 'E2E_Alex_2345678 계정에서 로그아웃했습니다. 이제 E2E_Player 계정을 사용합니다.' }).waitFor();
+          await installedPage.locator('.toast', { hasText: 'E2E_Alex_2345678 계정에서 로그아웃했습니다. E2E_Player 계정은 다시 로그인해야 합니다.' }).waitFor();
+          // 마지막 계정에서 로그아웃하면 저장 파일도 없다.
           await installedPage.locator('#account-logout').click();
           await waitForText('#account-name', '로그인하지 않음');
           assert.deepEqual(await accountButtons(), ['Microsoft 로그인']);
           assert.equal(fs.existsSync(accountFile), false);
+
+          // 스킨 탭에서 처음 로그인하면 탭과 계정 줄이 그 계정의 것으로 바뀐다.
+          await installedPage.locator('.nav-item[data-view="skins"]').click();
+          await installedPage.locator('#skins-login-notice [data-login]').click();
+          await waitForText('#skins-capes', 'E2E_Alex_2345678 망토');
+          assert.equal(await installedPage.locator('#skins-login-notice').isHidden(), true);
+          assert.equal(await text('#account-name'), 'E2E_Alex_2345678');
+          await installedPage.locator('.toast', { hasText: 'E2E_Alex_2345678 계정으로 로그인했습니다.' }).waitFor();
+          assert.deepEqual(storedAccounts(), ['e2e-alex', ['E2E_Alex_2345678', 'alex-next']]);
         }
 
         assert.deepEqual(consoleErrors.filter((message) => !/Failed to load resource/.test(message)), [], '설치한 런처에도 화면 스크립트 오류가 없어야 한다');

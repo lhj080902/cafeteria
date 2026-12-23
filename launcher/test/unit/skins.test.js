@@ -661,6 +661,56 @@ test('적용하는 중에 계정을 바꿔도 시작한 계정에 적용한다',
   assert.equal((await service.cachedState()).current.libraryId, library[0].id);
 });
 
+/** 스킨 탭을 열어 새로 받는 중인데 응답이 늦다. 그사이에 누른 적용은 차례를 기다린다. 돌려주는 함수를 부르면 응답이 온다. */
+async function openSlowly(service, routes) {
+  const answer = routes[PROFILE_URL];
+  let respond;
+  routes[PROFILE_URL] = async (...request) => {
+    routes[PROFILE_URL] = answer;
+    await new Promise((resolve) => {
+      respond = resolve;
+    });
+    return answer(...request);
+  };
+  const opening = service.getSkins();
+
+  while (!respond) {
+    await new Promise(setImmediate);
+  }
+
+  return () => {
+    respond();
+    return opening;
+  };
+}
+
+test('적용이 차례를 기다리는 동안 계정을 바꿔도 누른 때의 계정에 적용한다', async (t) => {
+  const { service, fetch, account, routes } = makeTwoAccounts(t);
+  const { library } = await addLibrarySkin(service, '새 것', 'classic', png(64, 64, 10));
+  const opened = await openSlowly(service, routes);
+  const applying = service.applySkin({ skin: library[0].id, variant: 'classic', cape: null });
+  account.id = 'b';
+  await opened();
+  fetch.calls.length = 0;
+  await applying;
+  assert.deepEqual(
+    fetch.calls.filter((call) => call.url.startsWith(PROFILE_URL)).map((call) => `${call.method} ${call.headers.Authorization}`),
+    ['GET Bearer TOKEN-a', 'POST Bearer TOKEN-a', 'DELETE Bearer TOKEN-a'],
+  );
+});
+
+test('차례를 기다리는 동안 로그인 갱신이 실패하면 차례가 왔을 때 그 오류를 낸다', async (t) => {
+  const { service, account, routes } = makeTwoAccounts(t);
+  const opened = await openSlowly(service, routes);
+  account.session = async () => {
+    throw new LauncherError('LOGIN_REQUIRED', '만료됨');
+  };
+  const applying = service.applySkin({ skin: 'current', variant: 'slim' });
+  await new Promise(setImmediate); // 받아 줄 곳이 없는 거절이면 여기서 테스트가 실패한다
+  await opened();
+  await assert.rejects(applying, { code: 'NOT_LOGGED_IN' });
+});
+
 test('계정을 바꾸면 앞 계정의 프로필을 보여 주지 않는다', async (t) => {
   const { service, account, routes } = makeTwoAccounts(t);
   let state = await service.getSkins();

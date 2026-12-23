@@ -805,7 +805,8 @@ async function selectAccount({ id, name }) {
   }
 
   try {
-    state.info.account = await unwrap(api.selectAccount(id));
+    const account = await unwrap(api.selectAccount(id));
+    state.info.account = account;
     renderState();
     toast(`${name} 계정으로 전환했습니다.`);
   } catch (error) {
@@ -827,13 +828,17 @@ async function login() {
   }
 
   try {
-    state.info.account = await unwrap(api.login());
+    // 로그인 창이 닫히면 이 창이 포커스를 받아 state.info 가 새것으로 바뀐다. 답을 다 받은 뒤의 state.info 에 넣는다.
+    const account = await unwrap(api.login());
+    state.info.account = account;
     renderState();
-    toast(`${state.info.account.name} 계정으로 로그인했습니다.`);
+    toast(`${account.name} 계정으로 로그인했습니다.`);
     return true;
   } catch (error) {
     if (error.code !== 'LOGIN_CANCELLED') {
       showError(error);
+      // 로그인은 됐지만 파일에 적지 못한 것이면 메인은 런처를 끌 때까지 그 계정을 쓴다. 계정 줄도 메인을 따른다.
+      refreshState().catch(() => {});
     }
 
     return false;
@@ -861,7 +866,8 @@ async function logout() {
     renderState();
 
     if (account.accounts.length > 0) {
-      toast(`${name} 계정에서 로그아웃했습니다. 이제 ${account.name} 계정을 사용합니다.`);
+      const next = account.loggedIn ? `이제 ${account.name} 계정을 사용합니다.` : `${account.name} 계정은 다시 로그인해야 합니다.`;
+      toast(`${name} 계정에서 로그아웃했습니다. ${next}`);
     }
   } catch (error) {
     showError(error);
@@ -4144,13 +4150,15 @@ async function persistSettingsDraft() {
   try {
     if (changed.length > 0) {
       // 바뀐 항목만 보낸다. 메인은 파일에 쓴 뒤에야 값을 바꾸므로, 저장하지 못하면 메인은 saved 그대로이고 초안은 화면에 남는다.
-      state.info.settings = await unwrap(api.updateSettings(Object.fromEntries(changed.map((name) => [name, page.draft[name]]))));
-      page.saved = pickSettings(state.info.settings);
+      const settings = await unwrap(api.updateSettings(Object.fromEntries(changed.map((name) => [name, page.draft[name]]))));
+      state.info.settings = settings;
+      page.saved = pickSettings(settings);
       page.draft = { ...page.saved };
     }
 
     if (key || clearKey) {
-      state.info.settings = await unwrap(api.setCurseforgeKey(key));
+      const settings = await unwrap(api.setCurseforgeKey(key));
+      state.info.settings = settings;
       $('#curseforge-key').value = '';
       page.curseforgeClear = false;
       toast(key ? 'CurseForge API 키를 저장했습니다.' : 'CurseForge API 키를 삭제했습니다.', 'success');
@@ -4800,7 +4808,12 @@ function bindEvents() {
   }
 
   $('#account-switch').addEventListener('click', openAccountMenu);
-  $('#account-logout').addEventListener('click', logout);
+  // 더블 클릭의 둘째 클릭은 받지 않는다. 그사이 선택된 다른 계정까지 로그아웃한다.
+  $('#account-logout').addEventListener('click', (event) => {
+    if (event.detail < 2) {
+      logout();
+    }
+  });
 
   api.onGameState((game) => {
     if (!state.info) {
