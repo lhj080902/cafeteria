@@ -132,7 +132,8 @@ public final class NetworkSynchronizer {
 				morePacketsLock.lock();
 
 				try {
-					if (!morePacketsCondition.await(10, TimeUnit.SECONDS)) {
+					// 잠근 뒤에 한 번 더 본다 (4.1.1 과 다른 곳). 위에서 본 뒤 잠그기 전에 온 신호는 놓치므로, 그대로 기다리면 패킷이 이미 왔는데도 10초를 채우고 실패한다.
+					if (inFlightPackets.get() > 0 && mainThreadPacketHandlers.isEmpty() && !morePacketsCondition.await(10, TimeUnit.SECONDS)) {
 						markInvalid();
 						checkInvalid();
 					}
