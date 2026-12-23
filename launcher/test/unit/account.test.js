@@ -26,15 +26,25 @@ function fakeVault(available = true) {
   };
 }
 
-/** 호출을 기록하는 가짜 로그인 모듈. refresh 토큰은 쓸 때마다 R1 → R2 → R3 으로 바뀐다. */
+/** 가짜 로그인 서버의 계정들. 로그인 코드가 그 글자이고, refresh 토큰은 쓸 때마다 S1 → S2 → S3 으로 바뀐다. */
+const PEOPLE = {
+  S: { name: 'Steve', uuid: 'uuid-1', xuid: 'xuid-1' },
+  A: { name: 'Alex', uuid: 'uuid-2', xuid: 'xuid-2' },
+  N: { name: 'Notch', uuid: 'uuid-3', xuid: 'xuid-3' },
+};
+
+/** 호출을 기록하는 가짜 로그인 모듈. */
 function fakeAuth(clock, overrides = {}) {
   const calls = [];
-  let issued = 1;
   return {
     calls,
-    redeemCode: async (code) => (calls.push(`redeem:${code}`), { accessToken: 'MS1', refreshToken: 'R1' }),
-    refreshTokens: async (refresh) => (calls.push(`refresh:${refresh}`), { accessToken: `MS${(issued += 1)}`, refreshToken: `R${issued}` }),
-    minecraftLogin: async (ms) => (calls.push(`minecraft:${ms}`), { accessToken: `MC-${ms}`, expiresAt: clock.now + DAY, name: 'Steve', uuid: 'uuid-1', xuid: 'xuid-1' }),
+    redeemCode: async (code) => (calls.push(`redeem:${code}`), { accessToken: `MS-${code}1`, refreshToken: `${code}1` }),
+    refreshTokens: async (refresh) => {
+      calls.push(`refresh:${refresh}`);
+      const next = `${refresh[0]}${Number(refresh.slice(1)) + 1}`;
+      return { accessToken: `MS-${next}`, refreshToken: next };
+    },
+    minecraftLogin: async (ms) => (calls.push(`minecraft:${ms}`), { accessToken: `MC-${ms}`, expiresAt: clock.now + DAY, ...PEOPLE[ms[3]] }),
     ...overrides,
   };
 }
@@ -47,34 +57,61 @@ function setup(t, { vault = fakeVault(), overrides } = {}) {
   return { clock, file, auth, create };
 }
 
+const stored = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const encrypted = (token) => ({ encrypted: Buffer.from(`enc:${token}`).toString('base64') });
+/** 저장 파일의 계정 하나. token 이 없으면 만료된 계정. */
+const entry = (person, token) => ({ name: PEOPLE[person].name, uuid: PEOPLE[person].uuid, refreshToken: token ? encrypted(token) : null });
+/** 목록에 보이는 차례: 만료된 계정은 이름 뒤에 *, 선택한 계정은 [ ]. */
+const listed = (account) => {
+  const { id, accounts } = account.publicView();
+  return accounts.map((item) => `${item.name}${item.expired ? '*' : ''}`).map((name, index) => (accounts[index].id === id ? `[${name}]` : name)).join(' ');
+};
+const NOBODY = { loggedIn: false, id: null, name: '', accounts: [] };
+
+function deferred() {
+  let release;
+  const promise = new Promise((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
 test('로그인하면 이름을 보여 주고 refresh 토큰을 암호화해서 저장한다', async (t) => {
   const { file, create } = setup(t);
   const account = await create();
-  assert.deepEqual(account.publicView(), { loggedIn: false, name: '' });
-  assert.deepEqual(await account.completeLogin('CODE'), { loggedIn: true, name: 'Steve' });
-
-  const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.deepEqual(stored, { name: 'Steve', uuid: 'uuid-1', refreshToken: { encrypted: Buffer.from('enc:R1').toString('base64') } });
-  assert.deepEqual(await account.session(), { accessToken: 'MC-MS1', name: 'Steve', uuid: 'uuid-1', xuid: 'xuid-1' });
+  assert.deepEqual(account.publicView(), NOBODY);
+  assert.deepEqual(await account.completeLogin('S'), { loggedIn: true, id: 'uuid-1', name: 'Steve', accounts: [{ id: 'uuid-1', name: 'Steve', expired: false }] });
+  assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('S', 'S1')] });
+  assert.deepEqual(await account.session(), { accessToken: 'MC-MS-S1', name: 'Steve', uuid: 'uuid-1', xuid: 'xuid-1' });
 });
 
 test('런처를 다시 켜면 네트워크 없이 이름을 보여 주고, 세션을 요청할 때 갱신한다', async (t) => {
   const { file, auth, create } = setup(t);
-  await (await create()).completeLogin('CODE');
+  await (await create()).completeLogin('S');
   auth.calls.length = 0;
 
   const account = await create();
-  assert.deepEqual(account.publicView(), { loggedIn: true, name: 'Steve' });
+  assert.equal(listed(account), '[Steve]');
   assert.deepEqual(auth.calls, []);
-  assert.equal((await account.session()).accessToken, 'MC-MS2');
-  assert.deepEqual(auth.calls, ['refresh:R1', 'minecraft:MS2']);
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).refreshToken.encrypted, Buffer.from('enc:R2').toString('base64'));
+  assert.equal((await account.session()).accessToken, 'MC-MS-S2');
+  assert.deepEqual(auth.calls, ['refresh:S1', 'minecraft:MS-S2']);
+  assert.deepEqual(stored(file).accounts, [entry('S', 'S2')]);
+});
+
+test('옛 파일(계정 하나)은 로그인된 채로 읽고, 다음에 쓸 때 새 모양이 된다', async (t) => {
+  const { file, create } = setup(t);
+  // 2.5.3 까지의 모양
+  fs.writeFileSync(file, JSON.stringify({ name: 'Steve', uuid: 'uuid-1', refreshToken: encrypted('S7') }));
+  const account = await create();
+  assert.deepEqual(account.publicView(), { loggedIn: true, id: 'uuid-1', name: 'Steve', accounts: [{ id: 'uuid-1', name: 'Steve', expired: false }] });
+  assert.equal((await account.session()).accessToken, 'MC-MS-S8');
+  assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('S', 'S8')] });
 });
 
 test('유효한 세션은 다시 요청하지 않고, 만료 5분 전부터 갱신한다', async (t) => {
   const { clock, auth, create } = setup(t);
   const account = await create();
-  await account.completeLogin('CODE');
+  await account.completeLogin('S');
   auth.calls.length = 0;
 
   clock.now += DAY - 6 * 60_000;
@@ -82,37 +119,135 @@ test('유효한 세션은 다시 요청하지 않고, 만료 5분 전부터 갱�
   assert.deepEqual(auth.calls, []);
 
   clock.now += 2 * 60_000;
-  assert.equal((await account.session()).accessToken, 'MC-MS2');
-  assert.deepEqual(auth.calls, ['refresh:R1', 'minecraft:MS2']);
+  assert.equal((await account.session()).accessToken, 'MC-MS-S2');
+  assert.deepEqual(auth.calls, ['refresh:S1', 'minecraft:MS-S2']);
 });
 
 test('동시에 여러 번 요청해도 갱신은 한 번만 나간다', async (t) => {
   const { auth, create } = setup(t);
-  await (await create()).completeLogin('CODE');
+  await (await create()).completeLogin('S');
   auth.calls.length = 0;
 
   const account = await create();
   const sessions = await Promise.all([account.session(), account.session(), account.session()]);
-  assert.deepEqual(sessions.map((session) => session.accessToken), ['MC-MS2', 'MC-MS2', 'MC-MS2']);
-  assert.deepEqual(auth.calls, ['refresh:R1', 'minecraft:MS2']);
+  assert.deepEqual(sessions.map((session) => session.accessToken), ['MC-MS-S2', 'MC-MS-S2', 'MC-MS-S2']);
+  assert.deepEqual(auth.calls, ['refresh:S1', 'minecraft:MS-S2']);
 });
 
-test('refresh 토큰이 만료됐으면 계정을 지우고, 다시 로그인할 때까지 만료됐다고 알려 준다', async (t) => {
+test('계정을 더하면 그 계정이 선택되고 앞 계정도 남는다', async (t) => {
+  const { file, create } = setup(t);
+  const account = await create();
+  await account.completeLogin('S');
+  const view = await account.completeLogin('A');
+  assert.deepEqual([view.loggedIn, view.id, view.name], [true, 'uuid-2', 'Alex']);
+  assert.equal(listed(account), 'Steve [Alex]');
+  assert.deepEqual(stored(file), { selected: 'uuid-2', accounts: [entry('S', 'S1'), entry('A', 'A1')] });
+});
+
+test('같은 계정으로 다시 로그인하면 늘어나지 않고 그 자리에서 바뀐다', async (t) => {
+  const { file, auth, create } = setup(t);
+  const account = await create();
+  await account.completeLogin('S');
+  await account.completeLogin('A');
+  auth.redeemCode = async () => ({ accessToken: 'MS-S50', refreshToken: 'S50' });
+  await account.completeLogin('S');
+  assert.equal(listed(account), '[Steve] Alex');
+  assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('S', 'S50'), entry('A', 'A1')] });
+  assert.equal((await account.session()).accessToken, 'MC-MS-S50');
+});
+
+test('계정을 바꾸면 그 계정의 세션을 주고, 오갈 때 유효한 세션을 다시 받지 않으며, 다시 켜도 선택이 남는다', async (t) => {
+  const { file, auth, create } = setup(t);
+  const account = await create();
+  await account.completeLogin('S');
+  await account.completeLogin('A');
+  auth.calls.length = 0;
+
+  assert.equal((await account.select('uuid-1')).name, 'Steve');
+  assert.deepEqual(await account.session(), { accessToken: 'MC-MS-S1', name: 'Steve', uuid: 'uuid-1', xuid: 'xuid-1' });
+  assert.equal((await account.select('uuid-2')).name, 'Alex');
+  assert.equal((await account.session()).name, 'Alex');
+  assert.equal((await account.select('uuid-1')).name, 'Steve');
+  assert.deepEqual(auth.calls, []);
+
+  assert.equal(stored(file).selected, 'uuid-1');
+  const restarted = await create();
+  assert.equal(listed(restarted), '[Steve] Alex');
+  assert.equal((await restarted.session()).accessToken, 'MC-MS-S2');
+  assert.deepEqual(stored(file).accounts, [entry('S', 'S2'), entry('A', 'A1')], '다른 계정의 로그인은 그대로다');
+});
+
+test('목록에 없는 id 는 고를 수 없다', async (t) => {
+  const { create } = setup(t);
+  const account = await create();
+  await account.completeLogin('S');
+
+  for (const id of ['uuid-2', '', undefined, null, '__proto__', { uuid: 'uuid-1' }]) {
+    await assert.rejects(account.select(id), { code: 'NO_ACCOUNT' });
+    await account.logout(id);
+  }
+
+  assert.equal(listed(account), '[Steve]');
+});
+
+test('선택한 계정에서 로그아웃하면 쓸 수 있는 다른 계정이 선택된다', async (t) => {
+  const { file, create } = setup(t);
+  // 첫 계정은 로그인이 만료됐다
+  fs.writeFileSync(file, JSON.stringify({ selected: 'uuid-3', accounts: [entry('S'), entry('A', 'A1'), entry('N', 'N1')] }));
+  const account = await create();
+  assert.equal(listed(account), 'Steve* Alex [Notch]');
+
+  await account.logout('uuid-3');
+  assert.equal(listed(account), 'Steve* [Alex]');
+  assert.deepEqual(stored(file), { selected: 'uuid-2', accounts: [entry('S'), entry('A', 'A1')] });
+
+  const view = await account.logout('uuid-2');
+  assert.equal(listed(account), '[Steve*]', '쓸 수 있는 계정이 없으면 남은 첫 계정');
+  assert.equal(view.loggedIn, false);
+  await account.logout('uuid-1');
+  assert.deepEqual(account.publicView(), NOBODY);
+  assert.equal(fs.existsSync(file), false, '남은 계정이 없으면 파일도 없다');
+});
+
+test('선택하지 않은 계정에서 로그아웃하면 선택은 그대로다', async (t) => {
+  const { file, create } = setup(t);
+  const account = await create();
+  await account.completeLogin('S');
+  await account.completeLogin('A');
+  await account.logout('uuid-1');
+  assert.equal(listed(account), '[Alex]');
+  assert.deepEqual(stored(file), { selected: 'uuid-2', accounts: [entry('A', 'A1')] });
+});
+
+test('만료된 계정은 토큰을 지우고 이름을 남긴다. 다른 계정으로 저절로 바뀌지 않는다', async (t) => {
   const overrides = {
     refreshTokens: async () => {
       throw new LauncherError('LOGIN_EXPIRED', '로그인이 만료됐습니다. 다시 로그인해 주세요.');
     },
   };
   const { file, create } = setup(t, { overrides });
-  await (await create()).completeLogin('CODE');
+  const first = await create();
+  await first.completeLogin('A');
+  await first.completeLogin('S');
 
   const account = await create();
   await assert.rejects(account.session(), { code: 'LOGIN_EXPIRED' });
-  assert.deepEqual(account.publicView(), { loggedIn: false, name: '', expired: true });
-  assert.equal(fs.existsSync(file), false);
+  assert.deepEqual(account.publicView(), {
+    loggedIn: false,
+    id: 'uuid-1',
+    name: 'Steve',
+    expired: true,
+    accounts: [{ id: 'uuid-2', name: 'Alex', expired: false }, { id: 'uuid-1', name: 'Steve', expired: true }],
+  });
+  assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('A', 'A1'), entry('S')] });
+  await assert.rejects(account.session(), { code: 'LOGIN_REQUIRED' });
 
-  assert.deepEqual(await account.completeLogin('CODE'), { loggedIn: true, name: 'Steve' });
-  assert.deepEqual(await account.logout(), { loggedIn: false, name: '' }, '스스로 로그아웃한 것은 만료가 아니다');
+  // 런처를 다시 켜도 이름이 남아 있고, 다시 로그인하면 풀린다.
+  const restarted = await create();
+  assert.equal(listed(restarted), 'Alex [Steve*]');
+  const view = await restarted.completeLogin('S');
+  assert.deepEqual([view.loggedIn, 'expired' in view], [true, false]);
+  assert.equal(listed(restarted), 'Alex [Steve]');
 });
 
 test('연결 실패나 서버 오류에는 계정을 지우지 않는다', async (t) => {
@@ -123,12 +258,12 @@ test('연결 실패나 서버 오류에는 계정을 지우지 않는다', async
       },
     };
     const { file, create } = setup(t, { overrides });
-    await (await create()).completeLogin('CODE');
+    await (await create()).completeLogin('S');
 
     const account = await create();
     await assert.rejects(account.session(), { code });
-    assert.deepEqual(account.publicView(), { loggedIn: true, name: 'Steve' });
-    assert.equal(fs.existsSync(file), true);
+    assert.equal(listed(account), '[Steve]');
+    assert.deepEqual(stored(file).accounts, [entry('S', 'S1')]);
   }
 });
 
@@ -140,107 +275,157 @@ test('로그인하지 않았으면 LOGIN_REQUIRED', async (t) => {
 test('로그아웃하면 파일과 메모리의 토큰을 모두 지운다', async (t) => {
   const { file, create } = setup(t);
   const account = await create();
-  await account.completeLogin('CODE');
-  assert.deepEqual(await account.logout(), { loggedIn: false, name: '' });
+  await account.completeLogin('S');
+  assert.deepEqual(await account.logout('uuid-1'), NOBODY);
   assert.equal(fs.existsSync(file), false);
   await assert.rejects(account.session(), { code: 'LOGIN_REQUIRED' });
-  await account.logout();
 });
 
 test('암호화를 쓸 수 없으면 디스크에 저장하지 않고 실행 중에만 유지한다', async (t) => {
   const { file, create } = setup(t, { vault: fakeVault(false) });
   const account = await create();
-  assert.deepEqual(await account.completeLogin('CODE'), { loggedIn: true, name: 'Steve' });
-  assert.equal((await account.session()).accessToken, 'MC-MS1');
+  await account.completeLogin('S');
+  await account.completeLogin('A');
+  await account.select('uuid-1');
+  assert.equal(listed(account), '[Steve] Alex');
+  assert.equal((await account.session()).accessToken, 'MC-MS-S1');
   assert.equal(fs.existsSync(file), false);
-  assert.deepEqual((await create()).publicView(), { loggedIn: false, name: '' });
+  assert.deepEqual((await create()).publicView(), NOBODY);
 });
 
-test('깨진 파일이나 풀 수 없는 토큰은 로그인 안 된 것으로 본다', async (t) => {
+test('깨진 파일은 로그인하지 않은 것으로 보고, 모양이 틀린 계정만 뺀다', async (t) => {
   const { file, create } = setup(t);
   fs.writeFileSync(file, '{ 깨진 JSON');
-  assert.deepEqual((await create()).publicView(), { loggedIn: false, name: '' });
+  assert.deepEqual((await create()).publicView(), NOBODY);
 
-  fs.writeFileSync(file, JSON.stringify({ name: 'Steve', uuid: 'u', refreshToken: { encrypted: Buffer.from('다른 PC 의 값').toString('base64') } }));
+  for (const broken of [null, 7, [], { accounts: 'x' }, { name: 'Steve' }, { accounts: [null, 7, { name: 'Steve' }, { uuid: 'uuid-1' }, { name: 'Steve', uuid: '' }] }]) {
+    fs.writeFileSync(file, JSON.stringify(broken));
+    assert.deepEqual((await create()).publicView(), NOBODY, JSON.stringify(broken));
+  }
+
+  // 같은 계정이 두 번 적혀 있으면 하나만, 선택한 계정이 목록에 없으면 첫 계정
+  fs.writeFileSync(file, JSON.stringify({ selected: 'uuid-9', accounts: [entry('A', 'A1'), null, entry('A', 'A2'), entry('S', 'S1')] }));
+  assert.equal(listed(await create()), '[Alex] Steve');
+});
+
+test('저장한 토큰을 풀 수 없으면 이름을 남기고 다시 로그인하게 한다. 풀지 못한 값은 버리지 않는다', async (t) => {
+  const { file, create } = setup(t);
+  const foreign = { encrypted: Buffer.from('다른 PC 의 값').toString('base64') };
+  fs.writeFileSync(file, JSON.stringify({ name: 'Steve', uuid: 'uuid-1', refreshToken: foreign }));
   const account = await create();
-  assert.deepEqual(account.publicView(), { loggedIn: false, name: '' });
+  assert.equal(listed(account), '[Steve*]');
   await assert.rejects(account.session(), { code: 'LOGIN_REQUIRED' });
 
-  fs.writeFileSync(file, JSON.stringify({ name: 'Steve', refreshToken: { plain: 'R1' } }));
-  assert.deepEqual((await create()).publicView(), { loggedIn: false, name: '' });
+  // 보안 저장소가 잠깐 막힌 것일 수 있으므로 다른 계정을 더해 파일을 다시 써도 그 값은 그대로 둔다.
+  await account.completeLogin('A');
+  assert.deepEqual(stored(file).accounts, [{ name: 'Steve', uuid: 'uuid-1', refreshToken: foreign }, entry('A', 'A1')]);
+
+  // 암호화하지 않은 값은 쓰지 않는다.
+  fs.writeFileSync(file, JSON.stringify({ name: 'Steve', uuid: 'uuid-1', refreshToken: { plain: 'S1' } }));
+  assert.equal(listed(await create()), '[Steve*]');
 });
 
 test('화면에 넘기는 값과 저장 파일에 토큰이 평문으로 들어가지 않는다', async (t) => {
   const { file, create } = setup(t);
   const account = await create();
-  await account.completeLogin('CODE');
-  assert.deepEqual(Object.keys(account.publicView()).sort(), ['loggedIn', 'name']);
+  await account.completeLogin('S');
+  await account.completeLogin('A');
+  const view = JSON.stringify(account.publicView());
   const text = fs.readFileSync(file, 'utf8');
 
-  for (const secret of ['R1', 'MS1', 'MC-MS1']) {
+  for (const secret of ['S1', 'A1', 'MS-S1', 'MC-MS-S1', 'MC-MS-A1']) {
     assert.ok(!text.includes(secret), secret);
+    assert.ok(!view.includes(secret), secret);
   }
+
+  assert.ok(!view.includes(encrypted('S1').encrypted), '암호화한 토큰도 화면에 넘기지 않는다');
 });
 
-function deferred() {
-  let release;
-  const promise = new Promise((resolve) => {
-    release = resolve;
-  });
-  return { promise, release };
+/** 갱신을 붙잡아 두는 계정: Steve(S1, 선택됨)와 Alex(A1)가 있고, refresh:S1 은 gate 를 풀 때까지 기다린다. */
+async function heldRefresh(t, { expire = false } = {}) {
+  const gate = deferred();
+  const context = setup(t);
+  const { refreshTokens } = context.auth;
+  context.auth.refreshTokens = async (refresh) => {
+    if (refresh === 'S1') {
+      await gate.promise;
+
+      if (expire) {
+        throw new LauncherError('LOGIN_EXPIRED', '로그인이 만료됐습니다. 다시 로그인해 주세요.');
+      }
+    }
+
+    return refreshTokens(refresh);
+  };
+  fs.writeFileSync(context.file, JSON.stringify({ selected: 'uuid-1', accounts: [entry('S', 'S1'), entry('A', 'A1')] }));
+  return { ...context, gate, account: await context.create() };
 }
 
-test('갱신 중에 로그아웃하면 갱신이 끝나도 로그인 상태로 되돌리지 않는다', async (t) => {
-  const gate = deferred();
-  const overrides = {
-    refreshTokens: async () => {
-      await gate.promise;
-      return { accessToken: 'MS2', refreshToken: 'R2' };
-    },
-  };
-  const { file, create } = setup(t, { overrides });
-  await (await create()).completeLogin('CODE');
-
-  const account = await create();
-  const pending = account.session();
-  const rejected = assert.rejects(pending, (error) => error instanceof LauncherError && error.code === 'LOGIN_REQUIRED');
-  await account.logout();
-  gate.release();
-  await rejected;
-
-  assert.deepEqual(account.publicView(), { loggedIn: false, name: '' });
-  assert.equal(fs.existsSync(file), false);
-});
-
-test('갱신 중에 다시 로그인하면 새 계정이 유지되고, 이전 갱신의 만료 오류가 지우지 않는다', async (t) => {
+test('갱신하는 동안 로그아웃한 계정은 되살아나지 않는다', async (t) => {
   for (const expire of [false, true]) {
-    const gate = deferred();
-    const overrides = {
-      refreshTokens: async () => {
-        await gate.promise;
-
-        if (expire) {
-          throw new LauncherError('LOGIN_EXPIRED', '로그인이 만료됐습니다. 다시 로그인해 주세요.');
-        }
-
-        return { accessToken: 'OLD2', refreshToken: 'ROLD2' };
-      },
-    };
-    const { file, auth, create } = setup(t, { overrides });
-    await (await create()).completeLogin('CODE');
-
-    const account = await create();
-    auth.redeemCode = async () => ({ accessToken: 'MSNEW', refreshToken: 'RNEW' });
-    auth.minecraftLogin = async (ms) => ({ accessToken: `MC-${ms}`, expiresAt: 1_000_000 + DAY, name: 'Alex', uuid: 'uuid-2', xuid: 'xuid-2' });
-
-    const pending = account.session();
-    const rejected = assert.rejects(pending, { code: 'LOGIN_REQUIRED' });
-    await account.completeLogin('CODE2');
+    const { file, gate, account } = await heldRefresh(t, { expire });
+    const rejected = assert.rejects(account.session(), (error) => error instanceof LauncherError && error.code === 'LOGIN_REQUIRED');
+    await account.logout('uuid-1');
     gate.release();
     await rejected;
-
-    assert.deepEqual(account.publicView(), { loggedIn: true, name: 'Alex' });
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { name: 'Alex', uuid: 'uuid-2', refreshToken: { encrypted: Buffer.from('enc:RNEW').toString('base64') } });
-    assert.equal((await account.session()).accessToken, 'MC-MSNEW');
+    assert.equal(listed(account), '[Alex]');
+    assert.deepEqual(stored(file), { selected: 'uuid-2', accounts: [entry('A', 'A1')] });
   }
+});
+
+test('갱신하는 동안 같은 계정으로 다시 로그인하면 새 로그인이 남는다', async (t) => {
+  for (const expire of [false, true]) {
+    const { file, auth, gate, account } = await heldRefresh(t, { expire });
+    const rejected = assert.rejects(account.session(), { code: 'LOGIN_REQUIRED' });
+    auth.redeemCode = async () => ({ accessToken: 'MS-S50', refreshToken: 'S50' });
+    await account.completeLogin('S');
+    gate.release();
+    await rejected;
+    assert.equal(listed(account), '[Steve] Alex');
+    assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('S', 'S50'), entry('A', 'A1')] });
+    assert.equal((await account.session()).accessToken, 'MC-MS-S50');
+  }
+});
+
+test('갱신하는 동안 계정을 바꿔도 두 계정의 새 토큰과 마지막 선택이 파일에 남고, 시작한 계정의 세션을 준다', async (t) => {
+  const { file, gate, account } = await heldRefresh(t);
+  const steve = account.session();
+  await account.select('uuid-2');
+  assert.equal((await account.session()).accessToken, 'MC-MS-A2');
+  gate.release();
+  assert.equal((await steve).name, 'Steve');
+  assert.equal(listed(account), 'Steve [Alex]');
+  assert.deepEqual(stored(file), { selected: 'uuid-2', accounts: [entry('S', 'S2'), entry('A', 'A2')] });
+});
+
+test('갱신하는 동안 계정을 바꿨는데 앞 계정이 만료됐으면 그 계정만 만료로 남는다', async (t) => {
+  const { file, gate, account } = await heldRefresh(t, { expire: true });
+  const steve = assert.rejects(account.session(), { code: 'LOGIN_EXPIRED' });
+  await account.select('uuid-2');
+  gate.release();
+  await steve;
+  assert.equal(listed(account), 'Steve* [Alex]');
+  assert.deepEqual(stored(file), { selected: 'uuid-2', accounts: [entry('S'), entry('A', 'A1')] });
+});
+
+test('쓰기가 겹쳐도 마지막 목록이 남는다', async (t) => {
+  const { file, create } = setup(t);
+  const account = await create();
+  await account.completeLogin('S');
+  await account.completeLogin('A');
+  await account.completeLogin('N');
+  await Promise.all([account.select('uuid-1'), account.select('uuid-2'), account.select('uuid-3'), account.logout('uuid-2'), account.select('uuid-1'), account.logout('uuid-3')]);
+  assert.equal(listed(account), '[Steve]');
+  assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('S', 'S1')] });
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['account.json'], '임시 파일이 남지 않는다');
+});
+
+test('한 번 쓰지 못해도 다음 쓰기는 된다', async (t) => {
+  const { file, create } = setup(t);
+  const account = await create();
+  fs.mkdirSync(file); // 파일 자리에 폴더가 있으면 이름을 바꾸지 못한다
+  await assert.rejects(account.completeLogin('S'));
+  fs.rmdirSync(file);
+  await account.completeLogin('A');
+  assert.deepEqual(stored(file), { selected: 'uuid-2', accounts: [entry('S', 'S1'), entry('A', 'A1')] });
 });
