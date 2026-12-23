@@ -149,6 +149,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testVanillaButtonsUnchanged(context);
 			testSettingReset(context);
 			testSettingWheelAndArrows(context, input);
+			testHoldSliders(context, input);
 			testSettingDescriptions(context);
 			testKeyWarnings(context);
 			testMacroPanel(context, input);
@@ -300,10 +301,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			});
 			testConfig(context);
 			testConfigUnchanged(context);
+			prepareCombatClearedAfterLeaving(context);
 			prepareChatKeptAfterLeaving(context);
 		}
 
 		testChatKeptAfterLeaving(context);
+		testCombatClearedAfterLeaving(context);
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 모든 검사를 통과했습니다");
 	}

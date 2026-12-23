@@ -350,13 +350,13 @@ final class PairScreenTests {
 	}
 
 	/**
-	 * 게임 중 서버 목록: Esc 메뉴에 "서버 목록" 버튼이 있고 (자리는 testPauseButtons), 누르면 Esc 메뉴로 돌아오는 서버 목록이 열린다.
+	 * 게임 중 서버 목록: Esc 메뉴에 [서버 목록] 버튼(글자는 S)이 있고 (자리는 testPauseButtons), 누르면 Esc 메뉴로 돌아오는 서버 목록이 열린다.
 	 * 고른 서버로 바꿔 접속하는 믹스인이 붙었는지도 본다 (실제로 접속하면 테스트 월드에서 나가므로 접속은 하지 않는다).
 	 */
 	static void testServerList(ClientGameTestContext context) {
 		check(Modules.SERVER_LIST.isEnabled(), "게임 중 서버 목록은 기본으로 켜져 있어야 합니다");
 		openPauseMenu(context);
-		context.clickScreenButton("cafeteria.server_list.button");
+		context.clickScreenButton("cafeteria.server_list.button.short");
 		context.waitForScreen(net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen.class);
 		context.takeScreenshot("pause-server-list-open");
 		boolean mixed = java.util.Arrays.stream(net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen.class.getDeclaredMethods())
@@ -421,7 +421,10 @@ final class PairScreenTests {
 		// 파일 이름이 초 단위라서, 같은 이름이 되지 않게 1초 넘게 기다렸다가 찍는다.
 		context.waitTicks(30);
 		input.pressKey(InputConstants.KEY_F2);
-		context.waitFor(minecraft -> ScreenshotClipboard.lastCopied() != null && !file.equals(ScreenshotClipboard.lastCopied()), 400);
+		// 복사가 끝난 것만 보고 채팅을 비우면, 바닐라가 클라이언트 작업으로 미뤄 넣는 "[복사]" 안내가 비운 뒤에 들어와서
+		// 아래 "모듈을 끄면" 검사가 그것을 읽는다 (26.3 Sodium 작업에서 한 번). 안내가 들어온 것까지 보고 비운다.
+		context.waitFor(minecraft -> ScreenshotClipboard.lastCopied() != null && !file.equals(ScreenshotClipboard.lastCopied())
+			&& readChat(minecraft).stream().anyMatch(message -> message.contains(copyLabel)), 400);
 		context.runOnClient(minecraft -> {
 			Modules.SCREENSHOT.autoCopy.reset();
 			minecraft.gui.hud.getChat().clearMessages(false);

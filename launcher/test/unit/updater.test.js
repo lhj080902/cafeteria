@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { setTimeout: sleep } = require('node:timers/promises');
+const vm = require('node:vm');
 const { UpdateManager, createAttemptStore } = require('../../src/main/updater');
 const { tempDir } = require('./helpers');
 
@@ -1024,14 +1025,54 @@ test('런처 상태(state:get)의 답은 업데이트 상태를 마지막 await 
   // (프로필 보기를 기다리는 사이) 켜 둔 동안의 확인이 새 버전을 다 받으면 'ready' 알림이 답보다 먼저 간다. 그 앞에서 읽어 둔 'idle' 이
   // 답에 실려 뒤에 닿으면 [재시작해서 설치] 가 숨는다 (CI 50313403201). 같은 까닭으로 계정과 게임이 켜져 있는지도 맨 끝에 읽는다
   // (그 사이에 게임이 꺼졌다는 알림이 먼저 가면, 앞에서 읽어 둔 running: true 가 플레이 버튼을 '실행 중' 으로 되돌린다).
+  // 맨 끝에 읽어도 답을 보내기 전에 'ready' 알림이 먼저 닿을 수 있어서(CI 50487714582) 업데이트 상태에는 번호를 붙인다 (아래 검사).
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = source.indexOf('async function currentState()');
   const body = source.slice(start, source.indexOf('\n}\n', start));
   const lastAwait = body.lastIndexOf('await ');
   assert.ok(start >= 0 && lastAwait > 0, 'main.js 에서 currentState 를 찾지 못했다');
 
-  for (const read of ['update: updates.state', 'account: account.publicView()', 'game: { running: Boolean(game) }']) {
+  for (const read of ['update: { ...updates.state, seq: updateSeq }', 'account: account.publicView()', 'game: { running: Boolean(game) }']) {
     assert.ok(body.includes(read), `currentState 에 ${read} 가 없다`);
     assert.ok(body.indexOf(read) > lastAwait, `${read} 를 마지막 await 앞에서 읽는다`);
   }
+});
+
+test('메인은 화면에 넘기는 업데이트 상태(알림, state:get, update:check)마다 그때의 번호(seq)를 붙인다', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'main.js'), 'utf8');
+  assert.ok(main.includes("send('update', { ...state, seq: updateSeq })"), "'update' 알림에 번호를 붙이지 않는다");
+  assert.ok(main.includes("handle('update:check', async () => ({ ...(await updates.check(true)), seq: updateSeq }))"), 'update:check 의 답에 번호를 붙이지 않는다');
+});
+
+/** app.js 의 renderUpdate 를 가짜 화면 요소로 돌린다. */
+function updateBox() {
+  const app = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+  const start = app.indexOf('function renderUpdate(update) {');
+  assert.ok(start >= 0, 'app.js 에서 renderUpdate 를 찾지 못했다');
+  const elements = {};
+  const $ = (selector) => (elements[selector] ??= { style: {} });
+  const state = { info: null };
+  const render = vm.runInNewContext(`(${app.slice(start, app.indexOf('\n}\n', start) + 2)})`, { state, $ });
+  return { state, render, shown: () => ($('#update-box').hidden ? '' : $('#update-action').textContent) };
+}
+
+test('화면은 늦게 닿은 옛 업데이트 상태로 [재시작해서 설치] 를 숨기지 않는다', () => {
+  // state:get 의 답이 그 뒤에 보낸 'update' 알림보다 늦게 닿는 경우 (CI 50487714582).
+  const old = { status: 'idle', seq: 3 };
+  const ready = { status: 'ready', version: '9.9.9', seq: 4 };
+
+  const open = updateBox();
+  open.state.info = { appVersion: '1.0.0', update: old };
+  open.render(ready);
+  open.render(old);
+  assert.equal(open.shown(), '재시작해서 설치');
+  open.render({ status: 'up-to-date', seq: 5 });
+  assert.equal(open.shown(), '');
+
+  // 창이 막 열려 첫 답을 기다리는 동안 온 알림도 잊지 않는다.
+  const loading = updateBox();
+  loading.render(ready);
+  loading.state.info = { appVersion: '1.0.0', update: old };
+  loading.render(old);
+  assert.equal(loading.shown(), '재시작해서 설치');
 });

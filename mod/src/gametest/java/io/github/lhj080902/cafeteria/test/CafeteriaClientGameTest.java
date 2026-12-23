@@ -224,6 +224,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testVanillaButtonsUnchanged(context);
 			testSettingReset(context);
 			testSettingWheelAndArrows(context, input);
+			testHoldSliders(context, input);
 			testSettingDescriptions(context);
 			testKeyWarnings(context);
 			testMacroPanel(context, input);
@@ -367,10 +368,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			});
 			testConfig(context);
 			testConfigUnchanged(context);
+			prepareCombatClearedAfterLeaving(context);
 			prepareChatKeptAfterLeaving(context);
 		}
 
 		testChatKeptAfterLeaving(context);
+		testCombatClearedAfterLeaving(context);
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 모든 검사를 통과했습니다");
 	}
@@ -1999,13 +2002,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 게임 중 서버 목록: Esc 메뉴에 "서버 목록" 버튼이 있고 (자리는 testPauseButtons), 누르면 Esc 메뉴로 돌아오는 서버 목록이 열린다.
+	 * 게임 중 서버 목록: Esc 메뉴에 [서버 목록] 버튼(글자는 S)이 있고 (자리는 testPauseButtons), 누르면 Esc 메뉴로 돌아오는 서버 목록이 열린다.
 	 * 고른 서버로 바꿔 접속하는 믹스인이 붙었는지도 본다 (실제로 접속하면 테스트 월드에서 나가므로 접속은 하지 않는다).
 	 */
 	private static void testServerList(ClientGameTestContext context) {
 		check(Modules.SERVER_LIST.isEnabled(), "게임 중 서버 목록은 기본으로 켜져 있어야 합니다");
 		openPauseMenu(context);
-		context.clickScreenButton("cafeteria.server_list.button");
+		context.clickScreenButton("cafeteria.server_list.button.short");
 		context.waitForScreen(net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen.class);
 		context.takeScreenshot("pause-server-list-open");
 		boolean mixed = java.util.Arrays.stream(net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen.class.getDeclaredMethods())

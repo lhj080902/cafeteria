@@ -40,7 +40,7 @@ import java.util.Set;
  *   <li>Ctrl+클릭: 선택에 추가/해제. Ctrl+A: 전체 선택.</li>
  *   <li>방향키: 선택한 요소를 1픽셀씩 이동 (Shift 와 함께 누르면 10픽셀).</li>
  *   <li>꼭짓점 손잡이를 끌기: 크기 조절 (1% 단위). 반대쪽 꼭짓점은 제자리에 있다. 손잡이는 그려진 네모보다 조금 넓게 잡힌다.</li>
- *   <li>휠: 크기 조절 (10% 단위). 오른쪽 클릭: 그 자리에 메뉴 ([설정], [맨 앞으로 가져오기], [맨 뒤로 보내기]).</li>
+ *   <li>휠: 크기 조절 (10% 단위). 오른쪽 클릭: 그 자리에 메뉴 ([설정], [맨 앞으로 가져오기], [맨 뒤로 보내기]. 채팅창과 채팅 검색칸은 [설정]만).</li>
  *   <li>Delete: 선택한 요소를 끈다 ([설정]의 HUD 탭에서 다시 켠다. 끈 바로 뒤에는 Ctrl+Z 로도). 채팅창은 끄지 않는다.</li>
  *   <li>PageUp·PageDown: 선택한 요소를 맨 앞으로 가져오거나 맨 뒤로 보낸다 (HudElement#layer, HudOrder). 겹친 자리는 앞의 것이 잡히고,
  *       게임 화면도 같은 차례로 그린다. 옮길 수 없는 요소(채팅)는 늘 맨 뒤다.</li>
@@ -304,7 +304,7 @@ public class HudEditScreen extends BaseScreen implements PanelStyled {
 		return row.equals("close") ? CafeteriaClient.menuKey.getTranslatedKeyMessage() : Component.translatable("cafeteria.hud_edit.help." + row + ".key");
 	}
 
-	/** 요소를 우클릭한 자리에 메뉴를 연다: [설정] (요소에 설정이 있으면), [맨 앞으로 가져오기], [맨 뒤로 보내기]. 화면 밖으로 나가지 않게 안으로 민다. */
+	/** 요소를 우클릭한 자리에 메뉴를 연다: [설정] (요소에 설정이 있으면), 앞뒤 차례가 있는 요소는 [맨 앞으로 가져오기], [맨 뒤로 보내기]. 화면 밖으로 나가지 않게 안으로 민다. */
 	private void openMenu(HudElement element, double mouseX, double mouseY) {
 		closeMenu();
 		List<Component> texts = new ArrayList<>();
@@ -316,10 +316,15 @@ public class HudEditScreen extends BaseScreen implements PanelStyled {
 			actions.add(() -> Game.setScreen(new ModuleSettingsScreen(this, settings)));
 		}
 
-		texts.add(Component.translatable("cafeteria.hud_edit.menu.front"));
-		actions.add(() -> changeOrder(true));
-		texts.add(Component.translatable("cafeteria.hud_edit.menu.back"));
-		actions.add(() -> changeOrder(false));
+		// 옮길 수 없는 요소(채팅창)는 늘 맨 뒤라서 앞뒤 차례를 바꿀 수 없고, 채팅 검색칸은 게임에서 채팅 화면이 그려서 HUD 의 앞뒤 차례와
+		// 상관이 없다 (차례도 저장하지 않는다). 그 둘의 메뉴에 차례 줄을 보이면 눌러도 아무 일이 없다.
+		if (element.movable() && element != Modules.CHAT_SEARCH_BAR) {
+			texts.add(Component.translatable("cafeteria.hud_edit.menu.front"));
+			actions.add(() -> changeOrder(true));
+			texts.add(Component.translatable("cafeteria.hud_edit.menu.back"));
+			actions.add(() -> changeOrder(false));
+		}
+
 		int rowWidth = 0;
 
 		for (Component text : texts) {
@@ -1238,7 +1243,11 @@ public class HudEditScreen extends BaseScreen implements PanelStyled {
 		}
 
 		if (key.is(Keys.H)) {
-			toggleHelp();
+			// 끌거나 크기를 바꾸거나 네모로 고르는 도중에는 열지 않는다 (판이 열려도 끌기가 이어졌다).
+			if (dragging == null && resizing == null && !boxSelecting) {
+				toggleHelp();
+			}
+
 			return true;
 		}
 

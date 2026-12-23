@@ -444,6 +444,12 @@ final class HudTests {
 		input.pressKey(Keys.H);
 		input.pressKey(Keys.H);
 		check(!helpShown(context), "H 로 판이 닫히지 않았습니다");
+		// 끄는 도중의 H 는 판을 열지 않는다 (열리면 판 뒤에서 끌기가 이어졌다).
+		context.runOnClient(minecraft -> Inputs.mouseClicked(Game.screen(), cps[0] + 3, cps[1] + 3, Keys.MOUSE_LEFT));
+		input.pressKey(Keys.H);
+		boolean openedWhileDragging = helpShown(context);
+		context.runOnClient(minecraft -> Inputs.mouseReleased(Game.screen(), cps[0] + 3, cps[1] + 3, Keys.MOUSE_LEFT));
+		check(!openedWhileDragging, "요소를 끄는 도중에 H 로 조작법 판이 열렸습니다");
 
 		for (int[] size : new int[][] {{640, 360}, {427, 240}, {320, 180}}) {
 			withGuiSize(context, input, size[0], size[1], () -> {
@@ -579,6 +585,16 @@ final class HudTests {
 		check(title.equals(context.computeOnClient(minecraft -> back.name().getString())), "메뉴의 [설정] 이 앞에 온 " + back.id() + " 의 세부 화면을 열지 않았습니다: " + title);
 		context.clickScreenButton("gui.done");
 		context.waitForScreen(HudEditScreen.class);
+
+		// 옮길 수 없는 채팅창의 메뉴에는 앞뒤 차례 줄이 없다 (채팅은 늘 맨 뒤라서 눌러도 아무 일이 없었다).
+		context.runOnClient(minecraft -> Modules.CHAT.setEnabled(true));
+		context.waitTicks(1);
+		int[] chat = elementBox(context, Modules.CHAT);
+		rightClickAt(context, chat[0] + chat[2] / 2.0, chat[1] + chat[3] / 2.0);
+		List<String> chatMenu = shownWidgets(context);
+		check(chatMenu.size() == 4 && chatMenu.contains(rows.get(0)) && !chatMenu.contains(rows.get(1)) && !chatMenu.contains(rows.get(2)), "채팅창의 메뉴에는 [설정] 만 있어야 합니다 (막대의 버튼 셋과 메뉴의 줄 하나): " + chatMenu);
+		input.pressKey(Keys.ESCAPE);
+		context.runOnClient(minecraft -> Modules.CHAT.setEnabled(false));
 
 		// 메뉴가 버튼 막대 위에 겹쳐 떠도, 메뉴의 줄을 마우스로 누르면 그 줄의 일만 한다 (밑에 깔린 막대의 버튼이 눌리지 않는다).
 		int[] help = buttonBox(context, "cafeteria.hud_edit.help");

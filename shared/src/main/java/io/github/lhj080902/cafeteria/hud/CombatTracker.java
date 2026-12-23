@@ -17,8 +17,6 @@ public final class CombatTracker {
 	private static final int CONFIRM_TICKS = 20;
 	/** 마지막 적중 뒤 이 시간이 지나면 콤보가 끊긴다. */
 	private static final int COMBO_TIMEOUT_TICKS = 60;
-	/** 리치 표시가 유지되는 시간. */
-	private static final int REACH_DISPLAY_TICKS = 60;
 
 	private static int tick;
 	private static int targetId = -1;
@@ -26,6 +24,8 @@ public final class CombatTracker {
 	/** 지난 틱에 본 상대의 hurtTime. 이 값보다 커지면 상대가 "새로 맞은" 것이다. */
 	private static int targetHurtTime;
 	private static int combo;
+	/** 마지막으로 적중시켰을 때의 콤보. 콤보가 끊겨도 남는다 (콤보 HUD 가 유지 시간 동안 보여 준다). */
+	private static int lastCombo;
 	private static int lastHitTick;
 	private static double reach = -1.0;
 	private static int reachTick;
@@ -83,6 +83,7 @@ public final class CombatTracker {
 			// 내가 공격한 직후라면 내 공격이 들어간 것으로 본다.
 			if (living.hurtTime > targetHurtTime && tick - attackTick <= CONFIRM_TICKS) {
 				combo++;
+				lastCombo = combo;
 				lastHitTick = tick;
 			}
 
@@ -96,20 +97,27 @@ public final class CombatTracker {
 		}
 	}
 
-	private static void reset() {
+	/** 콤보와 리치를 모두 지운다: 플레이어가 없을 때(위의 tick)와 서버에 들어갔을 때. */
+	public static void reset() {
 		targetId = -1;
 		combo = 0;
+		lastCombo = 0;
 		reach = -1.0;
 		ownHurtTime = 0;
 	}
 
-	/** 연속으로 적중시킨 횟수. */
+	/** 지금 세고 있는 콤보. 화면은 lastCombo 를 보여 준다. (게임 테스트용) */
 	public static int combo() {
 		return combo;
 	}
 
-	/** 마지막 공격의 거리(블록). 최근에 공격한 적이 없으면 음수. */
-	public static double reach() {
-		return reach >= 0.0 && tick - reachTick <= REACH_DISPLAY_TICKS ? reach : -1.0;
+	/** 마지막으로 적중시켰을 때의 콤보 (그 뒤에 끊겼어도). 그 뒤 ticks 틱이 지났으면 0. */
+	public static int lastCombo(int ticks) {
+		return tick - lastHitTick <= ticks ? lastCombo : 0;
+	}
+
+	/** 마지막 공격의 거리(블록). 그 뒤 ticks 틱이 지났거나 공격한 적이 없으면 음수. */
+	public static double reach(int ticks) {
+		return tick - reachTick <= ticks ? reach : -1.0;
 	}
 }

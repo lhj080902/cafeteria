@@ -51,12 +51,18 @@ import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.RegistrySynchronization;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MessageSignature;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.PackSource;
@@ -75,6 +81,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
@@ -125,9 +132,9 @@ import static io.github.lhj080902.cafeteria.test.WorldTests.*;
  * ModuleTests, FastPackTests, WorldTests)에 있다. 1.20.1 과 1.21.4 가 같은 것은 shared-1x/src/gametest 의 PairHelpers 와
  * 주제별 클래스(PairHudTests, PairScreenTests, PairChatTests, PairModuleTests, PairFastPackTests, PairWorldTests)에 있다.
  * 판마다 다른 도우미 가운데 그 공통 코드가 부르는 것은 이 폴더의 TreeHelpers 에 있다. 모두 import static 으로 부른다.
- * 이 파일에는 이 판의 runTest(부르는 차례)와 아래 테스트 31개, 그리고 그것들만 쓰는 도우미 22개를 남겼다:
+ * 이 파일에는 이 판의 runTest(부르는 차례)와 아래 테스트 32개, 그리고 그것들만 쓰는 도우미 22개를 남겼다:
  *  - 1.21.4 에 없는 테스트:
- *     testHudFallback, testTabListOverHud, testHealthBarUnderHotbar
+ *     testHudFallback, testTabListOverHud, testHealthBarUnderHotbar, testCombatClearedOnServerSwitch
  *  - 1.21.4 와 내용이 다른 테스트 (기다리는 틱, 문턱값, 바닐라의 이름·구조가 달라 판마다 고친 검사):
  *     testWindowTitle, testKoreanSignAndBook, testKoreanXaeroWaypoint, testChatSearch, testModuleKeyButton, testHotbarCycleVanillaWhenOff,
  *     testHotbarCycleDimensionReset, testHotbarCycleDeathReset, testServerList, testStatusHuds, testPotionIcons, testTitlePlacement, testChatScale,
@@ -213,6 +220,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testVanillaButtonsUnchanged(context);
 			testSettingReset(context);
 			testSettingWheelAndArrows(context, input);
+			testHoldSliders(context, input);
 			testSettingDescriptions(context);
 			testKeyWarnings(context);
 			testMacroPanel(context, input);
@@ -334,10 +342,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			});
 			testConfig(context);
 			testConfigUnchanged(context);
+			testCombatClearedOnServerSwitch(context, server);
+			prepareCombatClearedAfterLeaving(context);
 			prepareChatKeptAfterLeaving(context);
 		}
 
 		testChatKeptAfterLeaving(context);
+		testCombatClearedAfterLeaving(context);
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 모든 검사를 통과했습니다");
 	}
@@ -1181,13 +1192,13 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * 게임 중 서버 목록: Esc 메뉴에 "서버 목록" 버튼이 있고 (자리는 testPauseButtons), 누르면 Esc 메뉴로 돌아오는 서버 목록이 열린다.
+	 * 게임 중 서버 목록: Esc 메뉴에 [서버 목록] 버튼(글자는 S)이 있고 (자리는 testPauseButtons), 누르면 Esc 메뉴로 돌아오는 서버 목록이 열린다.
 	 * 고른 서버로 바꿔 접속하는 믹스인이 붙었는지도 본다 (실제로 접속하면 테스트 월드에서 나가므로 접속은 하지 않는다).
 	 */
 	private static void testServerList(ClientGameTestContext context) {
 		check(Modules.SERVER_LIST.isEnabled(), "게임 중 서버 목록은 기본으로 켜져 있어야 합니다");
 		openPauseMenu(context);
-		context.clickScreenButton("cafeteria.server_list.button");
+		context.clickScreenButton("cafeteria.server_list.button.short");
 		context.waitForScreen(net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen.class);
 		context.takeScreenshot("pause-server-list-open");
 		boolean mixed = java.util.Arrays.stream(net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen.class.getDeclaredMethods())
@@ -3494,6 +3505,35 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> Modules.FASTPACK.reapplyOnDone.reset());
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: FastPack 잠금 상태로 검사했습니다");
+	}
+
+	/**
+	 * 프록시가 다른 서버로 옮겨 줄 때도 앞 서버의 콤보와 리치가 지워지는지. 1.20.1 은 그때 월드 안에서 로그인 패킷을 다시 받고 플레이어가 잠깐도 없어지지 않는다
+	 * (1.20.2 부터는 설정 단계를 거치느라 없어진다). 클라이언트의 월드가 새로 만들어져 지형이 비므로 월드에서 볼 것을 다 본 뒤에 부른다.
+	 * <p>
+	 * Xaero's World Map 이 함께 있으면 건너뛴다. 월드가 새로 만들어지면 그 모드의 지도 스레드가 월드 저장 파일을 다시 읽으려고 서버 스레드에 일을 맡기고 기다리는데,
+	 * 게임 테스트의 서버는 클라이언트와 한 걸음씩 맞춰 돈다. 그래서 그때 월드에서 나가면 클라이언트 → 지도 → 서버 → 클라이언트로 서로를 기다리며 멈춘다
+	 * (실제 게임의 서버는 따로 돌면서 그 일을 해 주므로 이렇게 멈추지 않는다).
+	 */
+	private static void testCombatClearedOnServerSwitch(ClientGameTestContext context, TestServerContext server) {
+		if (FabricLoader.getInstance().isModLoaded("xaeroworldmap")) {
+			CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: Xaero's World Map 이 있어 서버 옮기기 검사는 건너뜁니다");
+			return;
+		}
+
+		prepareCombatClearedAfterLeaving(context);
+		ClientLevel before = context.computeOnClient(minecraft -> minecraft.level);
+		server.runOnServer(minecraftServer -> {
+			ServerPlayer player = minecraftServer.getPlayerList().getPlayers().get(0);
+			ServerLevel level = player.serverLevel();
+			RegistryAccess.Frozen registries = new RegistryAccess.ImmutableRegistryAccess(RegistrySynchronization.networkedRegistries(minecraftServer.registries())).freeze();
+			player.connection.send(new ClientboundLoginPacket(player.getId(), false, GameType.SURVIVAL, null, minecraftServer.levelKeys(), registries,
+				level.dimensionTypeId(), level.dimension(), 0L, 1, 2, 2, false, true, false, false, Optional.empty(), 0));
+		});
+		context.waitFor(minecraft -> minecraft.level != before);
+		check(context.computeOnClient(minecraft -> minecraft.player != null && minecraft.level != null), "서버를 옮기는 사이에 플레이어가 없어졌습니다 (이 검사의 전제)");
+		context.waitTick();
+		checkCombatCleared(context, "다른 서버로 옮겼는데");
 	}
 
 	private static void testConfig(ClientGameTestContext context) {

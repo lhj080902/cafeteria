@@ -404,7 +404,12 @@ final class ChatTests {
 		input.pressKey(Keys.R);
 
 		// 7) 우클릭 메뉴의 [설정] 으로 채팅 검색 설정 화면이 열린다 (크기가 있는 HUD 설정이 아니라). 닫으면 배치 화면으로 돌아온다.
-		HudTests.rightClickSettings(context, home[0] + 60, home[1] + 6);
+		//    채팅 검색칸은 HUD 의 앞뒤 차례와 상관이 없으므로 메뉴에 차례 줄이 없다.
+		rightClickAt(context, home[0] + 60, home[1] + 6);
+		List<String> menu = shownWidgets(context);
+		check(menu.contains(translated(context, "cafeteria.hud_edit.menu.settings")) && !menu.contains(translated(context, "cafeteria.hud_edit.menu.front"))
+			&& !menu.contains(translated(context, "cafeteria.hud_edit.menu.back")), "채팅 검색칸의 메뉴에 앞뒤 차례 줄이 있거나 [설정] 이 없습니다: " + menu);
+		context.clickScreenButton("cafeteria.hud_edit.menu.settings");
 		context.waitForScreen(ModuleSettingsScreen.class);
 		String title = context.computeOnClient(minecraft -> Game.screen().getTitle().getString());
 		check(title.equals(Modules.CHAT_SEARCH.name().getString()), "채팅 검색칸을 우클릭해서 연 설정이 채팅 검색 설정이 아닙니다: " + title);
