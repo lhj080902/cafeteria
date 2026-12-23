@@ -103,7 +103,7 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 				case VISUAL -> List.of(Modules.FULLBRIGHT, Modules.LOW_FIRE, Modules.NO_FOG, Modules.MENU_BACKGROUND, Modules.NO_TUTORIAL, Modules.CONTAINER_PREVIEW, Modules.SCREENSHOT, Modules.RAIN);
 				case CHAT -> List.of(Modules.CHAT_TIME, Modules.INFINITE_CHAT, Modules.CHAT_COPY, Modules.CHAT_SEARCH, Modules.MENTION, Modules.CHAT_ANIMATION, Modules.KOREAN_CHAT, Modules.MACRO);
 				case HUD -> Modules.HUD;
-				case MISC -> List.of(Modules.FASTPACK, Modules.BACKGROUND_SAVER, Modules.SERVER_LIST, Modules.SATURATION);
+				case MISC -> List.of(Modules.FASTPACK, Modules.BACKGROUND_SAVER, Modules.SERVER_LIST);
 			};
 		}
 	}

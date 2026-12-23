@@ -289,7 +289,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testServerList(context);
 			testPauseButtons(context, input);
 			testScreensPauseGame(context);
-			testSaturationEstimate();
 			testHitboxKey(context, input);
 			testCoordinatesWidth(context);
 			testSettingsToggleAndColor(context, input);
