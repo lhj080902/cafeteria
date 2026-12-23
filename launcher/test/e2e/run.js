@@ -630,14 +630,14 @@ async function main() {
     const profileDialog = page.locator('#profile-dialog');
     await page.locator('#profile-new').click();
     await profileDialog.waitFor();
-    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1', '1.21.4', '26.3', '26.4']);
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1', '1.21.4', '26.3', '26.4', '26.4.1']);
     // Cafeteria 가 없는 버전이 있을 때만 버전마다 있는지 적는다.
     await page.evaluate(() => {
       document.querySelector('#profile-dialog').close();
       state.info.versions[0].cafeteria = false;
       openProfileDialog(null);
     });
-    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1 · Cafeteria 준비 중', '1.21.4 · Cafeteria 있음', '26.3 · Cafeteria 있음', '26.4 · Cafeteria 있음']);
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1 · Cafeteria 준비 중', '1.21.4 · Cafeteria 있음', '26.3 · Cafeteria 있음', '26.4 · Cafeteria 있음', '26.4.1 · Cafeteria 있음']);
     await page.evaluate(() => {
       document.querySelector('#profile-dialog').close();
       state.info.versions[0].cafeteria = true;

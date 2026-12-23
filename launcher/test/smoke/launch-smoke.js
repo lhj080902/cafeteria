@@ -22,7 +22,7 @@
  *   - "Setting user: CafeteriaCI"
  *   - Fabric: Fabric 로더의 모드 목록("Loading N mods:")에 fabric-api, Cafeteria 가 있는 버전이면 cafeteria 도
  *   - 옵티파인: 옵티파인이 올라온 줄
- *   - 리소스를 다 불러옴: 블록 텍스처 아틀라스를 만든 줄 ("Created: ... minecraft:textures/atlas/blocks.png-atlas", 세 버전 모두 같은 문구)
+ *   - 리소스를 다 불러옴: 블록 텍스처 아틀라스를 만든 줄 ("Created: ... minecraft:textures/atlas/blocks.png-atlas", 모든 버전이 같은 문구)
  *   - 첫 화면까지 켜져 있음: 그 줄이 나온 뒤 10초 동안 게임이 스스로 꺼지지 않음 (꺼지면 종료 코드를 남긴다)
  *   - 게임을 끔: 끝에 게임 프로세스가 남아 있지 않음
  *   - latest.log·표준 오류(logs/launcher-stderr.log)·크래시 리포트에 클래스를 못 찾거나 Java 버전이 안 맞는 오류가 없음

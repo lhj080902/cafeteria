@@ -11,7 +11,7 @@ const { fabricProfileUrl } = require('../../src/main/versions');
 const { live, tempDir } = require('./helpers');
 
 test('버전 표는 지원 버전마다 항목이 있고 기본 버전은 그 안에 있다', () => {
-  assert.deepEqual(SUPPORTED_MINECRAFT, ['1.20.1', '1.21.4', '26.3', '26.4']);
+  assert.deepEqual(SUPPORTED_MINECRAFT, ['1.20.1', '1.21.4', '26.3', '26.4', '26.4.1']);
   assert.deepEqual(LOADERS, ['fabric', 'vanilla', 'optifine']);
   assert.ok(SUPPORTED_MINECRAFT.includes(DEFAULT_MINECRAFT));
   assert.deepEqual(Object.keys(VERSIONS), SUPPORTED_MINECRAFT);
@@ -37,7 +37,7 @@ test('1.21.4 항목은 이 표로 옮기기 전의 고정값과 같다', () => {
   assert.deepEqual(entry.fabricLibraries.find((library) => library.name === 'net.fabricmc:intermediary:1.21.4'), { name: 'net.fabricmc:intermediary:1.21.4', sha1: 'de610a8c6216662541bf345ba07ab8d099e1ec25', size: 701826 });
 });
 
-test('옵티파인 표: 1.21.4 는 HD U J3, 1.20.1 은 HD U I6, 26.3 과 26.4 는 정식판이 없어 null', () => {
+test('옵티파인 표: 1.21.4 는 HD U J3, 1.20.1 은 HD U I6, 26.3, 26.4, 26.4.1 은 정식판이 없어 null', () => {
   assert.deepEqual(VERSIONS['1.21.4'].optifine, {
     build: 'HD_U_J3', fileName: 'OptiFine_1.21.4_HD_U_J3.jar', size: 7423659, sha1: 'bcc6a7a140320566a985b1499a59fcb085255d14', libraryDigest: '8201ba68c2f72bb53824b941188906559b99320e',
   });
@@ -46,6 +46,7 @@ test('옵티파인 표: 1.21.4 는 HD U J3, 1.20.1 은 HD U I6, 26.3 과 26.4 �
   });
   assert.equal(VERSIONS['26.3'].optifine, null);
   assert.equal(VERSIONS['26.4'].optifine, null);
+  assert.equal(VERSIONS['26.4.1'].optifine, null);
   assert.deepEqual(OPTIFINE, {
     mainClass: 'net.minecraft.launchwrapper.Launch',
     tweakClass: 'optifine.OptiFineTweaker',
@@ -58,6 +59,18 @@ test('옵티파인 받는 곳은 브라우저로만 열 수 있고 런처가 받
   assert.ok(EXTERNAL_HOSTS.includes('optifine.net'));
   assert.equal(new URL(OPTIFINE.downloadsPage).hostname, 'optifine.net');
   assert.equal(DOWNLOAD_HOSTS.some((host) => host.includes('optifine')), false, '런처는 옵티파인을 받지 않는다');
+});
+
+test('에셋 색인 id 가 같은 버전들은 같은 색인을 가리킨다', live, async () => {
+  // 색인은 assets/indexes/<id>.json 하나를 함께 쓴다. 내용이 다르면 두 버전을 오갈 때마다 다시 받고, 인터넷이 없으면 켜지지 않는다 (26.4 와 26.4.1 은 둘 다 36).
+  const versions = await Promise.all(SUPPORTED_MINECRAFT.map((minecraft) => http.getJson(VERSIONS[minecraft].versionJson.url)));
+  const indexes = new Map();
+
+  for (const { id, assetIndex } of versions) {
+    const first = indexes.get(assetIndex.id) ?? { id, sha1: assetIndex.sha1 };
+    indexes.set(assetIndex.id, first);
+    assert.equal(assetIndex.sha1, first.sha1, `${first.id} 과 ${id} 의 에셋 색인 ${assetIndex.id}`);
+  }
 });
 
 for (const minecraft of SUPPORTED_MINECRAFT) {
@@ -78,7 +91,7 @@ for (const minecraft of SUPPORTED_MINECRAFT) {
     assert.deepEqual(profile.arguments.jvm, FABRIC_LOADER.jvmArgs);
     assert.deepEqual(profile.arguments.game, []);
     assert.deepEqual(profile.libraries.map((library) => library.name), entry.fabricLibraries.map((library) => library.name));
-    assert.equal(entry.fabricLibraries.some((library) => library.name === `net.fabricmc:intermediary:${minecraft}`), minecraft !== '26.3' && minecraft !== '26.4');
+    assert.equal(entry.fabricLibraries.some((library) => library.name === `net.fabricmc:intermediary:${minecraft}`), !['26.3', '26.4', '26.4.1'].includes(minecraft));
 
     for (const [index, library] of profile.libraries.entries()) {
       assert.equal(library.url, FABRIC_LOADER.mavenUrl);
@@ -106,9 +119,10 @@ for (const minecraft of SUPPORTED_MINECRAFT) {
   });
 }
 
-test('Cafeteria 모드가 있는 버전은 1.20.1, 1.21.4, 26.3, 26.4 모두다', () => {
+test('Cafeteria 모드가 있는 버전은 1.20.1, 1.21.4, 26.3, 26.4, 26.4.1 모두다', () => {
   assert.equal(VERSIONS['1.21.4'].cafeteria, true);
   assert.equal(VERSIONS['26.3'].cafeteria, true);
   assert.equal(VERSIONS['26.4'].cafeteria, true);
+  assert.equal(VERSIONS['26.4.1'].cafeteria, true);
   assert.equal(VERSIONS['1.20.1'].cafeteria, true);
 });

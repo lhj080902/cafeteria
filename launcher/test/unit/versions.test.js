@@ -58,8 +58,8 @@ test('모르는 버전·로더는 BAD_VERSION', () => {
   }
 });
 
-test('Cafeteria 모드는 1.20.1, 1.21.4, 26.3, 26.4 에 있다', () => {
-  assert.deepEqual(SUPPORTED_MINECRAFT.filter(hasCafeteria), ['1.20.1', '1.21.4', '26.3', '26.4']);
+test('Cafeteria 모드는 1.20.1, 1.21.4, 26.3, 26.4, 26.4.1 에 있다', () => {
+  assert.deepEqual(SUPPORTED_MINECRAFT.filter(hasCafeteria), ['1.20.1', '1.21.4', '26.3', '26.4', '26.4.1']);
   assert.equal(hasCafeteria('1.20.1'), true);
 });
 

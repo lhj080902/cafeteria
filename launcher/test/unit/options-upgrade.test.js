@@ -19,7 +19,7 @@ test('지원하는 Minecraft 버전마다 데이터 버전과 키 이름표가 �
   assert.deepEqual(Object.keys(GAMES).sort(), [...SUPPORTED_MINECRAFT].sort());
   assert.deepEqual(
     Object.fromEntries(Object.entries(GAMES).map(([version, game]) => [version, [game.dataVersion, game.keys]])),
-    { '1.20.1': [3465, 'glfw'], '1.21.4': [4189, 'glfw'], '26.3': [5023, 'sdl'], '26.4': [5136, 'sdl'] },
+    { '1.20.1': [3465, 'glfw'], '1.21.4': [4189, 'glfw'], '26.3': [5023, 'sdl'], '26.4': [5136, 'sdl'], '26.4.1': [5141, 'sdl'] },
   );
 });
 
@@ -58,6 +58,7 @@ test('받는 게임마다의 고침 목록은 그 게임의 DataFixers 에 OPTIO
     [5117, 'OptionsForceDefaultGraphicsApiFix'],
     [5121, 'OptionsRenameFieldFix key_key.socialInteractions → key_key.otherPlayers'],
   ]);
+  assert.deepEqual(list('26.4.1'), list('26.4'), '26.4.1 이 더한 고침은 청크 것 하나뿐이다');
 });
 
 test('모든 고침이 읽는 줄이 있는 옛 파일을 고친 값은 실제 게임의 DataFixers 와 같다', () => {
@@ -86,6 +87,8 @@ test('받는 쪽 파일 전체를 올릴 때(wholeFile)는 게임이 늘 쓰는 
     ['1.21.4', 0, plain(), ['onboardAccessibility:false', 'renderDistance:8', 'useVbo:true']],
     ['26.3', 0, plain(), [...fancy, 'onboardAccessibility:false', 'preferredGraphicsBackend:default', 'renderDistance:8', 'useVbo:true']],
     ['26.4', 0, plain(), [...fancy, 'onboardAccessibility:false', 'preferredGraphicsBackend:default', 'renderDistance:8', 'useVbo:true']],
+    ['26.4.1', 5023, keyed(), ['key_key.otherPlayers:key.keyboard.p', 'preferredGraphicsBackend:default', 'renderDistance:8']],
+    ['26.4.1', 5136, keyed(), ['key_key.socialInteractions:key.keyboard.p', 'renderDistance:8']],
   ];
   for (const [version, from, input, expected] of cases) {
     const { lines } = applyFixes(input, version, from, GAMES[version].dataVersion, { wholeFile: true });
