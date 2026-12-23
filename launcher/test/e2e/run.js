@@ -3879,10 +3879,20 @@ async function main() {
       assert.equal(readJson(profilesIndex).selected, id);
       assert.equal(await settingsPickerMenu.isHidden(), true, '선택하면 목록이 닫힌다');
     };
-    assert.equal(await settingsWindow.locator('#settings-import-from-profile').isHidden(), true, '프로필이 하나면 가져올 다른 프로필이 없다');
+    // 스크린샷 구간에서 만든 1.20.1 바닐라가 아직 있어서 프로필이 둘이다. 지워서 하나만 남으면 가져올 다른 프로필이 없으므로 버튼이 숨고, 다시 만들면 나타난다.
+    const fromOtherProfile = settingsWindow.locator('#settings-import-from-profile');
+    const removeWithFolder = async (id) => {
+      const folder = profileFolder(id);
+      assert.equal((await page.evaluate((profileId) => window.cafeteria.removeProfile(profileId), id)).ok, true);
+      fs.rmSync(folder, { recursive: true, force: true });
+      await takeTrashed();
+    };
+    assert.equal(await fromOtherProfile.isVisible(), true);
+    await removeWithFolder(created.data.id);
+    await fromOtherProfile.waitFor({ state: 'hidden' });
     const importTarget = await makeProfile('설정 적용', '1.21.4', 'vanilla');
     const importTargetDir = profileFolder(importTarget.id);
-    await settingsWindow.locator('#settings-import-from-profile').waitFor();
+    await fromOtherProfile.waitFor();
     await settingsPicker.locator('.profile-picker').click();
     await settingsPickerMenu.waitFor();
     assert.deepEqual(
@@ -3906,7 +3916,7 @@ async function main() {
     // ── [다른 프로필에서 가져오기]: 프로필 카드의 설정 가져오기와 같은 창이 설정 창에 뜬다 ──
     fs.writeFileSync(path.join(profileDir, 'options.txt'), 'version:4189\nmouseSensitivity:0.31\nkey_key.attack:key.keyboard.g\n');
     const otherProfileDialog = settingsWindow.locator('#settings-import-dialog');
-    await settingsWindow.locator('#settings-import-from-profile').click();
+    await fromOtherProfile.click();
     await otherProfileDialog.waitFor();
     assert.equal(await text('#settings-import-target'), '설정 적용 (1.21.4 · 바닐라)');
     await shot('settings-import-from-profile');
@@ -3914,7 +3924,7 @@ async function main() {
     await otherProfileDialog.waitFor({ state: 'hidden' });
     await settingsWindow.waitForTimeout(500);
     assert.equal(settingsWindow.isClosed(), false, '가져오기 창을 연 채 Esc 를 누르면 그 창만 닫힌다');
-    await settingsWindow.locator('#settings-import-from-profile').click();
+    await fromOtherProfile.click();
     await otherProfileDialog.waitFor();
     await settingsWindow.locator('#settings-import-source').selectOption(firstProfile.id);
     await settingsWindow.locator('#import-part-options').uncheck();
@@ -3959,10 +3969,8 @@ async function main() {
 
     // 1.21.4 Fabric 으로 돌아가고 이 구간에서 만든 것을 치운다.
     await pickInSettings(firstProfile);
-    assert.equal((await page.evaluate((id) => window.cafeteria.removeProfile(id), importTarget.id)).ok, true);
-    fs.rmSync(importTargetDir, { recursive: true, force: true });
-    await takeTrashed();
-    await settingsWindow.locator('#settings-import-from-profile').waitFor({ state: 'hidden' });
+    await removeWithFolder(importTarget.id);
+    await fromOtherProfile.waitFor({ state: 'hidden' });
 
     // ── 설정 목차: 움직임을 끈 사람에게는 부드럽게 구르지 않고 바로 간다 (누른 바로 그때 이미 그 자리). 움직임을 켜면 부드럽게 구른다 ──
     // (가져올 설정은 위에서 찾아 두었으므로 설정 가져오기를 지나쳐 가도 다시 찾지 않는다.)
