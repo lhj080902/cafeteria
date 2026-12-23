@@ -222,6 +222,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				testKoreanXaeroWaypoint(context, input);
 			}
 
+			// Sodium 이 함께 올라와 있으면 (CI 의 sodium 작업) 그 비디오 설정 화면이 리소스팩의 이름 때문에 꺼지지 않는지 본다.
+			if (FabricLoader.getInstance().isModLoaded("sodium")) {
+				testSodiumVideoSettings(context);
+			}
+
 			testKoreanSingleChange(context, input);
 			testKoreanImeScreens(context);
 			testHangulToggleKeys(context, input);
@@ -284,7 +289,6 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testServerList(context);
 			testPauseButtons(context, input);
 			testScreensPauseGame(context);
-			testSaturationEstimate();
 			testHitboxKey(context, input);
 			testCoordinatesWidth(context);
 			testSettingsToggleAndColor(context, input);

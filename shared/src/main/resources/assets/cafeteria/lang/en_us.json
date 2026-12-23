@@ -291,8 +291,6 @@
 	"cafeteria.server_list.button": "Server List",
 	"cafeteria.pause.button": "Cafeteria",
 	"cafeteria.pause.button.short": "C",
-	"cafeteria.module.saturation_estimate": "Live Saturation",
-	"cafeteria.module.saturation_estimate.desc": "Keeps saturation displays (AppleSkin etc.) moving by estimating drain from sprinting, jumping, attacking and regeneration",
 	"cafeteria.module.rain": "Less Rain",
 	"cafeteria.module.rain.desc": "Fewer rain particles",
 	"cafeteria.setting.rain_particle_amount": "Rain particles",

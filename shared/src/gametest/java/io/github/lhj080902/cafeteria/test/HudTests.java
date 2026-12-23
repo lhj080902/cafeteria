@@ -103,32 +103,6 @@ final class HudTests {
 		context.runOnClient(minecraft -> Modules.CLOCK.setEnabled(false));
 	}
 
-	/**
-	 * 포화도 바로 반영: 서버와 같은 규칙으로 소모도를 세고, 4 를 넘으면 포화도를 1 줄인다.
-	 * 달리며 1m 0.1, 걷기 0, 물속 1m 0.01. 자연 회복은 체력 1 당 6, 맞으면 0.1, 재생 효과·한 번에 크게 오른 체력은 0.
-	 */
-	static void testSaturationEstimate() {
-		check(Modules.SATURATION.isEnabled(), "포화도 바로 반영은 기본으로 켜져 있어야 합니다");
-		float sprint = io.github.lhj080902.cafeteria.module.SaturationModule.movementExhaustion(false, false, false, false, true, true, 3.0, 0.0, 4.0);
-		float walk = io.github.lhj080902.cafeteria.module.SaturationModule.movementExhaustion(false, false, false, false, true, false, 3.0, 0.0, 4.0);
-		float swim = io.github.lhj080902.cafeteria.module.SaturationModule.movementExhaustion(true, true, true, false, false, false, 0.0, 3.0, 4.0);
-		check(Math.abs(sprint - 0.5F) < 1.0E-4F && walk == 0.0F && Math.abs(swim - 0.05F) < 1.0E-4F, "이동 소모도가 다릅니다: " + sprint + ", " + walk + ", " + swim);
-		check(io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(1.0F, 20, false) == 6.0F
-			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(-2.0F, 20, false) == 0.1F
-			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(1.0F, 20, true) == 0.0F
-			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(4.0F, 20, false) == 0.0F
-			&& io.github.lhj080902.cafeteria.module.SaturationModule.healthExhaustion(1.0F, 17, false) == 0.0F, "체력 변화 소모도가 다릅니다");
-		net.minecraft.world.food.FoodData food = new net.minecraft.world.food.FoodData();
-		food.setSaturation(2.0F);
-		float left = 8.5F;
-
-		for (int i = 0; i < 4; i++) {
-			left = io.github.lhj080902.cafeteria.module.SaturationModule.drain(food, left);
-		}
-
-		check(food.getSaturationLevel() == 0.0F && Math.abs(left - 0.5F) < 1.0E-4F && food.getFoodLevel() == 20, "포화도 줄이기가 다릅니다: " + food.getSaturationLevel() + ", " + left);
-	}
-
 	/** 좌표 HUD 는 지금 좌표 글자에 딱 맞는 폭이다 (양옆 여백 3픽셀씩). */
 	static void testCoordinatesWidth(ClientGameTestContext context) {
 		int[] widths = context.computeOnClient(minecraft -> {

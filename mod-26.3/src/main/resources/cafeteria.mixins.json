@@ -1,6 +1,7 @@
 {
 	"required": true,
 	"package": "io.github.lhj080902.cafeteria.mixin",
+	"plugin": "io.github.lhj080902.cafeteria.util.MixinPlugin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"BossHealthOverlayMixin",
@@ -9,7 +10,6 @@
 		"ChatScreenAccessor",
 		"ChatScreenMixin",
 		"ClientLevelMixin",
-		"ClientPacketListenerMixin",
 		"CommandSuggestionsMixin",
 		"ConnectScreenMixin",
 		"DebugRendererMixin",
@@ -34,7 +34,6 @@
 		"KeyboardHandlerFirstMixin",
 		"KeyboardHandlerMixin",
 		"LightTextureMixin",
-		"LivingEntityMixin",
 		"LocalPlayerMixin",
 		"MinecraftMixin",
 		"MouseHandlerMixin",
@@ -44,7 +43,6 @@
 		"PackMixin",
 		"PackRepositoryMixin",
 		"PanelWidgetMixin",
-		"PlayerMixin",
 		"PlayerTabOverlayMixin",
 		"ReloadableResourceManagerMixin",
 		"ScreenEffectRendererMixin",
@@ -53,6 +51,7 @@
 		"ScreenshotMixin",
 		"SDLEventHandlerMixin",
 		"ServerPackManagerAccessor",
+		"SodiumSearchIndexMixin",
 		"TextFieldHelperMixin",
 		"TextInputManagerMixin",
 		"WeatherEffectRendererMixin"
