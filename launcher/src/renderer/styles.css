@@ -933,7 +933,6 @@ input:focus-visible {
   font-weight: 600;
 }
 
-
 /* 설정 창의 주황색 안내: Cafeteria 설정 공유를 막은 까닭, 매크로 문구도 내보낸다는 안내, 메모리를 많이 줄 때. 줄을 바꿔 다 보인다 (자르지 않는다). */
 .setting-blocked {
   margin-top: 4px;

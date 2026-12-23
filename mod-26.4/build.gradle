@@ -34,7 +34,7 @@ sourceSets {
 	}
 }
 
-// 26.4 와 26.4.1 은 코드가 같아서 이 폴더 하나로 두 jar 를 만든다 (-Pminecraft_version=26.4.1). 버전마다 다른 것은 Fabric API 뿐이다.
+// 26.4 와 26.4.1 은 코드가 같아서 이 폴더 하나로 두 jar 를 만든다 ("-Pminecraft_version=26.4.1"). 버전마다 다른 것은 Fabric API 뿐이다.
 def fabricApiVersion = project.property("fabric_api_version_${project.minecraft_version}")
 
 dependencies {

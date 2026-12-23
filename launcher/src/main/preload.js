@@ -38,7 +38,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   setModEnabled: (fileName, enabled) => invoke('mods:setEnabled', fileName, enabled),
   /** 모드 여러 개를 한꺼번에 켜거나 끈다. { changed: [{ from, to }], failed: [파일 이름] } 을 돌려준다. */
   setModsEnabled: (fileNames, enabled) => invoke('mods:setEnabledMany', fileNames, enabled),
-  removeMod: (fileName) => invoke('mods:remove', fileName),
+  /** 그 프로필의 모드 파일을 휴지통으로 보낸다. */
+  removeMod: (profileId, fileName) => invoke('mods:remove', profileId, fileName),
   openModsFolder: () => invoke('mods:openFolder'),
   /** 마지막으로 확인해 둔 모드 업데이트 목록. */
   getModUpdates: () => invoke('mods:getUpdates'),

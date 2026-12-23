@@ -66,7 +66,7 @@ const macroClientSettings = {
 /** 매크로 안내 (설정 창의 Cafeteria 설정 내보내기 옆, 모드팩 내보내기 창) */
 const macroNoticeText = '매크로 문구도 함께 저장됩니다. 비밀번호가 들어 있지 않은지 확인하세요.';
 
-// E2E 의 프로필은 1.21.4 Fabric 이라 그 버전의 jar 를 고른다 (resources/mods 에는 네 버전의 jar 가 있다).
+// E2E 의 프로필은 1.21.4 Fabric 이라 그 버전의 jar 를 고른다 (resources/mods 에는 다섯 버전의 jar 가 있다).
 const bundledMod = fs.readdirSync(path.join(launcherDir, 'resources', 'mods')).find((name) => /^cafeteria-client-.*\+1\.21\.4\.jar$/.test(name));
 /** 직접 넣은 모드 검사에 쓸 실제 모드 파일 (없으면 그 검사는 건너뛴다) */
 const realModJar = process.env.CAFETERIA_E2E_REAL_MOD;
@@ -210,6 +210,8 @@ async function main() {
   // 닫기를 멈추는 beforeunload 도 Playwright 에 물음으로 온다. 실제 런처(Electron 은 묻지 않고 멈춘다)처럼 머무르기로 답하고,
   // Electron 이 이미 답해서 Playwright 가 답할 물음이 없다는 오류가 나면 넘긴다. dismissNextDialog 는 쓰지 않는다.
   let dismissNextDialog = false;
+  /** 다음 물음에 "확인"하기 전에 할 일 (물음이 떠 있는 동안 다른 창에서 한 일). 그 창의 화면은 물음에 답할 때까지 멈춰 있다. */
+  let whileAsked = null;
   /**
    * 런처 창과 페이지 창(스크린샷·패치노트·설정)의 화면 오류를 모으고 물음에 답한다. 움직임은 끈 채(reduce) 돌린다:
    * 기다리는 시간이 늘지 않고 스크린샷이 움직이는 중에 찍히지 않는다. 움직임은 "움직임" 검사만 켜서 잰다.
@@ -221,7 +223,7 @@ async function main() {
       }
     });
     target.on('pageerror', (error) => consoleErrors.push(String(error)));
-    target.on('dialog', (dialog) => {
+    target.on('dialog', async (dialog) => {
       if (dialog.type() === 'beforeunload') {
         return dialog.dismiss().catch(() => {});
       }
@@ -231,6 +233,9 @@ async function main() {
         return dialog.dismiss().catch(() => {});
       }
 
+      const first = whileAsked;
+      whileAsked = null;
+      await first?.();
       return dialog.accept();
     });
     await target.emulateMedia({ reducedMotion: 'reduce' });
@@ -3967,6 +3972,30 @@ async function main() {
     await settingsPickerMenu.waitFor({ state: 'hidden' });
     await resizeWindow(...pickerWindowSize, settingsWindow);
 
+    // ── 설정 창에서 프로필을 바꾸는 동안 런처 창에 떠 있던 것: 모드팩 창은 닫히고, 삭제 확인은 보던 프로필의 모드를 지운다 (두 프로필에 이름이 같은 파일이 있다) ──
+    await pickInSettings(firstProfile);
+    putModJar('both.jar', { id: 'both', name: '두 프로필의 모드', version: '1.0' });
+    const otherBoth = path.join(importTargetDir, 'mods', 'both.jar');
+    fs.mkdirSync(path.dirname(otherBoth), { recursive: true });
+    fs.copyFileSync(path.join(modsDir, 'both.jar'), otherBoth);
+    await nav('mods');
+    await comeBack();
+    await modRow('both.jar').waitFor();
+    await modsMenu('export');
+    await exportDialog.waitFor();
+    await pickInSettings(importTarget);
+    await exportDialog.waitFor({ state: 'hidden' });
+    await pickInSettings(firstProfile);
+    whileAsked = () => settingsWindow.evaluate((id) => window.cafeteria.selectProfile(id), importTarget.id);
+    await modRow('both.jar').locator('.button.danger').click();
+    await page.locator('.toast.success', { hasText: '두 프로필의 모드 모드를 삭제했습니다' }).waitFor();
+    assert.equal(readJson(profilesIndex).selected, importTarget.id, '확인이 떠 있는 동안 다른 프로필을 선택했다');
+    assert.deepEqual(await takeTrashed(), [path.join(modsDir, 'both.jar')]);
+    assert.equal(fs.existsSync(otherBoth), true, '새로 선택한 프로필의 모드는 그대로다');
+    ui = page;
+    await toastGone();
+    ui = settingsWindow;
+
     // 1.21.4 Fabric 으로 돌아가고 이 구간에서 만든 것을 치운다.
     await pickInSettings(firstProfile);
     await removeWithFolder(importTarget.id);
@@ -4805,6 +4834,18 @@ async function main() {
       await goneSettings.locator('.settings-toc [data-section="settings-folders"]').click();
       await sectionInView('settings-folders');
       await shot('settings-folders-profile-missing');
+
+      // 설정 가져오기: 폴더를 읽을 수 없는 프로필이면 그렇게 말하고, 바로 위 선택 칸에서 다른 프로필을 선택하면 그 프로필로 다시 찾는다.
+      await goneSettings.locator('.settings-toc [data-section="settings-import"]').click();
+      await waitForText('#import-sources', '이 프로필의 폴더를 읽을 수 없습니다.');
+      await shot('settings-import-profile-missing');
+      await goneSettings.locator('#settings-profile-picker .profile-picker').click();
+      await goneSettings.locator(`#settings-profile-menu [data-profile-id="${firstProfile.id}"]`).click();
+      await waitForText('#import-sources .source-title', '기본 마인크래프트 폴더');
+      assert.equal((await text('#import-sources')).includes('읽을 수 없습니다'), false, '앞 프로필의 오류가 남지 않는다');
+      // 아래는 다시 폴더가 없는 프로필이 선택된 채로 본다.
+      assert.equal((await home.evaluate((id) => window.cafeteria.selectProfile(id), goneId)).ok, true);
+      await home.waitForFunction(() => document.querySelector('#profile-picker-name').textContent === 'mc');
       await Promise.all([
         goneSettings.waitForEvent('close', { timeout: 15_000 }),
         goneSettings

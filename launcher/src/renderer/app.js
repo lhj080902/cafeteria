@@ -52,7 +52,7 @@ const state = {
    * reportedDirty 는 저장하지 않은 변경 사항이 있는지 메인에 마지막으로 알린 값이다 (바뀔 때만 알린다).
    * macroProfile 은 문구를 적은 매크로가 있다고 마지막으로 답을 받은 프로필의 id(없으면 null), macroRequestId 는 마지막으로 물은 번호다 (checkSettingsMacros).
    */
-  settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null, reportedDirty: false, macroProfile: null, macroRequestId: 0 },
+  settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null, reportedDirty: false, macroProfile: null, macroRequestId: 0, importFailed: false },
   /** 창을 닫는 중이면 그 작업 (설정 창은 저장한 뒤에 닫는다). closeApproved 는 닫기로 정해져서 beforeunload 가 다시 막지 않는다는 뜻이다. */
   closing: null,
   closeApproved: false,
@@ -577,6 +577,7 @@ function loadImportSourcesOnceShown() {
 async function loadImportSources() {
   const list = $('#import-sources');
   const notice = $('#import-notice');
+  state.settingsPage.importFailed = false;
   notice.hidden = true;
   list.replaceChildren(el('div', { className: 'empty', text: 'PC에서 가져올 수 있는 설정을 찾는 중...' }));
 
@@ -585,6 +586,8 @@ async function loadImportSources() {
   try {
     result = await unwrap(api.findImportSources());
   } catch (error) {
+    // 선택한 프로필의 폴더를 읽을 수 없다. 다른 프로필을 선택하면 다시 찾는다 (설정 창의 onProfilesChanged).
+    state.settingsPage.importFailed = true;
     list.replaceChildren(el('div', { className: 'empty', text: error.message }));
     return;
   }
@@ -1050,6 +1053,14 @@ function renderProfiles() {
  * 떠 있는 화면이면 새 프로필로 다시 받는다 (모드 찾기는 프로필의 버전으로 찾는다. 떠 있지 않으면 다음에 열 때).
  */
 function profileSwitched() {
+  // 모드팩 창을 연 채 설정 창에서 다른 프로필을 선택할 수 있다. 내보내기는 선택한 프로필의 것을 저장하고, 가져오기는 메인이 고른 파일을 이미 잊었다.
+  // 내보내는 중인 창은 끝날 때까지 둔다 (누른 때의 프로필을 내보낸다).
+  for (const dialog of [$('#profile-export-dialog'), $('#profile-import-dialog')]) {
+    if (!dialog.classList.contains('busy')) {
+      dialog.close();
+    }
+  }
+
   setNotice(null);
   state.playMessageFor = null;
   // 앞 프로필의 모드 목록을 묻던 요청은 늦게 와도 버린다 (번호가 shownId 보다 작다). 새로 묻는 요청은 이보다 큰 번호를 받는다.
@@ -1758,7 +1769,7 @@ const BACKUP_NOTE = '지금 설정은 백업됩니다. 프로필의 [⋯] → �
 const UNDO_HINT = '되돌리려면 프로필의 [⋯] → 이전 설정으로 되돌리기를 누르세요.';
 
 /**
- * 설정 가져오기 창을 연다. 받는 쪽(target)은 버튼(button)을 누른 카드(또는 홈에서 고른) 프로필이다.
+ * 설정 가져오기 창을 연다. 받는 쪽(target)은 버튼(button)을 누른 카드의 프로필, 홈과 설정 창에서는 선택한 프로필이다.
  * 받는 쪽이 새 프로필일 때만 보내는 쪽을 가장 최근에 플레이한 다른 프로필로 미리 고른다. 이미 쓰던 프로필이면 직접 고르게 한다.
  * 프로필 목록을 받는 동안 button 을 막고 글을 '불러오는 중...' 으로 바꾼다. keepLabel 이면(카드의 [⋯]) 막기만 한다.
  */
@@ -2069,7 +2080,7 @@ async function runSettingsRestore(event) {
 
 /**
  * [⋯] 메뉴(#popup-menu, openMenu)와 프로필 선택 칸의 목록(createProfilePicker)을 닫는 때. 바깥을 누르면 닫히고, Esc 는 닫고 연 버튼으로
- * 키보드 포커스를 돌려준다. 창이 포커스를 잃으면 둘 다 닫는다 (closePopups). bindEvents 가 한 번 부른다.
+ * 키보드 포커스를 돌려준다. 창이 포커스를 잃으면 둘 다 닫는다 (closePopups). 런처 창과 설정 창이 창마다 한 번 부른다.
  */
 function bindPopupMenu() {
   document.addEventListener('click', (event) => {
@@ -2616,7 +2627,8 @@ function modRow(mod, update) {
             }
 
             try {
-              await unwrap(api.removeMod(mod.fileName));
+              // 확인이 떠 있는 동안 설정 창에서 다른 프로필을 선택할 수 있다. 지금 선택한 프로필이 아니라 이 목록의 프로필에서 지운다.
+              await unwrap(api.removeMod(state.info.profile.id, mod.fileName));
               toast(`${mod.name} 모드를 삭제했습니다`, 'success');
             } catch (error) {
               showError(error);
@@ -2987,6 +2999,7 @@ function bindProfileEvents() {
     const submit = $('#profile-export-confirm');
     const name = $('#profile-export-name').value;
     const includeSettings = $('#profile-export-settings').checked;
+    const { shownProfile } = state;
     // 내보내는 동안 창을 그대로 둬서 뒤의 화면(모드 켜기·끄기, 삭제)을 누를 수 없게 한다.
     setDialogBusy(exportDialog, true);
     submit.textContent = '내보내는 중...';
@@ -3008,6 +3021,8 @@ function bindProfileEvents() {
         }
 
         toast(`모드팩을 저장했습니다. (모드 ${result.mods}개${embedded}${settings})`, 'success');
+      } else if (state.shownProfile !== shownProfile) {
+        exportDialog.close(); // 저장할 곳을 묻는 동안 설정 창에서 다른 프로필을 선택했다
       }
     } catch (error) {
       // 알림은 창 뒤에 깔리므로 창을 닫고 보여 준다.
@@ -5261,6 +5276,11 @@ function bindPageWindowEvents() {
             renderSettingsTargets();
             renderSettingsLocks();
             checkSettingsMacros();
+
+            // 찾아 둔 다른 클라이언트의 설정은 그대로 쓴다 (다시 찾는 것은 PC 의 폴더를 훑는 일이다). 앞 프로필의 폴더를 읽을 수 없어서 못 찾았으면 다시 찾는다.
+            if (state.settingsPage.importFailed) {
+              loadImportSources();
+            }
           }
         })
         .catch(showError),

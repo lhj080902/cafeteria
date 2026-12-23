@@ -69,7 +69,7 @@ test('한 버전 jar 가 없으면 실패하고 resources/mods 를 그대로 둔
 
   assert.throws(
     () => copyMods({ root, resourcesDir, version: '2.1.0' }),
-    { message: '모드 jar 를 찾을 수 없습니다: mod-26.4/build/libs — 먼저 mod-26.4 에서 "./gradlew build" 를 실행해 주세요.' },
+    { message: '모드 jar 를 찾을 수 없습니다: mod-26.4/build/libs — 먼저 mod-26.4 에서 실행해 주세요: ./gradlew build' },
   );
   assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')), ['cafeteria-client-1.0.0+1.21.4.jar']);
 });
@@ -86,7 +86,7 @@ test('26.4 만 빌드하고 26.4.1 을 빌드하지 않았으면 그 빌드 명�
 
   assert.throws(
     () => copyMods({ root, resourcesDir, version: '2.1.0' }),
-    { message: '모드 jar 를 찾을 수 없습니다: mod-26.4/build/libs — 먼저 mod-26.4 에서 "./gradlew build -Pminecraft_version=26.4.1" 를 실행해 주세요.' },
+    { message: '모드 jar 를 찾을 수 없습니다: mod-26.4/build/libs — 먼저 mod-26.4 에서 실행해 주세요: ./gradlew build "-Pminecraft_version=26.4.1"' },
   );
   assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')), ['cafeteria-client-1.0.0+1.21.4.jar']);
 });
@@ -102,7 +102,7 @@ test('1.20.1 jar 가 없으면 실패하고 resources/mods 를 그대로 둔다'
 
   assert.throws(
     () => copyMods({ root, resourcesDir, version: '2.1.0' }),
-    { message: '모드 jar 를 찾을 수 없습니다: mod-1.20.1/build/libs — 먼저 mod-1.20.1 에서 "./gradlew build" 를 실행해 주세요.' },
+    { message: '모드 jar 를 찾을 수 없습니다: mod-1.20.1/build/libs — 먼저 mod-1.20.1 에서 실행해 주세요: ./gradlew build' },
   );
   assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')), ['cafeteria-client-1.0.0+1.21.4.jar']);
 });
@@ -119,7 +119,7 @@ test('jar 의 버전이 런처 버전과 다르면 실패하고 resources/mods �
 
   assert.throws(
     () => copyMods({ root, resourcesDir, version: '2.1.0' }),
-    { message: '모드 jar 의 버전이 런처 버전(2.1.0)과 다릅니다: mod-26.4/build/libs/cafeteria-client-2.0.0+26.4.jar — 먼저 mod-26.4 에서 "./gradlew build" 를 실행해 주세요.' },
+    { message: '모드 jar 의 버전이 런처 버전(2.1.0)과 다릅니다: mod-26.4/build/libs/cafeteria-client-2.0.0+26.4.jar — 먼저 mod-26.4 에서 실행해 주세요: ./gradlew build' },
   );
   assert.deepEqual(fs.readdirSync(path.join(resourcesDir, 'mods')), ['cafeteria-client-1.0.0+1.21.4.jar']);
 });

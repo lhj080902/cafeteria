@@ -1056,7 +1056,7 @@ function registerHandlers() {
     });
   });
 
-  // 모드는 고른 프로필의 mods 폴더. 보기·지우기·폴더 열기는 바닐라 프로필에서도 되고, 받거나 켜는 일은 바닐라면 거절한다 (moddedProfile).
+  // 모드는 고른 프로필의 mods 폴더 (지우기만 화면이 보던 프로필). 보기·지우기·폴더 열기는 바닐라 프로필에서도 되고, 받거나 켜는 일은 바닐라면 거절한다 (moddedProfile).
   handle('mods:list', async () => {
     const manager = modManagerFor(assertAvailable(selectedProfile()));
     const mods = await manager.list();
@@ -1100,8 +1100,9 @@ function registerHandlers() {
     return result;
   });
 
-  handle('mods:remove', async (fileName) => {
-    await modManagerFor(assertAvailable(selectedProfile())).remove(fileName);
+  // 화면이 확인을 받는 동안 설정 창에서 다른 프로필을 선택할 수 있어서, 선택한 프로필이 아니라 화면이 보던 프로필의 파일을 지운다.
+  handle('mods:remove', async (profileId, fileName) => {
+    await modManagerFor(assertAvailable(requestedProfile(profileId))).remove(fileName);
     forgetModUpdate(fileName);
   });
 
