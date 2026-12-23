@@ -834,12 +834,14 @@ async function main() {
     const shareWindow = await openPage('settings');
     assert.equal(await shareWindow.locator('#client-settings-export').isDisabled(), false, '1.21.4 Fabric 은 Cafeteria 설정을 주고받을 수 있다');
     assert.equal(await shareWindow.locator('#client-settings-blocked').isHidden(), true);
-    // 고른 프로필에 일하는 항목에는 그 프로필을 적는다 (화면 차례: 로그 폴더, 설정 가져오기, Cafeteria 설정 공유, 설치 복구).
-    // 그 프로필에 무언가를 적용하는 항목(설정 가져오기, 가져오기가 있는 Cafeteria 설정 공유, 설치 복구)은 "적용할 프로필"이고,
+    // 고른 프로필에 일하는 항목에는 그 프로필을 적는다 (화면 차례: 로그 폴더, Cafeteria 설정 공유, 설치 복구). 설정 가져오기에는 프로필 선택 칸이 있다.
+    // 그 프로필에 무언가를 적용하는 항목(가져오기가 있는 Cafeteria 설정 공유, 설치 복구)은 "적용할 프로필"이고,
     // 여는 것·내보내는 것만 하는 항목(로그 폴더)은 "프로필"이다. 프로필 폴더 줄은 설명에 이름을 적는다.
     const settingTargets = () => shareWindow.locator('.setting-profile').allInnerTexts();
+    const settingsPicked = () => shareWindow.locator('#settings-profile-picker .profile-picker-name').innerText();
     const profileFolderText = () => shareWindow.locator('#setting-profile-folder-text').innerText();
-    assert.deepEqual(await settingTargets(), ['프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric']);
+    assert.deepEqual(await settingTargets(), ['프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric']);
+    assert.equal(await settingsPicked(), '1.21.4 Fabric');
     assert.equal(await profileFolderText(), '‘1.21.4 Fabric’의 모드, 월드, 스크린샷');
     ui = page;
     await nav('home');
@@ -1158,9 +1160,10 @@ async function main() {
     assert.equal(await shareWindow.locator('#client-settings-import').isDisabled(), true);
     assert.deepEqual(
       await settingTargets(),
-      ['프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라'],
+      ['프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라'],
       '다른 프로필을 고르면 프로필 줄도 따라 바뀐다',
     );
+    assert.equal(await settingsPicked(), '26.3 바닐라', '설정 가져오기의 선택 칸도 따라 바뀐다');
     assert.equal(await profileFolderText(), '‘26.3 바닐라’의 모드, 월드, 스크린샷');
     assert.match(await shareWindow.locator('#client-settings-blocked').innerText(), /26\.3 바닐라.*Cafeteria 모드가 없어서/);
     ui = shareWindow;
@@ -3858,6 +3861,108 @@ async function main() {
     await toastGone();
     // 다른 클라이언트 가져오기가 남긴 백업은 뒤의 설정 공유 검사(백업이 없는 상태에서 시작)와 섞이지 않게 치운다.
     fs.rmSync(backupsDir, { recursive: true });
+
+    // ── 설정 가져오기의 프로필 선택 칸: 선택은 런처 전체에서 하나라 이 창의 다른 항목과 홈도 따라 바뀌고, 가져오기는 그 프로필의 폴더에 들어간다 ──
+    const settingsPicker = settingsWindow.locator('#settings-profile-picker');
+    const settingsPickerMenu = settingsPicker.locator('.profile-menu');
+    /** 설정 창의 선택 칸에서 그 프로필을 선택하고, 이 창의 다른 항목과 홈이 따라 바뀔 때까지 기다린다. */
+    const pickInSettings = async ({ id, name }) => {
+      await settingsPicker.locator('.profile-picker').click();
+      await settingsPickerMenu.locator(`[data-profile-id="${id}"]`).click();
+      await settingsWindow.waitForFunction(
+        (wanted) =>
+          document.querySelector('#settings-profile-picker .profile-picker-name').textContent === wanted &&
+          [...document.querySelectorAll('#page-settings .setting-profile')].every((node) => node.textContent.endsWith(`: ${wanted}`)),
+        name,
+      );
+      await page.waitForFunction((wanted) => document.querySelector('#profile-picker-name').textContent === wanted, name);
+      assert.equal(readJson(profilesIndex).selected, id);
+      assert.equal(await settingsPickerMenu.isHidden(), true, '선택하면 목록이 닫힌다');
+    };
+    assert.equal(await settingsWindow.locator('#settings-import-from-profile').isHidden(), true, '프로필이 하나면 가져올 다른 프로필이 없다');
+    const importTarget = await makeProfile('설정 적용', '1.21.4', 'vanilla');
+    const importTargetDir = profileFolder(importTarget.id);
+    await settingsWindow.locator('#settings-import-from-profile').waitFor();
+    await settingsPicker.locator('.profile-picker').click();
+    await settingsPickerMenu.waitFor();
+    assert.deepEqual(
+      await settingsPickerMenu.locator('button').evaluateAll((buttons) => buttons.map((button) => button.dataset.profileId)),
+      [firstProfile.id, importTarget.id],
+      '이 창에는 프로필 탭이 없으므로 "프로필 관리"와 "새 프로필"은 없다',
+    );
+    await shot('settings-import-picker');
+    await settingsWindow.keyboard.press('Escape');
+    await settingsPickerMenu.waitFor({ state: 'hidden' });
+    await settingsWindow.waitForTimeout(500);
+    assert.equal(settingsWindow.isClosed(), false, '목록을 펼친 채 Esc 를 누르면 목록만 닫힌다');
+    await pickInSettings(importTarget);
+    await source.locator('.button.primary').click();
+    await waitForText('.toast.success', '파일 5개를 가져왔습니다.');
+    assert.match(fs.readFileSync(path.join(importTargetDir, 'options.txt'), 'utf8'), /^mouseSensitivity:0\.31$/m);
+    assert.equal(fs.existsSync(backupsDir), false, '앞 프로필에는 아무것도 하지 않는다');
+    assert.equal(await app.evaluate(() => globalThis.e2eImportFinds), 2, '프로필을 바꿔도 찾아 둔 설정을 그대로 쓴다');
+    await toastGone();
+
+    // ── [다른 프로필에서 가져오기]: 프로필 카드의 설정 가져오기와 같은 창이 설정 창에 뜬다 ──
+    fs.writeFileSync(path.join(profileDir, 'options.txt'), 'version:4189\nmouseSensitivity:0.31\nkey_key.attack:key.keyboard.g\n');
+    const otherProfileDialog = settingsWindow.locator('#settings-import-dialog');
+    await settingsWindow.locator('#settings-import-from-profile').click();
+    await otherProfileDialog.waitFor();
+    assert.equal(await text('#settings-import-target'), '설정 적용 (1.21.4 · 바닐라)');
+    await shot('settings-import-from-profile');
+    await settingsWindow.keyboard.press('Escape');
+    await otherProfileDialog.waitFor({ state: 'hidden' });
+    await settingsWindow.waitForTimeout(500);
+    assert.equal(settingsWindow.isClosed(), false, '가져오기 창을 연 채 Esc 를 누르면 그 창만 닫힌다');
+    await settingsWindow.locator('#settings-import-from-profile').click();
+    await otherProfileDialog.waitFor();
+    await settingsWindow.locator('#settings-import-source').selectOption(firstProfile.id);
+    await settingsWindow.locator('#import-part-options').uncheck();
+    const askedInSettings = settingsWindow.waitForEvent('dialog');
+    await settingsWindow.locator('#settings-import-run').click();
+    assert.match((await askedInSettings).message(), /^‘1\.21\.4 Fabric’의 설정을 ‘설정 적용’에 적용할까요\?\n바뀌는 설정: 조작키\n/);
+    await otherProfileDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', '‘설정 적용’에 설정을 가져왔습니다: 조작키');
+    assert.match(fs.readFileSync(path.join(importTargetDir, 'options.txt'), 'utf8'), /^key_key\.attack:key\.keyboard\.g$/m);
+    await toastGone();
+
+    // 가장 작은 설정 창에서도 선택 칸과 버튼이 한 줄에 있고, 창 아래쪽에서 펼쳐도 목록이 다 보인다.
+    const pickerWindowSize = await settingsWindow.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await resizeWindow(720, 500, settingsWindow);
+    await settingsPicker.locator('.profile-picker').evaluate((button) => {
+      const scroller = document.querySelector('#settings-scroll');
+      scroller.scrollTop += button.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom;
+    });
+    await settingsPicker.locator('.profile-picker').click();
+    await settingsPickerMenu.waitFor();
+    const pickerRoom = await settingsWindow.evaluate(() => {
+      const view = document.querySelector('#settings-scroll').getBoundingClientRect();
+      const inside = (selector) => {
+        const box = document.querySelector(selector).getBoundingClientRect();
+        return box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom;
+      };
+      const middle = (selector) => {
+        const box = document.querySelector(selector).getBoundingClientRect();
+        return box.top + box.height / 2;
+      };
+      return {
+        list: inside('#settings-profile-menu'),
+        button: inside('#settings-import-from-profile'),
+        oneLine: Math.abs(middle('#settings-profile-picker') - middle('#settings-import-from-profile')) < 4,
+      };
+    });
+    assert.deepEqual(pickerRoom, { list: true, button: true, oneLine: true });
+    await shot('settings-import-picker-minimum-window');
+    await settingsWindow.keyboard.press('Escape');
+    await settingsPickerMenu.waitFor({ state: 'hidden' });
+    await resizeWindow(...pickerWindowSize, settingsWindow);
+
+    // 1.21.4 Fabric 으로 돌아가고 이 구간에서 만든 것을 치운다.
+    await pickInSettings(firstProfile);
+    assert.equal((await page.evaluate((id) => window.cafeteria.removeProfile(id), importTarget.id)).ok, true);
+    fs.rmSync(importTargetDir, { recursive: true, force: true });
+    await takeTrashed();
+    await settingsWindow.locator('#settings-import-from-profile').waitFor({ state: 'hidden' });
 
     // ── 설정 목차: 움직임을 끈 사람에게는 부드럽게 구르지 않고 바로 간다 (누른 바로 그때 이미 그 자리). 움직임을 켜면 부드럽게 구른다 ──
     // (가져올 설정은 위에서 찾아 두었으므로 설정 가져오기를 지나쳐 가도 다시 찾지 않는다.)

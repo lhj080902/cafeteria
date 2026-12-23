@@ -618,27 +618,46 @@ input:focus-visible {
   transform-origin: left top;
 }
 
-/* 내 모드·모드 찾기 머리글의 선택 칸은 한 줄이다 (이름 옆에 `버전 · 로더`). 긴 이름은 … 로 잘린다. */
+/* 내 모드·모드 찾기 머리글과 설정 창의 선택 칸은 한 줄이다 (이름 옆에 `버전 · 로더`). 긴 이름은 … 로 잘린다. */
 .view-header .profile-picker-wrap {
   width: fit-content;
   max-width: 100%;
   margin: 8px 0 6px;
 }
 
-.view-header .profile-picker {
+:is(.view-header, .settings-import-target) .profile-picker {
   width: 300px;
   max-width: 100%;
   padding: 6px 12px;
 }
 
-.view-header .profile-picker-text {
+:is(.view-header, .settings-import-target) .profile-picker-text {
   flex-direction: row;
   align-items: baseline;
   gap: 10px;
 }
 
-.view-header .profile-picker-kind {
+:is(.view-header, .settings-import-target) .profile-picker-kind {
   flex: none;
+}
+
+/* 설정 창의 설정 가져오기: 적용할 프로필과 [다른 프로필에서 가져오기]. 가장 좁은 창에서도 한 줄이 되게 선택 칸이 줄어든다. */
+.settings-import-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 10px 0 12px;
+}
+
+.settings-import-target .profile-picker-wrap {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 300px;
+}
+
+.settings-import-target > .button {
+  margin-left: auto;
 }
 
 .profile-menu-list {
@@ -914,9 +933,6 @@ input:focus-visible {
   font-weight: 600;
 }
 
-.settings-section > .setting-profile {
-  margin: 0 0 8px;
-}
 
 /* 설정 창의 주황색 안내: Cafeteria 설정 공유를 막은 까닭, 매크로 문구도 내보낸다는 안내, 메모리를 많이 줄 때. 줄을 바꿔 다 보인다 (자르지 않는다). */
 .setting-blocked {

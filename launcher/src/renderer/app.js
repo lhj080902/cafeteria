@@ -1113,12 +1113,16 @@ async function switchToFabric(button) {
   }
 }
 
-/** 프로필 선택 칸들 (홈, 내 모드, 모드 찾기). bindProfileScreens 가 만들고 renderProfiles 가 다시 그린다. */
+/**
+ * 프로필 선택 칸들. 런처 창(홈, 내 모드, 모드 찾기)은 bindProfileScreens 가 만들고 renderProfiles 가 다시 그린다.
+ * 설정 창(설정 가져오기)은 bindPageWindowEvents 가 만들고 renderSettingsTargets 가 다시 그린다.
+ */
 const profilePickers = [];
 
 /**
  * 프로필 선택 칸: host 안의 버튼(.profile-picker)을 누르면 목록(.profile-menu)이 펼쳐지고, 목록에서 누른 프로필이 선택된다 (chooseProfile).
- * 목록 아래에는 "프로필 관리"(프로필 탭으로)와 "새 프로필"이 있다. opens 는 목록이 펼쳐지는 쪽이다 ('up' 은 버튼 위, 'down' 은 아래).
+ * 목록 아래에는 "프로필 관리"(프로필 탭으로)와 "새 프로필"이 있다 (프로필 탭이 없는 설정 창에는 없다).
+ * opens 는 목록이 펼쳐지는 쪽이다 ('up' 은 버튼 위, 'down' 은 아래).
  * 바깥을 누르거나 Esc 를 누르거나 탭을 바꾸거나 창이 포커스를 잃으면 닫힌다 (bindPopupMenu, showView). Tab 으로 칸 밖으로 나가도 닫힌다.
  * 목록은 한 번에 하나만 펼친다. 펼쳤는지는 state.picker 로 본다 (닫히는 목록은 흐려지는 동안 아직 보인다).
  */
@@ -1128,8 +1132,8 @@ function createProfilePicker(host, { opens }) {
   const picker = { host, button, render, setOpen };
   /** 목록을 마지막으로 만든 값. 그대로면 다시 만들지 않는다 (펼쳐 둔 동안 상태가 새로 와도 키보드 포커스가 그 항목에 남는다). */
   let listed = null;
-  /** 내 모드·모드 찾기 머리글의 한 줄짜리 칸인지 (홈의 칸은 아니다). */
-  const inHeader = Boolean(host.closest('.view-header'));
+  /** 내 모드·모드 찾기 머리글과 설정 창의 한 줄짜리 칸인지 (홈의 칸은 아니다). */
+  const oneLine = Boolean(host.closest('.view-header, .settings-import-target'));
   host.dataset.opens = opens;
   host.querySelector('.profile-picker-arrow').textContent = opens === 'up' ? '▴' : '▾';
 
@@ -1139,9 +1143,9 @@ function createProfilePicker(host, { opens }) {
     name.textContent = profile ? profile.name : '프로필 없음';
     // 긴 이름은 … 로 잘리므로 전체 이름은 마우스를 올리면 보인다.
     name.title = profile ? profile.name : '';
-    // 머리글의 칸은 이름이 `1.21.4 Fabric` 처럼 버전과 로더를 이미 말하면 `버전 · 로더` 를 뺀다 (프로필 카드와 같다). 홈의 칸과 펼친 목록은 늘 적는다.
+    // 한 줄짜리 칸은 이름이 `1.21.4 Fabric` 처럼 버전과 로더를 이미 말하면 `버전 · 로더` 를 뺀다 (프로필 카드와 같다). 홈의 칸과 펼친 목록은 늘 적는다.
     const kind = host.querySelector('.profile-picker-kind');
-    kind.textContent = profile && !(inHeader && hasDefaultName(profile)) ? profileKind(profile) : '';
+    kind.textContent = profile && !(oneLine && hasDefaultName(profile)) ? profileKind(profile) : '';
     kind.hidden = kind.textContent === '';
     const shown = JSON.stringify([profile && profile.id, profiles.map((item) => [item.id, item.name, profileKind(item)])]);
 
@@ -1177,16 +1181,19 @@ function createProfilePicker(host, { opens }) {
       return el('button', { className: 'profile-menu-item', text, attrs: { type: 'button', role: 'menuitem', 'data-action': action }, on: { click: press } });
     };
 
-    menu.replaceChildren(
-      el('div', { className: 'profile-menu-list', attrs: { role: 'group' } }, items),
-      el('div', { className: 'profile-menu-separator', attrs: { role: 'separator' } }),
-      toProfiles('manage', '프로필 관리'),
-      toProfiles('new', '새 프로필', () => openProfileDialog(null)),
-    );
+    menu.replaceChildren(el('div', { className: 'profile-menu-list', attrs: { role: 'group' } }, items));
+
+    if (!PAGE_WINDOW) {
+      menu.append(
+        el('div', { className: 'profile-menu-separator', attrs: { role: 'separator' } }),
+        toProfiles('manage', '프로필 관리'),
+        toProfiles('new', '새 프로필', () => openProfileDialog(null)),
+      );
+    }
 
     if (focused) {
       const again = [...menu.querySelectorAll('.profile-menu-item:not(:disabled)')];
-      (again.find((item) => item.dataset.profileId === focused.dataset.profileId && item.dataset.action === focused.dataset.action) || again[0]).focus();
+      (again.find((item) => item.dataset.profileId === focused.dataset.profileId && item.dataset.action === focused.dataset.action) || again[0])?.focus();
     }
   }
 
@@ -1206,7 +1213,9 @@ function createProfilePicker(host, { opens }) {
       state.picker = picker;
       finishFade(menu);
       menu.hidden = false;
-      (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.profile-menu-item')).focus();
+      // 설정 창의 칸은 본문과 함께 구른다. 창 아래쪽에서 펼치면 목록이 잘리므로 다 보이게 굴린다.
+      menu.scrollIntoView({ block: 'nearest' });
+      (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.profile-menu-item'))?.focus();
       return;
     }
 
@@ -2127,16 +2136,11 @@ function bindProfileScreens() {
 
   // 새 프로필·편집 창. 일하는 동안에는 Esc 로도 닫히지 않는다 (setDialogBusy).
   const profileDialog = $('#profile-dialog');
-  const importDialog = $('#settings-import-dialog');
-
-  for (const dialog of [profileDialog, importDialog]) {
-    dialog.addEventListener('cancel', (event) => {
-      if (dialog.classList.contains('busy')) {
-        event.preventDefault();
-      }
-    });
-  }
-
+  profileDialog.addEventListener('cancel', (event) => {
+    if (profileDialog.classList.contains('busy')) {
+      event.preventDefault();
+    }
+  });
   $('#profile-cancel').addEventListener('click', () => profileDialog.close());
   $('#profile-name').addEventListener('input', () => {
     state.profileDialog.autoName = false;
@@ -2158,16 +2162,7 @@ function bindProfileScreens() {
   $('#profile-java-choose').addEventListener('click', () => changeProfileJava(api.chooseProfileJava));
   $('#profile-java-clear').addEventListener('click', () => changeProfileJava(api.clearProfileJava));
 
-  // 클라이언트 설정 가져오기 창
-  $('#settings-import-cancel').addEventListener('click', () => importDialog.close());
-  $('#settings-import-source').addEventListener('change', renderSettingsImportParts);
-  $('#settings-import-swap').addEventListener('click', swapSettingsImport);
-
-  for (const part of IMPORT_PARTS) {
-    $(`#import-part-${part.id}`).addEventListener('change', renderSettingsImportRun);
-  }
-
-  $('#settings-import-form').addEventListener('submit', runSettingsImport);
+  bindSettingsImportDialog();
 
   // 설정 되돌리기 창
   const restoreDialog = $('#settings-restore-dialog');
@@ -2178,6 +2173,25 @@ function bindProfileScreens() {
   });
   $('#settings-restore-cancel').addEventListener('click', () => restoreDialog.close());
   $('#settings-restore-form').addEventListener('submit', runSettingsRestore);
+}
+
+/** 클라이언트 설정 가져오기 창 (프로필 → 프로필). 런처 창(홈, 프로필 카드)과 설정 창([다른 프로필에서 가져오기])이 쓴다. */
+function bindSettingsImportDialog() {
+  const dialog = $('#settings-import-dialog');
+  dialog.addEventListener('cancel', (event) => {
+    if (dialog.classList.contains('busy')) {
+      event.preventDefault();
+    }
+  });
+  $('#settings-import-cancel').addEventListener('click', () => dialog.close());
+  $('#settings-import-source').addEventListener('change', renderSettingsImportParts);
+  $('#settings-import-swap').addEventListener('click', swapSettingsImport);
+
+  for (const part of IMPORT_PARTS) {
+    $(`#import-part-${part.id}`).addEventListener('change', renderSettingsImportRun);
+  }
+
+  $('#settings-import-form').addEventListener('submit', runSettingsImport);
 }
 
 /* ── 내 모드 ───────────────────────────────────── */
@@ -3888,13 +3902,13 @@ function renderMemory() {
 }
 
 /**
- * 고른 프로필에 일하는 항목(로그 폴더, 다른 클라이언트 설정 가져오기, Cafeteria 설정 공유, 설치 복구) 옆에 그 프로필을 적는다.
- * 그 프로필에 무언가를 적용하는 항목(data-applies: 설정 가져오기, Cafeteria 설정 공유의 가져오기, 설치 복구)은 "적용할 프로필",
+ * 고른 프로필에 일하는 항목(로그 폴더, Cafeteria 설정 공유, 설치 복구) 옆에 그 프로필을 적고, 설정 가져오기의 프로필 선택 칸을 그린다.
+ * 그 프로필에 무언가를 적용하는 항목(data-applies: Cafeteria 설정 공유의 가져오기, 설치 복구)은 "적용할 프로필",
  * 여는 것·내보내는 것만 하는 항목(로그 폴더)은 "프로필"이다.
  * 프로필 폴더 줄은 설명에 이름을 적는다.
  */
 function renderSettingsTargets() {
-  const { profile } = state.info;
+  const { profile, profiles } = state.info;
   const name = profile ? profile.name : '없음';
 
   for (const node of document.querySelectorAll('#page-settings .setting-profile')) {
@@ -3902,6 +3916,13 @@ function renderSettingsTargets() {
   }
 
   $('#setting-profile-folder-text').textContent = profile ? `‘${profile.name}’의 모드, 월드, 스크린샷` : '선택한 프로필의 모드, 월드, 스크린샷';
+
+  for (const picker of profilePickers) {
+    picker.render();
+  }
+
+  // 프로필이 하나면 가져올 프로필이 없다 (프로필 카드의 메뉴와 같다).
+  $('#settings-import-from-profile').hidden = profiles.length < 2;
 }
 
 /**
@@ -5186,12 +5207,12 @@ function bindPageWindowEvents() {
     button.addEventListener('click', () => closePage());
   }
 
-  // Esc: 열린 창(<dialog>)이 있으면 그 창만 닫히게 두고, 스크린샷을 고르는 중이면 고르기만 그만두고, 아니면 이 창을 닫는다.
-  // 창의 처리기가 창을 먼저 닫아 버리기 전에 보려고 캡처 단계에서 받는다.
+  // Esc: 열린 창(<dialog>)이나 펼친 프로필 목록이 있으면 그것만 닫히게 두고, 스크린샷을 고르는 중이면 고르기만 그만두고, 아니면 이 창을 닫는다.
+  // 그 처리기들이 먼저 닫아 버리기 전에 보려고 캡처 단계에서 받는다.
   window.addEventListener(
     'keydown',
     (event) => {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]') && !state.picker) {
         event.preventDefault();
 
         if (state.screenshots.picked.size > 0) {
@@ -5218,8 +5239,8 @@ function bindPageWindowEvents() {
     api.onUpdateState(renderUpdate);
     // 설정 창이 열려 있는데 다른 섹션으로 가라는 요청이 오면(모드 찾기의 "설정으로 이동") 그 섹션을 보여 준다.
     api.onPageSection((section) => scrollSettingsTo(section, true));
-    // 런처 창에서 다른 프로필을 고르면(이름·로더를 바꾸면) 프로필 줄을 고치고, 폴더·Cafeteria 설정 공유 버튼을 그 프로필에 맞춰 막거나 풀고,
-    // 매크로 안내를 그 프로필로 다시 확인한다. 초안이 생기기 전이면 초안을 만들 때 그린다.
+    // 다른 프로필을 고르면(이 창의 선택 칸이나 런처 창에서. 이름·로더를 바꿔도) 프로필 줄과 선택 칸을 고치고, 폴더·Cafeteria 설정 공유 버튼을
+    // 그 프로필에 맞춰 막거나 풀고, 매크로 안내를 그 프로필로 다시 확인한다. 초안이 생기기 전이면 초안을 만들 때 그린다.
     api.onProfilesChanged(() =>
       refreshState()
         .then(() => {
@@ -5237,6 +5258,11 @@ function bindPageWindowEvents() {
         checkSettingsMacros();
       }
     });
+    // 설정 가져오기: 적용할 프로필 선택 칸과, 다른 프로필의 설정을 그 프로필로 가져오는 창
+    profilePickers.push(createProfilePicker($('#settings-profile-picker'), { opens: 'down' }));
+    bindPopupMenu();
+    bindSettingsImportDialog();
+    $('#settings-import-from-profile').addEventListener('click', (event) => openSettingsImport(state.info.profile, event.currentTarget));
     bindSettingsEvents();
   } else if (PAGE_WINDOW === 'screenshots') {
     bindScreenshotEvents();

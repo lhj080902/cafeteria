@@ -125,10 +125,15 @@ test('페이지 창은 자기 목록의 요청과 창 버튼만 보낼 수 있�
 
   assert.equal(pages.allows(patchnotes.webContents, 'app:patchNotes'), true);
 
-  // 로그인, 플레이, 모드, 스킨, 모드 묶음, 프로필 바꾸기, 다른 창 열기는 어느 페이지 창도 보낼 수 없다.
+  // 설정 창의 설정 가져오기: 적용할 프로필을 선택하고 다른 프로필의 설정을 가져온다.
+  for (const channel of ['profiles:select', 'profiles:settingsSources', 'profiles:importSettings']) {
+    assert.deepEqual([settings, screenshots, patchnotes].map((win) => pages.allows(win.webContents, channel)), [true, false, false], channel);
+  }
+
+  // 로그인, 플레이, 모드, 스킨, 모드 묶음, 프로필을 만들고 바꾸고 지우는 것, 설정 되돌리기, 다른 창 열기는 어느 페이지 창도 보낼 수 없다.
   const launcherOnly = [
-    'account:login', 'game:play', 'mods:addPaths', 'browse:install', 'skins:apply', 'profile:apply', 'update:install', 'page:open',
-    'profiles:create', 'profiles:update', 'profiles:chooseJava', 'profiles:select', 'profiles:remove', 'profiles:importSettings',
+    'account:login', 'account:select', 'account:logout', 'game:play', 'mods:addPaths', 'browse:install', 'skins:apply', 'profile:apply', 'update:install',
+    'page:open', 'profiles:create', 'profiles:update', 'profiles:chooseJava', 'profiles:remove', 'profiles:restoreBackup',
   ];
 
   for (const channel of launcherOnly) {

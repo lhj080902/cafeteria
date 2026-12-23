@@ -482,8 +482,21 @@
           <!-- 설정 가져오기: 누르는 즉시 가져온다 (초안·이 창의 [변경 취소]와 상관없음. 바꾸기 전 설정은 프로필의 [이전 설정으로 되돌리기]). -->
           <section id="settings-import" class="settings-section">
             <h2>설정 가져오기</h2>
-            <!-- 고른 프로필에 일하는 항목에는 그 프로필을 적는다. 그 프로필에 적용하는 항목(data-applies)은 "적용할 프로필" (app.js 의 renderSettingsTargets) -->
-            <p class="setting-profile" data-applies></p>
+            <!-- 적용할 프로필: 홈의 프로필 선택 칸과 같다 (createProfilePicker). 선택은 런처 전체에서 하나라 홈과 이 창의 다른 항목도 따라 바뀐다. -->
+            <div class="settings-import-target">
+              <span id="settings-profile-label" class="muted">적용할 프로필</span>
+              <div id="settings-profile-picker" class="profile-picker-wrap">
+                <button type="button" class="profile-picker" aria-describedby="settings-profile-label" aria-haspopup="menu" aria-expanded="false" aria-controls="settings-profile-menu">
+                  <span class="profile-picker-text">
+                    <strong class="profile-picker-name"></strong>
+                    <span class="profile-picker-kind"></span>
+                  </span>
+                  <span class="profile-picker-arrow" aria-hidden="true"></span>
+                </button>
+                <div id="settings-profile-menu" class="profile-menu" role="menu" aria-label="프로필" hidden></div>
+              </div>
+              <button id="settings-import-from-profile" type="button" class="button" data-needs-profile-folder>다른 프로필에서 가져오기</button>
+            </div>
             <div class="settings-import-head">
               <p class="muted">루나 클라이언트나 기본 마인크래프트의 설정을 가져옵니다. 누르면 바로 적용됩니다.</p>
               <div class="actions">
