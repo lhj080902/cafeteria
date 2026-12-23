@@ -330,7 +330,9 @@ test('findBundledMod 는 그 버전 jar 만 고른다', async (t) => {
   withJar(resourcesDir, 'cafeteria-client-2.0.0+1.21.4.jar');
   withJar(resourcesDir, 'cafeteria-client-2.0.0+26.3.jar');
   withJar(resourcesDir, 'cafeteria-client-2.0.0+26.4.jar');
+  withJar(resourcesDir, 'cafeteria-client-2.0.0+26.4.1.jar');
   assert.equal(path.basename(await installer.findBundledMod(resourcesDir, '26.4')), 'cafeteria-client-2.0.0+26.4.jar');
+  assert.equal(path.basename(await installer.findBundledMod(resourcesDir, '26.4.1')), 'cafeteria-client-2.0.0+26.4.1.jar');
   assert.equal(path.basename(await installer.findBundledMod(resourcesDir, '26.3')), 'cafeteria-client-2.0.0+26.3.jar');
   assert.equal(path.basename(await installer.findBundledMod(resourcesDir, '1.21.4')), 'cafeteria-client-2.0.0+1.21.4.jar');
   await assert.rejects(installer.findBundledMod(resourcesDir, '1.20.1'), { code: 'NO_BUNDLED_MOD' });
@@ -354,14 +356,15 @@ test('Cafeteria 가 없는 버전이면 mods 의 cafeteria-client 파일을 지�
   assert.deepEqual(fs.readdirSync(path.join(gameDir, 'mods')).sort(), ['sodium.jar', api.fileName].sort());
 });
 
-test('resources 에 네 jar 가 있으면 프로필에는 그 버전 jar 만 남는다', live, async (t) => {
-  for (const [minecraft, other] of [['1.21.4', '26.3'], ['26.3', '1.21.4'], ['26.4', '26.3'], ['1.20.1', '1.21.4']]) {
+test('resources 에 다섯 jar 가 있으면 프로필에는 그 버전 jar 만 남는다', live, async (t) => {
+  for (const [minecraft, other] of [['1.21.4', '26.3'], ['26.3', '1.21.4'], ['26.4', '26.4.1'], ['26.4.1', '26.4'], ['1.20.1', '1.21.4']]) {
     const root = tempDir(t);
     const gameDir = path.join(root, '한글 폴더', '.cafeteria');
     const resourcesDir = path.join(root, 'resources');
     withJar(resourcesDir, 'cafeteria-client-2.0.0+1.21.4.jar');
     withJar(resourcesDir, 'cafeteria-client-2.0.0+26.3.jar');
     withJar(resourcesDir, 'cafeteria-client-2.0.0+26.4.jar');
+    withJar(resourcesDir, 'cafeteria-client-2.0.0+26.4.1.jar');
     withJar(resourcesDir, 'cafeteria-client-2.0.0+1.20.1.jar');
     makeJar(path.join(gameDir, 'mods', `cafeteria-client-2.0.0+${other}.jar`), { id: 'cafeteria' });
     makeJar(path.join(gameDir, 'mods', 'sodium.jar'), { id: 'sodium' });

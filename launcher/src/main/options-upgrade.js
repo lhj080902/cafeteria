@@ -196,16 +196,16 @@ const upTo4661 = () => [
   musicToast,
 ];
 
+/** 26.4 의 고침 목록. 26.4.1 의 DataFixers 가 더한 것은 청크 것 하나(5138)뿐이라 OPTIONS 의 목록은 26.4 와 같다. */
+const fixes264 = () => [...upTo4661(), forceDefaultGraphicsApi(5117), renameField(5121, 'key_key.socialInteractions', 'key_key.otherPlayers')];
+
 /** Minecraft 버전마다: 데이터 버전, 키 이름표(key-names.js), 받는 쪽으로서 쓰는 고침 목록. */
 const GAMES = {
   '1.20.1': { dataVersion: 3465, keys: 'glfw', fixes: upTo3319(loadFancyGraphics) },
   '1.21.4': { dataVersion: 4189, keys: 'glfw', fixes: [...upTo3319(loadFancyGraphics), menuBlurriness] },
   '26.3': { dataVersion: 5023, keys: 'sdl', fixes: [...upTo4661(), forceDefaultGraphicsApi(4892)] },
-  '26.4': {
-    dataVersion: 5136,
-    keys: 'sdl',
-    fixes: [...upTo4661(), forceDefaultGraphicsApi(5117), renameField(5121, 'key_key.socialInteractions', 'key_key.otherPlayers')],
-  },
+  '26.4': { dataVersion: 5136, keys: 'sdl', fixes: fixes264() },
+  '26.4.1': { dataVersion: 5141, keys: 'sdl', fixes: fixes264() },
 };
 const games = Object.values(GAMES);
 const NEWEST = games.reduce((a, b) => (b.dataVersion > a.dataVersion ? b : a));

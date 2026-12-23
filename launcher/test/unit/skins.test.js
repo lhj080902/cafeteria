@@ -61,13 +61,45 @@ function textureRoutes(extra = {}) {
   };
 }
 
-function make(t, routes, accountOptions) {
+function make(t, routes, { account, ...accountOptions } = {}) {
   const fetch = fakeFetch(routes);
   http.setFetch(fetch);
   t.after(() => http.setFetch((...args) => globalThis.fetch(...args)));
   const dir = tempDir(t);
-  const service = new SkinService({ account: fakeAccount(accountOptions), dir, now: (() => { let n = 1000; return () => (n += 1); })() });
+  const service = new SkinService({ account: account || fakeAccount(accountOptions), dir, now: (() => { let n = 1000; return () => (n += 1); })() });
   return { service, fetch, dir };
+}
+
+/**
+ * 계정 둘(a, b)과, 계정마다 프로필이 따로인 가짜 Mojang. account.id 를 바꾸면 계정을 바꾼 것이다.
+ * 올린 그림의 텍스처는 진짜 Mojang 처럼 다시 만든 파일이라 올린 파일과 내용이 다르다.
+ */
+function makeTwoAccounts(t) {
+  const account = {
+    id: 'a',
+    publicView: () => ({ loggedIn: true, id: account.id, name: account.id }),
+    session: async () => ({ accessToken: `TOKEN-${account.id}` }),
+  };
+  const cape = { id: 'c1', state: 'ACTIVE', url: 'http://textures.minecraft.net/texture/cape', alias: 'Migrator' };
+  const worn = {
+    'Bearer TOKEN-a': { skinUrl: 'http://textures.minecraft.net/texture/steve', alias: 'Steve', capes: [cape] },
+    'Bearer TOKEN-b': { skinUrl: 'http://textures.minecraft.net/texture/alex', alias: 'Alex' },
+  };
+  const routes = {
+    'https://textures.minecraft.net/texture/*': { body: png(64, 64, 500) },
+    [PROFILE_URL]: (url, { headers }) => ({ json: profile(worn[headers.Authorization]) }),
+    [SKINS_URL]: (url, { headers, body }) => {
+      // 텍스처 주소는 그림으로 정해진다 (이 테스트의 그림은 크기가 모두 다르다).
+      const size = body.lastIndexOf('\r\n--') - body.lastIndexOf('\r\n\r\n');
+      worn[headers.Authorization] = { ...worn[headers.Authorization], alias: undefined, skinUrl: `http://textures.minecraft.net/texture/upload${size}` };
+      return { json: profile(worn[headers.Authorization]) };
+    },
+    [CAPE_URL]: (url, { headers }) => {
+      worn[headers.Authorization] = { ...worn[headers.Authorization], capes: [] };
+      return { json: profile(worn[headers.Authorization]) };
+    },
+  };
+  return { ...make(t, routes, { account }), account, routes };
 }
 
 async function addLibrarySkin(service, name = '내 스킨', variant = 'classic', buffer = SKIN_A) {
@@ -334,7 +366,7 @@ test('지금 스킨과 같은 그림이 라이브러리에 있으면 이전 스�
   let state = await service.applySkin({ skin: other, variant: 'classic', cape: null });
   assert.equal(state.library.filter((entry) => entry.name === '이전 스킨').length, 1);
 
-  // 런처 밖에서 skinA 로 되돌렸다. 보관해 둔 항목은 다른 스킨을 올릴 때 주소 기록을 잃었지만 그림은 같다.
+  // 런처 밖에서 skinA 로 되돌렸다. 보관해 둔 항목에 그 주소가 적혀 있다.
   current.url = 'http://textures.minecraft.net/texture/skinA';
   state = await service.applySkin({ skin: other, variant: 'classic', cape: null });
   assert.equal(fetch.calls.filter((call) => call.method === 'POST').length, 2);
@@ -597,6 +629,127 @@ test('겹쳐 부른 적용은 한 줄로 처리되어 이전 스킨 보관과 PO
   assert.equal(fetch.calls.filter((call) => call.method === 'POST').length, 1, '두 번째는 이미 적용돼 있어 올리지 않는다');
   assert.equal(results[1].library.filter((entry) => entry.name === '이전 스킨').length, 1);
   assert.equal(overlapped, false);
+});
+
+test('적용하는 중에 계정을 바꿔도 시작한 계정에 적용한다', async (t) => {
+  const { service, fetch, account } = makeTwoAccounts(t);
+  const { library } = await addLibrarySkin(service, '새 것', 'classic', png(64, 64, 10));
+  const { session } = account;
+  let refreshed;
+  // 로그인을 갱신하는 동안 계정을 바꾼다 (진짜 session 도 부른 때 선택한 계정의 것을 준다).
+  account.session = async () => {
+    const result = await session();
+    await new Promise((resolve) => {
+      refreshed = resolve;
+    });
+    return result;
+  };
+  const applying = service.applySkin({ skin: library[0].id, variant: 'classic', cape: null });
+
+  while (!refreshed) {
+    await new Promise(setImmediate);
+  }
+
+  account.id = 'b';
+  account.session = session;
+  refreshed();
+  const state = await applying;
+  const asked = fetch.calls.filter((call) => call.url.startsWith(PROFILE_URL));
+  assert.deepEqual(asked.map((call) => `${call.method} ${call.headers.Authorization}`), ['GET Bearer TOKEN-a', 'POST Bearer TOKEN-a', 'DELETE Bearer TOKEN-a']);
+  assert.equal(state.current, null, '지금 계정(b)의 스킨으로 보이지 않는다');
+  account.id = 'a';
+  assert.equal((await service.cachedState()).current.libraryId, library[0].id);
+});
+
+/** 스킨 탭을 열어 새로 받는 중인데 응답이 늦다. 그사이에 누른 적용은 차례를 기다린다. 돌려주는 함수를 부르면 응답이 온다. */
+async function openSlowly(service, routes) {
+  const answer = routes[PROFILE_URL];
+  let respond;
+  routes[PROFILE_URL] = async (...request) => {
+    routes[PROFILE_URL] = answer;
+    await new Promise((resolve) => {
+      respond = resolve;
+    });
+    return answer(...request);
+  };
+  const opening = service.getSkins();
+
+  while (!respond) {
+    await new Promise(setImmediate);
+  }
+
+  return () => {
+    respond();
+    return opening;
+  };
+}
+
+test('적용이 차례를 기다리는 동안 계정을 바꿔도 누른 때의 계정에 적용한다', async (t) => {
+  const { service, fetch, account, routes } = makeTwoAccounts(t);
+  const { library } = await addLibrarySkin(service, '새 것', 'classic', png(64, 64, 10));
+  const opened = await openSlowly(service, routes);
+  const applying = service.applySkin({ skin: library[0].id, variant: 'classic', cape: null });
+  account.id = 'b';
+  await opened();
+  fetch.calls.length = 0;
+  await applying;
+  assert.deepEqual(
+    fetch.calls.filter((call) => call.url.startsWith(PROFILE_URL)).map((call) => `${call.method} ${call.headers.Authorization}`),
+    ['GET Bearer TOKEN-a', 'POST Bearer TOKEN-a', 'DELETE Bearer TOKEN-a'],
+  );
+});
+
+test('차례를 기다리는 동안 로그인 갱신이 실패하면 차례가 왔을 때 그 오류를 낸다', async (t) => {
+  const { service, account, routes } = makeTwoAccounts(t);
+  const opened = await openSlowly(service, routes);
+  account.session = async () => {
+    throw new LauncherError('LOGIN_REQUIRED', '만료됨');
+  };
+  const applying = service.applySkin({ skin: 'current', variant: 'slim' });
+  await new Promise(setImmediate); // 받아 줄 곳이 없는 거절이면 여기서 테스트가 실패한다
+  await opened();
+  await assert.rejects(applying, { code: 'NOT_LOGGED_IN' });
+});
+
+test('계정을 바꾸면 앞 계정의 프로필을 보여 주지 않는다', async (t) => {
+  const { service, account, routes } = makeTwoAccounts(t);
+  let state = await service.getSkins();
+  assert.deepEqual([state.current.variant, state.capes.length], ['classic', 1]);
+  account.id = 'b';
+  state = await service.cachedState();
+  assert.deepEqual([state.loggedIn, state.current, state.capes, state.profileError], [true, null, [], null]);
+  account.id = 'a';
+  assert.equal((await service.cachedState()).capes.length, 1);
+
+  // 앞 계정의 오류도 마찬가지다.
+  routes[PROFILE_URL] = { status: 401, json: {} };
+  assert.equal((await service.getSkins()).profileError.code, 'SKIN_AUTH');
+  account.id = 'b';
+  assert.equal((await service.cachedState()).profileError, null);
+});
+
+test('다른 계정에서 다른 스킨을 적용해도 앞 계정의 적용 기록이 남는다', async (t) => {
+  const { service, account } = makeTwoAccounts(t);
+  const add = async (name, extra) => (await addLibrarySkin(service, name, 'classic', png(64, 64, extra))).library[0].id;
+  const [first, second, third] = [await add('가', 10), await add('나', 20), await add('다', 30)];
+  await service.applySkin({ skin: first, variant: 'classic' });
+  account.id = 'b';
+  await service.applySkin({ skin: second, variant: 'classic' });
+  account.id = 'a';
+  assert.equal((await service.getSkins()).current.libraryId, first);
+  // 그래서 이어서 바꿔도 지금 스킨을 "이전 스킨" 으로 또 보관하지 않는다.
+  const state = await service.applySkin({ skin: third, variant: 'classic' });
+  assert.deepEqual([state.current.libraryId, state.library.length], [third, 3]);
+  account.id = 'b';
+  assert.equal((await service.getSkins()).current.libraryId, second);
+});
+
+test('같은 그림을 두 모델로 등록했으면 나중에 적용한 것이 지금 스킨이다', async (t) => {
+  const { service } = makeTwoAccounts(t);
+  const classic = (await addLibrarySkin(service, '클래식', 'classic', png(64, 64, 10))).library[0].id;
+  const slim = (await addLibrarySkin(service, '슬림', 'slim', png(64, 64, 10))).library[0].id;
+  await service.applySkin({ skin: classic, variant: 'classic' });
+  assert.equal((await service.applySkin({ skin: slim, variant: 'slim' })).current.libraryId, slim);
 });
 
 test('동시에 추가해도 라이브러리가 깨지지 않는다', async (t) => {

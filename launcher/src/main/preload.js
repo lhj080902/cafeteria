@@ -21,10 +21,15 @@ contextBridge.exposeInMainWorld('cafeteria', {
   /** 런처 폴더(프로필과 게임 파일이 있는 폴더)를 연다. */
   openLauncherFolder: () => invoke('launcher:openFolder'),
 
-  /** Microsoft 로그인 창을 띄우고, 끝나면 계정 정보({ loggedIn, name })를 돌려준다. */
+  /**
+   * 계정은 id 로만 가리킨다. 셋 다 새 계정 상태를 돌려준다 (getState 의 account 와 같다):
+   * { loggedIn: 선택한 계정을 지금 쓸 수 있는지, id, name, expired?, accounts: [{ id, name, expired }] }
+   */
+  /** Microsoft 로그인 창을 띄우고, 로그인한 계정을 추가해 선택한다 (있던 계정이면 다시 로그인한 것이 된다). */
   login: () => invoke('account:login'),
-  /** 저장된 Microsoft 계정을 지운다. */
-  logout: () => invoke('account:logout'),
+  selectAccount: (id) => invoke('account:select', id),
+  /** 그 계정을 이 PC 에서 지운다. 선택한 계정이었으면 남은 계정을 선택한다. */
+  logout: (id) => invoke('account:logout', id),
 
   listMods: () => invoke('mods:list'),
   addModFiles: () => invoke('mods:addDialog'),
@@ -33,7 +38,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   setModEnabled: (fileName, enabled) => invoke('mods:setEnabled', fileName, enabled),
   /** 모드 여러 개를 한꺼번에 켜거나 끈다. { changed: [{ from, to }], failed: [파일 이름] } 을 돌려준다. */
   setModsEnabled: (fileNames, enabled) => invoke('mods:setEnabledMany', fileNames, enabled),
-  removeMod: (fileName) => invoke('mods:remove', fileName),
+  /** 그 프로필의 모드 파일을 휴지통으로 보낸다. */
+  removeMod: (profileId, fileName) => invoke('mods:remove', profileId, fileName),
   openModsFolder: () => invoke('mods:openFolder'),
   /** 마지막으로 확인해 둔 모드 업데이트 목록. */
   getModUpdates: () => invoke('mods:getUpdates'),
@@ -168,7 +174,7 @@ contextBridge.exposeInMainWorld('cafeteria', {
   onModsUpdated: (callback) => subscribe('mods-updated', callback),
   /** 모드 업데이트 목록이 바뀔 때마다 받는다. */
   onModUpdates: (callback) => subscribe('mod-updates', callback),
-  /** 런처를 켤 때 미리 갱신하다가 로그인이 만료된 것을 알았을 때 받는다 ({ loggedIn, name, expired }). 런처 창만 받는다. */
+  /** 런처를 켤 때 미리 갱신하다가 로그인이 만료된 것을 알았을 때 받는다 ({ loggedIn, id, name, expired, accounts }). 런처 창만 받는다. */
   onAccount: (callback) => subscribe('account', callback),
   /** 바로 실행한 게임이 시작하거나 끝날 때 받는다 ({ running, exitCode, profileId }). */
   onGameState: (callback) => subscribe('game', callback),

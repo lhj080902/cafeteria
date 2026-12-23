@@ -66,7 +66,7 @@ const macroClientSettings = {
 /** 매크로 안내 (설정 창의 Cafeteria 설정 내보내기 옆, 모드팩 내보내기 창) */
 const macroNoticeText = '매크로 문구도 함께 저장됩니다. 비밀번호가 들어 있지 않은지 확인하세요.';
 
-// E2E 의 프로필은 1.21.4 Fabric 이라 그 버전의 jar 를 고른다 (resources/mods 에는 네 버전의 jar 가 있다).
+// E2E 의 프로필은 1.21.4 Fabric 이라 그 버전의 jar 를 고른다 (resources/mods 에는 다섯 버전의 jar 가 있다).
 const bundledMod = fs.readdirSync(path.join(launcherDir, 'resources', 'mods')).find((name) => /^cafeteria-client-.*\+1\.21\.4\.jar$/.test(name));
 /** 직접 넣은 모드 검사에 쓸 실제 모드 파일 (없으면 그 검사는 건너뛴다) */
 const realModJar = process.env.CAFETERIA_E2E_REAL_MOD;
@@ -210,6 +210,8 @@ async function main() {
   // 닫기를 멈추는 beforeunload 도 Playwright 에 물음으로 온다. 실제 런처(Electron 은 묻지 않고 멈춘다)처럼 머무르기로 답하고,
   // Electron 이 이미 답해서 Playwright 가 답할 물음이 없다는 오류가 나면 넘긴다. dismissNextDialog 는 쓰지 않는다.
   let dismissNextDialog = false;
+  /** 다음 물음에 "확인"하기 전에 할 일 (물음이 떠 있는 동안 다른 창에서 한 일). 그 창의 화면은 물음에 답할 때까지 멈춰 있다. */
+  let whileAsked = null;
   /**
    * 런처 창과 페이지 창(스크린샷·패치노트·설정)의 화면 오류를 모으고 물음에 답한다. 움직임은 끈 채(reduce) 돌린다:
    * 기다리는 시간이 늘지 않고 스크린샷이 움직이는 중에 찍히지 않는다. 움직임은 "움직임" 검사만 켜서 잰다.
@@ -221,7 +223,7 @@ async function main() {
       }
     });
     target.on('pageerror', (error) => consoleErrors.push(String(error)));
-    target.on('dialog', (dialog) => {
+    target.on('dialog', async (dialog) => {
       if (dialog.type() === 'beforeunload') {
         return dialog.dismiss().catch(() => {});
       }
@@ -231,6 +233,9 @@ async function main() {
         return dialog.dismiss().catch(() => {});
       }
 
+      const first = whileAsked;
+      whileAsked = null;
+      await first?.();
       return dialog.accept();
     });
     await target.emulateMedia({ reducedMotion: 'reduce' });
@@ -630,14 +635,14 @@ async function main() {
     const profileDialog = page.locator('#profile-dialog');
     await page.locator('#profile-new').click();
     await profileDialog.waitFor();
-    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1', '1.21.4', '26.3', '26.4']);
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1', '1.21.4', '26.3', '26.4', '26.4.1']);
     // Cafeteria 가 없는 버전이 있을 때만 버전마다 있는지 적는다.
     await page.evaluate(() => {
       document.querySelector('#profile-dialog').close();
       state.info.versions[0].cafeteria = false;
       openProfileDialog(null);
     });
-    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1 · Cafeteria 준비 중', '1.21.4 · Cafeteria 있음', '26.3 · Cafeteria 있음', '26.4 · Cafeteria 있음']);
+    assert.deepEqual(await page.locator('#profile-version option').allInnerTexts(), ['1.20.1 · Cafeteria 준비 중', '1.21.4 · Cafeteria 있음', '26.3 · Cafeteria 있음', '26.4 · Cafeteria 있음', '26.4.1 · Cafeteria 있음']);
     await page.evaluate(() => {
       document.querySelector('#profile-dialog').close();
       state.info.versions[0].cafeteria = true;
@@ -834,12 +839,14 @@ async function main() {
     const shareWindow = await openPage('settings');
     assert.equal(await shareWindow.locator('#client-settings-export').isDisabled(), false, '1.21.4 Fabric 은 Cafeteria 설정을 주고받을 수 있다');
     assert.equal(await shareWindow.locator('#client-settings-blocked').isHidden(), true);
-    // 고른 프로필에 일하는 항목에는 그 프로필을 적는다 (화면 차례: 로그 폴더, 설정 가져오기, Cafeteria 설정 공유, 설치 복구).
-    // 그 프로필에 무언가를 적용하는 항목(설정 가져오기, 가져오기가 있는 Cafeteria 설정 공유, 설치 복구)은 "적용할 프로필"이고,
+    // 고른 프로필에 일하는 항목에는 그 프로필을 적는다 (화면 차례: 로그 폴더, Cafeteria 설정 공유, 설치 복구). 설정 가져오기에는 프로필 선택 칸이 있다.
+    // 그 프로필에 무언가를 적용하는 항목(가져오기가 있는 Cafeteria 설정 공유, 설치 복구)은 "적용할 프로필"이고,
     // 여는 것·내보내는 것만 하는 항목(로그 폴더)은 "프로필"이다. 프로필 폴더 줄은 설명에 이름을 적는다.
     const settingTargets = () => shareWindow.locator('.setting-profile').allInnerTexts();
+    const settingsPicked = () => shareWindow.locator('#settings-profile-picker .profile-picker-name').innerText();
     const profileFolderText = () => shareWindow.locator('#setting-profile-folder-text').innerText();
-    assert.deepEqual(await settingTargets(), ['프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric']);
+    assert.deepEqual(await settingTargets(), ['프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric', '적용할 프로필: 1.21.4 Fabric']);
+    assert.equal(await settingsPicked(), '1.21.4 Fabric');
     assert.equal(await profileFolderText(), '‘1.21.4 Fabric’의 모드, 월드, 스크린샷');
     ui = page;
     await nav('home');
@@ -1158,9 +1165,10 @@ async function main() {
     assert.equal(await shareWindow.locator('#client-settings-import').isDisabled(), true);
     assert.deepEqual(
       await settingTargets(),
-      ['프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라'],
+      ['프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라', '적용할 프로필: 26.3 바닐라'],
       '다른 프로필을 고르면 프로필 줄도 따라 바뀐다',
     );
+    assert.equal(await settingsPicked(), '26.3 바닐라', '설정 가져오기의 선택 칸도 따라 바뀐다');
     assert.equal(await profileFolderText(), '‘26.3 바닐라’의 모드, 월드, 스크린샷');
     assert.match(await shareWindow.locator('#client-settings-blocked').innerText(), /26\.3 바닐라.*Cafeteria 모드가 없어서/);
     ui = shareWindow;
@@ -3859,6 +3867,140 @@ async function main() {
     // 다른 클라이언트 가져오기가 남긴 백업은 뒤의 설정 공유 검사(백업이 없는 상태에서 시작)와 섞이지 않게 치운다.
     fs.rmSync(backupsDir, { recursive: true });
 
+    // ── 설정 가져오기의 프로필 선택 칸: 선택은 런처 전체에서 하나라 이 창의 다른 항목과 홈도 따라 바뀌고, 가져오기는 그 프로필의 폴더에 들어간다 ──
+    const settingsPicker = settingsWindow.locator('#settings-profile-picker');
+    const settingsPickerMenu = settingsPicker.locator('.profile-menu');
+    /** 설정 창의 선택 칸에서 그 프로필을 선택하고, 이 창의 다른 항목과 홈이 따라 바뀔 때까지 기다린다. */
+    const pickInSettings = async ({ id, name }) => {
+      await settingsPicker.locator('.profile-picker').click();
+      await settingsPickerMenu.locator(`[data-profile-id="${id}"]`).click();
+      await settingsWindow.waitForFunction(
+        (wanted) =>
+          document.querySelector('#settings-profile-picker .profile-picker-name').textContent === wanted &&
+          [...document.querySelectorAll('#page-settings .setting-profile')].every((node) => node.textContent.endsWith(`: ${wanted}`)),
+        name,
+      );
+      await page.waitForFunction((wanted) => document.querySelector('#profile-picker-name').textContent === wanted, name);
+      assert.equal(readJson(profilesIndex).selected, id);
+      assert.equal(await settingsPickerMenu.isHidden(), true, '선택하면 목록이 닫힌다');
+    };
+    // 스크린샷 구간에서 만든 1.20.1 바닐라가 아직 있어서 프로필이 둘이다. 지워서 하나만 남으면 가져올 다른 프로필이 없으므로 버튼이 숨고, 다시 만들면 나타난다.
+    const fromOtherProfile = settingsWindow.locator('#settings-import-from-profile');
+    const removeWithFolder = async (id) => {
+      const folder = profileFolder(id);
+      assert.equal((await page.evaluate((profileId) => window.cafeteria.removeProfile(profileId), id)).ok, true);
+      fs.rmSync(folder, { recursive: true, force: true });
+      await takeTrashed();
+    };
+    assert.equal(await fromOtherProfile.isVisible(), true);
+    await removeWithFolder(created.data.id);
+    await fromOtherProfile.waitFor({ state: 'hidden' });
+    const importTarget = await makeProfile('설정 적용', '1.21.4', 'vanilla');
+    const importTargetDir = profileFolder(importTarget.id);
+    await fromOtherProfile.waitFor();
+    await settingsPicker.locator('.profile-picker').click();
+    await settingsPickerMenu.waitFor();
+    assert.deepEqual(
+      await settingsPickerMenu.locator('button').evaluateAll((buttons) => buttons.map((button) => button.dataset.profileId)),
+      [firstProfile.id, importTarget.id],
+      '이 창에는 프로필 탭이 없으므로 "프로필 관리"와 "새 프로필"은 없다',
+    );
+    await shot('settings-import-picker');
+    await settingsWindow.keyboard.press('Escape');
+    await settingsPickerMenu.waitFor({ state: 'hidden' });
+    await settingsWindow.waitForTimeout(500);
+    assert.equal(settingsWindow.isClosed(), false, '목록을 펼친 채 Esc 를 누르면 목록만 닫힌다');
+    await pickInSettings(importTarget);
+    await source.locator('.button.primary').click();
+    await waitForText('.toast.success', '파일 5개를 가져왔습니다.');
+    assert.match(fs.readFileSync(path.join(importTargetDir, 'options.txt'), 'utf8'), /^mouseSensitivity:0\.31$/m);
+    assert.equal(fs.existsSync(backupsDir), false, '앞 프로필에는 아무것도 하지 않는다');
+    assert.equal(await app.evaluate(() => globalThis.e2eImportFinds), 2, '프로필을 바꿔도 찾아 둔 설정을 그대로 쓴다');
+    await toastGone();
+
+    // ── [다른 프로필에서 가져오기]: 프로필 카드의 설정 가져오기와 같은 창이 설정 창에 뜬다 ──
+    fs.writeFileSync(path.join(profileDir, 'options.txt'), 'version:4189\nmouseSensitivity:0.31\nkey_key.attack:key.keyboard.g\n');
+    const otherProfileDialog = settingsWindow.locator('#settings-import-dialog');
+    await fromOtherProfile.click();
+    await otherProfileDialog.waitFor();
+    assert.equal(await text('#settings-import-target'), '설정 적용 (1.21.4 · 바닐라)');
+    await shot('settings-import-from-profile');
+    await settingsWindow.keyboard.press('Escape');
+    await otherProfileDialog.waitFor({ state: 'hidden' });
+    await settingsWindow.waitForTimeout(500);
+    assert.equal(settingsWindow.isClosed(), false, '가져오기 창을 연 채 Esc 를 누르면 그 창만 닫힌다');
+    await fromOtherProfile.click();
+    await otherProfileDialog.waitFor();
+    await settingsWindow.locator('#settings-import-source').selectOption(firstProfile.id);
+    await settingsWindow.locator('#import-part-options').uncheck();
+    const askedInSettings = settingsWindow.waitForEvent('dialog');
+    await settingsWindow.locator('#settings-import-run').click();
+    assert.match((await askedInSettings).message(), /^‘1\.21\.4 Fabric’의 설정을 ‘설정 적용’에 적용할까요\?\n바뀌는 설정: 조작키\n/);
+    await otherProfileDialog.waitFor({ state: 'hidden' });
+    await waitForText('.toast.success', '‘설정 적용’에 설정을 가져왔습니다: 조작키');
+    assert.match(fs.readFileSync(path.join(importTargetDir, 'options.txt'), 'utf8'), /^key_key\.attack:key\.keyboard\.g$/m);
+    await toastGone();
+
+    // 가장 작은 설정 창에서도 선택 칸과 버튼이 한 줄에 있고, 창 아래쪽에서 펼쳐도 목록이 다 보인다.
+    const pickerWindowSize = await settingsWindow.evaluate(() => [window.innerWidth, window.innerHeight]);
+    await resizeWindow(720, 500, settingsWindow);
+    await settingsPicker.locator('.profile-picker').evaluate((button) => {
+      const scroller = document.querySelector('#settings-scroll');
+      scroller.scrollTop += button.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom;
+    });
+    await settingsPicker.locator('.profile-picker').click();
+    await settingsPickerMenu.waitFor();
+    const pickerRoom = await settingsWindow.evaluate(() => {
+      const view = document.querySelector('#settings-scroll').getBoundingClientRect();
+      const inside = (selector) => {
+        const box = document.querySelector(selector).getBoundingClientRect();
+        return box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom;
+      };
+      const middle = (selector) => {
+        const box = document.querySelector(selector).getBoundingClientRect();
+        return box.top + box.height / 2;
+      };
+      return {
+        list: inside('#settings-profile-menu'),
+        button: inside('#settings-import-from-profile'),
+        oneLine: Math.abs(middle('#settings-profile-picker') - middle('#settings-import-from-profile')) < 4,
+      };
+    });
+    assert.deepEqual(pickerRoom, { list: true, button: true, oneLine: true });
+    await shot('settings-import-picker-minimum-window');
+    await settingsWindow.keyboard.press('Escape');
+    await settingsPickerMenu.waitFor({ state: 'hidden' });
+    await resizeWindow(...pickerWindowSize, settingsWindow);
+
+    // ── 설정 창에서 프로필을 바꾸는 동안 런처 창에 떠 있던 것: 모드팩 창은 닫히고, 삭제 확인은 보던 프로필의 모드를 지운다 (두 프로필에 이름이 같은 파일이 있다) ──
+    await pickInSettings(firstProfile);
+    putModJar('both.jar', { id: 'both', name: '두 프로필의 모드', version: '1.0' });
+    const otherBoth = path.join(importTargetDir, 'mods', 'both.jar');
+    fs.mkdirSync(path.dirname(otherBoth), { recursive: true });
+    fs.copyFileSync(path.join(modsDir, 'both.jar'), otherBoth);
+    await nav('mods');
+    await comeBack();
+    await modRow('both.jar').waitFor();
+    await modsMenu('export');
+    await exportDialog.waitFor();
+    await pickInSettings(importTarget);
+    await exportDialog.waitFor({ state: 'hidden' });
+    await pickInSettings(firstProfile);
+    whileAsked = () => settingsWindow.evaluate((id) => window.cafeteria.selectProfile(id), importTarget.id);
+    await modRow('both.jar').locator('.button.danger').click();
+    await page.locator('.toast.success', { hasText: '두 프로필의 모드 모드를 삭제했습니다' }).waitFor();
+    assert.equal(readJson(profilesIndex).selected, importTarget.id, '확인이 떠 있는 동안 다른 프로필을 선택했다');
+    assert.deepEqual(await takeTrashed(), [path.join(modsDir, 'both.jar')]);
+    assert.equal(fs.existsSync(otherBoth), true, '새로 선택한 프로필의 모드는 그대로다');
+    ui = page;
+    await toastGone();
+    ui = settingsWindow;
+
+    // 1.21.4 Fabric 으로 돌아가고 이 구간에서 만든 것을 치운다.
+    await pickInSettings(firstProfile);
+    await removeWithFolder(importTarget.id);
+    await fromOtherProfile.waitFor({ state: 'hidden' });
+
     // ── 설정 목차: 움직임을 끈 사람에게는 부드럽게 구르지 않고 바로 간다 (누른 바로 그때 이미 그 자리). 움직임을 켜면 부드럽게 구른다 ──
     // (가져올 설정은 위에서 찾아 두었으므로 설정 가져오기를 지나쳐 가도 다시 찾지 않는다.)
     /** 맨 위에서 목차의 그 섹션을 눌렀을 때: [누른 바로 그때의 스크롤 위치, 1초 뒤의 스크롤 위치]. */
@@ -4692,6 +4834,18 @@ async function main() {
       await goneSettings.locator('.settings-toc [data-section="settings-folders"]').click();
       await sectionInView('settings-folders');
       await shot('settings-folders-profile-missing');
+
+      // 설정 가져오기: 폴더를 읽을 수 없는 프로필이면 그렇게 말하고, 바로 위 선택 칸에서 다른 프로필을 선택하면 그 프로필로 다시 찾는다.
+      await goneSettings.locator('.settings-toc [data-section="settings-import"]').click();
+      await waitForText('#import-sources', '이 프로필의 폴더를 읽을 수 없습니다.');
+      await shot('settings-import-profile-missing');
+      await goneSettings.locator('#settings-profile-picker .profile-picker').click();
+      await goneSettings.locator(`#settings-profile-menu [data-profile-id="${firstProfile.id}"]`).click();
+      await waitForText('#import-sources .source-title', '기본 마인크래프트 폴더');
+      assert.equal((await text('#import-sources')).includes('읽을 수 없습니다'), false, '앞 프로필의 오류가 남지 않는다');
+      // 아래는 다시 폴더가 없는 프로필이 선택된 채로 본다.
+      assert.equal((await home.evaluate((id) => window.cafeteria.selectProfile(id), goneId)).ok, true);
+      await home.waitForFunction(() => document.querySelector('#profile-picker-name').textContent === 'mc');
       await Promise.all([
         goneSettings.waitForEvent('close', { timeout: 15_000 }),
         goneSettings
@@ -4761,8 +4915,19 @@ async function main() {
     for (const login of packaged ? [] : ['ok', 'expired']) {
       const installedDir = path.join(root, `installed-${login}`);
       const accountFile = path.join(installedDir, 'user-data', 'account.json');
+      const storedAccount = (name, uuid, token) => ({ name, uuid, refreshToken: { encrypted: Buffer.from(token).toString('base64') } });
+      const storedPlayer = storedAccount('E2E_Player', 'e2e', 'player-stored');
+      /** 저장 파일의 선택한 계정과, 계정마다 이름과 refresh 토큰 (만료돼서 지웠으면 null). */
+      const storedAccounts = () => {
+        const { selected, accounts } = readJson(accountFile);
+        return [selected, ...accounts.map(({ name, refreshToken }) => [name, refreshToken && Buffer.from(refreshToken.encrypted, 'base64').toString()])];
+      };
       fs.mkdirSync(path.dirname(accountFile), { recursive: true });
-      fs.writeFileSync(accountFile, JSON.stringify({ name: 'E2E_Player', uuid: 'e2e', refreshToken: { encrypted: Buffer.from('stored').toString('base64') } }));
+      // ok 는 2.5.3 까지의 파일(계정 하나), expired 는 계정 둘 가운데 선택한 계정의 로그인이 만료됐다.
+      fs.writeFileSync(
+        accountFile,
+        JSON.stringify(login === 'ok' ? storedPlayer : { selected: 'e2e', accounts: [storedPlayer, storedAccount('E2E_Alex_2345678', 'e2e-alex', 'alex-stored')] }),
+      );
       const installed = await launch({
         preload: path.join(__dirname, 'installed.js'),
         env: {
@@ -4782,6 +4947,19 @@ async function main() {
 
           return [...globalThis.e2eLog];
         }, name);
+      /** [계정 전환] 을 눌러 메뉴를 열고 그 차례를 돌려준다: 계정은 이름(선택한 계정은 앞에 ●), 줄은 '―'. */
+      const openAccounts = async () => {
+        await installedPage.locator('#account-switch').click();
+        const menu = installedPage.locator('#popup-menu');
+        await menu.waitFor();
+        await menu.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)).then(() => true));
+        return menu.evaluate((node) =>
+          [...node.children].map((item) => (item.getAttribute('role') === 'separator' ? '―' : `${item.getAttribute('aria-checked') === 'true' ? '●' : ''}${item.textContent}`)),
+        );
+      };
+      const chooseAccount = (name) => installedPage.locator('#popup-menu [role="menuitemradio"]', { hasText: name }).click();
+      /** 계정 줄에서 보이는 버튼들. */
+      const accountButtons = () => installedPage.locator('#account-row button:visible').allInnerTexts();
 
       try {
         await watchWindow(installedPage);
@@ -4794,13 +4972,62 @@ async function main() {
           assert.ok(inOrder(started, 'window', 'electron-updater', 'check') && inOrder(started, 'state', 'electron-updater'), `창과 첫 화면이 나온 뒤에 electron-updater 를 읽는다 (${started})`);
           assert.equal(started.filter((name) => name === 'check').length, 1, '켤 때의 업데이트 확인은 한 번');
           // 플레이를 누르기 전에 로그인을 갱신해 둔다.
-          const refreshed = await happened('refresh');
-          assert.ok(inOrder(refreshed, 'window', 'refresh'), `창이 뜬 뒤에 로그인을 갱신한다 (${refreshed})`);
+          const refreshed = await happened('refresh:player');
+          assert.ok(inOrder(refreshed, 'window', 'refresh:player'), `창이 뜬 뒤에 로그인을 갱신한다 (${refreshed})`);
           // 이어진 플레이는 다시 갱신하지 않고, 받을 수 없는(끊김) 모드에서 멈춘다.
           const played = await installedPage.evaluate(() => window.cafeteria.play());
           assert.deepEqual([played.ok, played.error.code], [false, 'NETWORK']);
-          assert.equal((await happened('refresh')).filter((name) => name === 'refresh').length, 1, '플레이가 로그인을 다시 갱신하지 않는다');
+          assert.equal((await happened('refresh:player')).filter((name) => name === 'refresh:player').length, 1, '플레이가 로그인을 다시 갱신하지 않는다');
           assert.equal(await text('#account-name'), 'E2E_Player');
+          assert.deepEqual(await accountButtons(), ['계정 전환', '로그아웃']);
+          assert.equal(await installedPage.locator('#account-note').isHidden(), true);
+
+          // 계정을 추가하면 그 계정을 쓰고, 앞 계정도 남는다 (2.5.3 까지의 파일은 이때 새 모양으로 바뀐다).
+          assert.deepEqual(await openAccounts(), ['●E2E_Player', '―', '계정 추가']);
+          await installedPage.locator('#popup-menu [data-action="add"]').click();
+          await waitForText('#account-name', 'E2E_Alex_2345678');
+          await installedPage.locator('.toast', { hasText: 'E2E_Alex_2345678 계정으로 로그인했습니다.' }).waitFor();
+          assert.deepEqual(storedAccounts(), ['e2e-alex', ['E2E_Player', 'player-next'], ['E2E_Alex_2345678', 'alex-next']]);
+          // 이름은 가장 길면 16자다. 이름도 버튼의 글도 잘리지 않고, 두 버튼은 한 줄이다.
+          const accountRow = await installedPage.evaluate(() => {
+            const nodes = ['#account-name', '#account-switch', '#account-logout'].map((selector) => document.querySelector(selector));
+            const { right } = document.querySelector('#account-login').parentElement.getBoundingClientRect();
+            return {
+              cut: nodes.filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.id),
+              outside: nodes.filter((node) => node.getBoundingClientRect().right > right - 10).map((node) => node.id),
+              lines: new Set(nodes.slice(1).map((node) => node.getBoundingClientRect().top)).size,
+            };
+          });
+          assert.deepEqual(accountRow, { cut: [], outside: [], lines: 1 });
+
+          // 전환: 선택한 계정이 표시되고, 메뉴는 창 안에 있다.
+          assert.deepEqual(await openAccounts(), ['E2E_Player', '●E2E_Alex_2345678', '―', '계정 추가']);
+          assert.equal(
+            await installedPage.locator('#popup-menu').evaluate((menu) => {
+              const box = menu.getBoundingClientRect();
+              return box.left >= 0 && box.top >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight;
+            }),
+            true,
+          );
+          assert.equal(await installedPage.evaluate(() => document.activeElement.textContent), 'E2E_Alex_2345678', '선택한 계정에서 시작한다');
+          await shot('home-account-menu');
+          await chooseAccount('E2E_Player');
+          await waitForText('#account-name', 'E2E_Player');
+          await installedPage.locator('.toast', { hasText: 'E2E_Player 계정으로 전환했습니다.' }).waitFor();
+          assert.equal(storedAccounts()[0], 'e2e');
+
+          // 스킨 탭을 연 채 전환하면 탭이 그 계정의 것으로 바뀐다.
+          await installedPage.locator('.nav-item[data-view="skins"]').click();
+          await waitForText('#skins-capes', 'E2E_Player 망토');
+
+          for (const [name, other] of [['E2E_Alex_2345678', 'E2E_Player'], ['E2E_Player', 'E2E_Alex_2345678']]) {
+            await openAccounts();
+            await chooseAccount(name);
+            await waitForText('#skins-capes', `${name} 망토`);
+            assert.equal((await text('#skins-capes')).includes(other), false, '앞 계정의 망토가 남지 않는다');
+          }
+
+          await installedPage.locator('.nav-item[data-view="home"]').click();
 
           // 바로 실행을 지원하는 런처에서는 "공식 Minecraft 런처 위치" 줄이 실행 방식이 공식 런처로 실행일 때만 보인다.
           // 저장하기 전에도 초안에서 바꾸는 즉시 따라 바뀌고, 바로 실행으로 되돌리면 다시 숨는다.
@@ -4839,12 +5066,50 @@ async function main() {
           ]);
           ui = installedPage;
         } else {
-          await waitForText('#account-name', '다시 로그인해 주세요');
-          assert.equal(await installedPage.locator('#account-login').isVisible(), true);
-          assert.equal(await installedPage.locator('#account-logout').isHidden(), true);
+          // 만료된 계정은 이름이 남아서 어느 계정에 다시 로그인해야 하는지 보인다. 다른 계정으로 저절로 바뀌지 않는다.
+          await waitForText('#account-note', '다시 로그인해 주세요');
+          assert.equal(await text('#account-name'), 'E2E_Player');
+          assert.deepEqual(await accountButtons(), ['Microsoft 로그인', '계정 전환', '로그아웃']);
           assert.equal(await text('#install-status'), '로그인 필요');
-          assert.equal(fs.existsSync(accountFile), false);
+          assert.deepEqual(storedAccounts(), ['e2e', ['E2E_Player', null], ['E2E_Alex_2345678', 'alex-stored']]);
+          assert.deepEqual(await openAccounts(), ['●E2E_Player (다시 로그인 필요)', 'E2E_Alex_2345678', '―', '계정 추가']);
           await shot('home-login-expired');
+
+          // 전환하면 그 계정의 로그인을 미리 갱신하고, 플레이는 그 계정으로 켠다 (다시 갱신하지 않고, 받을 수 없는 모드에서 멈춘다).
+          await chooseAccount('E2E_Alex_2345678');
+          await waitForText('#account-name', 'E2E_Alex_2345678');
+          assert.deepEqual(await accountButtons(), ['계정 전환', '로그아웃']);
+          await happened('refresh:alex');
+          const played = await installedPage.evaluate(() => window.cafeteria.play());
+          assert.deepEqual([played.ok, played.error.code], [false, 'NETWORK']);
+          assert.deepEqual((await happened('refresh:alex')).filter((name) => name.startsWith('refresh:')), ['refresh:player', 'refresh:alex']);
+          assert.deepEqual(storedAccounts(), ['e2e-alex', ['E2E_Player', null], ['E2E_Alex_2345678', 'alex-next']]);
+
+          // 로그아웃하면 남은 계정이 선택되고, 어느 계정인지 알린다. 더블 클릭해도 한 계정만 로그아웃한다 (사람의 더블 클릭처럼 사이를 둔다).
+          await installedPage.locator('#account-logout').hover();
+
+          for (const clickCount of [1, 2]) {
+            await installedPage.mouse.down({ clickCount });
+            await installedPage.mouse.up({ clickCount });
+            await installedPage.waitForTimeout(200);
+          }
+
+          await waitForText('#account-name', 'E2E_Player');
+          await installedPage.locator('.toast', { hasText: 'E2E_Alex_2345678 계정에서 로그아웃했습니다. E2E_Player 계정은 다시 로그인해야 합니다.' }).waitFor();
+          // 마지막 계정에서 로그아웃하면 저장 파일도 없다.
+          await installedPage.locator('#account-logout').click();
+          await waitForText('#account-name', '로그인하지 않음');
+          assert.deepEqual(await accountButtons(), ['Microsoft 로그인']);
+          assert.equal(fs.existsSync(accountFile), false);
+
+          // 스킨 탭에서 처음 로그인하면 탭과 계정 줄이 그 계정의 것으로 바뀐다.
+          await installedPage.locator('.nav-item[data-view="skins"]').click();
+          await installedPage.locator('#skins-login-notice [data-login]').click();
+          await waitForText('#skins-capes', 'E2E_Alex_2345678 망토');
+          assert.equal(await installedPage.locator('#skins-login-notice').isHidden(), true);
+          assert.equal(await text('#account-name'), 'E2E_Alex_2345678');
+          await installedPage.locator('.toast', { hasText: 'E2E_Alex_2345678 계정으로 로그인했습니다.' }).waitFor();
+          assert.deepEqual(storedAccounts(), ['e2e-alex', ['E2E_Alex_2345678', 'alex-next']]);
         }
 
         assert.deepEqual(consoleErrors.filter((message) => !/Failed to load resource/.test(message)), [], '설치한 런처에도 화면 스크립트 오류가 없어야 한다');

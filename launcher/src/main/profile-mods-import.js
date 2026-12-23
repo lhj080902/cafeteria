@@ -45,7 +45,7 @@ async function listMovableMods(modManager, options) {
 }
 
 /**
- * @returns {Promise<{temporary: string, files: {file: string, fileName: string, enabled: boolean, record: object, dependency: boolean, updated: boolean}[], present: number, noVersion: string[], failed: {title: string, reason: string}[]}>}
+ * @returns {Promise<{temporary: string, files: {file: string, fileName: string, modId: string | null, enabled: boolean, record: object, dependency: boolean, updated: boolean}[], present: number, noVersion: string[], failed: {title: string, reason: string}[]}>}
  */
 async function prepareModsImport({ source, target, sourceManager, targetManager, targetHasCafeteria, modrinth, download, report }) {
   const temporary = path.join(targetManager.modsDir, TEMPORARY_PREFIX + crypto.randomBytes(8).toString('hex'));
@@ -72,7 +72,7 @@ async function prepareModsImport({ source, target, sourceManager, targetManager,
         const file = path.join(temporary, `${position}.jar`);
         const name = baseName(mod.fileName);
         await fsp.copyFile(path.join(sourceManager.modsDir, mod.fileName), file);
-        plan.files.push({ file, fileName: name, enabled: mod.enabled, record: index.files[name] || { source: 'local', title: mod.name }, dependency: false, updated: false });
+        plan.files.push({ file, fileName: name, modId: mod.modId, enabled: mod.enabled, record: index.files[name] || { source: 'local', title: mod.name }, dependency: false, updated: false });
       }
     } else {
       const result = await stageForVersion({
@@ -90,6 +90,7 @@ async function prepareModsImport({ source, target, sourceManager, targetManager,
       plan.files = result.staged.map((staged) => ({
         file: staged.file,
         fileName: staged.fileName,
+        modId: staged.modId,
         enabled: staged.enabled,
         record: staged.record,
         dependency: staged.key === null,
@@ -122,13 +123,18 @@ async function freeName(modsDir, fileName) {
 
 /**
  * 파일만 놓고 출처 기록은 쓰지 않는다 (기록은 recordModsImport 로, 모든 일이 성공한 뒤에).
+ * 파일을 모으는 동안 받는 쪽에 들어온 모드는 놓지 않고 plan.present 에 더한다: 설정 창의 가져오기는 런처 창을 막지 않아서
+ * 그사이에 모드 찾기에서 같은 모드를 설치할 수 있다 (둘 다 놓으면 하나를 꺼도 그 모드가 켜져 있다).
  * 오류가 나면 그대로 던진다. 이미 놓은 파일은 부른 쪽이 journal.rollback 으로 되돌린다.
  */
 async function applyModsImport(plan, { targetManager, journal }) {
   const moved = [];
   const placed = [];
+  const arrived = new Set((await targetManager.list()).map((mod) => mod.modId));
+  const files = plan.files.filter((item) => !item.modId || !arrived.has(item.modId));
+  plan.present += plan.files.filter((item) => !item.dependency && !files.includes(item)).length;
 
-  for (const item of plan.files) {
+  for (const item of files) {
     const name = await freeName(targetManager.modsDir, item.fileName);
     await journal.move(item.file, path.join(targetManager.modsDir, name + (item.enabled ? '' : '.disabled')));
     const placedName = item.enabled ? name : `${name}.disabled`;
@@ -136,7 +142,7 @@ async function applyModsImport(plan, { targetManager, journal }) {
     placed.push({ fileName: placedName, record: item.record });
   }
 
-  return { moved, placed, updated: plan.files.filter((item) => item.updated).length, dependencies: plan.files.filter((item) => item.dependency).length };
+  return { moved, placed, updated: files.filter((item) => item.updated).length, dependencies: files.filter((item) => item.dependency).length };
 }
 
 /** applyModsImport 가 놓은 파일의 출처를 받는 쪽 cafeteria-mods.json 에 적는다. */

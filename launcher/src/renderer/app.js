@@ -29,7 +29,7 @@ const state = {
   playing: false,
   /** 안내 문구(#play-message)를 마지막으로 어느 상황('direct', 'official', 'running')에 맞춰 썼는지 */
   playMessageFor: null,
-  /** 아직 끝나지 않은 login() 호출 수. 0 이 되면 로그인 버튼을 되돌린다. */
+  /** 아직 끝나지 않은 login() 호출 수. 0 이 되면 로그인 버튼을 되돌린다. 그동안은 플레이와 계정 전환을 막는다. */
   loginPending: 0,
   /** 설치 복구를 누른 버튼 (도는 동안만, 아니면 null). 'repair' 진행률을 여기에 쓴다. */
   repairButton: null,
@@ -52,18 +52,20 @@ const state = {
    * reportedDirty 는 저장하지 않은 변경 사항이 있는지 메인에 마지막으로 알린 값이다 (바뀔 때만 알린다).
    * macroProfile 은 문구를 적은 매크로가 있다고 마지막으로 답을 받은 프로필의 id(없으면 null), macroRequestId 는 마지막으로 물은 번호다 (checkSettingsMacros).
    */
-  settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null, reportedDirty: false, macroProfile: null, macroRequestId: 0 },
+  settingsPage: { saved: null, draft: null, curseforgeClear: false, saving: null, reportedDirty: false, macroProfile: null, macroRequestId: 0, importFailed: false },
   /** 창을 닫는 중이면 그 작업 (설정 창은 저장한 뒤에 닫는다). closeApproved 는 닫기로 정해져서 beforeunload 가 다시 막지 않는다는 뜻이다. */
   closing: null,
   closeApproved: false,
   /** 버전별 패치노트 (최신이 맨 앞). 받지 못했으면 null */
   patchNotes: null,
   /**
-   * 스킨 탭: data 는 메인이 준 상태, preview 는 큰 미리보기에 띄운 스킨('current' 또는 등록한 스킨의 id), variant·cape 는 고른 모델과 망토.
+   * 스킨 탭: account 는 이 탭이 따르는 계정의 id (followAccount. 로그인하지 않았으면 null), data 는 메인이 준 상태,
+   * preview 는 큰 미리보기에 띄운 스킨('current' 또는 등록한 스킨의 id), variant·cape 는 고른 모델과 망토.
    * viewer 는 큰 미리보기, cardViewers 는 카드의 작은 미리보기, addViewer·addVariant 는 새 스킨 추가 창의 것.
    * loadFailed 는 처음 받기에 실패해서 보여 줄 상태가 없다는 뜻이다 (다시 시도 버튼을 보여 준다).
    */
   skins: {
+    account: null,
     data: null,
     preview: null,
     variant: 'classic',
@@ -461,13 +463,8 @@ function renderState() {
 
   $('#launcher-missing').hidden = direct || info.status.officialLauncherFound;
 
-  const { account } = info;
-  // 바로 실행이 아니어도 로그인해 있으면 보인다 (스킨 탭에서 로그인할 수 있고, 로그아웃은 여기서만 한다).
-  $('#account-row').hidden = !direct && !account.loggedIn;
-  const loggedOut = account.expired ? '다시 로그인해 주세요' : '로그인하지 않음';
-  $('#account-name').textContent = account.loggedIn ? account.name : loggedOut;
-  $('#account-login').hidden = account.loggedIn;
-  $('#account-logout').hidden = !account.loggedIn;
+  renderAccount();
+  followAccount();
 
   // 프로필을 바꾸면 플레이 안내를 새로 써야 하므로 플레이 버튼보다 먼저 그린다.
   if (!PAGE_WINDOW) {
@@ -580,6 +577,7 @@ function loadImportSourcesOnceShown() {
 async function loadImportSources() {
   const list = $('#import-sources');
   const notice = $('#import-notice');
+  state.settingsPage.importFailed = false;
   notice.hidden = true;
   list.replaceChildren(el('div', { className: 'empty', text: 'PC에서 가져올 수 있는 설정을 찾는 중...' }));
 
@@ -588,6 +586,8 @@ async function loadImportSources() {
   try {
     result = await unwrap(api.findImportSources());
   } catch (error) {
+    // 선택한 프로필의 폴더를 읽을 수 없다. 다른 프로필을 선택하면 다시 찾는다 (설정 창의 onProfilesChanged).
+    state.settingsPage.importFailed = true;
     list.replaceChildren(el('div', { className: 'empty', text: error.message }));
     return;
   }
@@ -764,12 +764,66 @@ function renderPlayButton() {
   }
 }
 
+/**
+ * 사이드바의 계정 줄. 바로 실행이 아니어도 계정이 있으면 보인다 (스킨 탭에서 로그인할 수 있고, 전환과 로그아웃은 여기서만 한다).
+ * 만료된 계정은 이름을 남겨서 어느 계정에 다시 로그인해야 하는지 보인다.
+ */
+function renderAccount() {
+  const { account, launch } = state.info;
+  const name = $('#account-name');
+  const change = $('#account-switch');
+  const any = account.accounts.length > 0;
+  $('#account-row').hidden = launch.mode !== 'direct' && !any;
+  name.textContent = any ? account.name : '로그인하지 않음';
+  name.title = account.name;
+  $('#account-label').hidden = Boolean(account.expired);
+  $('#account-note').hidden = !account.expired;
+  $('#account-login').hidden = account.loggedIn;
+  $('#account-actions').hidden = !any;
+  // 쓸 수 있는 계정을 두고 로그인하는 중이면 계정을 추가하는 것이다. 로그인 버튼이 없으므로 여기에 보여 준다.
+  change.textContent = state.loginPending > 0 && account.loggedIn ? '추가 중...' : '계정 전환';
+  // 준비하던 게임은 누른 때의 계정으로 켜진다. 그동안 계정이 바뀌면 어느 계정으로 켜지는지 알 수 없다.
+  change.disabled = state.playing || state.loginPending > 0;
+  $('#account-logout').disabled = change.disabled;
+}
+
+/** [계정 전환]: 계정들(선택한 계정에 표시)과 계정 추가. */
+function openAccountMenu() {
+  const { accounts, id } = state.info.account;
+  openMenu($('#account-switch'), [
+    ...accounts.map((item) => ({
+      action: 'select',
+      text: item.expired ? `${item.name} (다시 로그인 필요)` : item.name,
+      checked: item.id === id,
+      run: () => selectAccount(item),
+    })),
+    null,
+    { action: 'add', text: '계정 추가', run: login },
+  ]);
+}
+
+async function selectAccount({ id, name }) {
+  if (id === state.info.account.id) {
+    return;
+  }
+
+  try {
+    const account = await unwrap(api.selectAccount(id));
+    state.info.account = account;
+    renderState();
+    toast(`${name} 계정으로 전환했습니다.`);
+  } catch (error) {
+    showError(error);
+  }
+}
+
 /** Microsoft 로그인 창을 띄운다. 로그인했으면 true. 사용자가 창을 닫은 것은 오류로 보이지 않는다. */
 async function login() {
   // 창을 닫은 뒤 토큰을 바꾸는 동안에도 기다리는 중임을 보여 준다. renderState() 는 이 버튼들의 문구와 disabled 를 건드리지 않는다.
   // 로그인 버튼은 사이드바의 계정 줄과 스킨 탭에 있다 (data-login, 원래 문구는 data-label).
   const buttons = document.querySelectorAll('[data-login]');
   state.loginPending += 1;
+  renderAccount();
 
   for (const button of buttons) {
     button.disabled = true;
@@ -777,14 +831,17 @@ async function login() {
   }
 
   try {
-    state.info.account = await unwrap(api.login());
+    // 로그인 창이 닫히면 이 창이 포커스를 받아 state.info 가 새것으로 바뀐다. 답을 다 받은 뒤의 state.info 에 넣는다.
+    const account = await unwrap(api.login());
+    state.info.account = account;
     renderState();
-    toast(`${state.info.account.name} 계정으로 로그인했습니다.`);
-    skinsAccountChanged();
+    toast(`${account.name} 계정으로 로그인했습니다.`);
     return true;
   } catch (error) {
     if (error.code !== 'LOGIN_CANCELLED') {
       showError(error);
+      // 로그인은 됐지만 파일에 적지 못한 것이면 메인은 런처를 끌 때까지 그 계정을 쓴다. 계정 줄도 메인을 따른다.
+      refreshState().catch(() => {});
     }
 
     return false;
@@ -797,27 +854,43 @@ async function login() {
         button.disabled = false;
         button.textContent = button.dataset.label;
       }
+
+      renderAccount();
     }
   }
 }
 
 async function logout() {
+  const { id, name } = state.info.account;
+
   try {
-    state.info.account = await unwrap(api.logout());
+    const account = await unwrap(api.logout(id));
+    state.info.account = account;
     renderState();
-    skinsAccountChanged();
+
+    if (account.accounts.length > 0) {
+      const next = account.loggedIn ? `이제 ${account.name} 계정을 사용합니다.` : `${account.name} 계정은 다시 로그인해야 합니다.`;
+      toast(`${name} 계정에서 로그아웃했습니다. ${next}`);
+    }
   } catch (error) {
     showError(error);
   }
 }
 
 async function play() {
+  // 로그인을 마치는 중에 켜면 앞 계정으로 켜지거나 로그인 창이 또 뜬다.
+  if (state.loginPending > 0) {
+    toast('로그인하는 중입니다. 잠시 뒤에 다시 눌러 주세요.');
+    return;
+  }
+
   const button = $('#play-button');
   const { profile } = state.info;
   // 오른쪽 Shift 메뉴는 Cafeteria 모드가 들어가는 프로필에만 있고, 그 모드를 꺼 두었으면 없다.
   const modMenuHint = profile && profile.cafeteria && !state.info.status.modDisabled ? '게임 안에서는 오른쪽 Shift 로 모드 설정을 엽니다.' : '';
   state.playing = true;
   button.disabled = true;
+  renderAccount();
   setNotice(null);
 
   try {
@@ -861,6 +934,7 @@ async function play() {
   } finally {
     state.playing = false;
     renderPlayButton();
+    renderAccount();
     $('#play-progress').hidden = true;
     refreshState().catch(showError);
   }
@@ -979,6 +1053,14 @@ function renderProfiles() {
  * 떠 있는 화면이면 새 프로필로 다시 받는다 (모드 찾기는 프로필의 버전으로 찾는다. 떠 있지 않으면 다음에 열 때).
  */
 function profileSwitched() {
+  // 모드팩 창을 연 채 설정 창에서 다른 프로필을 선택할 수 있다. 내보내기는 선택한 프로필의 것을 저장하고, 가져오기는 메인이 고른 파일을 이미 잊었다.
+  // 내보내는 중인 창은 끝날 때까지 둔다 (누른 때의 프로필을 내보낸다).
+  for (const dialog of [$('#profile-export-dialog'), $('#profile-import-dialog')]) {
+    if (!dialog.classList.contains('busy')) {
+      dialog.close();
+    }
+  }
+
   setNotice(null);
   state.playMessageFor = null;
   // 앞 프로필의 모드 목록을 묻던 요청은 늦게 와도 버린다 (번호가 shownId 보다 작다). 새로 묻는 요청은 이보다 큰 번호를 받는다.
@@ -1048,12 +1130,16 @@ async function switchToFabric(button) {
   }
 }
 
-/** 프로필 선택 칸들 (홈, 내 모드, 모드 찾기). bindProfileScreens 가 만들고 renderProfiles 가 다시 그린다. */
+/**
+ * 프로필 선택 칸들. 런처 창(홈, 내 모드, 모드 찾기)은 bindProfileScreens 가 만들고 renderProfiles 가 다시 그린다.
+ * 설정 창(설정 가져오기)은 bindPageWindowEvents 가 만들고 renderSettingsTargets 가 다시 그린다.
+ */
 const profilePickers = [];
 
 /**
  * 프로필 선택 칸: host 안의 버튼(.profile-picker)을 누르면 목록(.profile-menu)이 펼쳐지고, 목록에서 누른 프로필이 선택된다 (chooseProfile).
- * 목록 아래에는 "프로필 관리"(프로필 탭으로)와 "새 프로필"이 있다. opens 는 목록이 펼쳐지는 쪽이다 ('up' 은 버튼 위, 'down' 은 아래).
+ * 목록 아래에는 "프로필 관리"(프로필 탭으로)와 "새 프로필"이 있다 (프로필 탭이 없는 설정 창에는 없다).
+ * opens 는 목록이 펼쳐지는 쪽이다 ('up' 은 버튼 위, 'down' 은 아래).
  * 바깥을 누르거나 Esc 를 누르거나 탭을 바꾸거나 창이 포커스를 잃으면 닫힌다 (bindPopupMenu, showView). Tab 으로 칸 밖으로 나가도 닫힌다.
  * 목록은 한 번에 하나만 펼친다. 펼쳤는지는 state.picker 로 본다 (닫히는 목록은 흐려지는 동안 아직 보인다).
  */
@@ -1063,8 +1149,8 @@ function createProfilePicker(host, { opens }) {
   const picker = { host, button, render, setOpen };
   /** 목록을 마지막으로 만든 값. 그대로면 다시 만들지 않는다 (펼쳐 둔 동안 상태가 새로 와도 키보드 포커스가 그 항목에 남는다). */
   let listed = null;
-  /** 내 모드·모드 찾기 머리글의 한 줄짜리 칸인지 (홈의 칸은 아니다). */
-  const inHeader = Boolean(host.closest('.view-header'));
+  /** 내 모드·모드 찾기 머리글과 설정 창의 한 줄짜리 칸인지 (홈의 칸은 아니다). */
+  const oneLine = Boolean(host.closest('.view-header, .settings-import-target'));
   host.dataset.opens = opens;
   host.querySelector('.profile-picker-arrow').textContent = opens === 'up' ? '▴' : '▾';
 
@@ -1074,9 +1160,9 @@ function createProfilePicker(host, { opens }) {
     name.textContent = profile ? profile.name : '프로필 없음';
     // 긴 이름은 … 로 잘리므로 전체 이름은 마우스를 올리면 보인다.
     name.title = profile ? profile.name : '';
-    // 머리글의 칸은 이름이 `1.21.4 Fabric` 처럼 버전과 로더를 이미 말하면 `버전 · 로더` 를 뺀다 (프로필 카드와 같다). 홈의 칸과 펼친 목록은 늘 적는다.
+    // 한 줄짜리 칸은 이름이 `1.21.4 Fabric` 처럼 버전과 로더를 이미 말하면 `버전 · 로더` 를 뺀다 (프로필 카드와 같다). 홈의 칸과 펼친 목록은 늘 적는다.
     const kind = host.querySelector('.profile-picker-kind');
-    kind.textContent = profile && !(inHeader && hasDefaultName(profile)) ? profileKind(profile) : '';
+    kind.textContent = profile && !(oneLine && hasDefaultName(profile)) ? profileKind(profile) : '';
     kind.hidden = kind.textContent === '';
     const shown = JSON.stringify([profile && profile.id, profiles.map((item) => [item.id, item.name, profileKind(item)])]);
 
@@ -1112,16 +1198,19 @@ function createProfilePicker(host, { opens }) {
       return el('button', { className: 'profile-menu-item', text, attrs: { type: 'button', role: 'menuitem', 'data-action': action }, on: { click: press } });
     };
 
-    menu.replaceChildren(
-      el('div', { className: 'profile-menu-list', attrs: { role: 'group' } }, items),
-      el('div', { className: 'profile-menu-separator', attrs: { role: 'separator' } }),
-      toProfiles('manage', '프로필 관리'),
-      toProfiles('new', '새 프로필', () => openProfileDialog(null)),
-    );
+    menu.replaceChildren(el('div', { className: 'profile-menu-list', attrs: { role: 'group' } }, items));
+
+    if (!PAGE_WINDOW) {
+      menu.append(
+        el('div', { className: 'profile-menu-separator', attrs: { role: 'separator' } }),
+        toProfiles('manage', '프로필 관리'),
+        toProfiles('new', '새 프로필', () => openProfileDialog(null)),
+      );
+    }
 
     if (focused) {
       const again = [...menu.querySelectorAll('.profile-menu-item:not(:disabled)')];
-      (again.find((item) => item.dataset.profileId === focused.dataset.profileId && item.dataset.action === focused.dataset.action) || again[0]).focus();
+      (again.find((item) => item.dataset.profileId === focused.dataset.profileId && item.dataset.action === focused.dataset.action) || again[0])?.focus();
     }
   }
 
@@ -1141,7 +1230,9 @@ function createProfilePicker(host, { opens }) {
       state.picker = picker;
       finishFade(menu);
       menu.hidden = false;
-      (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.profile-menu-item')).focus();
+      // 설정 창의 칸은 본문과 함께 구른다. 창 아래쪽에서 펼치면 목록이 잘리므로 다 보이게 굴린다.
+      menu.scrollIntoView({ block: 'nearest' });
+      (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.profile-menu-item'))?.focus();
       return;
     }
 
@@ -1225,7 +1316,8 @@ const MENU_MARGIN = 8;
 
 /**
  * anchor(누른 버튼) 아래에 메뉴(#popup-menu)를 연다. 아래에 자리가 없으면 위에 연다. 메뉴는 한 번에 하나라서 다른 버튼에서 열면 그리로 옮겨 가고,
- * 같은 버튼을 다시 누르면 닫힌다. items 는 { action, text, run, danger?, disabled? } 이고 null 은 줄이다.
+ * 같은 버튼을 다시 누르면 닫힌다. items 는 { action, text, run, danger?, disabled?, checked? } 이고 null 은 줄이다.
+ * checked(참/거짓)가 있는 항목들은 하나를 선택하는 항목이고, 키보드 포커스는 선택한 항목에서 시작한다.
  * 항목을 누르거나 바깥을 누르거나 Esc 를 누르면 닫히고, 항목과 Esc 는 키보드 포커스를 anchor 로 돌려준다 (bindPopupMenu).
  */
 function openMenu(anchor, items) {
@@ -1261,6 +1353,12 @@ function openMenu(anchor, items) {
           },
         },
       });
+
+      if (item.checked !== undefined) {
+        button.setAttribute('role', 'menuitemradio');
+        button.setAttribute('aria-checked', String(item.checked));
+      }
+
       button.disabled = Boolean(item.disabled);
       return button;
     }),
@@ -1271,15 +1369,17 @@ function openMenu(anchor, items) {
   menu.hidden = false;
 
   // 버튼의 오른쪽 끝에 맞춰 아래에 둔다. 아래가 모자라면 위에, 왼쪽이 모자라면 버튼의 왼쪽 끝에 맞춘다. 펼쳐지는 모서리는 버튼 쪽이다.
+  // 위아래 모두 모자라면(긴 메뉴) 버튼을 덮더라도 창 안에 둔다.
   const box = anchor.getBoundingClientRect();
   const { offsetWidth: width, offsetHeight: height } = menu;
   const below = box.bottom + MENU_GAP + height <= window.innerHeight - MENU_MARGIN || box.top - MENU_GAP - height < MENU_MARGIN;
   const fromRight = box.right - width >= MENU_MARGIN;
   menu.style.left = `${fromRight ? box.right - width : Math.max(MENU_MARGIN, Math.min(box.left, window.innerWidth - MENU_MARGIN - width))}px`;
-  menu.style.top = `${below ? box.bottom + MENU_GAP : box.top - MENU_GAP - height}px`;
+  const top = below ? box.bottom + MENU_GAP : box.top - MENU_GAP - height;
+  menu.style.top = `${Math.max(MENU_MARGIN, Math.min(top, window.innerHeight - MENU_MARGIN - height))}px`;
   menu.style.transformOrigin = `${fromRight ? 'right' : 'left'} ${below ? 'top' : 'bottom'}`;
   state.menu = { anchor, top: box.top, card: anchor.closest('.profile-card')?.dataset.profileId };
-  menu.querySelector('.popup-menu-item:not(:disabled)')?.focus();
+  (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.popup-menu-item:not(:disabled)'))?.focus();
 }
 
 /**
@@ -1669,7 +1769,7 @@ const BACKUP_NOTE = '지금 설정은 백업됩니다. 프로필의 [⋯] → �
 const UNDO_HINT = '되돌리려면 프로필의 [⋯] → 이전 설정으로 되돌리기를 누르세요.';
 
 /**
- * 설정 가져오기 창을 연다. 받는 쪽(target)은 버튼(button)을 누른 카드(또는 홈에서 고른) 프로필이다.
+ * 설정 가져오기 창을 연다. 받는 쪽(target)은 버튼(button)을 누른 카드의 프로필, 홈과 설정 창에서는 선택한 프로필이다.
  * 받는 쪽이 새 프로필일 때만 보내는 쪽을 가장 최근에 플레이한 다른 프로필로 미리 고른다. 이미 쓰던 프로필이면 직접 고르게 한다.
  * 프로필 목록을 받는 동안 button 을 막고 글을 '불러오는 중...' 으로 바꾼다. keepLabel 이면(카드의 [⋯]) 막기만 한다.
  */
@@ -1980,7 +2080,7 @@ async function runSettingsRestore(event) {
 
 /**
  * [⋯] 메뉴(#popup-menu, openMenu)와 프로필 선택 칸의 목록(createProfilePicker)을 닫는 때. 바깥을 누르면 닫히고, Esc 는 닫고 연 버튼으로
- * 키보드 포커스를 돌려준다. 창이 포커스를 잃으면 둘 다 닫는다 (closePopups). bindEvents 가 한 번 부른다.
+ * 키보드 포커스를 돌려준다. 창이 포커스를 잃으면 둘 다 닫는다 (closePopups). 런처 창과 설정 창이 창마다 한 번 부른다.
  */
 function bindPopupMenu() {
   document.addEventListener('click', (event) => {
@@ -2053,16 +2153,11 @@ function bindProfileScreens() {
 
   // 새 프로필·편집 창. 일하는 동안에는 Esc 로도 닫히지 않는다 (setDialogBusy).
   const profileDialog = $('#profile-dialog');
-  const importDialog = $('#settings-import-dialog');
-
-  for (const dialog of [profileDialog, importDialog]) {
-    dialog.addEventListener('cancel', (event) => {
-      if (dialog.classList.contains('busy')) {
-        event.preventDefault();
-      }
-    });
-  }
-
+  profileDialog.addEventListener('cancel', (event) => {
+    if (profileDialog.classList.contains('busy')) {
+      event.preventDefault();
+    }
+  });
   $('#profile-cancel').addEventListener('click', () => profileDialog.close());
   $('#profile-name').addEventListener('input', () => {
     state.profileDialog.autoName = false;
@@ -2084,16 +2179,7 @@ function bindProfileScreens() {
   $('#profile-java-choose').addEventListener('click', () => changeProfileJava(api.chooseProfileJava));
   $('#profile-java-clear').addEventListener('click', () => changeProfileJava(api.clearProfileJava));
 
-  // 클라이언트 설정 가져오기 창
-  $('#settings-import-cancel').addEventListener('click', () => importDialog.close());
-  $('#settings-import-source').addEventListener('change', renderSettingsImportParts);
-  $('#settings-import-swap').addEventListener('click', swapSettingsImport);
-
-  for (const part of IMPORT_PARTS) {
-    $(`#import-part-${part.id}`).addEventListener('change', renderSettingsImportRun);
-  }
-
-  $('#settings-import-form').addEventListener('submit', runSettingsImport);
+  bindSettingsImportDialog();
 
   // 설정 되돌리기 창
   const restoreDialog = $('#settings-restore-dialog');
@@ -2104,6 +2190,25 @@ function bindProfileScreens() {
   });
   $('#settings-restore-cancel').addEventListener('click', () => restoreDialog.close());
   $('#settings-restore-form').addEventListener('submit', runSettingsRestore);
+}
+
+/** 클라이언트 설정 가져오기 창 (프로필 → 프로필). 런처 창(홈, 프로필 카드)과 설정 창([다른 프로필에서 가져오기])이 쓴다. */
+function bindSettingsImportDialog() {
+  const dialog = $('#settings-import-dialog');
+  dialog.addEventListener('cancel', (event) => {
+    if (dialog.classList.contains('busy')) {
+      event.preventDefault();
+    }
+  });
+  $('#settings-import-cancel').addEventListener('click', () => dialog.close());
+  $('#settings-import-source').addEventListener('change', renderSettingsImportParts);
+  $('#settings-import-swap').addEventListener('click', swapSettingsImport);
+
+  for (const part of IMPORT_PARTS) {
+    $(`#import-part-${part.id}`).addEventListener('change', renderSettingsImportRun);
+  }
+
+  $('#settings-import-form').addEventListener('submit', runSettingsImport);
 }
 
 /* ── 내 모드 ───────────────────────────────────── */
@@ -2522,7 +2627,8 @@ function modRow(mod, update) {
             }
 
             try {
-              await unwrap(api.removeMod(mod.fileName));
+              // 확인이 떠 있는 동안 설정 창에서 다른 프로필을 선택할 수 있다. 지금 선택한 프로필이 아니라 이 목록의 프로필에서 지운다.
+              await unwrap(api.removeMod(state.info.profile.id, mod.fileName));
               toast(`${mod.name} 모드를 삭제했습니다`, 'success');
             } catch (error) {
               showError(error);
@@ -2893,6 +2999,7 @@ function bindProfileEvents() {
     const submit = $('#profile-export-confirm');
     const name = $('#profile-export-name').value;
     const includeSettings = $('#profile-export-settings').checked;
+    const { shownProfile } = state;
     // 내보내는 동안 창을 그대로 둬서 뒤의 화면(모드 켜기·끄기, 삭제)을 누를 수 없게 한다.
     setDialogBusy(exportDialog, true);
     submit.textContent = '내보내는 중...';
@@ -2914,6 +3021,8 @@ function bindProfileEvents() {
         }
 
         toast(`모드팩을 저장했습니다. (모드 ${result.mods}개${embedded}${settings})`, 'success');
+      } else if (state.shownProfile !== shownProfile) {
+        exportDialog.close(); // 저장할 곳을 묻는 동안 설정 창에서 다른 프로필을 선택했다
       }
     } catch (error) {
       // 알림은 창 뒤에 깔리므로 창을 닫고 보여 준다.
@@ -3814,13 +3923,13 @@ function renderMemory() {
 }
 
 /**
- * 고른 프로필에 일하는 항목(로그 폴더, 다른 클라이언트 설정 가져오기, Cafeteria 설정 공유, 설치 복구) 옆에 그 프로필을 적는다.
- * 그 프로필에 무언가를 적용하는 항목(data-applies: 설정 가져오기, Cafeteria 설정 공유의 가져오기, 설치 복구)은 "적용할 프로필",
+ * 고른 프로필에 일하는 항목(로그 폴더, Cafeteria 설정 공유, 설치 복구) 옆에 그 프로필을 적고, 설정 가져오기의 프로필 선택 칸을 그린다.
+ * 그 프로필에 무언가를 적용하는 항목(data-applies: Cafeteria 설정 공유의 가져오기, 설치 복구)은 "적용할 프로필",
  * 여는 것·내보내는 것만 하는 항목(로그 폴더)은 "프로필"이다.
  * 프로필 폴더 줄은 설명에 이름을 적는다.
  */
 function renderSettingsTargets() {
-  const { profile } = state.info;
+  const { profile, profiles } = state.info;
   const name = profile ? profile.name : '없음';
 
   for (const node of document.querySelectorAll('#page-settings .setting-profile')) {
@@ -3828,6 +3937,13 @@ function renderSettingsTargets() {
   }
 
   $('#setting-profile-folder-text').textContent = profile ? `‘${profile.name}’의 모드, 월드, 스크린샷` : '선택한 프로필의 모드, 월드, 스크린샷';
+
+  for (const picker of profilePickers) {
+    picker.render();
+  }
+
+  // 프로필이 하나면 가져올 프로필이 없다 (프로필 카드의 메뉴와 같다).
+  $('#settings-import-from-profile').hidden = profiles.length < 2;
 }
 
 /**
@@ -4049,13 +4165,15 @@ async function persistSettingsDraft() {
   try {
     if (changed.length > 0) {
       // 바뀐 항목만 보낸다. 메인은 파일에 쓴 뒤에야 값을 바꾸므로, 저장하지 못하면 메인은 saved 그대로이고 초안은 화면에 남는다.
-      state.info.settings = await unwrap(api.updateSettings(Object.fromEntries(changed.map((name) => [name, page.draft[name]]))));
-      page.saved = pickSettings(state.info.settings);
+      const settings = await unwrap(api.updateSettings(Object.fromEntries(changed.map((name) => [name, page.draft[name]]))));
+      state.info.settings = settings;
+      page.saved = pickSettings(settings);
       page.draft = { ...page.saved };
     }
 
     if (key || clearKey) {
-      state.info.settings = await unwrap(api.setCurseforgeKey(key));
+      const settings = await unwrap(api.setCurseforgeKey(key));
+      state.info.settings = settings;
       $('#curseforge-key').value = '';
       page.curseforgeClear = false;
       toast(key ? 'CurseForge API 키를 저장했습니다.' : 'CurseForge API 키를 삭제했습니다.', 'success');
@@ -4183,8 +4301,21 @@ async function loadSkins() {
   }
 }
 
-/** 로그인·로그아웃하면 고르던 것을 잊고 스킨 탭을 새로 받는다 (떠 있을 때만. 아니면 다음에 열 때 받는다). */
-function skinsAccountChanged() {
+/**
+ * 쓰는 계정이 달라졌으면(로그인, 전환, 로그아웃, 만료) 고르던 것과 앞 계정의 상태를 버리고 스킨 탭을 새로 받는다
+ * (떠 있을 때만. 아니면 다음에 열 때 받는다). 앞 계정 때 보낸 요청의 답도 버린다.
+ */
+function followAccount() {
+  const { loggedIn, id } = state.info.account;
+  const account = loggedIn ? id : null;
+
+  if (account === state.skins.account) {
+    return;
+  }
+
+  state.skins.account = account;
+  state.skins.requestId += 1;
+  state.skins.data = null;
   resetSkinPreview();
 
   if ($('#view-skins').classList.contains('active')) {
@@ -4691,7 +4822,13 @@ function bindEvents() {
     button.addEventListener('click', login);
   }
 
-  $('#account-logout').addEventListener('click', logout);
+  $('#account-switch').addEventListener('click', openAccountMenu);
+  // 더블 클릭의 둘째 클릭은 받지 않는다. 그사이 선택된 다른 계정까지 로그아웃한다.
+  $('#account-logout').addEventListener('click', (event) => {
+    if (event.detail < 2) {
+      logout();
+    }
+  });
 
   api.onGameState((game) => {
     if (!state.info) {
@@ -4725,7 +4862,6 @@ function bindEvents() {
     if (state.info) {
       state.info.account = account;
       renderState();
-      skinsAccountChanged();
     }
   });
   api.onModsUpdated(() => {
@@ -5099,12 +5235,12 @@ function bindPageWindowEvents() {
     button.addEventListener('click', () => closePage());
   }
 
-  // Esc: 열린 창(<dialog>)이 있으면 그 창만 닫히게 두고, 스크린샷을 고르는 중이면 고르기만 그만두고, 아니면 이 창을 닫는다.
-  // 창의 처리기가 창을 먼저 닫아 버리기 전에 보려고 캡처 단계에서 받는다.
+  // Esc: 열린 창(<dialog>)이나 펼친 프로필 목록이 있으면 그것만 닫히게 두고, 스크린샷을 고르는 중이면 고르기만 그만두고, 아니면 이 창을 닫는다.
+  // 그 처리기들이 먼저 닫아 버리기 전에 보려고 캡처 단계에서 받는다.
   window.addEventListener(
     'keydown',
     (event) => {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]') && !state.picker) {
         event.preventDefault();
 
         if (state.screenshots.picked.size > 0) {
@@ -5131,8 +5267,8 @@ function bindPageWindowEvents() {
     api.onUpdateState(renderUpdate);
     // 설정 창이 열려 있는데 다른 섹션으로 가라는 요청이 오면(모드 찾기의 "설정으로 이동") 그 섹션을 보여 준다.
     api.onPageSection((section) => scrollSettingsTo(section, true));
-    // 런처 창에서 다른 프로필을 고르면(이름·로더를 바꾸면) 프로필 줄을 고치고, 폴더·Cafeteria 설정 공유 버튼을 그 프로필에 맞춰 막거나 풀고,
-    // 매크로 안내를 그 프로필로 다시 확인한다. 초안이 생기기 전이면 초안을 만들 때 그린다.
+    // 다른 프로필을 고르면(이 창의 선택 칸이나 런처 창에서. 이름·로더를 바꿔도) 프로필 줄과 선택 칸을 고치고, 폴더·Cafeteria 설정 공유 버튼을
+    // 그 프로필에 맞춰 막거나 풀고, 매크로 안내를 그 프로필로 다시 확인한다. 초안이 생기기 전이면 초안을 만들 때 그린다.
     api.onProfilesChanged(() =>
       refreshState()
         .then(() => {
@@ -5140,6 +5276,11 @@ function bindPageWindowEvents() {
             renderSettingsTargets();
             renderSettingsLocks();
             checkSettingsMacros();
+
+            // 찾아 둔 다른 클라이언트의 설정은 그대로 쓴다 (다시 찾는 것은 PC 의 폴더를 훑는 일이다). 앞 프로필의 폴더를 읽을 수 없어서 못 찾았으면 다시 찾는다.
+            if (state.settingsPage.importFailed) {
+              loadImportSources();
+            }
           }
         })
         .catch(showError),
@@ -5150,6 +5291,11 @@ function bindPageWindowEvents() {
         checkSettingsMacros();
       }
     });
+    // 설정 가져오기: 적용할 프로필 선택 칸과, 다른 프로필의 설정을 그 프로필로 가져오는 창
+    profilePickers.push(createProfilePicker($('#settings-profile-picker'), { opens: 'down' }));
+    bindPopupMenu();
+    bindSettingsImportDialog();
+    $('#settings-import-from-profile').addEventListener('click', (event) => openSettingsImport(state.info.profile, event.currentTarget));
     bindSettingsEvents();
   } else if (PAGE_WINDOW === 'screenshots') {
     bindScreenshotEvents();

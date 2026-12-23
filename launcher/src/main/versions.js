@@ -12,7 +12,7 @@ function entryFor(minecraft) {
   return VERSIONS[minecraft];
 }
 
-/** 그 버전에 옵티파인 정식판이 없을 때(26.3, 26.4)의 오류. 프로필은 만들어 둘 수 있고, 플레이 등 옵티파인 파일이 필요한 일만 이 오류로 거절한다. */
+/** 그 버전에 옵티파인 정식판이 없을 때(26.x)의 오류. 프로필은 만들어 둘 수 있고, 플레이 등 옵티파인 파일이 필요한 일만 이 오류로 거절한다. */
 function optiFineUnsupported(minecraft) {
   return new LauncherError('OPTIFINE_UNSUPPORTED', `Minecraft ${minecraft} 용 옵티파인이 아직 나오지 않았습니다. 나오면 런처 업데이트 후 플레이할 수 있습니다.`);
 }

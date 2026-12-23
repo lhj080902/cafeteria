@@ -198,6 +198,14 @@ body.tab-moved .sidebar::before {
   color: var(--accent);
 }
 
+/* 낮은 창에서도 업데이트 알림과 계정 줄이 함께 있을 때 아래의 알약까지 다 보이게 탭을 낮춘다. */
+@media (max-height: 640px) {
+  .nav-item {
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+}
+
 .sidebar-footer {
   display: flex;
   flex-direction: column;
@@ -610,27 +618,46 @@ input:focus-visible {
   transform-origin: left top;
 }
 
-/* 내 모드·모드 찾기 머리글의 선택 칸은 한 줄이다 (이름 옆에 `버전 · 로더`). 긴 이름은 … 로 잘린다. */
+/* 내 모드·모드 찾기 머리글과 설정 창의 선택 칸은 한 줄이다 (이름 옆에 `버전 · 로더`). 긴 이름은 … 로 잘린다. */
 .view-header .profile-picker-wrap {
   width: fit-content;
   max-width: 100%;
   margin: 8px 0 6px;
 }
 
-.view-header .profile-picker {
+:is(.view-header, .settings-import-target) .profile-picker {
   width: 300px;
   max-width: 100%;
   padding: 6px 12px;
 }
 
-.view-header .profile-picker-text {
+:is(.view-header, .settings-import-target) .profile-picker-text {
   flex-direction: row;
   align-items: baseline;
   gap: 10px;
 }
 
-.view-header .profile-picker-kind {
+:is(.view-header, .settings-import-target) .profile-picker-kind {
   flex: none;
+}
+
+/* 설정 창의 설정 가져오기: 적용할 프로필과 [다른 프로필에서 가져오기]. 가장 좁은 창에서도 한 줄이 되게 선택 칸이 줄어든다. */
+.settings-import-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 10px 0 12px;
+}
+
+.settings-import-target .profile-picker-wrap {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 300px;
+}
+
+.settings-import-target > .button {
+  margin-left: auto;
 }
 
 .profile-menu-list {
@@ -666,13 +693,15 @@ input:focus-visible {
   cursor: default;
 }
 
-/* 고른 프로필 표시 */
-.profile-menu-item[aria-checked="true"] {
+/* 고른 프로필, 선택한 계정 표시 */
+.profile-menu-item[aria-checked="true"],
+.popup-menu-item[aria-checked="true"] {
   position: relative;
   color: var(--accent);
 }
 
-.profile-menu-item[aria-checked="true"]::before {
+.profile-menu-item[aria-checked="true"]::before,
+.popup-menu-item[aria-checked="true"]::before {
   position: absolute;
   left: 10px;
   content: "●";
@@ -821,12 +850,14 @@ input:focus-visible {
   font-size: 12px;
 }
 
-/* 카드의 [⋯] 를 누르면 열리는 메뉴. 자리는 app.js 의 openMenu 가 정하고, 누른 버튼 쪽 모서리에서 펼쳐진다. */
+/* 카드의 [⋯] 나 [계정 전환] 을 누르면 열리는 메뉴. 자리는 app.js 의 openMenu 가 정하고, 누른 버튼 쪽 모서리에서 펼쳐진다. 창보다 길면 안에서 스크롤한다. */
 .popup-menu {
   position: fixed;
   z-index: 20;
   display: flex;
   flex-direction: column;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -852,6 +883,7 @@ input:focus-visible {
 }
 
 .popup-menu-item {
+  flex: none;
   padding: 8px 12px;
   border: 0;
   border-radius: 8px;
@@ -881,7 +913,13 @@ input:focus-visible {
   color: var(--danger);
 }
 
+/* 하나를 선택하는 메뉴 (계정). 표시할 자리를 모든 항목에 둔다. */
+.popup-menu:has([role="menuitemradio"]) .popup-menu-item {
+  padding-left: 26px;
+}
+
 .popup-menu-separator {
+  flex: none;
   height: 1px;
   margin: 6px 4px;
   background: var(--border);
@@ -893,10 +931,6 @@ input:focus-visible {
   color: var(--accent);
   font-size: 12px;
   font-weight: 600;
-}
-
-.settings-section > .setting-profile {
-  margin: 0 0 8px;
 }
 
 /* 설정 창의 주황색 안내: Cafeteria 설정 공유를 막은 까닭, 매크로 문구도 내보낸다는 안내, 메모리를 많이 줄 때. 줄을 바꿔 다 보인다 (자르지 않는다). */
@@ -2064,7 +2098,7 @@ body:not(.page-window):has(#view-home.active) .toasts {
 
 /* ── 사이드바 아래: 계정, 버전, 알약 ─────────── */
 
-/* 계정 줄 (바로 실행일 때만 보임) */
+/* 계정 줄 */
 .account-row {
   display: flex;
   flex-direction: column;
@@ -2088,9 +2122,25 @@ body:not(.page-window):has(#view-home.active) .toasts {
   white-space: nowrap;
 }
 
+.account-note {
+  color: var(--accent);
+}
+
 .account-row .button {
   padding: 6px 8px;
   font-size: 12px;
+}
+
+/* [계정 전환] [로그아웃]. 좁은 사이드바에 한 줄로 들어가게 옆 여백을 줄인다. */
+.account-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.account-actions .button {
+  flex: 1 1 auto;
+  padding-right: 4px;
+  padding-left: 4px;
 }
 
 /* 스크린샷·패치노트·설정을 여는 세 칸짜리 알약. 테두리 하나 안에 칸을 1px 세로선으로 나눈다. */

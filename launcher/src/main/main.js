@@ -508,7 +508,7 @@ function identifyModsInBackground(manager) {
 }
 
 /**
- * 바로 실행에 쓸 로그인을 미리 갱신한다 (런처 창이 뜬 뒤 한 번). 이어서 누른 플레이는 다시 갱신하지 않는다 (account.session).
+ * 바로 실행에 쓸 로그인을 미리 갱신한다 (런처 창이 뜬 뒤 한 번, 쓰는 계정이 바뀔 때마다). 이어서 누른 플레이는 다시 갱신하지 않는다 (account.session).
  * 로그인이 만료됐으면 계정 줄에 알린다. 그 밖의 실패(인터넷 없음 등)는 플레이할 때 다시 해 보므로 로그(오류 코드)만 남긴다.
  */
 function refreshLoginInBackground() {
@@ -690,7 +690,7 @@ function handle(channel, handler) {
  * 옵티파인 프로필은 Cafeteria 모드 대신 받아 둔 옵티파인 파일을 본다.
  */
 async function installStatus(minecraftDir, profile, mode) {
-  // 옵티파인 정식판이 없는 버전(26.3, 26.4)의 옵티파인 프로필은 만들어 둘 수 있지만, 정식판이 들어오기 전에는 버전 id 가 없어서 설치할 수 없다.
+  // 옵티파인 정식판이 없는 버전(26.x)의 옵티파인 프로필은 만들어 둘 수 있지만, 정식판이 들어오기 전에는 버전 id 가 없어서 설치할 수 없다.
   if (!profile || profile.unavailable || (profile.loader === 'optifine' && !hasOptiFine(profile.minecraft))) {
     return { officialLauncherFound: (await installer.findProfileFiles(minecraftDir)).length > 0, installed: false, modInstalled: false, modDisabled: false };
   }
@@ -1056,7 +1056,7 @@ function registerHandlers() {
     });
   });
 
-  // 모드는 고른 프로필의 mods 폴더. 보기·지우기·폴더 열기는 바닐라 프로필에서도 되고, 받거나 켜는 일은 바닐라면 거절한다 (moddedProfile).
+  // 모드는 고른 프로필의 mods 폴더 (지우기만 화면이 보던 프로필). 보기·지우기·폴더 열기는 바닐라 프로필에서도 되고, 받거나 켜는 일은 바닐라면 거절한다 (moddedProfile).
   handle('mods:list', async () => {
     const manager = modManagerFor(assertAvailable(selectedProfile()));
     const mods = await manager.list();
@@ -1100,8 +1100,9 @@ function registerHandlers() {
     return result;
   });
 
-  handle('mods:remove', async (fileName) => {
-    await modManagerFor(assertAvailable(selectedProfile())).remove(fileName);
+  // 화면이 확인을 받는 동안 설정 창에서 다른 프로필을 선택할 수 있어서, 선택한 프로필이 아니라 화면이 보던 프로필의 파일을 지운다.
+  handle('mods:remove', async (profileId, fileName) => {
+    await modManagerFor(assertAvailable(requestedProfile(profileId))).remove(fileName);
     forgetModUpdate(fileName);
   });
 
@@ -1414,7 +1415,21 @@ function registerHandlers() {
 
     return account.completeLogin(code);
   });
-  handle('account:logout', () => account.logout());
+  handle('account:select', async (id) => {
+    // 준비하던 게임은 누른 때의 계정으로 켜진다. 그 사이에 화면의 계정이 바뀌면 어느 계정으로 켜지는지 알 수 없다.
+    if (playing) {
+      throw new LauncherError('BUSY', '이미 준비하고 있습니다. 잠시만 기다려 주세요.');
+    }
+
+    const view = await account.select(id);
+    refreshLoginInBackground();
+    return view;
+  });
+  handle('account:logout', async (id) => {
+    const view = await account.logout(id);
+    refreshLoginInBackground();
+    return view;
+  });
 
   handle('update:check', () => updates.check(true));
   // 설정 창에 저장하지 않은 변경 사항이 있으면 설치하지 않는다. 설치 프로그램이 런처를 닫으면 그 변경 사항을 잃는다.

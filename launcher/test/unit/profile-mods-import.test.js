@@ -256,6 +256,47 @@ test('이름이 겹치면 새 이름으로 놓고 원래 파일은 그대로', a
   assert.deepEqual((await target.manager.readIndex()).files['x (2).jar'], { source: 'local', title: 'x.jar' });
 });
 
+// 설정 창의 가져오기는 런처 창을 막지 않는다. 옮길 파일을 모으는 동안 런처 창의 모드 찾기에서 같은 모드를 설치할 수 있다.
+test('파일을 모으는 동안 같은 모드가 들어왔으면 두 벌로 만들지 않고 이미 있던 것으로 센다', async (t) => {
+  const source = profile(t, '1.21.4');
+  const target = profile(t, '1.21.4');
+  put(source, 'sodium.jar', 'sodium');
+  put(source, 'plain.jar', null);
+  makeJar(path.join(target.manager.modsDir, 'my-plain.jar'), {}); // 모드 id 가 없는 파일끼리는 같은 모드로 보지 않는다
+
+  const plan = await prepareModsImport(baseOptions(source, target));
+  assert.equal(plan.present, 0);
+  put(target, 'sodium-from-browse.jar', 'sodium', { version: '2.0' });
+  const result = await place(plan, target);
+  await discardModsImport(plan);
+
+  assert.deepEqual(names(target), ['my-plain.jar', 'plain.jar', 'sodium-from-browse.jar']);
+  assert.deepEqual(result, { moved: ['plain.jar'], updated: 0, dependencies: 0 });
+  assert.equal(plan.present, 1);
+});
+
+test('다른 버전: 받는 동안 들어온 모드와 의존 모드도 놓지 않고, 놓은 것만 센다', async (t) => {
+  const source = profile(t, '1.20.1');
+  const target = profile(t, '1.21.4');
+  const a = put(source, 'a-old.jar', 'a');
+  const b = put(source, 'b-old.jar', 'b');
+  const site = fakeSite(t, {
+    known: { [sha1(a)]: 'A', [sha1(b)]: 'B' },
+    projects: { A: { modId: 'a', fileName: 'a-new.jar', deps: ['D'] }, B: { modId: 'b', fileName: 'b-new.jar' }, D: { modId: 'd', fileName: 'd-new.jar' } },
+  });
+
+  const plan = await prepareModsImport(baseOptions(source, target, { modrinth: site.modrinth, download: site.download }));
+  assert.equal(plan.files.length, 3);
+  put(target, 'b-from-browse.jar', 'b');
+  put(target, 'd-from-browse.jar', 'd');
+  const result = await place(plan, target);
+  await discardModsImport(plan);
+
+  assert.deepEqual(names(target), ['a-new.jar', 'b-from-browse.jar', 'd-from-browse.jar']);
+  assert.deepEqual(result, { moved: ['a-new.jar'], updated: 1, dependencies: 0 });
+  assert.equal(plan.present, 1, '의존 모드는 고른 모드가 아니라서 세지 않는다');
+});
+
 test('두 번 가져오면 두 번째는 아무것도 더하지 않는다', async (t) => {
   const source = profile(t, '1.21.4');
   const target = profile(t, '1.21.4');

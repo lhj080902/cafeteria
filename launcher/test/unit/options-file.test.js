@@ -230,6 +230,14 @@ test('26.4 → 26.3 조작키만: otherPlayers 는 26.3 이름 socialInteraction
   assert.deepEqual(skippedKeys, []);
 });
 
+test('26.4 → 26.4.1 새 프로필: 조작키와 게임 설정이 그대로 가고 version 만 26.4.1 의 것이다', () => {
+  const { text, skippedKeys } = across('26.4', '26.4.1', both, { targetText: null });
+  // 리소스팩 목록은 고르지 않은 줄이다.
+  const picked = fixture('26.4').split('\n').filter((line) => line && both(line.slice(0, line.indexOf(':'))));
+  assert.equal(text, lines('version:5141', ...picked));
+  assert.deepEqual(skippedKeys, []);
+});
+
 test('받는 쪽 파일이 없으면 받는 게임의 version 을 적고 가져오는 줄을 그 형식으로 (옛 → 새는 받는 게임의 고침까지, 새 → 옛은 키 이름만)', () => {
   const newToOld = across('26.4', '1.21.4', isKeyLine, { targetText: null });
   assert.equal(

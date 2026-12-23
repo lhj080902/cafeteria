@@ -8,9 +8,9 @@ const { LauncherError } = require('./errors');
 const REFRESH_MARGIN_MS = 5 * 60_000;
 
 /**
- * Microsoft 계정 저장소 (userData/account.json).
- * refresh 토큰은 OS 보안 저장소로 암호화해서 디스크에 두고, Minecraft 접근 토큰은 메모리에만 둔다.
- * 토큰은 화면(renderer)에 넘기지 않고 로그에도 남기지 않는다.
+ * Microsoft 계정 저장소 (userData/account.json: { selected, accounts: [{ name, uuid, refreshToken: { encrypted } | null }] }).
+ * 계정은 여럿일 수 있고 하나가 선택돼 있다. refresh 토큰은 계정마다 OS 보안 저장소로 암호화해서 디스크에 두고, Minecraft 접근 토큰은 메모리에만 둔다.
+ * 토큰은 화면(renderer)에 넘기지 않고 로그에도 남기지 않는다. 화면은 계정을 id(uuid)로만 가리킨다.
  */
 class AccountManager {
   /**
@@ -21,98 +21,155 @@ class AccountManager {
     this.vault = vault;
     this.auth = auth;
     this.now = now;
-    this.account = null;
-    /** 저장해 둔 로그인이 만료돼서 지웠는지. 다시 로그인하거나 스스로 로그아웃하면 풀린다. */
-    this.expired = false;
-    this.minecraft = null;
-    this.pending = null;
-    /** 로그아웃·다시 로그인할 때마다 올라간다. 진행 중이던 갱신이 그 사이 바뀐 계정을 덮어쓰지 않게 하는 용도. */
-    this.generation = 0;
+    /**
+     * 계정마다 객체 하나 (newAccount). refreshToken 이 비었으면 다시 로그인해야 하는 계정이다 (만료됐거나 저장한 값을 풀 수 없다).
+     * 로그아웃하면 객체가 목록에서 빠지고 다시 로그인하면 새 객체로 바뀐다. 그래서 진행 중이던 갱신이 그 전의 객체를 고쳐도 목록과 파일에는 영향이 없다.
+     */
+    this.accounts = [];
+    /** 선택한 계정 (accounts 의 하나). 계정이 없으면 null. */
+    this.selected = null;
+    this.saving = Promise.resolve();
   }
 
   async load() {
-    this.account = null;
-    this.minecraft = null;
     const stored = await readJson(this.file, null);
-    const refreshToken = this.decryptToken(stored && stored.refreshToken);
+    // 2.5.3 까지는 계정 하나를 그대로 적었다: { name, uuid, refreshToken }
+    const entries = stored && Array.isArray(stored.accounts) ? stored.accounts : [stored];
+    this.accounts = [];
 
-    if (refreshToken && typeof stored.name === 'string') {
-      this.account = { name: stored.name, uuid: typeof stored.uuid === 'string' ? stored.uuid : '', refreshToken };
+    for (const entry of entries) {
+      if (entry && typeof entry.name === 'string' && typeof entry.uuid === 'string' && entry.uuid && !this.find(entry.uuid)) {
+        const { encrypted } = entry.refreshToken || {};
+        this.accounts.push(newAccount(entry.uuid, entry.name, typeof encrypted === 'string' ? encrypted : '', this.decryptToken(encrypted)));
+      }
     }
 
+    this.selected = (stored && this.find(stored.selected)) || this.accounts[0] || null;
     return this;
   }
 
-  /** 화면에 넘겨도 되는 값만. */
-  publicView() {
-    return { loggedIn: Boolean(this.account), name: this.account ? this.account.name : '', ...(this.expired && { expired: true }) };
+  find(id) {
+    return this.accounts.find(({ uuid }) => uuid === id) || null;
   }
 
+  /** 화면에 넘겨도 되는 값만. loggedIn 은 선택한 계정을 지금 쓸 수 있다는 뜻이고, 만료된 계정도 이름은 넘긴다. */
+  publicView() {
+    const { selected } = this;
+    const loggedIn = Boolean(selected && selected.refreshToken);
+    return {
+      loggedIn,
+      id: selected ? selected.uuid : null,
+      name: selected ? selected.name : '',
+      ...(selected && !loggedIn && { expired: true }),
+      accounts: this.accounts.map(({ uuid, name, refreshToken }) => ({ id: uuid, name, expired: !refreshToken })),
+    };
+  }
+
+  /** 로그인을 끝내고 그 계정을 선택한다. 이미 있는 계정이면 그 자리에서 새 로그인으로 바꾼다. */
   async completeLogin(code) {
     const { accessToken, refreshToken } = await this.auth.redeemCode(code);
     const minecraft = await this.auth.minecraftLogin(accessToken, this.now());
-    this.generation += 1;
-    await this.store(refreshToken, minecraft);
+    const account = newAccount(minecraft.uuid, minecraft.name);
+    const index = this.accounts.findIndex(({ uuid }) => uuid === account.uuid);
+    this.accounts.splice(index === -1 ? this.accounts.length : index, 1, account);
+    this.selected = account;
+    this.keep(account, refreshToken, minecraft);
+    await this.save();
     return this.publicView();
   }
 
-  /** 게임 실행에 쓸 유효한 세션. 만료가 가까우면 갱신하고, 동시에 여러 번 불러도 갱신은 한 번만 한다. */
-  async session() {
-    if (!this.account) {
-      throw loginRequired();
+  /** 다른 계정으로 바꾼다. 만료된 계정도 선택할 수 있다 (다시 로그인하려고). */
+  async select(id) {
+    const account = this.find(id);
+
+    if (!account) {
+      throw new LauncherError('NO_ACCOUNT', '계정을 찾을 수 없습니다. 다시 선택해 주세요.');
     }
 
-    if (!this.minecraft || this.minecraft.expiresAt <= this.now() + REFRESH_MARGIN_MS) {
-      // refresh 토큰은 쓸 때마다 바뀌므로, 진행 중인 갱신이 있으면 그 결과를 함께 기다린다.
-      this.pending = this.pending || this.refresh().finally(() => {
-        this.pending = null;
-      });
-      await this.pending;
-    }
-
-    if (!this.minecraft) {
-      throw loginRequired();
-    }
-
-    const { accessToken, name, uuid, xuid } = this.minecraft;
-    return { accessToken, name, uuid, xuid };
-  }
-
-  async logout() {
-    await this.clear();
+    await this.change({ selected: account });
     return this.publicView();
   }
 
-  async refresh() {
-    const generation = this.generation;
+  /** 계정을 목록에서 뺀다. 선택한 계정이었으면 남은 계정 가운데 쓸 수 있는 첫 계정(없으면 첫 계정)을 선택한다. */
+  async logout(id) {
+    const account = this.find(id);
+
+    if (account) {
+      const accounts = this.accounts.filter((other) => other !== account);
+      const selected = this.selected === account ? accounts.find(({ refreshToken }) => refreshToken) || accounts[0] || null : this.selected;
+      await this.change({ accounts, selected });
+    }
+
+    return this.publicView();
+  }
+
+  /**
+   * 목록이나 선택을 바꾸고 파일에 쓴다. 쓰지 못하면(다른 프로그램이 파일을 잡고 있는 등) 바꾼 것을 되돌리고 오류를 낸다. 되돌리지 않으면
+   * 화면에는 앞 계정이 있는데 게임은 다른 계정으로 켜지고, 로그아웃은 토큰이 파일에 남은 채 목록에서만 빠져서 다시 눌러도 지워지지 않는다.
+   */
+  async change(next) {
+    const before = Object.fromEntries(Object.keys(next).map((name) => [name, this[name]]));
+    Object.assign(this, next);
 
     try {
-      const { accessToken, refreshToken } = await this.auth.refreshTokens(this.account.refreshToken);
-      const minecraft = await this.auth.minecraftLogin(accessToken, this.now());
-
-      if (generation !== this.generation) {
-        throw loginRequired();
-      }
-
-      await this.store(refreshToken, minecraft);
+      await this.save();
     } catch (error) {
-      if (generation !== this.generation) {
-        // 갱신하는 사이 계정이 바뀌었다. 이전 계정의 결과는 새 계정에 영향을 주지 않는다.
-        throw loginRequired();
-      }
-
-      if (error && error.code === 'LOGIN_EXPIRED') {
-        await this.clear({ expired: true });
+      // 쓰는 사이에 다른 계정을 선택했거나 로그인했으면 그것이 마지막 상태다.
+      if (this.selected === next.selected) {
+        Object.assign(this, before);
       }
 
       throw error;
     }
   }
 
-  async store(refreshToken, minecraft) {
-    this.account = { name: minecraft.name, uuid: minecraft.uuid, refreshToken };
-    this.expired = false;
-    this.minecraft = {
+  /** 게임 실행에 쓸 유효한 세션 (부른 때 선택한 계정의 것). 만료가 가까우면 갱신하고, 동시에 여러 번 불러도 갱신은 계정마다 한 번만 한다. */
+  async session() {
+    const account = this.selected;
+
+    if (account && account.refreshToken && (!account.minecraft || account.minecraft.expiresAt <= this.now() + REFRESH_MARGIN_MS)) {
+      // refresh 토큰은 쓸 때마다 바뀌므로, 진행 중인 갱신이 있으면 그 결과를 함께 기다린다.
+      account.pending = account.pending || this.refresh(account).finally(() => {
+        account.pending = null;
+      });
+      await account.pending.catch((error) => {
+        if (this.accounts.includes(account)) {
+          throw error;
+        }
+      });
+    }
+
+    // 로그인하지 않았거나, 갱신하는 사이에 그 계정에서 로그아웃했거나 다시 로그인했다.
+    if (!account || !account.minecraft || !this.accounts.includes(account)) {
+      throw new LauncherError('LOGIN_REQUIRED', 'Microsoft 계정으로 로그인해 주세요.');
+    }
+
+    const { accessToken, name, uuid, xuid } = account.minecraft;
+    return { accessToken, name, uuid, xuid };
+  }
+
+  async refresh(account) {
+    try {
+      const { accessToken, refreshToken } = await this.auth.refreshTokens(account.refreshToken);
+      const minecraft = await this.auth.minecraftLogin(accessToken, this.now());
+      this.keep(account, refreshToken, minecraft);
+      await this.save();
+    } catch (error) {
+      if (error && error.code === 'LOGIN_EXPIRED') {
+        // 토큰만 지우고 이름은 남긴다. 어느 계정에 다시 로그인해야 하는지 보이고, 다른 계정으로 저절로 바뀌지 않는다.
+        Object.assign(account, { encrypted: '', refreshToken: '', minecraft: null });
+        await this.save();
+      }
+
+      throw error;
+    }
+  }
+
+  /** 로그인 서버에서 받은 것을 계정에 적는다. */
+  keep(account, refreshToken, minecraft) {
+    account.name = minecraft.name;
+    account.refreshToken = refreshToken;
+    account.minecraft = {
       accessToken: minecraft.accessToken,
       expiresAt: minecraft.expiresAt,
       name: minecraft.name,
@@ -120,29 +177,38 @@ class AccountManager {
       xuid: minecraft.xuid,
     };
 
-    // 암호화를 쓸 수 없으면 평문으로 쓰지 않고 실행 중에만 유지한다.
     if (this.vault && this.vault.isAvailable()) {
-      const encrypted = this.vault.encrypt(refreshToken).toString('base64');
-      await writeFileAtomic(this.file, JSON.stringify({ name: minecraft.name, uuid: minecraft.uuid, refreshToken: { encrypted } }, null, 2));
+      account.encrypted = this.vault.encrypt(refreshToken).toString('base64');
     }
   }
 
-  async clear({ expired = false } = {}) {
-    this.generation += 1;
-    this.account = null;
-    this.expired = expired;
-    this.minecraft = null;
-    await fsp.rm(this.file, { force: true });
+  /** 목록을 파일에 쓴다. 쓰기는 하나씩 하고 차례가 온 때의 목록을 쓰므로, 겹쳐 불러도 마지막 상태가 남는다. */
+  save() {
+    const write = async () => {
+      // 암호화를 쓸 수 없는 동안 로그인한 계정은 평문으로 쓰지 않고 실행 중에만 유지한다.
+      const accounts = this.accounts
+        .filter(({ encrypted, refreshToken }) => encrypted || !refreshToken)
+        .map(({ name, uuid, encrypted }) => ({ name, uuid, refreshToken: encrypted ? { encrypted } : null }));
+
+      if (accounts.length === 0) {
+        await fsp.rm(this.file, { force: true });
+      } else {
+        await writeFileAtomic(this.file, JSON.stringify({ selected: this.selected.uuid, accounts }, null, 2));
+      }
+    };
+
+    this.saving = this.saving.then(write, write);
+    return this.saving;
   }
 
   /** 저장된 refresh 토큰을 푼다. 형식이 틀렸거나 다른 PC·계정에서 암호화된 값이면 빈 문자열. */
-  decryptToken(stored) {
-    if (!stored || typeof stored.encrypted !== 'string' || !this.vault || !this.vault.isAvailable()) {
+  decryptToken(encrypted) {
+    if (typeof encrypted !== 'string' || !this.vault || !this.vault.isAvailable()) {
       return '';
     }
 
     try {
-      const text = this.vault.decrypt(Buffer.from(stored.encrypted, 'base64'));
+      const text = this.vault.decrypt(Buffer.from(encrypted, 'base64'));
       return typeof text === 'string' ? text : '';
     } catch {
       return '';
@@ -150,8 +216,9 @@ class AccountManager {
   }
 }
 
-function loginRequired() {
-  return new LauncherError('LOGIN_REQUIRED', 'Microsoft 계정으로 로그인해 주세요.');
+/** encrypted 는 파일에 적는 값, minecraft 는 접근 토큰과 게임에 넘기는 값, pending 은 진행 중인 갱신. */
+function newAccount(uuid, name, encrypted = '', refreshToken = '') {
+  return { uuid, name, encrypted, refreshToken, minecraft: null, pending: null };
 }
 
 module.exports = { AccountManager, REFRESH_MARGIN_MS };
