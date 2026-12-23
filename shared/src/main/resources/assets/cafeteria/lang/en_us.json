@@ -145,7 +145,7 @@
 	"cafeteria.mode.value": "Durability",
 	"cafeteria.mode.percent": "Percent",
 	"cafeteria.setting.hold_time": "Display Time",
-	"cafeteria.setting.hold_time.desc": "How long this stays up after your last hit. Far right: forever.",
+	"cafeteria.setting.hold_time.desc": "How long this lasts after your last hit. Far right: forever.",
 	"cafeteria.hold_time.seconds": "%s s",
 	"cafeteria.hold_time.forever": "Forever",
 	"cafeteria.hud.combo": "%s Combo",

@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria.hud;
 
+import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.util.MathUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
@@ -15,8 +16,6 @@ import net.minecraft.world.phys.Vec3;
 public final class CombatTracker {
 	/** 공격 후 이 시간 안에 상대가 맞는 동작을 하면 적중으로 본다 (핑이 높아도 인정되도록 1초). */
 	private static final int CONFIRM_TICKS = 20;
-	/** 마지막 적중 뒤 이 시간이 지나면 콤보가 끊긴다. */
-	private static final int COMBO_TIMEOUT_TICKS = 60;
 
 	private static int tick;
 	private static int targetId = -1;
@@ -24,7 +23,7 @@ public final class CombatTracker {
 	/** 지난 틱에 본 상대의 hurtTime. 이 값보다 커지면 상대가 "새로 맞은" 것이다. */
 	private static int targetHurtTime;
 	private static int combo;
-	/** 마지막으로 적중시켰을 때의 콤보. 콤보가 끊겨도 남는다 (콤보 HUD 가 유지 시간 동안 보여 준다). */
+	/** 화면에 띄울 콤보. 내가 맞아서 콤보가 끊겨도 유지 시간까지는 마지막 숫자가 남는다. */
 	private static int lastCombo;
 	private static int lastHitTick;
 	private static double reach = -1.0;
@@ -92,8 +91,10 @@ public final class CombatTracker {
 			targetId = -1;
 		}
 
-		if (combo > 0 && tick - lastHitTick > COMBO_TIMEOUT_TICKS) {
+		// 유지 시간 안에 다시 때리지 못하면 콤보가 끊긴다. 띄운 숫자도 함께 지워서, 나중에 유지 시간을 늘려도 끊긴 콤보가 되살아나지 않게 한다.
+		if (tick - lastHitTick > Modules.COMBO.hold.ticks()) {
 			combo = 0;
+			lastCombo = 0;
 		}
 	}
 
@@ -111,9 +112,9 @@ public final class CombatTracker {
 		return combo;
 	}
 
-	/** 마지막으로 적중시켰을 때의 콤보 (그 뒤에 끊겼어도). 그 뒤 ticks 틱이 지났으면 0. */
-	public static int lastCombo(int ticks) {
-		return tick - lastHitTick <= ticks ? lastCombo : 0;
+	/** 화면에 띄울 콤보. 마지막으로 때린 뒤 유지 시간이 지났으면 0. */
+	public static int lastCombo() {
+		return lastCombo;
 	}
 
 	/** 마지막 공격의 거리(블록). 그 뒤 ticks 틱이 지났거나 공격한 적이 없으면 음수. */

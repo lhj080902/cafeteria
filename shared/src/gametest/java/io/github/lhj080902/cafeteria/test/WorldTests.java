@@ -1254,8 +1254,8 @@ final class WorldTests {
 	}
 
 	/**
-	 * 콤보와 리치의 유지 시간: 마지막으로 때린 뒤 정한 시간만큼 떠 있다. 콤보를 세는 규칙은 그대로여서(3초 동안 때리지 못하거나 내가 맞으면 끊긴다)
-	 * 끊긴 콤보도 그 시간까지는 떠 있고, 끊긴 뒤에 때리면 1 부터다. 슬라이더의 오른쪽 끝은 무기한이다. 두 표시의 시간은 따로 정한다.
+	 * 콤보와 리치의 유지 시간: 마지막으로 때린 뒤 정한 시간만큼 떠 있다. 콤보는 그 안에 다시 때리면 이어지고, 지나면 끊기며 사라진다.
+	 * 내가 맞아서 끊긴 콤보는 그 시간까지 떠 있고, 끊긴 뒤에 때리면 1 부터다. 슬라이더의 오른쪽 끝은 무기한이다. 두 표시의 시간은 따로 정한다.
 	 */
 	static void checkCombatHold(ClientGameTestContext context, TestInput input) {
 		check(Modules.COMBO.hold.get() == 3.0 && Modules.REACH.hold.get() == 3.0,
@@ -1263,15 +1263,18 @@ final class WorldTests {
 		// 방금 맞은 주민의 무적 시간(10틱)이 지나야 다시 맞는다.
 		context.waitTicks(12);
 
-		// 0.5초: 콤보는 이어지고 있어도(다시 때리면 2) 숫자는 사라진다.
+		// 0.5초: 기본(3초)보다 짧게 정하면 콤보도 그만큼 빨리 끊긴다.
 		setHold(context, 0.5, 0.5);
 		hitForCombo(context, input, 1);
 		context.waitTicks(12);
-		checkCombat(context, 1, 0, false, "유지 시간이 0.5초일 때 때리고 0.5초가 지난 뒤");
-		hitForCombo(context, input, 2);
+		checkCombat(context, 0, 0, false, "유지 시간이 0.5초일 때 때리고 0.5초가 지난 뒤");
+		hitForCombo(context, input, 1);
 
-		// 5초: 내가 맞아서 끊긴 콤보도 5초까지는 떠 있다.
+		// 5초: 기본(3초)보다 오래 쉬었다가 때려도 콤보가 이어진다. 내가 맞아서 끊긴 콤보도 5초까지는 떠 있다.
 		setHold(context, 5.0, 5.0);
+		context.waitTicks(80);
+		checkCombat(context, 1, 1, true, "유지 시간이 5초일 때 때리고 4초가 지난 뒤");
+		hitForCombo(context, input, 2);
 		context.runOnClient(minecraft -> minecraft.player.hurtTime = 10);
 		context.waitTicks(80);
 		checkCombat(context, 0, 2, true, "유지 시간이 5초일 때 때리고 4초가 지난 뒤 (그사이 내가 맞음)");
@@ -1279,18 +1282,24 @@ final class WorldTests {
 		context.waitTicks(25);
 		checkCombat(context, 0, 0, false, "유지 시간이 5초일 때 때리고 5초가 지난 뒤");
 
-		// 무기한: 10초가 지나도 떠 있다가, 다시 때리면 새 콤보로 바뀐다.
+		// 무기한: 10초가 지나도 이어진다.
 		double forever = Modules.COMBO.hold.max();
 		setHold(context, forever, forever);
 		hitForCombo(context, input, 1);
-		context.waitTicks(12);
-		hitForCombo(context, input, 2);
 		context.waitTicks(210);
-		checkCombat(context, 0, 2, true, "유지 시간이 무기한일 때 때리고 10초가 지난 뒤");
+		checkCombat(context, 1, 1, true, "유지 시간이 무기한일 때 때리고 10초가 지난 뒤");
+		hitForCombo(context, input, 2);
+
+		// 두 표시의 시간은 따로다. 지나서 끊긴 콤보는 시간을 다시 늘려도 되살아나지 않는다.
 		setHold(context, forever, 0.5);
-		checkCombat(context, 0, 2, false, "콤보만 무기한일 때");
+		context.waitTicks(12);
+		checkCombat(context, 2, 2, false, "콤보만 무기한일 때");
 		setHold(context, 0.5, forever);
+		context.waitTick();
 		checkCombat(context, 0, 0, true, "리치만 무기한일 때");
+		setHold(context, forever, forever);
+		context.waitTick();
+		checkCombat(context, 0, 0, true, "콤보가 끊긴 뒤에 유지 시간을 늘렸을 때");
 		hitForCombo(context, input, 1);
 		setHold(context, 3.0, 3.0);
 	}
