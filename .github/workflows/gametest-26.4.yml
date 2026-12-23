@@ -1,4 +1,6 @@
-# 26.4 모드 게임 테스트: mod-26.4 를 실제 26.4 게임에 올려 가상 화면(xvfb)에서 모듈 동작을 검사한다. 1.21.4 의 게임 테스트(gametest.yml)와 같은 묶음이다.
+# 26.4 모드 게임 테스트: mod-26.4 를 실제 26.4 와 26.4.1 게임에 올려 가상 화면(xvfb)에서 모듈 동작을 검사한다. 1.21.4 의 게임 테스트(gametest.yml)와 같은 묶음이다.
+# mod-26.4 는 두 버전의 jar 를 모두 만든다. 게임 작업마다 두 버전으로 한 번씩 돌고(matrix.minecraft), 버전은 환경 변수 ORG_GRADLE_PROJECT_minecraft_version 으로
+# Gradle 에 넘긴다 (-Pminecraft_version 과 같다. 명령마다 적으면 하나를 빠뜨려도 26.4 로 조용히 돈다). 정말 그 버전으로 켜졌는지는 로그의 모드 목록으로 본다.
 # 개발 환경(runClientGameTest)과 배포용 jar(runProductionClientGameTest)를 따로 돌리고,
 # 배포용 jar 는 미니맵 모드(Xaero's Minimap, World Map), 렌더링 모드(Sodium)와 함께도 한 번씩 더 돌린다.
 # 배포용 jar 를 id 가 fastpack 인 빈 모드와 함께도 한 번 돌려서, 독립 FastPack 모드가 있을 때 내장 FastPack 이 잠기는지 본다.
@@ -29,8 +31,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Gradle 캐시 채우기. 게임 테스트 작업 여섯이 빈 캐시로 한꺼번에 시작하면 Maven Central 이 요청을 막아서(429 Too Many Requests) 의존성을 받지 못하는 작업이 생긴다.
-  # 그래서 이 작업 하나가 먼저 의존성을 받아 컴파일까지 하고 캐시를 저장하며, 게임 테스트 작업들은 그 캐시로 시작한다.
+  # Gradle 캐시 채우기. 게임 테스트 작업 열둘이 빈 캐시로 한꺼번에 시작하면 Maven Central 이 요청을 막아서(429 Too Many Requests) 의존성을 받지 못하는 작업이 생긴다.
+  # 그래서 이 작업 하나가 먼저 두 버전의 의존성을 받아 컴파일까지 하고 캐시를 저장하며, 게임 테스트 작업들은 그 캐시로 시작한다.
   # 단위 테스트도 한 번 돌린다: 컴파일에는 쓰지 않고 실행할 때만 쓰는 의존성(JUnit 의 실행기 등)까지 캐시에 넣으려는 것이다
   # (컴파일만 하고 저장한 캐시로 시작한 개발 환경 작업이 단위 테스트에서 그것을 받다가 429 로 실패했다).
   # setup-java 는 작업이 성공했을 때만 캐시를 저장하므로, 게임 테스트가 실패하더라도 캐시가 남게 하려면 게임을 띄우지 않는 이 작업에서 저장해야 한다.
@@ -63,16 +65,20 @@ jobs:
       - name: 의존성 받기와 컴파일, 단위 테스트
         if: steps.java.outputs.cache-hit != 'true'
         run: |
-          ./gradlew compileJava compileGametestJava compileTestJava test --console=plain
+          ./gradlew compileJava compileGametestJava compileTestJava test -Pminecraft_version=26.4 --console=plain
+          ./gradlew compileJava compileGametestJava compileTestJava test -Pminecraft_version=26.4.1 --console=plain
 
   gametest:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.minecraft }} ${{ matrix.name }}
     needs: dependencies
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
+        minecraft: ["26.4", "26.4.1"]
+        name: [clientGameTest, productionClientGameTest, productionClientGameTest-xaero, productionClientGameTest-sodium, productionClientGameTest-fastpack-stub]
+        # 이름이 같은 작업에 나머지 값을 더한다 (두 버전 모두).
         include:
           - name: clientGameTest
             task: test runClientGameTest
@@ -87,7 +93,7 @@ jobs:
             task: runProductionClientGameTest
             run_dir: productionClientGameTest
             extra_mods: xaero
-            loaded_mod: "- xaerominimap 26.6.3"
+            loaded_mod: "- xaerominimap 26.6.4"
           # Sodium 은 지형을 직접 그린다. 안개 제거가 Sodium 이 그린 지형에도 먹히는지 본다.
           - name: productionClientGameTest-sodium
             task: runProductionClientGameTest
@@ -101,6 +107,8 @@ jobs:
             extra_mods: fastpack-stub
             loaded_mod: "- fastpack 0.0.0"
             strict: true
+    env:
+      ORG_GRADLE_PROJECT_minecraft_version: ${{ matrix.minecraft }}
     defaults:
       run:
         # bash 를 적어 줘야 pipefail 이 켜진다. 없으면 "gradlew | tee" 에서 gradlew 의 실패가 가려진다.
@@ -144,19 +152,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends --allow-downgrades \
             libgl1-mesa-dri=$MESA libglx-mesa0=$MESA libglapi-mesa=$MESA libgbm1=$MESA libegl-mesa0=$MESA
 
-      # 받은 파일은 고정해 둔 sha512 와 같을 때만 쓴다 (Modrinth 에 올라온 26.4 Fabric 용 파일).
+      # 받은 파일은 고정해 둔 sha512 와 같을 때만 쓴다 (Modrinth 에 26.4 와 26.4.1 의 Fabric 용으로 올라온 파일. 두 버전이 같은 파일을 쓴다).
       - name: 함께 돌릴 모드 받기 (Xaero's Minimap, World Map)
         if: matrix.extra_mods == 'xaero'
         run: |
           mkdir -p "$RUNNER_TEMP/extra-mods"
           cd "$RUNNER_TEMP/extra-mods"
-          curl -fsSL -O "https://cdn.modrinth.com/data/1bokaNcj/versions/w99BTmsz/xaerominimap-fabric-26.4-26.6.3.jar"
-          curl -fsSL -O "https://cdn.modrinth.com/data/NcUtCpym/versions/sWIT96Fv/xaeroworldmap-fabric-26.4-1.47.4.jar"
+          curl -fsSL -O "https://cdn.modrinth.com/data/1bokaNcj/versions/RtnsXSIr/xaerominimap-fabric-26.4-26.6.4.jar"
+          curl -fsSL -O "https://cdn.modrinth.com/data/NcUtCpym/versions/b2k8JmOb/xaeroworldmap-fabric-26.4-1.47.5.jar"
           sha512sum -c - <<'SUMS'
-          b18ec9edc4558bede4cfd1db2f1cd239208667d6deade865bd8685016f23a9a46e91e6a96de9cc9acffe237364d7327adbef8ba2445ae7f5217d4ef7d0f8ddf7  xaerominimap-fabric-26.4-26.6.3.jar
-          776fbf66658cda49d550bc793c293c55135eeb727daa0ebd87f9a3815a137872d32c9739ba2a9afb6b88916454cc052f3006ec36f504f804e6a115fc9cc2fc55  xaeroworldmap-fabric-26.4-1.47.4.jar
+          b1e70dd1cc21a1e23e593f7ba32eb6ee11c596b8b501f9341fad7c774c0e1590f51c429c599fb7c9cc3b051a88552a40e2a86cf81fac3eb7a8d8c6832cceaa65  xaerominimap-fabric-26.4-26.6.4.jar
+          b1962ad227bedc3249bd0cf536f5b22f020a80eb8af15a7e2ed81a98842484723d93a78aab115a9d3933a01e683bcf7896e30f8a4e9b0a898228e08b2de32378  xaeroworldmap-fabric-26.4-1.47.5.jar
           SUMS
-          echo "EXTRA_MODS=-PextraMods=$PWD/xaerominimap-fabric-26.4-26.6.3.jar,$PWD/xaeroworldmap-fabric-26.4-1.47.4.jar" >> "$GITHUB_ENV"
+          echo "EXTRA_MODS=-PextraMods=$PWD/xaerominimap-fabric-26.4-26.6.4.jar,$PWD/xaeroworldmap-fabric-26.4-1.47.5.jar" >> "$GITHUB_ENV"
 
       - name: 함께 돌릴 모드 받기 (Sodium)
         if: matrix.extra_mods == 'sodium'
@@ -189,6 +197,11 @@ jobs:
         run: |
           grep -q "CAFETERIA GAMETEST: 모든 검사를 통과했습니다" gametest-output.log
           grep -q "CAFETERIA GAMETEST: 리소스팩 읽기 검사를 통과했습니다" gametest-output.log
+
+      # 버전이 Gradle 에 넘어가지 않아서 26.4.1 작업이 26.4 로 돌고 통과로 끝나는 일을 막는다 (Fabric Loader 가 올린 모드 목록의 minecraft 줄).
+      - name: 이 버전의 게임으로 돌았는지 확인
+        run: |
+          grep -qE -- "- minecraft ${ORG_GRADLE_PROJECT_minecraft_version//./\\.}\$" gametest-output.log
 
       # 단위 테스트가 하나도 돌지 않았는데(테스트 소스를 찾지 못하는 등) 성공으로 끝나는 일을 막는다.
       - name: 단위 테스트가 실제로 돌았는지 확인
@@ -237,7 +250,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: 26.4-${{ matrix.name }}
+          name: ${{ matrix.minecraft }}-${{ matrix.name }}
           path: |
             mod-26.4/gametest-output.log
             mod-26.4/build/test-results/test/
@@ -256,15 +269,20 @@ jobs:
   # 서버가 팩을 바꾼 경우, 깨진 팩을 보낸 경우도 본다. 거기에 쓸 팩 둘은 따로 내보낸다.
   # 실행마다 OpenGL 로 켜졌는지도 본다 (위 작업과 같은 까닭).
   serverpack:
-    name: productionClientGameTest-serverpack
+    name: ${{ matrix.minecraft }} productionClientGameTest-serverpack
     needs: dependencies
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ["26.4", "26.4.1"]
     defaults:
       run:
         shell: bash
         working-directory: mod-26.4
     env:
+      ORG_GRADLE_PROJECT_minecraft_version: ${{ matrix.minecraft }}
       LIBGL_ALWAYS_SOFTWARE: "1"
       RUN_DIR: build/run/productionClientGameTest
       RECORD: build/run/productionClientGameTest/config/fastpack-lastpack.properties
@@ -342,6 +360,8 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.sameServerOnly=true $OTHER_PACKS" --console=plain 2>&1 | tee packtest-1.log
           grep -q "PACKTEST 완료" packtest-1.log
+          # 26.4.1 작업이 26.4 로 돌고 통과로 끝나는 일을 막는다 (위 작업의 같은 확인).
+          grep -qE -- "- minecraft ${ORG_GRADLE_PROJECT_minecraft_version//./\\.}\$" packtest-1.log
           grep -q "Using graphics backend OpenGL" packtest-1.log
           # 단정 없이 기록만 남기는 방식으로 돌고 통과로 끝나는 일을 막는다.
           grep -q "PACKTEST 방식: 내장 FastPack" packtest-1.log
@@ -497,7 +517,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: 26.4-productionClientGameTest-serverpack
+          name: ${{ matrix.minecraft }}-productionClientGameTest-serverpack
           path: |
             mod-26.4/packtest-*.log
             mod-26.4/pack-server*.log
