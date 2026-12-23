@@ -22,15 +22,19 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.packs.repository.PackRepository;
 import org.lwjgl.sdl.SDLScancode;
 import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import static io.github.lhj080902.cafeteria.test.ChatTests.*;
 import static io.github.lhj080902.cafeteria.test.Checks.*;
@@ -784,5 +788,67 @@ final class PairScreenTests {
 		int corner = rgbAt(context, panel, done[0], done[1]);
 		check(near(corner, 0x2A2A2A, 2), "세부 화면의 버튼이 Cafeteria 모양이 아닙니다: " + Integer.toHexString(corner));
 		context.setScreen(() -> null);
+	}
+
+	/**
+	 * Sodium 의 비디오 설정: 리소스팩이 설정 이름을 그림 글자 하나나 빈 글로 바꿔 두어도 화면이 열린다 (서버 리소스팩이 그렇게 한다).
+	 * Sodium 은 화면을 열 때 이름으로 검색 색인을 만드는데, 글자가 없는 이름에서 예외를 던지면 반쯤 만들어진 화면이 남고 그것을 그리다가 게임이 꺼진다.
+	 */
+	static void testSodiumVideoSettings(ClientGameTestContext context) {
+		String name = "cafeteria-option-names";
+		Path pack = context.computeOnClient(minecraft -> minecraft.getResourcePackDirectory().resolve(name));
+		List<Path> files = List.of(pack.resolve("pack.mcmeta"), pack.resolve("assets/minecraft/lang/en_us.json"), pack.resolve("assets/minecraft/lang/ko_kr.json"));
+		// 그림 글자, 밑줄, 빈칸, 빈 글. 넷 다 Sodium 의 설정 이름이고, 검색할 글자가 하나도 없다. Sodium 은 이 차례로 색인에 넣는다 (서버 팩이 쓰는 그림 글자가 먼저다).
+		String names = "{\"options.guiScale\":\"\\uF5C1\",\"options.attackIndicator\":\"__\",\"options.cutoutLeaves\":\" \",\"options.particles\":\"\"}";
+
+		try {
+			Files.createDirectories(files.getLast().getParent());
+			Files.writeString(files.get(0), "{\"pack\":{\"pack_format\":46,\"description\":\"Cafeteria option name test\"}}");
+			Files.writeString(files.get(1), names);
+			Files.writeString(files.get(2), names);
+			usePack(context, "file/" + name, true);
+
+			context.setScreen(() -> new OptionsScreen(null, Minecraft.getInstance().options));
+			context.clickScreenButton("options.video");
+			context.waitTicks(3);
+			String screen = context.computeOnClient(minecraft -> minecraft.gui.screen().getClass().getName());
+			check(screen.equals("net.caffeinemc.mods.sodium.client.gui.VideoSettingsScreen"), "비디오 설정을 눌렀는데 Sodium 의 화면이 아닙니다: " + screen);
+			context.takeScreenshot("sodium-video-settings");
+
+			// 검색에서 빠지는 것은 그 이름들뿐이다. 글자가 있는 이름은 그대로 찾아진다.
+			int found = context.computeOnClient(minecraft -> sodiumSearch(Component.translatable("options.fullscreen").getString()));
+			check(found > 0, "Sodium 의 비디오 설정에서 전체 화면을 검색했는데 나오지 않습니다");
+			context.setScreen(() -> null);
+			usePack(context, "file/" + name, false);
+
+			for (Path file : files) {
+				Files.delete(file);
+			}
+		} catch (IOException e) {
+			throw new AssertionError("테스트용 리소스팩을 쓰거나 지울 수 없습니다: " + pack, e);
+		}
+	}
+
+	/** 리소스팩을 켜거나 끄고 리소스를 다 읽을 때까지 기다린다. */
+	private static void usePack(ClientGameTestContext context, String id, boolean on) {
+		CompletableFuture<Void> done = context.computeOnClient(minecraft -> {
+			PackRepository repository = minecraft.getResourcePackRepository();
+			repository.reload();
+			check(on ? repository.addPack(id) : repository.removePack(id), "테스트용 리소스팩을 " + (on ? "켤" : "끌") + " 수 없습니다: " + repository.getAvailableIds());
+			return minecraft.reloadResourcePacks();
+		});
+		context.waitFor(minecraft -> done.isDone() && minecraft.gui.overlay() == null, 2400);
+	}
+
+	/** Sodium 의 검색칸이 찾는 것과 같은 길로 찾아서 몇 개가 나오는지. Sodium 은 컴파일할 때 없으므로 이름으로 부른다. */
+	private static int sodiumSearch(String query) {
+		try {
+			Object config = Class.forName("net.caffeinemc.mods.sodium.client.config.ConfigManager").getField("CONFIG").get(null);
+			Object session = config.getClass().getMethod("startSearchQuery").invoke(config);
+			// 받은 것은 색인의 공개되지 않은 안쪽 클래스라서 인터페이스의 메서드로 부른다.
+			return ((List<?>) Class.forName("net.caffeinemc.mods.sodium.client.config.search.SearchQuerySession").getMethod("getSearchResults", String.class).invoke(session, query)).size();
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError("Sodium 의 설정 검색을 부를 수 없습니다", e);
+		}
 	}
 }
