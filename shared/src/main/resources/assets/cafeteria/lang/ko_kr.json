@@ -145,7 +145,7 @@
 	"cafeteria.mode.value": "남은 내구도",
 	"cafeteria.mode.percent": "퍼센트",
 	"cafeteria.setting.hold_time": "유지 시간",
-	"cafeteria.setting.hold_time.desc": "마지막으로 때린 뒤 띄워 두는 시간입니다. 오른쪽 끝은 무기한입니다.",
+	"cafeteria.setting.hold_time.desc": "마지막으로 때린 뒤 유지되는 시간입니다. 오른쪽 끝은 무기한입니다.",
 	"cafeteria.hold_time.seconds": "%s초",
 	"cafeteria.hold_time.forever": "무기한",
 	"cafeteria.hud.combo": "%s 콤보",

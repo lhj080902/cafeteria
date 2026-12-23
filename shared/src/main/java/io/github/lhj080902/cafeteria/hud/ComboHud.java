@@ -4,7 +4,7 @@ import io.github.lhj080902.cafeteria.module.setting.HoldSetting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 
-/** 연속 적중 횟수. 마지막으로 때린 뒤 유지 시간 동안 보인다 (그사이에 콤보가 끊겨도 마지막 숫자가 남는다). */
+/** 연속 적중 횟수. 유지 시간 안에 다시 때리면 이어지고, 지나면 끊기며 사라진다. 내가 맞아도 끊기지만 마지막 숫자는 유지 시간까지 남는다. */
 public class ComboHud extends TextHudElement {
 	private static final int SAMPLE = 5;
 
@@ -16,7 +16,7 @@ public class ComboHud extends TextHudElement {
 
 	/** 지금 보여 줄 콤보. 마지막으로 때린 뒤 유지 시간이 지났으면 0. */
 	public int shown() {
-		return CombatTracker.lastCombo(hold.ticks());
+		return CombatTracker.lastCombo();
 	}
 
 	@Override
