@@ -29,7 +29,7 @@ const state = {
   playing: false,
   /** 안내 문구(#play-message)를 마지막으로 어느 상황('direct', 'official', 'running')에 맞춰 썼는지 */
   playMessageFor: null,
-  /** 아직 끝나지 않은 login() 호출 수. 0 이 되면 로그인 버튼을 되돌린다. */
+  /** 아직 끝나지 않은 login() 호출 수. 0 이 되면 로그인 버튼을 되돌린다. 그동안은 플레이와 계정 전환을 막는다. */
   loginPending: 0,
   /** 설치 복구를 누른 버튼 (도는 동안만, 아니면 null). 'repair' 진행률을 여기에 쓴다. */
   repairButton: null,
@@ -59,11 +59,13 @@ const state = {
   /** 버전별 패치노트 (최신이 맨 앞). 받지 못했으면 null */
   patchNotes: null,
   /**
-   * 스킨 탭: data 는 메인이 준 상태, preview 는 큰 미리보기에 띄운 스킨('current' 또는 등록한 스킨의 id), variant·cape 는 고른 모델과 망토.
+   * 스킨 탭: account 는 이 탭이 따르는 계정의 id (followAccount. 로그인하지 않았으면 null), data 는 메인이 준 상태,
+   * preview 는 큰 미리보기에 띄운 스킨('current' 또는 등록한 스킨의 id), variant·cape 는 고른 모델과 망토.
    * viewer 는 큰 미리보기, cardViewers 는 카드의 작은 미리보기, addViewer·addVariant 는 새 스킨 추가 창의 것.
    * loadFailed 는 처음 받기에 실패해서 보여 줄 상태가 없다는 뜻이다 (다시 시도 버튼을 보여 준다).
    */
   skins: {
+    account: null,
     data: null,
     preview: null,
     variant: 'classic',
@@ -461,13 +463,8 @@ function renderState() {
 
   $('#launcher-missing').hidden = direct || info.status.officialLauncherFound;
 
-  const { account } = info;
-  // 바로 실행이 아니어도 로그인해 있으면 보인다 (스킨 탭에서 로그인할 수 있고, 로그아웃은 여기서만 한다).
-  $('#account-row').hidden = !direct && !account.loggedIn;
-  const loggedOut = account.expired ? '다시 로그인해 주세요' : '로그인하지 않음';
-  $('#account-name').textContent = account.loggedIn ? account.name : loggedOut;
-  $('#account-login').hidden = account.loggedIn;
-  $('#account-logout').hidden = !account.loggedIn;
+  renderAccount();
+  followAccount();
 
   // 프로필을 바꾸면 플레이 안내를 새로 써야 하므로 플레이 버튼보다 먼저 그린다.
   if (!PAGE_WINDOW) {
@@ -764,12 +761,65 @@ function renderPlayButton() {
   }
 }
 
+/**
+ * 사이드바의 계정 줄. 바로 실행이 아니어도 계정이 있으면 보인다 (스킨 탭에서 로그인할 수 있고, 전환과 로그아웃은 여기서만 한다).
+ * 만료된 계정은 이름을 남겨서 어느 계정에 다시 로그인해야 하는지 보인다.
+ */
+function renderAccount() {
+  const { account, launch } = state.info;
+  const name = $('#account-name');
+  const change = $('#account-switch');
+  const any = account.accounts.length > 0;
+  $('#account-row').hidden = launch.mode !== 'direct' && !any;
+  name.textContent = any ? account.name : '로그인하지 않음';
+  name.title = account.name;
+  $('#account-label').hidden = Boolean(account.expired);
+  $('#account-note').hidden = !account.expired;
+  $('#account-login').hidden = account.loggedIn;
+  $('#account-actions').hidden = !any;
+  // 쓸 수 있는 계정을 두고 로그인하는 중이면 계정을 추가하는 것이다. 로그인 버튼이 없으므로 여기에 보여 준다.
+  change.textContent = state.loginPending > 0 && account.loggedIn ? '추가 중...' : '계정 전환';
+  // 준비하던 게임은 누른 때의 계정으로 켜진다. 그동안 계정이 바뀌면 어느 계정으로 켜지는지 알 수 없다.
+  change.disabled = state.playing || state.loginPending > 0;
+  $('#account-logout').disabled = change.disabled;
+}
+
+/** [계정 전환]: 계정들(선택한 계정에 표시)과 계정 추가. */
+function openAccountMenu() {
+  const { accounts, id } = state.info.account;
+  openMenu($('#account-switch'), [
+    ...accounts.map((item) => ({
+      action: 'select',
+      text: item.expired ? `${item.name} (다시 로그인 필요)` : item.name,
+      checked: item.id === id,
+      run: () => selectAccount(item),
+    })),
+    null,
+    { action: 'add', text: '계정 추가', run: login },
+  ]);
+}
+
+async function selectAccount({ id, name }) {
+  if (id === state.info.account.id) {
+    return;
+  }
+
+  try {
+    state.info.account = await unwrap(api.selectAccount(id));
+    renderState();
+    toast(`${name} 계정으로 전환했습니다.`);
+  } catch (error) {
+    showError(error);
+  }
+}
+
 /** Microsoft 로그인 창을 띄운다. 로그인했으면 true. 사용자가 창을 닫은 것은 오류로 보이지 않는다. */
 async function login() {
   // 창을 닫은 뒤 토큰을 바꾸는 동안에도 기다리는 중임을 보여 준다. renderState() 는 이 버튼들의 문구와 disabled 를 건드리지 않는다.
   // 로그인 버튼은 사이드바의 계정 줄과 스킨 탭에 있다 (data-login, 원래 문구는 data-label).
   const buttons = document.querySelectorAll('[data-login]');
   state.loginPending += 1;
+  renderAccount();
 
   for (const button of buttons) {
     button.disabled = true;
@@ -780,7 +830,6 @@ async function login() {
     state.info.account = await unwrap(api.login());
     renderState();
     toast(`${state.info.account.name} 계정으로 로그인했습니다.`);
-    skinsAccountChanged();
     return true;
   } catch (error) {
     if (error.code !== 'LOGIN_CANCELLED') {
@@ -797,27 +846,42 @@ async function login() {
         button.disabled = false;
         button.textContent = button.dataset.label;
       }
+
+      renderAccount();
     }
   }
 }
 
 async function logout() {
+  const { id, name } = state.info.account;
+
   try {
-    state.info.account = await unwrap(api.logout());
+    const account = await unwrap(api.logout(id));
+    state.info.account = account;
     renderState();
-    skinsAccountChanged();
+
+    if (account.accounts.length > 0) {
+      toast(`${name} 계정에서 로그아웃했습니다. 이제 ${account.name} 계정을 사용합니다.`);
+    }
   } catch (error) {
     showError(error);
   }
 }
 
 async function play() {
+  // 로그인을 마치는 중에 켜면 앞 계정으로 켜지거나 로그인 창이 또 뜬다.
+  if (state.loginPending > 0) {
+    toast('로그인하는 중입니다. 잠시 뒤에 다시 눌러 주세요.');
+    return;
+  }
+
   const button = $('#play-button');
   const { profile } = state.info;
   // 오른쪽 Shift 메뉴는 Cafeteria 모드가 들어가는 프로필에만 있고, 그 모드를 꺼 두었으면 없다.
   const modMenuHint = profile && profile.cafeteria && !state.info.status.modDisabled ? '게임 안에서는 오른쪽 Shift 로 모드 설정을 엽니다.' : '';
   state.playing = true;
   button.disabled = true;
+  renderAccount();
   setNotice(null);
 
   try {
@@ -861,6 +925,7 @@ async function play() {
   } finally {
     state.playing = false;
     renderPlayButton();
+    renderAccount();
     $('#play-progress').hidden = true;
     refreshState().catch(showError);
   }
@@ -1225,7 +1290,8 @@ const MENU_MARGIN = 8;
 
 /**
  * anchor(누른 버튼) 아래에 메뉴(#popup-menu)를 연다. 아래에 자리가 없으면 위에 연다. 메뉴는 한 번에 하나라서 다른 버튼에서 열면 그리로 옮겨 가고,
- * 같은 버튼을 다시 누르면 닫힌다. items 는 { action, text, run, danger?, disabled? } 이고 null 은 줄이다.
+ * 같은 버튼을 다시 누르면 닫힌다. items 는 { action, text, run, danger?, disabled?, checked? } 이고 null 은 줄이다.
+ * checked(참/거짓)가 있는 항목들은 하나를 선택하는 항목이고, 키보드 포커스는 선택한 항목에서 시작한다.
  * 항목을 누르거나 바깥을 누르거나 Esc 를 누르면 닫히고, 항목과 Esc 는 키보드 포커스를 anchor 로 돌려준다 (bindPopupMenu).
  */
 function openMenu(anchor, items) {
@@ -1261,6 +1327,12 @@ function openMenu(anchor, items) {
           },
         },
       });
+
+      if (item.checked !== undefined) {
+        button.setAttribute('role', 'menuitemradio');
+        button.setAttribute('aria-checked', String(item.checked));
+      }
+
       button.disabled = Boolean(item.disabled);
       return button;
     }),
@@ -1271,15 +1343,17 @@ function openMenu(anchor, items) {
   menu.hidden = false;
 
   // 버튼의 오른쪽 끝에 맞춰 아래에 둔다. 아래가 모자라면 위에, 왼쪽이 모자라면 버튼의 왼쪽 끝에 맞춘다. 펼쳐지는 모서리는 버튼 쪽이다.
+  // 위아래 모두 모자라면(긴 메뉴) 버튼을 덮더라도 창 안에 둔다.
   const box = anchor.getBoundingClientRect();
   const { offsetWidth: width, offsetHeight: height } = menu;
   const below = box.bottom + MENU_GAP + height <= window.innerHeight - MENU_MARGIN || box.top - MENU_GAP - height < MENU_MARGIN;
   const fromRight = box.right - width >= MENU_MARGIN;
   menu.style.left = `${fromRight ? box.right - width : Math.max(MENU_MARGIN, Math.min(box.left, window.innerWidth - MENU_MARGIN - width))}px`;
-  menu.style.top = `${below ? box.bottom + MENU_GAP : box.top - MENU_GAP - height}px`;
+  const top = below ? box.bottom + MENU_GAP : box.top - MENU_GAP - height;
+  menu.style.top = `${Math.max(MENU_MARGIN, Math.min(top, window.innerHeight - MENU_MARGIN - height))}px`;
   menu.style.transformOrigin = `${fromRight ? 'right' : 'left'} ${below ? 'top' : 'bottom'}`;
   state.menu = { anchor, top: box.top, card: anchor.closest('.profile-card')?.dataset.profileId };
-  menu.querySelector('.popup-menu-item:not(:disabled)')?.focus();
+  (menu.querySelector('[aria-checked="true"]') || menu.querySelector('.popup-menu-item:not(:disabled)'))?.focus();
 }
 
 /**
@@ -4183,8 +4257,21 @@ async function loadSkins() {
   }
 }
 
-/** 로그인·로그아웃하면 고르던 것을 잊고 스킨 탭을 새로 받는다 (떠 있을 때만. 아니면 다음에 열 때 받는다). */
-function skinsAccountChanged() {
+/**
+ * 쓰는 계정이 달라졌으면(로그인, 전환, 로그아웃, 만료) 고르던 것과 앞 계정의 상태를 버리고 스킨 탭을 새로 받는다
+ * (떠 있을 때만. 아니면 다음에 열 때 받는다). 앞 계정 때 보낸 요청의 답도 버린다.
+ */
+function followAccount() {
+  const { loggedIn, id } = state.info.account;
+  const account = loggedIn ? id : null;
+
+  if (account === state.skins.account) {
+    return;
+  }
+
+  state.skins.account = account;
+  state.skins.requestId += 1;
+  state.skins.data = null;
   resetSkinPreview();
 
   if ($('#view-skins').classList.contains('active')) {
@@ -4691,6 +4778,7 @@ function bindEvents() {
     button.addEventListener('click', login);
   }
 
+  $('#account-switch').addEventListener('click', openAccountMenu);
   $('#account-logout').addEventListener('click', logout);
 
   api.onGameState((game) => {
@@ -4725,7 +4813,6 @@ function bindEvents() {
     if (state.info) {
       state.info.account = account;
       renderState();
-      skinsAccountChanged();
     }
   });
   api.onModsUpdated(() => {

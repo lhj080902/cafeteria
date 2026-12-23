@@ -508,7 +508,7 @@ function identifyModsInBackground(manager) {
 }
 
 /**
- * 바로 실행에 쓸 로그인을 미리 갱신한다 (런처 창이 뜬 뒤 한 번). 이어서 누른 플레이는 다시 갱신하지 않는다 (account.session).
+ * 바로 실행에 쓸 로그인을 미리 갱신한다 (런처 창이 뜬 뒤 한 번, 쓰는 계정이 바뀔 때마다). 이어서 누른 플레이는 다시 갱신하지 않는다 (account.session).
  * 로그인이 만료됐으면 계정 줄에 알린다. 그 밖의 실패(인터넷 없음 등)는 플레이할 때 다시 해 보므로 로그(오류 코드)만 남긴다.
  */
 function refreshLoginInBackground() {
@@ -1414,7 +1414,21 @@ function registerHandlers() {
 
     return account.completeLogin(code);
   });
-  handle('account:logout', () => account.logout());
+  handle('account:select', async (id) => {
+    // 준비하던 게임은 누른 때의 계정으로 켜진다. 그 사이에 화면의 계정이 바뀌면 어느 계정으로 켜지는지 알 수 없다.
+    if (playing) {
+      throw new LauncherError('BUSY', '이미 준비하고 있습니다. 잠시만 기다려 주세요.');
+    }
+
+    const view = await account.select(id);
+    refreshLoginInBackground();
+    return view;
+  });
+  handle('account:logout', async (id) => {
+    const view = await account.logout(id);
+    refreshLoginInBackground();
+    return view;
+  });
 
   handle('update:check', () => updates.check(true));
   // 설정 창에 저장하지 않은 변경 사항이 있으면 설치하지 않는다. 설치 프로그램이 런처를 닫으면 그 변경 사항을 잃는다.

@@ -4,13 +4,13 @@
  * Windows 에 설치한 런처처럼 켜는 장치. run.js 가 `electron -r test/e2e/installed.js .` 로 main.js 보다 먼저 읽게 한다.
  *
  * 바로 실행과 자동 업데이트는 설치한 Windows 런처에만 있어서 CI(리눅스)에서 그냥 켜면 볼 수 없다. 그래서 main.js 에게만 Windows 로 보이게 하고
- * (경로 규칙처럼 실제 운영체제를 따라야 하는 다른 모듈은 그대로), electron-updater 와 로그인 서버와 OS 보안 저장소를 가짜로 바꾼다.
- * 그 밖의 서버는 모두 끊긴 것으로 답한다. 로그인 갱신은 CAFETERIA_E2E_LOGIN 이 'expired' 면 만료, 아니면 성공이다.
+ * (경로 규칙처럼 실제 운영체제를 따라야 하는 다른 모듈은 그대로), electron-updater 와 로그인 창·서버와 OS 보안 저장소를 가짜로 바꾼다.
+ * 그 밖의 서버는 모두 끊긴 것으로 답한다. 계정은 둘(people)이고, player 의 로그인은 CAFETERIA_E2E_LOGIN 이 'expired' 면 만료돼 있다.
  * 실행 파일 옆에 언인스톨러가 있다고 답해서 설치 파일(Setup.exe)로 설치한 런처처럼 스스로 설치까지 하게 한다.
  * 새 버전 확인은 새 버전이 없다고 답한다. CAFETERIA_E2E_UPDATE 에 버전을 주면 그 버전을 찾아서 다 받았다고 답한다.
  *
  * 일어난 일의 이름을 차례대로 globalThis.e2eLog 에 적는다:
- * window(런처 창이 보임), state(첫 화면의 상태를 줌), electron-updater(읽음), check(새 버전 확인), refresh(로그인 갱신),
+ * window(런처 창이 보임), state(첫 화면의 상태를 줌), electron-updater(읽음), check(새 버전 확인), refresh:계정(로그인 갱신),
  * quitAndInstall(받아 둔 새 버전을 설치하려고 런처를 끄려 함. 가짜라서 끄지는 않는다).
  */
 const { app, ipcMain, safeStorage } = require('electron');
@@ -83,27 +83,39 @@ Module._load = function (request, ...rest) {
   return { autoUpdater };
 };
 
-/** 로그인 서버의 답: 호스트 → [상태 코드, 본문]. */
+/** 계정들. 토큰과 코드는 모두 '계정-무엇' 이라서, 로그인 서버들은 받은 것에 적힌 계정으로 답한다. */
+const people = { player: { id: 'e2e', name: 'E2E_Player' }, alex: { id: 'e2e-alex', name: 'E2E_Alex_2345678' } };
+/** 로그인 서버의 답: 호스트 → [상태 코드, 본문]. who 는 계정, sent 는 받은 본문. */
 const logins = {
-  'login.live.com': () => {
-    log.push('refresh');
-    return process.env.CAFETERIA_E2E_LOGIN === 'expired' ? [400, { error: 'invalid_grant' }] : [200, { access_token: 'microsoft', refresh_token: 'next' }];
+  'login.live.com': (who, url, sent) => {
+    if (sent.includes('grant_type=refresh_token')) {
+      log.push(`refresh:${who}`);
+
+      if (who === 'player' && process.env.CAFETERIA_E2E_LOGIN === 'expired') {
+        return [400, { error: 'invalid_grant' }];
+      }
+    }
+
+    return [200, { access_token: `${who}-microsoft`, refresh_token: `${who}-next` }];
   },
-  'user.auth.xboxlive.com': () => [200, { Token: 'xbox', DisplayClaims: { xui: [{ uhs: 'uhs' }] } }],
-  'xsts.auth.xboxlive.com': () => [200, { Token: 'xsts' }],
-  'api.minecraftservices.com': (url) =>
-    url.pathname === '/minecraft/profile' ? [200, { id: 'e2e', name: 'E2E_Player' }] : [200, { access_token: 'minecraft', expires_in: 86_400 }],
+  'user.auth.xboxlive.com': (who) => [200, { Token: `${who}-xbox`, DisplayClaims: { xui: [{ uhs: 'uhs' }] } }],
+  'xsts.auth.xboxlive.com': (who) => [200, { Token: `${who}-xsts` }],
+  'api.minecraftservices.com': (who, url) => (url.pathname === '/minecraft/profile' ? [200, people[who]] : [200, { access_token: `${who}-minecraft`, expires_in: 86_400 }]),
 };
 const http = require(path.join(launcherDir, 'src', 'main', 'http.js'));
-http.setFetch(async (address) => {
+http.setFetch(async (address, { body, headers }) => {
   const url = new URL(address);
 
   if (!logins[url.hostname]) {
     throw new Error('끊김');
   }
 
-  const [status, body] = logins[url.hostname](url);
-  return Response.json(body, { status });
+  const sent = String(body || '');
+  const who = Object.keys(people).find((name) => `${sent} ${headers.Authorization}`.includes(`${name}-`));
+  const [status, answer] = logins[url.hostname](who, url, sent);
+  return Response.json(answer, { status });
 });
+// 로그인 창은 Microsoft 의 진짜 페이지를 띄운다. 창을 띄우지 않고 alex 로 로그인한 것으로 한다.
+require(path.join(launcherDir, 'src', 'main', 'login-window.js')).openLoginWindow = async () => 'alex-code';
 // main.js 가 진짜 네트워크(net.fetch)로 바꿔 끼우지 못하게 한다.
 http.setFetch = () => {};

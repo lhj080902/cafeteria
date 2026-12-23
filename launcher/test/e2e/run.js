@@ -4761,8 +4761,19 @@ async function main() {
     for (const login of packaged ? [] : ['ok', 'expired']) {
       const installedDir = path.join(root, `installed-${login}`);
       const accountFile = path.join(installedDir, 'user-data', 'account.json');
+      const storedAccount = (name, uuid, token) => ({ name, uuid, refreshToken: { encrypted: Buffer.from(token).toString('base64') } });
+      const storedPlayer = storedAccount('E2E_Player', 'e2e', 'player-stored');
+      /** 저장 파일의 선택한 계정과, 계정마다 이름과 refresh 토큰 (만료돼서 지웠으면 null). */
+      const storedAccounts = () => {
+        const { selected, accounts } = readJson(accountFile);
+        return [selected, ...accounts.map(({ name, refreshToken }) => [name, refreshToken && Buffer.from(refreshToken.encrypted, 'base64').toString()])];
+      };
       fs.mkdirSync(path.dirname(accountFile), { recursive: true });
-      fs.writeFileSync(accountFile, JSON.stringify({ name: 'E2E_Player', uuid: 'e2e', refreshToken: { encrypted: Buffer.from('stored').toString('base64') } }));
+      // ok 는 2.5.3 까지의 파일(계정 하나), expired 는 계정 둘 가운데 선택한 계정의 로그인이 만료됐다.
+      fs.writeFileSync(
+        accountFile,
+        JSON.stringify(login === 'ok' ? storedPlayer : { selected: 'e2e', accounts: [storedPlayer, storedAccount('E2E_Alex_2345678', 'e2e-alex', 'alex-stored')] }),
+      );
       const installed = await launch({
         preload: path.join(__dirname, 'installed.js'),
         env: {
@@ -4782,6 +4793,19 @@ async function main() {
 
           return [...globalThis.e2eLog];
         }, name);
+      /** [계정 전환] 을 눌러 메뉴를 열고 그 차례를 돌려준다: 계정은 이름(선택한 계정은 앞에 ●), 줄은 '―'. */
+      const openAccounts = async () => {
+        await installedPage.locator('#account-switch').click();
+        const menu = installedPage.locator('#popup-menu');
+        await menu.waitFor();
+        await menu.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)).then(() => true));
+        return menu.evaluate((node) =>
+          [...node.children].map((item) => (item.getAttribute('role') === 'separator' ? '―' : `${item.getAttribute('aria-checked') === 'true' ? '●' : ''}${item.textContent}`)),
+        );
+      };
+      const chooseAccount = (name) => installedPage.locator('#popup-menu [role="menuitemradio"]', { hasText: name }).click();
+      /** 계정 줄에서 보이는 버튼들. */
+      const accountButtons = () => installedPage.locator('#account-row button:visible').allInnerTexts();
 
       try {
         await watchWindow(installedPage);
@@ -4794,13 +4818,49 @@ async function main() {
           assert.ok(inOrder(started, 'window', 'electron-updater', 'check') && inOrder(started, 'state', 'electron-updater'), `창과 첫 화면이 나온 뒤에 electron-updater 를 읽는다 (${started})`);
           assert.equal(started.filter((name) => name === 'check').length, 1, '켤 때의 업데이트 확인은 한 번');
           // 플레이를 누르기 전에 로그인을 갱신해 둔다.
-          const refreshed = await happened('refresh');
-          assert.ok(inOrder(refreshed, 'window', 'refresh'), `창이 뜬 뒤에 로그인을 갱신한다 (${refreshed})`);
+          const refreshed = await happened('refresh:player');
+          assert.ok(inOrder(refreshed, 'window', 'refresh:player'), `창이 뜬 뒤에 로그인을 갱신한다 (${refreshed})`);
           // 이어진 플레이는 다시 갱신하지 않고, 받을 수 없는(끊김) 모드에서 멈춘다.
           const played = await installedPage.evaluate(() => window.cafeteria.play());
           assert.deepEqual([played.ok, played.error.code], [false, 'NETWORK']);
-          assert.equal((await happened('refresh')).filter((name) => name === 'refresh').length, 1, '플레이가 로그인을 다시 갱신하지 않는다');
+          assert.equal((await happened('refresh:player')).filter((name) => name === 'refresh:player').length, 1, '플레이가 로그인을 다시 갱신하지 않는다');
           assert.equal(await text('#account-name'), 'E2E_Player');
+          assert.deepEqual(await accountButtons(), ['계정 전환', '로그아웃']);
+          assert.equal(await installedPage.locator('#account-note').isHidden(), true);
+
+          // 계정을 추가하면 그 계정을 쓰고, 앞 계정도 남는다 (2.5.3 까지의 파일은 이때 새 모양으로 바뀐다).
+          assert.deepEqual(await openAccounts(), ['●E2E_Player', '―', '계정 추가']);
+          await installedPage.locator('#popup-menu [data-action="add"]').click();
+          await waitForText('#account-name', 'E2E_Alex_2345678');
+          await installedPage.locator('.toast', { hasText: 'E2E_Alex_2345678 계정으로 로그인했습니다.' }).waitFor();
+          assert.deepEqual(storedAccounts(), ['e2e-alex', ['E2E_Player', 'player-next'], ['E2E_Alex_2345678', 'alex-next']]);
+          // 이름은 가장 길면 16자다. 이름도 버튼의 글도 잘리지 않고, 두 버튼은 한 줄이다.
+          const accountRow = await installedPage.evaluate(() => {
+            const nodes = ['#account-name', '#account-switch', '#account-logout'].map((selector) => document.querySelector(selector));
+            const { right } = document.querySelector('#account-login').parentElement.getBoundingClientRect();
+            return {
+              cut: nodes.filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.id),
+              outside: nodes.filter((node) => node.getBoundingClientRect().right > right - 10).map((node) => node.id),
+              lines: new Set(nodes.slice(1).map((node) => node.getBoundingClientRect().top)).size,
+            };
+          });
+          assert.deepEqual(accountRow, { cut: [], outside: [], lines: 1 });
+
+          // 전환: 선택한 계정이 표시되고, 메뉴는 창 안에 있다.
+          assert.deepEqual(await openAccounts(), ['E2E_Player', '●E2E_Alex_2345678', '―', '계정 추가']);
+          assert.equal(
+            await installedPage.locator('#popup-menu').evaluate((menu) => {
+              const box = menu.getBoundingClientRect();
+              return box.left >= 0 && box.top >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight;
+            }),
+            true,
+          );
+          assert.equal(await installedPage.evaluate(() => document.activeElement.textContent), 'E2E_Alex_2345678', '선택한 계정에서 시작한다');
+          await shot('home-account-menu');
+          await chooseAccount('E2E_Player');
+          await waitForText('#account-name', 'E2E_Player');
+          await installedPage.locator('.toast', { hasText: 'E2E_Player 계정으로 전환했습니다.' }).waitFor();
+          assert.equal(storedAccounts()[0], 'e2e');
 
           // 바로 실행을 지원하는 런처에서는 "공식 Minecraft 런처 위치" 줄이 실행 방식이 공식 런처로 실행일 때만 보인다.
           // 저장하기 전에도 초안에서 바꾸는 즉시 따라 바뀌고, 바로 실행으로 되돌리면 다시 숨는다.
@@ -4839,12 +4899,33 @@ async function main() {
           ]);
           ui = installedPage;
         } else {
-          await waitForText('#account-name', '다시 로그인해 주세요');
-          assert.equal(await installedPage.locator('#account-login').isVisible(), true);
-          assert.equal(await installedPage.locator('#account-logout').isHidden(), true);
+          // 만료된 계정은 이름이 남아서 어느 계정에 다시 로그인해야 하는지 보인다. 다른 계정으로 저절로 바뀌지 않는다.
+          await waitForText('#account-note', '다시 로그인해 주세요');
+          assert.equal(await text('#account-name'), 'E2E_Player');
+          assert.deepEqual(await accountButtons(), ['Microsoft 로그인', '계정 전환', '로그아웃']);
           assert.equal(await text('#install-status'), '로그인 필요');
-          assert.equal(fs.existsSync(accountFile), false);
+          assert.deepEqual(storedAccounts(), ['e2e', ['E2E_Player', null], ['E2E_Alex_2345678', 'alex-stored']]);
+          assert.deepEqual(await openAccounts(), ['●E2E_Player (다시 로그인 필요)', 'E2E_Alex_2345678', '―', '계정 추가']);
           await shot('home-login-expired');
+
+          // 전환하면 그 계정의 로그인을 미리 갱신하고, 플레이는 그 계정으로 켠다 (다시 갱신하지 않고, 받을 수 없는 모드에서 멈춘다).
+          await chooseAccount('E2E_Alex_2345678');
+          await waitForText('#account-name', 'E2E_Alex_2345678');
+          assert.deepEqual(await accountButtons(), ['계정 전환', '로그아웃']);
+          await happened('refresh:alex');
+          const played = await installedPage.evaluate(() => window.cafeteria.play());
+          assert.deepEqual([played.ok, played.error.code], [false, 'NETWORK']);
+          assert.deepEqual((await happened('refresh:alex')).filter((name) => name.startsWith('refresh:')), ['refresh:player', 'refresh:alex']);
+          assert.deepEqual(storedAccounts(), ['e2e-alex', ['E2E_Player', null], ['E2E_Alex_2345678', 'alex-next']]);
+
+          // 로그아웃하면 남은 계정을 쓰고, 어느 계정인지 알린다. 마지막 계정에서 로그아웃하면 저장 파일도 없다.
+          await installedPage.locator('#account-logout').click();
+          await waitForText('#account-name', 'E2E_Player');
+          await installedPage.locator('.toast', { hasText: 'E2E_Alex_2345678 계정에서 로그아웃했습니다. 이제 E2E_Player 계정을 사용합니다.' }).waitFor();
+          await installedPage.locator('#account-logout').click();
+          await waitForText('#account-name', '로그인하지 않음');
+          assert.deepEqual(await accountButtons(), ['Microsoft 로그인']);
+          assert.equal(fs.existsSync(accountFile), false);
         }
 
         assert.deepEqual(consoleErrors.filter((message) => !/Failed to load resource/.test(message)), [], '설치한 런처에도 화면 스크립트 오류가 없어야 한다');

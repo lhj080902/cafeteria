@@ -198,6 +198,14 @@ body.tab-moved .sidebar::before {
   color: var(--accent);
 }
 
+/* 낮은 창에서도 업데이트 알림과 계정 줄이 함께 있을 때 아래의 알약까지 다 보이게 탭을 낮춘다. */
+@media (max-height: 640px) {
+  .nav-item {
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+}
+
 .sidebar-footer {
   display: flex;
   flex-direction: column;
@@ -666,13 +674,15 @@ input:focus-visible {
   cursor: default;
 }
 
-/* 고른 프로필 표시 */
-.profile-menu-item[aria-checked="true"] {
+/* 고른 프로필, 선택한 계정 표시 */
+.profile-menu-item[aria-checked="true"],
+.popup-menu-item[aria-checked="true"] {
   position: relative;
   color: var(--accent);
 }
 
-.profile-menu-item[aria-checked="true"]::before {
+.profile-menu-item[aria-checked="true"]::before,
+.popup-menu-item[aria-checked="true"]::before {
   position: absolute;
   left: 10px;
   content: "●";
@@ -821,12 +831,14 @@ input:focus-visible {
   font-size: 12px;
 }
 
-/* 카드의 [⋯] 를 누르면 열리는 메뉴. 자리는 app.js 의 openMenu 가 정하고, 누른 버튼 쪽 모서리에서 펼쳐진다. */
+/* 카드의 [⋯] 나 [계정 전환] 을 누르면 열리는 메뉴. 자리는 app.js 의 openMenu 가 정하고, 누른 버튼 쪽 모서리에서 펼쳐진다. 창보다 길면 안에서 스크롤한다. */
 .popup-menu {
   position: fixed;
   z-index: 20;
   display: flex;
   flex-direction: column;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -852,6 +864,7 @@ input:focus-visible {
 }
 
 .popup-menu-item {
+  flex: none;
   padding: 8px 12px;
   border: 0;
   border-radius: 8px;
@@ -881,7 +894,13 @@ input:focus-visible {
   color: var(--danger);
 }
 
+/* 하나를 선택하는 메뉴 (계정). 표시할 자리를 모든 항목에 둔다. */
+.popup-menu:has([role="menuitemradio"]) .popup-menu-item {
+  padding-left: 26px;
+}
+
 .popup-menu-separator {
+  flex: none;
   height: 1px;
   margin: 6px 4px;
   background: var(--border);
@@ -2064,7 +2083,7 @@ body:not(.page-window):has(#view-home.active) .toasts {
 
 /* ── 사이드바 아래: 계정, 버전, 알약 ─────────── */
 
-/* 계정 줄 (바로 실행일 때만 보임) */
+/* 계정 줄 */
 .account-row {
   display: flex;
   flex-direction: column;
@@ -2088,9 +2107,25 @@ body:not(.page-window):has(#view-home.active) .toasts {
   white-space: nowrap;
 }
 
+.account-note {
+  color: var(--accent);
+}
+
 .account-row .button {
   padding: 6px 8px;
   font-size: 12px;
+}
+
+/* [계정 전환] [로그아웃]. 좁은 사이드바에 한 줄로 들어가게 옆 여백을 줄인다. */
+.account-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.account-actions .button {
+  flex: 1 1 auto;
+  padding-right: 4px;
+  padding-left: 4px;
 }
 
 /* 스크린샷·패치노트·설정을 여는 세 칸짜리 알약. 테두리 하나 안에 칸을 1px 세로선으로 나눈다. */

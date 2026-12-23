@@ -31,14 +31,18 @@
           <div class="progress" id="update-progress" hidden><div class="progress-fill" id="update-progress-fill"></div></div>
           <button id="update-action" type="button" class="button primary" hidden></button>
         </div>
-        <!-- 계정: 바로 실행 방식이거나 로그인해 있을 때 보인다 -->
+        <!-- 계정: 바로 실행 방식이거나 로그인한 계정이 있을 때 보인다. 로그인 버튼은 선택한 계정을 쓸 수 없을 때만 보인다 -->
         <div id="account-row" class="account-row" hidden>
           <div class="account-info">
-            <span class="muted">계정</span>
+            <span id="account-label" class="muted">계정</span>
             <strong id="account-name">로그인하지 않음</strong>
+            <span id="account-note" class="account-note" hidden>다시 로그인해 주세요</span>
           </div>
           <button id="account-login" type="button" class="button primary" data-login data-label="Microsoft 로그인">Microsoft 로그인</button>
-          <button id="account-logout" type="button" class="button" hidden>로그아웃</button>
+          <div id="account-actions" class="account-actions" hidden>
+            <button id="account-switch" type="button" class="button" aria-haspopup="menu" aria-controls="popup-menu" aria-expanded="false">계정 전환</button>
+            <button id="account-logout" type="button" class="button">로그아웃</button>
+          </div>
         </div>
         <div class="sidebar-versions">
           <div id="version-label">Minecraft</div>
