@@ -53,6 +53,7 @@
 		"ScreenshotMixin",
 		"SDLEventHandlerMixin",
 		"ServerPackManagerAccessor",
+		"SodiumSearchIndexMixin",
 		"TextFieldHelperMixin",
 		"TextInputManagerMixin",
 		"WeatherEffectRendererMixin"
