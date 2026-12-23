@@ -97,7 +97,8 @@ public final class CombatTracker {
 		}
 	}
 
-	private static void reset() {
+	/** 콤보와 리치를 모두 지운다: 플레이어가 없을 때(위의 tick)와 서버에 들어갔을 때. */
+	public static void reset() {
 		targetId = -1;
 		combo = 0;
 		lastCombo = 0;
@@ -105,7 +106,7 @@ public final class CombatTracker {
 		ownHurtTime = 0;
 	}
 
-	/** 연속으로 적중시킨 횟수. */
+	/** 지금 세고 있는 콤보. 화면은 lastCombo 를 보여 준다. (게임 테스트용) */
 	public static int combo() {
 		return combo;
 	}

@@ -51,12 +51,18 @@ import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.RegistrySynchronization;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MessageSignature;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.PackSource;
@@ -75,6 +81,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
@@ -125,9 +132,9 @@ import static io.github.lhj080902.cafeteria.test.WorldTests.*;
  * ModuleTests, FastPackTests, WorldTests)에 있다. 1.20.1 과 1.21.4 가 같은 것은 shared-1x/src/gametest 의 PairHelpers 와
  * 주제별 클래스(PairHudTests, PairScreenTests, PairChatTests, PairModuleTests, PairFastPackTests, PairWorldTests)에 있다.
  * 판마다 다른 도우미 가운데 그 공통 코드가 부르는 것은 이 폴더의 TreeHelpers 에 있다. 모두 import static 으로 부른다.
- * 이 파일에는 이 판의 runTest(부르는 차례)와 아래 테스트 31개, 그리고 그것들만 쓰는 도우미 22개를 남겼다:
+ * 이 파일에는 이 판의 runTest(부르는 차례)와 아래 테스트 32개, 그리고 그것들만 쓰는 도우미 22개를 남겼다:
  *  - 1.21.4 에 없는 테스트:
- *     testHudFallback, testTabListOverHud, testHealthBarUnderHotbar
+ *     testHudFallback, testTabListOverHud, testHealthBarUnderHotbar, testCombatClearedOnServerSwitch
  *  - 1.21.4 와 내용이 다른 테스트 (기다리는 틱, 문턱값, 바닐라의 이름·구조가 달라 판마다 고친 검사):
  *     testWindowTitle, testKoreanSignAndBook, testKoreanXaeroWaypoint, testChatSearch, testModuleKeyButton, testHotbarCycleVanillaWhenOff,
  *     testHotbarCycleDimensionReset, testHotbarCycleDeathReset, testServerList, testStatusHuds, testPotionIcons, testTitlePlacement, testChatScale,
@@ -335,6 +342,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			});
 			testConfig(context);
 			testConfigUnchanged(context);
+			testCombatClearedOnServerSwitch(context, server);
 			prepareCombatClearedAfterLeaving(context);
 			prepareChatKeptAfterLeaving(context);
 		}
@@ -3497,6 +3505,26 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> Modules.FASTPACK.reapplyOnDone.reset());
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: FastPack 잠금 상태로 검사했습니다");
+	}
+
+	/**
+	 * 프록시가 다른 서버로 옮겨 줄 때도 앞 서버의 콤보와 리치가 지워지는지. 1.20.1 은 그때 월드 안에서 로그인 패킷을 다시 받고 플레이어가 잠깐도 없어지지 않는다
+	 * (1.20.2 부터는 설정 단계를 거치느라 없어진다). 클라이언트의 월드가 새로 만들어져 지형이 비므로 월드에서 볼 것을 다 본 뒤에 부른다.
+	 */
+	private static void testCombatClearedOnServerSwitch(ClientGameTestContext context, TestServerContext server) {
+		prepareCombatClearedAfterLeaving(context);
+		ClientLevel before = context.computeOnClient(minecraft -> minecraft.level);
+		server.runOnServer(minecraftServer -> {
+			ServerPlayer player = minecraftServer.getPlayerList().getPlayers().get(0);
+			ServerLevel level = player.serverLevel();
+			RegistryAccess.Frozen registries = new RegistryAccess.ImmutableRegistryAccess(RegistrySynchronization.networkedRegistries(minecraftServer.registries())).freeze();
+			player.connection.send(new ClientboundLoginPacket(player.getId(), false, GameType.SURVIVAL, null, minecraftServer.levelKeys(), registries,
+				level.dimensionTypeId(), level.dimension(), 0L, 1, 2, 2, false, true, false, false, Optional.empty(), 0));
+		});
+		context.waitFor(minecraft -> minecraft.level != before);
+		check(context.computeOnClient(minecraft -> minecraft.player != null && minecraft.level != null), "서버를 옮기는 사이에 플레이어가 없어졌습니다 (이 검사의 전제)");
+		context.waitTick();
+		checkCombatCleared(context, "다른 서버로 옮겼는데");
 	}
 
 	private static void testConfig(ClientGameTestContext context) {

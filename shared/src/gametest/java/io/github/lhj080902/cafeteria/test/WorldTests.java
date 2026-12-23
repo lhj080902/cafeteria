@@ -1332,10 +1332,15 @@ final class WorldTests {
 
 	/** 월드(서버)에서 나가면 무기한 띄워 둔 콤보와 리치도 지워진다: 다음 서버에 앞 서버의 것이 떠 있지 않는다. */
 	static void testCombatClearedAfterLeaving(ClientGameTestContext context) {
+		checkCombatCleared(context, "월드에서 나갔는데");
+	}
+
+	/** 무기한 띄워 둔 콤보와 리치가 지워졌는지. 유지 시간은 기본으로 되돌린다. */
+	static void checkCombatCleared(ClientGameTestContext context, String when) {
 		int combo = context.computeOnClient(minecraft -> Modules.COMBO.shown());
 		double reach = context.computeOnClient(minecraft -> Modules.REACH.shown());
 		setHold(context, 3.0, 3.0);
-		check(combo == 0 && reach < 0.0, "월드에서 나갔는데 콤보나 리치가 떠 있습니다: 콤보 " + combo + ", 리치 " + reach);
+		check(combo == 0 && reach < 0.0, when + " 콤보나 리치가 떠 있습니다: 콤보 " + combo + ", 리치 " + reach);
 	}
 
 	/** 낮은 화염: 불이 붙은 상태에서 켜기 전/후 화면을 남긴다. */

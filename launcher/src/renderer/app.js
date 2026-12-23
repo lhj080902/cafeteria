@@ -14,7 +14,7 @@ const SOURCE_LABELS = { modrinth: 'Modrinth', curseforge: 'CurseForge', local: '
 const state = {
   /** 메인 프로세스가 알려 준 현재 상태 (버전, 설치 여부, 설정) */
   info: null,
-  /** 마지막으로 그린 런처 업데이트 상태 (seq 가 가장 큰 것). 아직 없으면 null */
+  /** 받은 런처 업데이트 상태 가운데 가장 새것 (seq 가 가장 큰 것). 아직 없으면 null */
   update: null,
   browse: { source: 'modrinth', query: '', page: 0, started: false, requestId: 0 },
   /** 설치 진행률을 표시할 버튼: 진행 범위 이름 → 버튼 */
@@ -494,7 +494,7 @@ function heroSubtitle({ profile, loaderVersion }) {
 /* ── 런처 업데이트 ─────────────────────────────── */
 
 function renderUpdate(update) {
-  if (!update || !state.info) {
+  if (!update) {
     return;
   }
 
@@ -503,7 +503,13 @@ function renderUpdate(update) {
     update = state.update;
   }
 
+  // 첫 state:get 의 답을 기다리는 동안 온 알림은 적어만 두고, 그 답이 오면 그린다.
   state.update = update;
+
+  if (!state.info) {
+    return;
+  }
+
   state.info.update = update;
   const version = `v${state.info.appVersion}`;
   const statusTexts = {

@@ -13,6 +13,7 @@ import io.github.lhj080902.cafeteria.util.ScreenshotClipboard;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.loader.api.FabricLoader;
@@ -92,6 +93,8 @@ public class CafeteriaClient implements ClientModInitializer {
 
 			return InteractionResult.PASS;
 		});
+		// 앞 서버의 콤보와 리치를 지운다. 1.20.1 은 프록시가 다른 서버로 옮겨 줄 때 플레이어가 잠깐도 없어지지 않아서 CombatTracker 의 틱이 알지 못한다.
+		ClientPlayConnectionEvents.JOIN.register((listener, sender, minecraft) -> CombatTracker.reset());
 		// HUD 층, 체력바가 쓸 그 프레임의 행렬, 명령어, 컨테이너 미리보기의 툴팁, 멘션 알림의 채팅 이벤트 (판마다 Fabric API 가 다르다).
 		Hooks.register();
 		// Esc 메뉴에 "Cafeteria" 와 "서버 목록" 버튼을 붙인다.

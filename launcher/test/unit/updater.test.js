@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { setTimeout: sleep } = require('node:timers/promises');
+const vm = require('node:vm');
 const { UpdateManager, createAttemptStore } = require('../../src/main/updater');
 const { tempDir } = require('./helpers');
 
@@ -1037,17 +1038,41 @@ test('런처 상태(state:get)의 답은 업데이트 상태를 마지막 await 
   }
 });
 
-test('화면에 넘기는 업데이트 상태에는 번호(seq)가 붙고, 화면은 이미 그린 것보다 작은 번호의 상태로 덮지 않는다', () => {
-  // state:get 의 답이 그 뒤에 보낸 'update' 알림보다 늦게 닿으면 옛 상태가 [재시작해서 설치] 를 숨긴다 (CI 50487714582).
-  // 메인은 알림·state:get·update:check 의 상태에 그때의 번호를 붙이고, 화면은 받은 것 가운데 번호가 가장 큰 것을 그린다.
-  const read = (...parts) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', ...parts), 'utf8').replace(/\r\n/g, '\n');
-  const main = read('main', 'main.js');
+test('메인은 화면에 넘기는 업데이트 상태(알림, state:get, update:check)마다 그때의 번호(seq)를 붙인다', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'main.js'), 'utf8');
   assert.ok(main.includes("send('update', { ...state, seq: updateSeq })"), "'update' 알림에 번호를 붙이지 않는다");
   assert.ok(main.includes("handle('update:check', async () => ({ ...(await updates.check(true)), seq: updateSeq }))"), 'update:check 의 답에 번호를 붙이지 않는다');
-  const app = read('renderer', 'app.js');
+});
+
+/** app.js 의 renderUpdate 를 가짜 화면 요소로 돌린다. */
+function updateBox() {
+  const app = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = app.indexOf('function renderUpdate(update) {');
-  const body = app.slice(start, app.indexOf('\n}\n', start));
   assert.ok(start >= 0, 'app.js 에서 renderUpdate 를 찾지 못했다');
-  assert.ok(body.includes('update.seq < state.update.seq'), '화면이 작은 번호의 상태를 버리지 않는다');
-  assert.ok(body.indexOf('update.seq < state.update.seq') < body.indexOf('state.info.update = update'), '번호를 보기 전에 상태를 적는다');
+  const elements = {};
+  const $ = (selector) => (elements[selector] ??= { style: {} });
+  const state = { info: null };
+  const render = vm.runInNewContext(`(${app.slice(start, app.indexOf('\n}\n', start) + 2)})`, { state, $ });
+  return { state, render, shown: () => ($('#update-box').hidden ? '' : $('#update-action').textContent) };
+}
+
+test('화면은 늦게 닿은 옛 업데이트 상태로 [재시작해서 설치] 를 숨기지 않는다', () => {
+  // state:get 의 답이 그 뒤에 보낸 'update' 알림보다 늦게 닿는 경우 (CI 50487714582).
+  const old = { status: 'idle', seq: 3 };
+  const ready = { status: 'ready', version: '9.9.9', seq: 4 };
+
+  const open = updateBox();
+  open.state.info = { appVersion: '1.0.0', update: old };
+  open.render(ready);
+  open.render(old);
+  assert.equal(open.shown(), '재시작해서 설치');
+  open.render({ status: 'up-to-date', seq: 5 });
+  assert.equal(open.shown(), '');
+
+  // 창이 막 열려 첫 답을 기다리는 동안 온 알림도 잊지 않는다.
+  const loading = updateBox();
+  loading.render(ready);
+  loading.state.info = { appVersion: '1.0.0', update: old };
+  loading.render(old);
+  assert.equal(loading.shown(), '재시작해서 설치');
 });
