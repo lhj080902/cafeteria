@@ -1208,7 +1208,7 @@ final class WorldTests {
 		context.waitTicks(3);
 	}
 
-	/** 주민을 때려서 CPS, 콤보(유지 시간도), 리치를 확인한다. */
+	/** 주민을 때려서 CPS, 콤보, 리치와 두 표시의 유지 시간을 확인한다. */
 	static void testCombat(ClientGameTestContext context, TestInput input) {
 		context.runOnClient(minecraft -> {
 			Modules.COMBO.setEnabled(true);
@@ -1225,7 +1225,7 @@ final class WorldTests {
 		check(cps == 5, "왼쪽 클릭 5번이 CPS 5로 세어지지 않았습니다: " + cps);
 		context.waitTicks(3);
 		int combo = context.computeOnClient(minecraft -> CombatTracker.combo());
-		double reach = context.computeOnClient(minecraft -> CombatTracker.reach());
+		double reach = context.computeOnClient(minecraft -> Modules.REACH.shown());
 		// 무적 시간 때문에 5번 눌러도 전부 들어가지는 않는다. 최소 한 번은 적중해야 한다.
 		check(combo >= 1 && combo <= 5, "주민을 때렸는데 콤보가 올바르지 않습니다: " + combo);
 		check(reach > 1.0 && reach < 4.5, "리치 값이 이상합니다: " + reach);
@@ -1236,7 +1236,7 @@ final class WorldTests {
 		context.waitTicks(70);
 		check(context.computeOnClient(minecraft -> CombatTracker.combo()) == 0, "시간이 지나도 콤보가 끊기지 않았습니다");
 		check(!context.computeOnClient(Modules.COMBO::hasContent), "마지막으로 때린 지 3초(유지 시간의 기본)가 지났는데 콤보가 떠 있습니다");
-		check(context.computeOnClient(minecraft -> CombatTracker.reach()) < 0.0, "시간이 지나도 리치 표시가 남아 있습니다");
+		check(!context.computeOnClient(Modules.REACH::hasContent), "마지막으로 때린 지 3초(유지 시간의 기본)가 지났는데 리치가 떠 있습니다");
 
 		// 내가 맞으면 콤보가 끊긴다.
 		input.pressMouse(Keys.MOUSE_LEFT);
@@ -1245,7 +1245,7 @@ final class WorldTests {
 		context.runOnClient(minecraft -> minecraft.player.hurtTime = 10);
 		context.waitTicks(2);
 		check(context.computeOnClient(minecraft -> CombatTracker.combo()) == 0, "내가 맞았는데 콤보가 끊기지 않았습니다");
-		checkComboHold(context, input);
+		checkCombatHold(context, input);
 
 		context.runOnClient(minecraft -> {
 			Modules.COMBO.setEnabled(false);
@@ -1254,74 +1254,88 @@ final class WorldTests {
 	}
 
 	/**
-	 * 콤보의 유지 시간: 마지막으로 때린 뒤 정한 시간만큼 콤보가 떠 있다. 세는 규칙은 그대로여서(3초 동안 때리지 못하거나 내가 맞으면 끊긴다)
-	 * 끊긴 콤보도 그 시간까지는 떠 있고, 끊긴 뒤에 때리면 1 부터다. 슬라이더의 오른쪽 끝은 무기한이다.
+	 * 콤보와 리치의 유지 시간: 마지막으로 때린 뒤 정한 시간만큼 떠 있다. 콤보를 세는 규칙은 그대로여서(3초 동안 때리지 못하거나 내가 맞으면 끊긴다)
+	 * 끊긴 콤보도 그 시간까지는 떠 있고, 끊긴 뒤에 때리면 1 부터다. 슬라이더의 오른쪽 끝은 무기한이다. 두 표시의 시간은 따로 정한다.
 	 */
-	static void checkComboHold(ClientGameTestContext context, TestInput input) {
-		check(Modules.COMBO.hold.get() == 3.0, "콤보 유지 시간의 기본은 3초여야 합니다: " + Modules.COMBO.hold.get());
+	static void checkCombatHold(ClientGameTestContext context, TestInput input) {
+		check(Modules.COMBO.hold.get() == 3.0 && Modules.REACH.hold.get() == 3.0,
+			"유지 시간의 기본은 3초여야 합니다: 콤보 " + Modules.COMBO.hold.get() + ", 리치 " + Modules.REACH.hold.get());
 		// 방금 맞은 주민의 무적 시간(10틱)이 지나야 다시 맞는다.
 		context.waitTicks(12);
 
 		// 0.5초: 콤보는 이어지고 있어도(다시 때리면 2) 숫자는 사라진다.
-		context.runOnClient(minecraft -> Modules.COMBO.hold.set(0.5));
+		setHold(context, 0.5, 0.5);
 		hitForCombo(context, input, 1);
 		context.waitTicks(12);
-		checkCombo(context, 1, 0, "유지 시간이 0.5초일 때 때리고 0.5초가 지난 뒤");
+		checkCombat(context, 1, 0, false, "유지 시간이 0.5초일 때 때리고 0.5초가 지난 뒤");
 		hitForCombo(context, input, 2);
 
 		// 5초: 내가 맞아서 끊긴 콤보도 5초까지는 떠 있다.
-		context.runOnClient(minecraft -> {
-			Modules.COMBO.hold.set(5.0);
-			minecraft.player.hurtTime = 10;
-		});
+		setHold(context, 5.0, 5.0);
+		context.runOnClient(minecraft -> minecraft.player.hurtTime = 10);
 		context.waitTicks(80);
-		checkCombo(context, 0, 2, "유지 시간이 5초일 때 때리고 4초가 지난 뒤 (그사이 내가 맞음)");
-		context.takeScreenshot("combo-hold");
+		checkCombat(context, 0, 2, true, "유지 시간이 5초일 때 때리고 4초가 지난 뒤 (그사이 내가 맞음)");
+		context.takeScreenshot("combat-hold");
 		context.waitTicks(25);
-		checkCombo(context, 0, 0, "유지 시간이 5초일 때 때리고 5초가 지난 뒤");
+		checkCombat(context, 0, 0, false, "유지 시간이 5초일 때 때리고 5초가 지난 뒤");
 
 		// 무기한: 10초가 지나도 떠 있다가, 다시 때리면 새 콤보로 바뀐다.
-		context.runOnClient(minecraft -> Modules.COMBO.hold.set(Modules.COMBO.hold.max()));
+		double forever = Modules.COMBO.hold.max();
+		setHold(context, forever, forever);
 		hitForCombo(context, input, 1);
 		context.waitTicks(12);
 		hitForCombo(context, input, 2);
 		context.waitTicks(210);
-		checkCombo(context, 0, 2, "유지 시간이 무기한일 때 때리고 10초가 지난 뒤");
+		checkCombat(context, 0, 2, true, "유지 시간이 무기한일 때 때리고 10초가 지난 뒤");
+		setHold(context, forever, 0.5);
+		checkCombat(context, 0, 2, false, "콤보만 무기한일 때");
+		setHold(context, 0.5, forever);
+		checkCombat(context, 0, 0, true, "리치만 무기한일 때");
 		hitForCombo(context, input, 1);
-		context.runOnClient(minecraft -> Modules.COMBO.hold.reset());
+		setHold(context, 3.0, 3.0);
 	}
 
-	/** 주민을 한 번 때리면 콤보가 combo 가 되고 그 숫자가 떠 있는지. */
+	/** 콤보와 리치의 유지 시간(초)을 정한다. */
+	static void setHold(ClientGameTestContext context, double combo, double reach) {
+		context.runOnClient(minecraft -> {
+			Modules.COMBO.hold.set(combo);
+			Modules.REACH.hold.set(reach);
+		});
+	}
+
+	/** 주민을 한 번 때리면 콤보가 combo 가 되고 그 숫자와 리치가 떠 있는지. */
 	static void hitForCombo(ClientGameTestContext context, TestInput input, int combo) {
 		input.pressMouse(Keys.MOUSE_LEFT);
 		context.waitTicks(3);
-		checkCombo(context, combo, combo, "때린 직후");
+		checkCombat(context, combo, combo, true, "때린 직후");
 	}
 
-	/** 세고 있는 콤보와 떠 있는 콤보 (0 이면 떠 있지 않다). */
-	static void checkCombo(ClientGameTestContext context, int counted, int shown, String when) {
+	/** 세고 있는 콤보, 떠 있는 콤보(0 이면 떠 있지 않다), 리치가 떠 있는지. */
+	static void checkCombat(ClientGameTestContext context, int counted, int shown, boolean reach, String when) {
 		int[] combo = context.computeOnClient(minecraft -> new int[] {CombatTracker.combo(), Modules.COMBO.shown()});
 		check(combo[0] == counted && combo[1] == shown && context.computeOnClient(Modules.COMBO::hasContent) == shown > 0,
 			when + "의 콤보가 다릅니다: 세고 있는 것 " + combo[0] + " (기대 " + counted + "), 떠 있는 것 " + combo[1] + " (기대 " + shown + ")");
+		check(context.computeOnClient(Modules.REACH::hasContent) == reach, when + " 리치가 " + (reach ? "떠 있지 않습니다" : "떠 있습니다"));
 	}
 
-	/** 월드에서 나가기 직전에 콤보 하나를 무기한 띄워 둔다. 주민이 어디 있든 되게 나를 때려 맞은 것으로 꾸민다. 나간 뒤에 testComboClearedAfterLeaving 이 확인한다. */
-	static void prepareComboClearedAfterLeaving(ClientGameTestContext context) {
+	/** 월드에서 나가기 직전에 콤보와 리치를 무기한 띄워 둔다. 주민이 어디 있든 되게 나를 때려 맞은 것으로 꾸민다. 나간 뒤에 testCombatClearedAfterLeaving 이 확인한다. */
+	static void prepareCombatClearedAfterLeaving(ClientGameTestContext context) {
+		setHold(context, Modules.COMBO.hold.max(), Modules.REACH.hold.max());
 		context.runOnClient(minecraft -> {
-			Modules.COMBO.hold.set(Modules.COMBO.hold.max());
 			minecraft.player.hurtTime = 0;
 			CombatTracker.onAttack(minecraft, minecraft.player);
 			minecraft.player.hurtTime = 10;
 		});
 		context.waitTick();
-		check(context.computeOnClient(minecraft -> Modules.COMBO.shown()) == 1, "나가기 전에 콤보를 띄우지 못했습니다 (이 검사의 전제)");
+		check(context.computeOnClient(minecraft -> Modules.COMBO.shown()) == 1 && context.computeOnClient(Modules.REACH::hasContent), "나가기 전에 콤보와 리치를 띄우지 못했습니다 (이 검사의 전제)");
 	}
 
-	/** 월드(서버)에서 나가면 무기한 띄워 둔 콤보도 지워진다: 다음 서버에 앞 서버의 콤보가 떠 있지 않는다. */
-	static void testComboClearedAfterLeaving(ClientGameTestContext context) {
-		int shown = context.computeOnClient(minecraft -> Modules.COMBO.shown());
-		context.runOnClient(minecraft -> Modules.COMBO.hold.reset());
-		check(shown == 0, "월드에서 나갔는데 콤보가 떠 있습니다: " + shown);
+	/** 월드(서버)에서 나가면 무기한 띄워 둔 콤보와 리치도 지워진다: 다음 서버에 앞 서버의 것이 떠 있지 않는다. */
+	static void testCombatClearedAfterLeaving(ClientGameTestContext context) {
+		int combo = context.computeOnClient(minecraft -> Modules.COMBO.shown());
+		double reach = context.computeOnClient(minecraft -> Modules.REACH.shown());
+		setHold(context, 3.0, 3.0);
+		check(combo == 0 && reach < 0.0, "월드에서 나갔는데 콤보나 리치가 떠 있습니다: 콤보 " + combo + ", 리치 " + reach);
 	}
 
 	/** 낮은 화염: 불이 붙은 상태에서 켜기 전/후 화면을 남긴다. */

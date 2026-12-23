@@ -17,8 +17,6 @@ public final class CombatTracker {
 	private static final int CONFIRM_TICKS = 20;
 	/** 마지막 적중 뒤 이 시간이 지나면 콤보가 끊긴다. */
 	private static final int COMBO_TIMEOUT_TICKS = 60;
-	/** 리치 표시가 유지되는 시간. */
-	private static final int REACH_DISPLAY_TICKS = 60;
 
 	private static int tick;
 	private static int targetId = -1;
@@ -117,8 +115,8 @@ public final class CombatTracker {
 		return tick - lastHitTick <= ticks ? lastCombo : 0;
 	}
 
-	/** 마지막 공격의 거리(블록). 최근에 공격한 적이 없으면 음수. */
-	public static double reach() {
-		return reach >= 0.0 && tick - reachTick <= REACH_DISPLAY_TICKS ? reach : -1.0;
+	/** 마지막 공격의 거리(블록). 그 뒤 ticks 틱이 지났거나 공격한 적이 없으면 음수. */
+	public static double reach(int ticks) {
+		return tick - reachTick <= ticks ? reach : -1.0;
 	}
 }

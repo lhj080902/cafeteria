@@ -22,6 +22,7 @@ import io.github.lhj080902.cafeteria.gui.ColorPickerScreen;
 import io.github.lhj080902.cafeteria.gui.MacroScreen;
 import io.github.lhj080902.cafeteria.module.setting.BooleanSetting;
 import io.github.lhj080902.cafeteria.module.setting.ColorSetting;
+import io.github.lhj080902.cafeteria.module.setting.HoldSetting;
 import io.github.lhj080902.cafeteria.module.setting.NumberSetting;
 import io.github.lhj080902.cafeteria.module.setting.Setting;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
@@ -2080,41 +2081,49 @@ final class ScreenTests {
 		context.setScreen(() -> null);
 	}
 
-	/** 콤보 유지 시간의 슬라이더: 왼쪽 끝은 0.5초, 오른쪽 끝은 무기한이고 그 바로 앞이 10초다. 무기한은 저장했다가 읽어도 무기한이다. */
-	static void testComboHoldSlider(ClientGameTestContext context, TestInput input) {
-		String forever = translated(context, "cafeteria.combo_hold.forever");
-		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.COMBO));
+	/** 콤보와 리치의 유지 시간 슬라이더: 왼쪽 끝은 0.5초, 오른쪽 끝은 무기한이고 그 바로 앞이 10초다. 무기한은 저장했다가 읽어도 무기한이다. */
+	static void testHoldSliders(ClientGameTestContext context, TestInput input) {
+		checkHoldSlider(context, input, Modules.COMBO, Modules.COMBO.hold);
+		checkHoldSlider(context, input, Modules.REACH, Modules.REACH.hold);
+	}
+
+	static void checkHoldSlider(ClientGameTestContext context, TestInput input, HudElement element, HoldSetting hold) {
+		String forever = translated(context, "cafeteria.hold_time.forever");
+		context.setScreen(() -> new ModuleSettingsScreen(null, element));
 		context.waitTicks(2);
-		checkHoldText(context, translated(context, "cafeteria.combo_hold.seconds", "3.0"), "처음");
+		checkHoldText(context, element, hold, translated(context, "cafeteria.hold_time.seconds", "3.0"), "처음");
 		int[] slider = context.computeOnClient(minecraft -> {
-			AbstractWidget widget = ((ModuleSettingsScreen) Game.screen()).settingWidget(Modules.COMBO.hold.id());
+			AbstractWidget widget = ((ModuleSettingsScreen) Game.screen()).settingWidget(hold.id());
 			return new int[] {widget.getX(), widget.getY() + widget.getHeight() / 2, widget.getWidth()};
 		});
 		clickAt(context, slider[0] + slider[2] - 1, slider[1]);
-		checkHoldText(context, forever, "오른쪽 끝을 눌렀을 때");
-		context.takeScreenshot("settings-combo-forever");
+		checkHoldText(context, element, hold, forever, "오른쪽 끝을 눌렀을 때");
+		context.takeScreenshot("settings-" + element.id() + "-forever");
 		input.pressKey(Keys.LEFT);
-		checkHoldText(context, translated(context, "cafeteria.combo_hold.seconds", "10.0"), "무기한에서 왼쪽 방향키를 눌렀을 때");
+		checkHoldText(context, element, hold, translated(context, "cafeteria.hold_time.seconds", "10.0"), "무기한에서 왼쪽 방향키를 눌렀을 때");
 		clickAt(context, slider[0], slider[1]);
-		checkHoldText(context, translated(context, "cafeteria.combo_hold.seconds", "0.5"), "왼쪽 끝을 눌렀을 때");
+		checkHoldText(context, element, hold, translated(context, "cafeteria.hold_time.seconds", "0.5"), "왼쪽 끝을 눌렀을 때");
 		context.setScreen(() -> null);
 
 		String read = context.computeOnClient(minecraft -> {
-			Modules.COMBO.hold.set(Modules.COMBO.hold.max());
-			JsonObject saved = Modules.COMBO.toJson();
-			Modules.COMBO.hold.reset();
-			Modules.COMBO.fromJson(saved);
-			String text = Modules.COMBO.hold.format();
-			Modules.COMBO.hold.reset();
+			hold.set(hold.max());
+			JsonObject saved = element.toJson();
+			hold.reset();
+			element.fromJson(saved);
+			String text = hold.format();
+			hold.reset();
 			return text;
 		});
-		check(read.equals(forever), "무기한으로 저장한 유지 시간이 다시 읽을 때 바뀌었습니다: " + read);
+		check(read.equals(forever), "무기한으로 저장한 유지 시간이 다시 읽을 때 바뀌었습니다 (" + element.id() + "): " + read);
 	}
 
-	/** 열린 콤보 세부 화면의 유지 시간 슬라이더에 적힌 값. */
-	static void checkHoldText(ClientGameTestContext context, String expected, String when) {
-		String shown = context.computeOnClient(minecraft -> ((ModuleSettingsScreen) Game.screen()).settingWidget(Modules.COMBO.hold.id()).getMessage().getString());
-		check(shown.endsWith(": " + expected), "유지 시간 슬라이더의 글이 다릅니다 (" + when + "): " + shown + " (기대 " + expected + ")");
+	/** 열린 세부 화면의 유지 시간 슬라이더에 적힌 값. */
+	static void checkHoldText(ClientGameTestContext context, HudElement element, HoldSetting hold, String expected, String when) {
+		String shown = context.computeOnClient(minecraft -> {
+			AbstractWidget widget = ((ModuleSettingsScreen) Game.screen()).settingWidget(hold.id());
+			return widget == null ? "슬라이더가 없음" : widget.getMessage().getString();
+		});
+		check(shown.endsWith(": " + expected), element.id() + " 의 유지 시간 슬라이더가 다릅니다 (" + when + "): " + shown + " (기대 " + expected + ")");
 	}
 
 	/** 모든 설정에 무엇이 달라지는지 적은 설명이 두 언어에 있고, 두 번역 파일의 키는 같다. 설명이 없는 설정에는 툴팁이 달리지 않는다. */
