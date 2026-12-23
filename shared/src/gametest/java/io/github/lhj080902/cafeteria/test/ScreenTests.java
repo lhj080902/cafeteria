@@ -317,11 +317,11 @@ final class ScreenTests {
 
 	/**
 	 * Esc 메뉴의 [Cafeteria]: 메뉴 키를 몰라도 배치 화면으로 들어가는 길이고, 닫으면 Esc 메뉴로 돌아온다. 전체 스위치를 꺼도 있다.
-	 * [게임으로 돌아가기] 오른쪽의 정사각형이다 (묶음 아래에 두면 맨 아래의 [저장하고 나가기]·[연결 끊기] 를 누르려다 잘못 눌렀다).
-	 * [서버 목록] 은 바닐라 버튼 묶음 바로 아래 줄의 왼쪽 칸이다. 둘 다 다른 버튼이나 왼쪽 위의 HUD 를 덮지 않는다.
+	 * [서버 목록] 과 나란히 [게임으로 돌아가기] 오른쪽의 정사각형이다 (묶음 아래에 두면 맨 아래의 [저장하고 나가기]·[연결 끊기] 를 누르려다 잘못
+	 * 눌렀다). 글자가 C 와 S 뿐이라 마우스를 올리면 이름이 나온다. 둘 다 다른 버튼이나 왼쪽 위의 HUD 를 덮지 않는다.
 	 */
 	static void testPauseButtons(ClientGameTestContext context, TestInput input) {
-		String servers = "cafeteria.server_list.button";
+		String servers = "cafeteria.server_list.button.short";
 		String cafeteria = "cafeteria.pause.button.short";
 		HudElement[] corner = {Modules.FPS, Modules.CPS, Modules.PING};
 		context.runOnClient(minecraft -> {
@@ -335,27 +335,35 @@ final class ScreenTests {
 			withGuiSize(context, input, size[0], size[1], () -> {
 				openPauseMenu(context);
 				context.takeScreenshot("pause-buttons-" + size[0] + "x" + size[1]);
-				int[] left = buttonBox(context, servers);
-				int[] right = buttonBox(context, cafeteria);
+				int[] first = buttonBox(context, cafeteria);
+				int[] second = buttonBox(context, servers);
 				int[] back = buttonBox(context, "menu.returnToGame");
-				int quit = buttonBox(context, "menu.returnToMenu")[1];
-				// 아주 낮은 창(320x180)에는 묶음 아래에 자리가 없어서 [서버 목록] 은 제목 위로 간다.
-				int y = size[1] >= 240 ? quit + 24 : 6;
-				String where = "GUI " + size[0] + "x" + size[1] + " 의 Esc 메뉴: 서버 목록 " + Arrays.toString(left) + ", Cafeteria " + Arrays.toString(right)
-					+ ", 게임으로 돌아가기 " + Arrays.toString(back) + ", 저장하고 나가기의 위 끝 " + quit;
-				check(Arrays.equals(left, new int[] {size[0] / 2 - 102, y, 98, 20}) && Arrays.equals(right, new int[] {back[0] + back[2] + 4, back[1], 20, 20})
-					&& y + 20 <= size[1] && right[0] + 20 <= size[0], where);
+				String where = "GUI " + size[0] + "x" + size[1] + " 의 Esc 메뉴: Cafeteria " + Arrays.toString(first) + ", 서버 목록 " + Arrays.toString(second)
+					+ ", 게임으로 돌아가기 " + Arrays.toString(back);
+				check(Arrays.equals(first, new int[] {back[0] + back[2] + 4, back[1], 20, 20}) && Arrays.equals(second, new int[] {first[0] + 24, back[1], 20, 20})
+					&& second[0] + 20 <= size[0], where);
 				context.computeOnClient(ScreenTests::visibleWidgets).forEach((name, box) -> {
-					if (!Arrays.equals(box, left) && !Arrays.equals(box, right)) {
-						check(!overlaps(box, left) && !overlaps(box, right), where + " 이(가) 다른 버튼과 겹칩니다: " + name + " " + Arrays.toString(box));
+					if (!Arrays.equals(box, first) && !Arrays.equals(box, second)) {
+						check(!overlaps(box, first) && !overlaps(box, second), where + " 이(가) 다른 버튼과 겹칩니다: " + name + " " + Arrays.toString(box));
 					}
 				});
 
 				for (HudElement element : corner) {
 					int[] box = elementBox(context, element);
-					check(!overlaps(box, left) && !overlaps(box, right), where + " 이(가) 왼쪽 위 HUD 를 덮습니다: " + element.id() + " " + Arrays.toString(box));
+					check(!overlaps(box, first) && !overlaps(box, second), where + " 이(가) 왼쪽 위 HUD 를 덮습니다: " + element.id() + " " + Arrays.toString(box));
 				}
 			});
+		}
+
+		openPauseMenu(context);
+
+		for (String key : new String[] {"cafeteria.pause.button", "cafeteria.server_list.button"}) {
+			String tooltip = context.computeOnClient(minecraft -> {
+				String text = Component.translatable(key + ".short").getString();
+				return tooltipText(minecraft, (AbstractWidget) Game.screen().children().stream()
+					.filter(child -> child instanceof AbstractWidget widget && widget.getMessage().getString().equals(text)).findFirst().orElseThrow());
+			});
+			check(tooltip.equals(translated(context, key).replace(" ", "")), key + " 버튼에 마우스를 올리면 이름이 나와야 합니다: " + tooltip);
 		}
 
 		// 누르면 배치 화면이 열리고, [완료]로도 Esc 로도 Esc 메뉴로 돌아온다.
@@ -375,7 +383,7 @@ final class ScreenTests {
 			check(onScreen(context, PauseScreen.class) && hasButton(context, cafeteria), "Esc 메뉴에서 연 배치 화면을 닫았는데 Esc 메뉴로 돌아오지 않았습니다 (" + (escape ? "Esc" : "완료") + ")");
 		}
 
-		// 서버 목록이 꺼져 있으면(전체 스위치를 꺼도 그렇다) 묶음 아래에는 아무것도 없고, [Cafeteria] 는 그대로 [게임으로 돌아가기] 오른쪽이다.
+		// 서버 목록이 꺼져 있으면(전체 스위치를 꺼도 그렇다) 그 버튼만 없고, [Cafeteria] 는 그대로 [게임으로 돌아가기] 오른쪽이다. 묶음 아래에는 아무것도 없다.
 		int width = guiSize(context)[0];
 
 		for (boolean master : new boolean[] {false, true}) {
@@ -403,19 +411,18 @@ final class ScreenTests {
 		context.waitTicks(2);
 		check(!hasButton(context, servers) && !hasButton(context, cafeteria), "F3+Esc 로 멈춘 화면에 버튼이 있습니다");
 
-		// Mod Menu 의 "모드" 버튼(글자 modmenu.title + 모드 수)이 있으면 그것을 반으로 줄인 오른쪽이 서버 목록이다. [게임으로 돌아가기] 가 없으면
-		// [Cafeteria] 는 묶음 맨 윗줄의 오른쪽 정사각형이다. 화면 구석에 있는 다른 모드의 버튼은 줄을 밀지 않고, 묶음 바로 아래에 있으면 그 아래로 간다.
+		// 다른 모드의 버튼이 있을 때. [게임으로 돌아가기] 가 없으면 묶음 맨 윗줄의 오른쪽이다. Mod Menu 의 "모드" 버튼은 줄이지 않는다.
 		openPauseMenu(context);
 		int center = width / 2 - 102;
 		int[] mods = {center, 80, 204, 20};
 		int[] quit = {center, 128, 204, 20};
-		checkPauseRow(context, "Mod Menu", List.of(mods, quit, new int[] {2, 200, 60, 20}), new int[] {center, 80, 100, 20}, new int[] {center + 104, 80, 100, 20}, new int[] {center + 208, 80, 20, 20});
-		checkPauseRow(context, "Mod Menu 와 아래의 다른 버튼", List.of(mods, quit, new int[] {center, 152, 204, 20}), new int[] {center, 80, 100, 20}, new int[] {center + 104, 80, 100, 20}, new int[] {center + 208, 80, 20, 20});
-		// "모드" 버튼이 그림만 있는 작은 버튼이면 나누지 않는다.
+		checkPauseRow(context, "Mod Menu", List.of(mods, quit, new int[] {2, 200, 60, 20}), mods, new int[] {center + 208, 80, 20, 20}, new int[] {center + 232, 80, 20, 20});
+		// 정사각형 자리에 다른 버튼이 있으면 한 칸 더 오른쪽, 그다음은 왼쪽이다.
 		int[] icon = {center + 208, 80, 20, 20};
-		checkPauseRow(context, "작은 Mod Menu 버튼", List.of(icon, quit), icon, new int[] {center, 152, 98, 20}, new int[] {center + 208, 128, 20, 20});
-		// 정사각형 자리에 다른 버튼이 있으면 한 칸 더 오른쪽이다.
-		checkPauseRow(context, "정사각형 자리의 다른 버튼", List.of(icon, new int[] {center, 80, 204, 20}, quit), icon, new int[] {center, 152, 98, 20}, new int[] {center + 232, 80, 20, 20});
+		checkPauseRow(context, "오른쪽 첫 자리의 다른 버튼", List.of(icon, mods, quit), icon, new int[] {center + 232, 80, 20, 20}, new int[] {center - 24, 80, 20, 20});
+		// 그 줄이 다 찼으면 아랫줄이다.
+		checkPauseRow(context, "꽉 찬 첫 줄", List.of(icon, mods, quit, new int[] {center + 232, 80, 20, 20}, new int[] {center - 24, 80, 20, 20}), icon,
+			new int[] {center + 208, 104, 20, 20}, new int[] {center + 232, 104, 20, 20});
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> Game.screen() == null);
 	}
@@ -448,7 +455,7 @@ final class ScreenTests {
 			+ ": " + context.computeOnClient(minecraft -> String.valueOf(Game.screen())));
 	}
 
-	/** Esc 메뉴에 이 자리의 버튼들(첫째는 Mod Menu 의 "모드")만 있을 때, "모드" 버튼과 새로 붙는 [서버 목록]·[Cafeteria] 의 자리를 본다. */
+	/** Esc 메뉴에 이 자리의 버튼들(첫째는 Mod Menu 의 "모드")만 있을 때, "모드" 버튼과 새로 붙는 [Cafeteria]·[서버 목록] 의 자리를 본다. */
 	static void checkPauseRow(ClientGameTestContext context, String what, List<int[]> given, int[]... expected) {
 		int[][] boxes = context.computeOnClient(minecraft -> {
 			List<AbstractWidget> buttons = new ArrayList<>();
@@ -2071,6 +2078,43 @@ final class ScreenTests {
 		check(Modules.ZOOM.smooth.get() == smooth, "기본값으로를 두 번 눌렀는데 값이 돌아가지 않았습니다");
 		buttonBox(context, "cafeteria.screen.reset");
 		context.setScreen(() -> null);
+	}
+
+	/** 콤보 유지 시간의 슬라이더: 왼쪽 끝은 0.5초, 오른쪽 끝은 무기한이고 그 바로 앞이 10초다. 무기한은 저장했다가 읽어도 무기한이다. */
+	static void testComboHoldSlider(ClientGameTestContext context, TestInput input) {
+		String forever = translated(context, "cafeteria.combo_hold.forever");
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.COMBO));
+		context.waitTicks(2);
+		checkHoldText(context, translated(context, "cafeteria.combo_hold.seconds", "3.0"), "처음");
+		int[] slider = context.computeOnClient(minecraft -> {
+			AbstractWidget widget = ((ModuleSettingsScreen) Game.screen()).settingWidget(Modules.COMBO.hold.id());
+			return new int[] {widget.getX(), widget.getY() + widget.getHeight() / 2, widget.getWidth()};
+		});
+		clickAt(context, slider[0] + slider[2] - 1, slider[1]);
+		checkHoldText(context, forever, "오른쪽 끝을 눌렀을 때");
+		context.takeScreenshot("settings-combo-forever");
+		input.pressKey(Keys.LEFT);
+		checkHoldText(context, translated(context, "cafeteria.combo_hold.seconds", "10.0"), "무기한에서 왼쪽 방향키를 눌렀을 때");
+		clickAt(context, slider[0], slider[1]);
+		checkHoldText(context, translated(context, "cafeteria.combo_hold.seconds", "0.5"), "왼쪽 끝을 눌렀을 때");
+		context.setScreen(() -> null);
+
+		String read = context.computeOnClient(minecraft -> {
+			Modules.COMBO.hold.set(Modules.COMBO.hold.max());
+			JsonObject saved = Modules.COMBO.toJson();
+			Modules.COMBO.hold.reset();
+			Modules.COMBO.fromJson(saved);
+			String text = Modules.COMBO.hold.format();
+			Modules.COMBO.hold.reset();
+			return text;
+		});
+		check(read.equals(forever), "무기한으로 저장한 유지 시간이 다시 읽을 때 바뀌었습니다: " + read);
+	}
+
+	/** 열린 콤보 세부 화면의 유지 시간 슬라이더에 적힌 값. */
+	static void checkHoldText(ClientGameTestContext context, String expected, String when) {
+		String shown = context.computeOnClient(minecraft -> ((ModuleSettingsScreen) Game.screen()).settingWidget(Modules.COMBO.hold.id()).getMessage().getString());
+		check(shown.endsWith(": " + expected), "유지 시간 슬라이더의 글이 다릅니다 (" + when + "): " + shown + " (기대 " + expected + ")");
 	}
 
 	/** 모든 설정에 무엇이 달라지는지 적은 설명이 두 언어에 있고, 두 번역 파일의 키는 같다. 설명이 없는 설정에는 툴팁이 달리지 않는다. */

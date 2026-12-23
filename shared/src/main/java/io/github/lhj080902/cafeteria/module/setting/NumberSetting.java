@@ -56,7 +56,8 @@ public class NumberSetting extends Setting<Double> {
 		return Component.literal(format(defaultValue()));
 	}
 
-	private String format(double value) {
+	/** 값을 설정 화면에 보이는 모양으로. */
+	protected String format(double value) {
 		// 단위가 1 보다 작은 % 는 배율이다 (크기: 1.0 이 100%).
 		if (step < 1.0 && suffix.equals("%")) {
 			return Math.round(value * 100.0) + suffix;

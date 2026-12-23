@@ -1208,7 +1208,7 @@ final class WorldTests {
 		context.waitTicks(3);
 	}
 
-	/** 주민을 때려서 CPS, 콤보, 리치를 확인한다. */
+	/** 주민을 때려서 CPS, 콤보(유지 시간도), 리치를 확인한다. */
 	static void testCombat(ClientGameTestContext context, TestInput input) {
 		context.runOnClient(minecraft -> {
 			Modules.COMBO.setEnabled(true);
@@ -1235,6 +1235,7 @@ final class WorldTests {
 		// 한동안 맞히지 않으면 콤보가 끊기고 리치 표시도 사라진다.
 		context.waitTicks(70);
 		check(context.computeOnClient(minecraft -> CombatTracker.combo()) == 0, "시간이 지나도 콤보가 끊기지 않았습니다");
+		check(!context.computeOnClient(Modules.COMBO::hasContent), "마지막으로 때린 지 3초(유지 시간의 기본)가 지났는데 콤보가 떠 있습니다");
 		check(context.computeOnClient(minecraft -> CombatTracker.reach()) < 0.0, "시간이 지나도 리치 표시가 남아 있습니다");
 
 		// 내가 맞으면 콤보가 끊긴다.
@@ -1244,11 +1245,83 @@ final class WorldTests {
 		context.runOnClient(minecraft -> minecraft.player.hurtTime = 10);
 		context.waitTicks(2);
 		check(context.computeOnClient(minecraft -> CombatTracker.combo()) == 0, "내가 맞았는데 콤보가 끊기지 않았습니다");
+		checkComboHold(context, input);
 
 		context.runOnClient(minecraft -> {
 			Modules.COMBO.setEnabled(false);
 			Modules.REACH.setEnabled(false);
 		});
+	}
+
+	/**
+	 * 콤보의 유지 시간: 마지막으로 때린 뒤 정한 시간만큼 콤보가 떠 있다. 세는 규칙은 그대로여서(3초 동안 때리지 못하거나 내가 맞으면 끊긴다)
+	 * 끊긴 콤보도 그 시간까지는 떠 있고, 끊긴 뒤에 때리면 1 부터다. 슬라이더의 오른쪽 끝은 무기한이다.
+	 */
+	static void checkComboHold(ClientGameTestContext context, TestInput input) {
+		check(Modules.COMBO.hold.get() == 3.0, "콤보 유지 시간의 기본은 3초여야 합니다: " + Modules.COMBO.hold.get());
+		// 방금 맞은 주민의 무적 시간(10틱)이 지나야 다시 맞는다.
+		context.waitTicks(12);
+
+		// 0.5초: 콤보는 이어지고 있어도(다시 때리면 2) 숫자는 사라진다.
+		context.runOnClient(minecraft -> Modules.COMBO.hold.set(0.5));
+		hitForCombo(context, input, 1);
+		context.waitTicks(12);
+		checkCombo(context, 1, 0, "유지 시간이 0.5초일 때 때리고 0.5초가 지난 뒤");
+		hitForCombo(context, input, 2);
+
+		// 5초: 내가 맞아서 끊긴 콤보도 5초까지는 떠 있다.
+		context.runOnClient(minecraft -> {
+			Modules.COMBO.hold.set(5.0);
+			minecraft.player.hurtTime = 10;
+		});
+		context.waitTicks(80);
+		checkCombo(context, 0, 2, "유지 시간이 5초일 때 때리고 4초가 지난 뒤 (그사이 내가 맞음)");
+		context.takeScreenshot("combo-hold");
+		context.waitTicks(25);
+		checkCombo(context, 0, 0, "유지 시간이 5초일 때 때리고 5초가 지난 뒤");
+
+		// 무기한: 10초가 지나도 떠 있다가, 다시 때리면 새 콤보로 바뀐다.
+		context.runOnClient(minecraft -> Modules.COMBO.hold.set(Modules.COMBO.hold.max()));
+		hitForCombo(context, input, 1);
+		context.waitTicks(12);
+		hitForCombo(context, input, 2);
+		context.waitTicks(210);
+		checkCombo(context, 0, 2, "유지 시간이 무기한일 때 때리고 10초가 지난 뒤");
+		hitForCombo(context, input, 1);
+		context.runOnClient(minecraft -> Modules.COMBO.hold.reset());
+	}
+
+	/** 주민을 한 번 때리면 콤보가 combo 가 되고 그 숫자가 떠 있는지. */
+	static void hitForCombo(ClientGameTestContext context, TestInput input, int combo) {
+		input.pressMouse(Keys.MOUSE_LEFT);
+		context.waitTicks(3);
+		checkCombo(context, combo, combo, "때린 직후");
+	}
+
+	/** 세고 있는 콤보와 떠 있는 콤보 (0 이면 떠 있지 않다). */
+	static void checkCombo(ClientGameTestContext context, int counted, int shown, String when) {
+		int[] combo = context.computeOnClient(minecraft -> new int[] {CombatTracker.combo(), Modules.COMBO.shown()});
+		check(combo[0] == counted && combo[1] == shown && context.computeOnClient(Modules.COMBO::hasContent) == shown > 0,
+			when + "의 콤보가 다릅니다: 세고 있는 것 " + combo[0] + " (기대 " + counted + "), 떠 있는 것 " + combo[1] + " (기대 " + shown + ")");
+	}
+
+	/** 월드에서 나가기 직전에 콤보 하나를 무기한 띄워 둔다. 주민이 어디 있든 되게 나를 때려 맞은 것으로 꾸민다. 나간 뒤에 testComboClearedAfterLeaving 이 확인한다. */
+	static void prepareComboClearedAfterLeaving(ClientGameTestContext context) {
+		context.runOnClient(minecraft -> {
+			Modules.COMBO.hold.set(Modules.COMBO.hold.max());
+			minecraft.player.hurtTime = 0;
+			CombatTracker.onAttack(minecraft, minecraft.player);
+			minecraft.player.hurtTime = 10;
+		});
+		context.waitTick();
+		check(context.computeOnClient(minecraft -> Modules.COMBO.shown()) == 1, "나가기 전에 콤보를 띄우지 못했습니다 (이 검사의 전제)");
+	}
+
+	/** 월드(서버)에서 나가면 무기한 띄워 둔 콤보도 지워진다: 다음 서버에 앞 서버의 콤보가 떠 있지 않는다. */
+	static void testComboClearedAfterLeaving(ClientGameTestContext context) {
+		int shown = context.computeOnClient(minecraft -> Modules.COMBO.shown());
+		context.runOnClient(minecraft -> Modules.COMBO.hold.reset());
+		check(shown == 0, "월드에서 나갔는데 콤보가 떠 있습니다: " + shown);
 	}
 
 	/** 낮은 화염: 불이 붙은 상태에서 켜기 전/후 화면을 남긴다. */

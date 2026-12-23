@@ -26,6 +26,8 @@ public final class CombatTracker {
 	/** 지난 틱에 본 상대의 hurtTime. 이 값보다 커지면 상대가 "새로 맞은" 것이다. */
 	private static int targetHurtTime;
 	private static int combo;
+	/** 마지막으로 적중시켰을 때의 콤보. 콤보가 끊겨도 남는다 (콤보 HUD 가 유지 시간 동안 보여 준다). */
+	private static int lastCombo;
 	private static int lastHitTick;
 	private static double reach = -1.0;
 	private static int reachTick;
@@ -83,6 +85,7 @@ public final class CombatTracker {
 			// 내가 공격한 직후라면 내 공격이 들어간 것으로 본다.
 			if (living.hurtTime > targetHurtTime && tick - attackTick <= CONFIRM_TICKS) {
 				combo++;
+				lastCombo = combo;
 				lastHitTick = tick;
 			}
 
@@ -99,6 +102,7 @@ public final class CombatTracker {
 	private static void reset() {
 		targetId = -1;
 		combo = 0;
+		lastCombo = 0;
 		reach = -1.0;
 		ownHurtTime = 0;
 	}
@@ -106,6 +110,11 @@ public final class CombatTracker {
 	/** 연속으로 적중시킨 횟수. */
 	public static int combo() {
 		return combo;
+	}
+
+	/** 마지막으로 적중시켰을 때의 콤보 (그 뒤에 끊겼어도). 그 뒤 ticks 틱이 지났으면 0. */
+	public static int lastCombo(int ticks) {
+		return tick - lastHitTick <= ticks ? lastCombo : 0;
 	}
 
 	/** 마지막 공격의 거리(블록). 최근에 공격한 적이 없으면 음수. */
