@@ -145,7 +145,7 @@ function multipart(variant, file) {
  */
 class SkinService {
   /**
-   * @param {{account: {publicView: () => {loggedIn: boolean}, session: () => Promise<{accessToken: string}>}, dir: string, now?: () => number, officialDir?: string | (() => string)}} options
+   * @param {{account: {publicView: () => {loggedIn: boolean, id: string | null}, session: () => Promise<{accessToken: string}>}, dir: string, now?: () => number, officialDir?: string | (() => string)}} options
    *   officialDir: 공식 Minecraft 런처 폴더(문자열 또는 문자열을 돌려주는 함수). 있으면 getSkins 때 그 안의 launcher_custom_skins.json 에서 스킨을 가져온다 (읽기만 한다). 없으면 가져오지 않는다.
    */
   constructor({ account, dir, now = Date.now, officialDir = null }) {
@@ -163,6 +163,8 @@ class SkinService {
     /** 마지막으로 받은 프로필: { current: {variant, url, isDefault} | null, capes: [{id, alias, active, url}] } */
     this.profile = null;
     this.profileError = null;
+    /** 위 두 값의 주인(계정 id). 계정을 바꾸면 다시 받을 때까지 앞 계정의 것을 보여 주지 않는다. */
+    this.profileOwner = null;
     /** 텍스처 주소 → { buffer, texture }. */
     this.textures = new Map();
     this.libraryTextures = new Map();
@@ -309,20 +311,19 @@ class SkinService {
 
   async getSkinsNow() {
     const imported = await this.importOfficial();
+    const { loggedIn, id } = this.account.publicView();
+    let profile = null;
+    let profileError = null;
 
-    if (this.account.publicView().loggedIn) {
+    if (loggedIn) {
       try {
-        this.profile = await this.fetchProfile();
-        this.profileError = null;
+        profile = await this.callProfile('GET', PROFILE_URL, await this.token());
       } catch (error) {
-        this.profile = null;
-        this.profileError = errorSummary(error);
+        profileError = errorSummary(error);
       }
-    } else {
-      this.profile = null;
-      this.profileError = null;
     }
 
+    Object.assign(this, { profile, profileError, profileOwner: id });
     return { ...(await this.cachedState()), imported };
   }
 
@@ -422,8 +423,9 @@ class SkinService {
    */
   async cachedState() {
     const library = await this.loadLibrary();
-    const loggedIn = Boolean(this.account.publicView().loggedIn);
-    const profile = loggedIn ? this.profile : null;
+    const { loggedIn, id } = this.account.publicView();
+    const known = loggedIn && this.profileOwner === id;
+    const profile = known ? this.profile : null;
     const currentUrl = profile && profile.current ? profile.current.url : null;
     const currentEntry = currentUrl ? library.find((entry) => entry.appliedUrl === currentUrl) : null;
     const items = [];
@@ -441,7 +443,7 @@ class SkinService {
 
     return {
       loggedIn,
-      profileError: loggedIn ? this.profileError : null,
+      profileError: known ? this.profileError : null,
       current: profile && profile.current ? { variant: profile.current.variant, texture: this.textureOf(profile.current.url), libraryId: currentEntry ? currentEntry.id : null } : null,
       capes: profile ? profile.capes.map((cape) => ({ id: cape.id, alias: cape.alias, active: cape.active, texture: this.textureOf(cape.url) })) : [],
       library: items,
@@ -498,10 +500,11 @@ class SkinService {
       throw new LauncherError('SKIN_REJECTED', '망토 값이 올바르지 않습니다.');
     }
 
+    // 끝까지 이 토큰 하나로 한다. 그 사이에 계정을 바꿔도 적용은 시작한 계정의 일이다.
+    const { id } = this.account.publicView();
     const token = await this.token();
-    let profile = await this.fetchProfile();
-    this.profile = profile;
-    this.profileError = null;
+    let profile = await this.callProfile('GET', PROFILE_URL, token);
+    Object.assign(this, { profile, profileError: null, profileOwner: id });
     const library = await this.loadLibrary();
     const current = profile.current;
     const currentEntry = current ? library.find((entry) => entry.appliedUrl === current.url) : null;
@@ -544,7 +547,7 @@ class SkinService {
             throw new LauncherError('SKIN_FAILED', '지금 스킨 이미지를 받지 못해 보관할 수 없어서 바꾸지 않았습니다. 잠시 뒤에 다시 시도해 주세요.');
           }
 
-          // 같은 그림이 이미 라이브러리에 있으면(보관해 둔 뒤 다른 스킨을 올려 주소 기록을 잃은 항목 등) 새로 보관하지 않고 그 항목을 쓴다.
+          // 같은 그림이 이미 라이브러리에 있으면(등록만 하고 이 런처로 적용한 적이 없는 항목 등) 새로 보관하지 않고 그 항목을 쓴다.
           const same = await this.findSameImage(library, cached.buffer);
 
           if (!same && library.length >= MAX_LIBRARY) {
@@ -572,12 +575,17 @@ class SkinService {
       this.profile = profile;
 
       if (upload.entry) {
+        const url = profile.current ? profile.current.url : '';
+
+        // 주소는 그림으로 정해진다. 같은 그림의 다른 항목에서만 지운다: 나머지는 다른 계정이 입고 있는 스킨일 수 있다.
         for (const other of library) {
-          other.appliedUrl = '';
+          if (other.appliedUrl === url) {
+            other.appliedUrl = '';
+          }
         }
 
         upload.entry.variant = variant;
-        upload.entry.appliedUrl = profile.current ? profile.current.url : '';
+        upload.entry.appliedUrl = url;
         await this.saveLibrary();
       }
     }
@@ -606,13 +614,7 @@ class SkinService {
     }
   }
 
-  /** 프로필을 받는다. 오류는 던진다. 텍스처 하나를 못 받는 것은 오류가 아니다. */
-  async fetchProfile() {
-    const token = await this.token();
-    return this.callProfile('GET', PROFILE_URL, token);
-  }
-
-  /** 프로필 API 를 부르고 응답으로 프로필 요약과 텍스처를 만든다. */
+  /** 프로필 API 를 부르고 응답으로 프로필 요약과 텍스처를 만든다. 오류는 던진다. 텍스처 하나를 못 받는 것은 오류가 아니다. */
   async callProfile(method, url, token, { body, json, contentType } = {}) {
     const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
     let payload = body;
