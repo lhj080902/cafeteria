@@ -3510,8 +3510,17 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	/**
 	 * 프록시가 다른 서버로 옮겨 줄 때도 앞 서버의 콤보와 리치가 지워지는지. 1.20.1 은 그때 월드 안에서 로그인 패킷을 다시 받고 플레이어가 잠깐도 없어지지 않는다
 	 * (1.20.2 부터는 설정 단계를 거치느라 없어진다). 클라이언트의 월드가 새로 만들어져 지형이 비므로 월드에서 볼 것을 다 본 뒤에 부른다.
+	 * <p>
+	 * Xaero's World Map 이 함께 있으면 건너뛴다. 월드가 새로 만들어지면 그 모드의 지도 스레드가 월드 저장 파일을 다시 읽으려고 서버 스레드에 일을 맡기고 기다리는데,
+	 * 게임 테스트의 서버는 클라이언트와 한 걸음씩 맞춰 돈다. 그래서 그때 월드에서 나가면 클라이언트 → 지도 → 서버 → 클라이언트로 서로를 기다리며 멈춘다
+	 * (실제 게임의 서버는 따로 돌면서 그 일을 해 주므로 이렇게 멈추지 않는다).
 	 */
 	private static void testCombatClearedOnServerSwitch(ClientGameTestContext context, TestServerContext server) {
+		if (FabricLoader.getInstance().isModLoaded("xaeroworldmap")) {
+			CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: Xaero's World Map 이 있어 서버 옮기기 검사는 건너뜁니다");
+			return;
+		}
+
 		prepareCombatClearedAfterLeaving(context);
 		ClientLevel before = context.computeOnClient(minecraft -> minecraft.level);
 		server.runOnServer(minecraftServer -> {
