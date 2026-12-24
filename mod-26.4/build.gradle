@@ -30,7 +30,8 @@ sourceSets {
 		java.srcDirs "../shared/src/gametest/java", "../shared-26/src/gametest/java"
 	}
 	test {
-		java.srcDirs "../shared-26/src/test/java"
+		java.srcDirs "../shared/src/test/java", "../shared-26/src/test/java"
+		resources.srcDirs "../shared/src/test/resources"
 	}
 }
 

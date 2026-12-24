@@ -502,6 +502,16 @@ test('cafeteria: false 면 fastpack 을 추가·켜기 할 수 있고 disableSup
   assert.ok(fs.existsSync(path.join(dir, 'g', 'mods', 'fastpack-a.jar')));
 });
 
+test('따로 설치한 잠수크래프트 연동 모드는 플레이 전에 꺼지고, 다시 켜거나 추가할 수 없다', async (t) => {
+  const { manager, modsDir } = setup(t);
+  makeJar(path.join(modsDir, 'cafeteria-client-2.7.0+1.21.4.jar'), { id: 'cafeteria' });
+  makeJar(path.join(modsDir, 'jamsucraft-1.21.4.jar'), { id: 'jamsucraft', name: 'Jamsucraft' });
+  assert.deepEqual(await manager.disableSuperseded(), ['jamsucraft-1.21.4.jar']);
+  await assert.rejects(manager.setEnabled('jamsucraft-1.21.4.jar.disabled', true), { code: 'SUPERSEDED_MOD' });
+  const added = await manager.addLocalFiles([makeJar(path.join(tempDir(t), 'jamsucraft-b.jar'), { id: 'jamsucraft' })]);
+  assert.deepEqual(added.rejected, [{ name: 'jamsucraft-b.jar', reason: 'builtin-feature' }]);
+});
+
 test('cafeteria: true 면 지금처럼 거절한다', async (t) => {
   const dir = tempDir(t);
   for (const manager of [new ModManager(path.join(dir, 'g')), new ModManager(path.join(dir, 'g'), { cafeteria: true })]) {

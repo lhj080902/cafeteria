@@ -8,6 +8,7 @@ import io.github.lhj080902.cafeteria.fastpack.FastPack;
 import io.github.lhj080902.cafeteria.gui.HudEditScreen;
 import io.github.lhj080902.cafeteria.gui.PauseButtons;
 import io.github.lhj080902.cafeteria.hud.CombatTracker;
+import io.github.lhj080902.cafeteria.jamsucraft.Jamsucraft;
 import io.github.lhj080902.cafeteria.module.Module;
 import io.github.lhj080902.cafeteria.util.ScreenshotClipboard;
 import net.fabricmc.api.ClientModInitializer;
@@ -82,6 +83,7 @@ public class CafeteriaClient implements ClientModInitializer {
 		// 줌과 핫바 빠른 변경은 누르고 있는지만 보지만, 전체 스위치를 꺼 둔 동안의 안내(MasterSwitch)를 위해 누름도 센다.
 		KeyState.track(zoomKey);
 		KeyState.track(hotbarCycleKey);
+		Jamsucraft.registerKey();
 		ConfigManager.load();
 		ClientTickEvents.END_CLIENT_TICK.register(CafeteriaClient::tick);
 		AttackEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
@@ -107,6 +109,9 @@ public class CafeteriaClient implements ClientModInitializer {
 			if (screen instanceof net.minecraft.client.gui.screens.ChatScreen chat) {
 				Modules.CHAT_SEARCH.attach(minecraft, chat);
 			}
+
+			// 서버 목록과 Esc 메뉴의 오른쪽 위에 "잠수크래프트" 버튼을 붙인다. 막힌 자리를 비켜 가므로 다른 버튼을 붙인 다음에 한다.
+			Jamsucraft.screenOpened(screen);
 		});
 		// 채팅 검색: 창 크기가 바뀌어 채팅 화면을 다시 만들 때 검색칸의 초점을 이어 준다.
 		ScreenEvents.BEFORE_INIT.register((minecraft, screen, width, height) -> {
@@ -114,8 +119,11 @@ public class CafeteriaClient implements ClientModInitializer {
 				Modules.CHAT_SEARCH.beforeInit(screen);
 			}
 		});
+		ClientLifecycleEvents.CLIENT_STARTED.register(minecraft -> Jamsucraft.start());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(minecraft -> {
 			ConfigManager.save();
+			// 길면 3초 걸린다. 그동안은 게임이 켜져 있는 것이므로 표지를 지우기 전에 한다.
+			Jamsucraft.stop();
 			// 런처는 표지가 없어지면 게임이 꺼졌다고 보고 설정 파일을 바꿀 수 있다. 그 순간에는 설정 저장이 끝나 있어야 하므로 저장 다음에 지운다.
 			RunningMarker.stop();
 		});
@@ -180,5 +188,6 @@ public class CafeteriaClient implements ClientModInitializer {
 		FastPack.flushNotices(minecraft);
 		// 이 틱이 접속 끊김을 처리했다면 그것은 이미 끝났다 (틱의 끝). 미뤄 둔 리소스 다시 읽기는 여기서 시작해야 그 처리에 버려지지 않는다.
 		FastPack.reloadIfDeferred();
+		Jamsucraft.tick();
 	}
 }

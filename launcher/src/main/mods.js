@@ -354,7 +354,7 @@ class ModManager {
 
     // 끄는 것은 막지 않는다. 이미 켜져 있는 것을 사용자가 직접 끌 수 있어야 한다.
     if (enabled && (await this.cafeteriaActive()) && (await this.isSuperseded(current))) {
-      throw new LauncherError('SUPERSEDED_MOD', '이 모드의 기능은 Cafeteria 에 들어 있어서 따로 켤 수 없습니다. 게임 안 Cafeteria 메뉴(오른쪽 Shift)에서 설정하세요.');
+      throw new LauncherError('SUPERSEDED_MOD', '이 모드의 기능은 Cafeteria 에 들어 있어서 따로 켤 수 없습니다. 게임 안에서 Cafeteria 의 것을 사용하세요.');
     }
 
     const base = baseName(fileName);

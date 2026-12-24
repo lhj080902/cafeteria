@@ -49,6 +49,11 @@ public final class Widgets {
 		box.setCursorPosition(box.getValue().length());
 	}
 
+	/** 글자칸의 커서가 깜빡이게 화면이 틱마다 부른다. 이 판만 필요하다. */
+	public static void tick(EditBox box) {
+		box.tick();
+	}
+
 	/** 고를 값의 이름(names), 고를 수 있는 값, 처음 값으로 선택지 버튼(CycleButton)의 만들개를 시작한다. */
 	public static <T> CycleButton.Builder<T> cycleBuilder(Function<T, Component> names, List<T> values, T initial) {
 		return CycleButton.<T>builder(names).withValues(values).withInitialValue(initial);

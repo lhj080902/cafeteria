@@ -507,6 +507,7 @@ jobs:
           # 인수가 빠져서 순서 검사를 건너뛰고(게임 시작 직후만 보고) 통과로 끝나는 일을 막는다.
           grep -qF "PACKTEST 순서 6 스위치 끔: 리소스 다시 읽기" packtest-order.log
           grep -qF "PACKTEST 순서 7 정리" packtest-order.log
+          grep -qF "PACKTEST 잠수크래프트: 들어가기, 나오기, 넘겨주기" packtest-order.log
           # 검사가 끝나면 기억 파일을 지운다.
           test ! -e "$ORDER_MEMORY"
           test ! -e "$LOADING_MARKER"

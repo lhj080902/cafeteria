@@ -222,6 +222,12 @@ public class ServerResourcePackTest implements FabricClientGameTest {
 			}
 
 			serverPackOrder(context, packUrl, packSha1, reloads);
+
+			// 마지막 실행의 맨 끝이라 마지막 서버 팩 기록이 바뀌어도 된다. 전용 서버를 켜는 작업이 여기뿐이라 잠수크래프트 연동도 여기서 본다.
+			try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties(null, null, false, 1))) {
+				JamsucraftTests.testPlaying(context, server.computeOnServer(MinecraftServer::getPort), address -> new ServerData("Cafeteria pack test", address, ServerData.Type.OTHER));
+			}
+
 			CafeteriaClient.LOGGER.info("PACKTEST 완료");
 			return;
 		}
