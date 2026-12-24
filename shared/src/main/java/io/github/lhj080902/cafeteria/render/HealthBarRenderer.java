@@ -32,6 +32,11 @@ public final class HealthBarRenderer {
 	/** 바닐라가 웅크린 상대의 이름표를 숨기기 시작하는 거리. */
 	private static final double SNEAK_RANGE = 32.0;
 	/**
+	 * 기준점이 카메라 앞쪽으로 이보다 가까우면 그리지 않는다. 그리면 웅크렸거나 낮은 곳에 선 상대와 겹쳐 지나갈 때 체력바가 화면 전체를 덮으며 번쩍인다.
+	 * 마주 보고 몸이 맞닿은 상대(0.6칸)에게는 그대로 보인다.
+	 */
+	private static final float NEAREST = 0.5F;
+	/**
 	 * 체력바 하나가 차지하는 깊이(z). 가까운 체력바일수록 이만큼씩 앞에 그린다.
 	 * 바닐라는 그림자 있는 글자에서 그림자를 그 깊이(0)에, 본 글자를 0.03 앞에 그린다. 취소선과 밑줄은 그림자를 0.01, 본 줄을 0.04 앞에 그린다 (뒤로 가는 것은 없다).
 	 * 그 폭(0 부터 0.04 까지)보다 넉넉히 커야 가까운 체력바의 배경과 바가 먼 체력바의 글자를 덮는다.
@@ -66,8 +71,11 @@ public final class HealthBarRenderer {
 	private static ClientLevel targetLevel;
 	private static List<Drawn> lastDrawn = List.of();
 
-	/** 한 프레임에 그린 체력바 하나. 좌표는 GUI 좌표(배율 적용 후)이고 bar 로 시작하는 것은 체력바 바탕 사각형, fill 은 채운 비율(0~1). */
-	public record Drawn(int entityId, float left, float top, float right, float bottom, float barLeft, float barTop, float barRight, float barBottom, float fill) {
+	/**
+	 * 한 프레임에 그린 체력바 하나. 좌표는 GUI 좌표(배율 적용 후)이고 bar 로 시작하는 것은 체력바 바탕 사각형, fill 은 채운 비율(0~1),
+	 * texts 는 그린 글자 토막(이름, 체력 수치, 방어도)의 수.
+	 */
+	public record Drawn(int entityId, float left, float top, float right, float bottom, float barLeft, float barTop, float barRight, float barBottom, float fill, int texts) {
 	}
 
 	/** 화면 좌표로 옮긴 기준점. scale 은 그리기 배율, depth 는 카메라 앞쪽으로의 거리. */
@@ -202,24 +210,32 @@ public final class HealthBarRenderer {
 		List<Drawn> drawn = new ArrayList<>();
 
 		for (int index = 0; index < points.size(); index++) {
-			drawn.add(draw(canvas, minecraft.font, points.get(index), Math.max(0, index - shared) * Z_STEP));
+			Drawn bar = draw(canvas, minecraft.font, points.get(index), Math.max(0, index - shared) * Z_STEP);
+
+			if (bar != null) {
+				drawn.add(bar);
+			}
 		}
 
 		lastDrawn = List.copyOf(drawn);
 	}
 
-	/** 기준점을 화면 좌표로 옮긴다. 카메라 뒤에 있거나 카메라에 붙어 있으면 null. */
+	/** 기준점을 화면 좌표로 옮긴다. 카메라 뒤에 있거나 카메라 바로 앞에 있으면 null. */
 	private static Projected project(LivingEntity entity, float partialTick, int guiWidth, int guiHeight) {
 		WorldToScreen.Point point = WorldToScreen.project(anchor(entity, partialTick), guiWidth, guiHeight);
 
-		if (point == null) {
+		if (point == null || point.depth() < NEAREST) {
 			return null;
 		}
 
 		return new Projected(entity, point.x(), point.y(), point.blockPixels() * BLOCKS_PER_PIXEL * Modules.HEALTH_BAR.scale.asFloat(), point.depth());
 	}
 
-	/** 기준점을 위쪽 가운데로 해서 이름 줄과 체력 줄을 깊이 z 에 그리고, 그린 자리를 돌려준다. */
+	/**
+	 * 기준점을 위쪽 가운데로 해서 이름 줄과 체력 줄을 깊이 z 에 그리고, 그린 자리를 돌려준다. 화면에 조금도 걸치지 않으면 그리지 않고 null.
+	 * 걸치더라도 화면 밖에 있는 글자는 내지 않는다. 바로 옆에 선 대상의 체력바는 글자의 점 하나가 수십 픽셀인 크기로 화면 밖 수천 픽셀에 놓이는데,
+	 * 그런 글자를 화면 안으로 옮겨 그리는 셰이더가 든 서버 리소스팩이 있어서 화면에 가로줄이 한 프레임씩 깜빡였다.
+	 */
 	private static Drawn draw(Canvas canvas, Font font, Projected point, float z) {
 		HealthBarModule module = Modules.HEALTH_BAR;
 		LivingEntity entity = point.entity();
@@ -247,6 +263,11 @@ public final class HealthBarRenderer {
 		int margin = module.background.get() ? 1 : 0;
 		float rowLeft = (width - rowWidth) / 2.0F;
 		float scale = point.scale();
+		int texts = 0;
+
+		if (!onScreen(canvas, point, -width / 2.0F - margin, top - margin, width + margin * 2, bottom - top + margin * 2)) {
+			return null;
+		}
 
 		canvas.push();
 		canvas.translate(point.x(), point.y());
@@ -259,18 +280,20 @@ public final class HealthBarRenderer {
 			canvas.fill(-margin, top - margin, width + margin, bottom + margin, BACKGROUND);
 		}
 
-		if (name != null) {
+		if (name != null && onScreen(canvas, point, -nameWidth / 2.0F, 0, nameWidth, ICON)) {
 			canvas.push();
 			canvas.translate((width - nameWidth) / 2.0F, 0.0F);
 			canvas.text(font, name, 0, 0, TEXT_COLOR, true);
 			canvas.pop();
+			texts++;
 		}
 
 		canvas.translate(rowLeft, ROW_Y);
 		canvas.heartIcon(0, 0);
 
-		if (number != null) {
+		if (number != null && onScreen(canvas, point, ICON + ICON_GAP - rowWidth / 2.0F, ROW_Y + TEXT_Y, font.width(number), ICON)) {
 			canvas.text(font, number, ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
+			texts++;
 		}
 
 		canvas.fill(barX, BAR_Y, barX + BAR_WIDTH, BAR_Y + BAR_HEIGHT, BAR_BACKGROUND);
@@ -282,7 +305,11 @@ public final class HealthBarRenderer {
 
 		if (armor != null) {
 			canvas.armorIcon(armorX, 0);
-			canvas.text(font, armor, armorX + ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
+
+			if (onScreen(canvas, point, armorX + ICON + ICON_GAP - rowWidth / 2.0F, ROW_Y + TEXT_Y, font.width(armor), ICON)) {
+				canvas.text(font, armor, armorX + ICON + ICON_GAP, TEXT_Y, TEXT_COLOR, true);
+				texts++;
+			}
 		}
 
 		canvas.pop();
@@ -292,7 +319,14 @@ public final class HealthBarRenderer {
 		float barTop = point.y() + (ROW_Y + BAR_Y) * scale;
 		return new Drawn(entity.getId(),
 			left, point.y() + (top - margin) * scale, left + (width + margin * 2) * scale, point.y() + (bottom + margin) * scale,
-			barLeft, barTop, barLeft + BAR_WIDTH * scale, barTop + BAR_HEIGHT * scale, (float) filled / BAR_WIDTH);
+			barLeft, barTop, barLeft + BAR_WIDTH * scale, barTop + BAR_HEIGHT * scale, (float) filled / BAR_WIDTH, texts);
+	}
+
+	/** 기준점에서 (x, y) 떨어진 너비 width, 높이 height 의 사각형(배율 적용 전 픽셀)이 화면에 조금이라도 걸치는지. */
+	private static boolean onScreen(Canvas canvas, Projected point, float x, float y, float width, float height) {
+		float left = point.x() + x * point.scale();
+		float top = point.y() + y * point.scale();
+		return left < canvas.width() && left + width * point.scale() > 0.0F && top < canvas.height() && top + height * point.scale() > 0.0F;
 	}
 
 	/** 절반을 넘으면 초록, 4분의 1을 넘으면 노랑, 그 밖에는 빨강. */

@@ -1049,7 +1049,7 @@ final class PairHudTests {
 
 		checkHealthBarOverTitle(context, server, villagerId);
 		checkHealthBarVisibility(context, server, villagerId);
-		checkHealthBarPlayer(context, villagerId);
+		checkHealthBarPlayer(context, server, villagerId);
 
 		// 여기부터는 다시 생물이 대상이다.
 		context.runOnClient(minecraft -> Modules.HEALTH_BAR.target.set("living"));
@@ -1132,7 +1132,7 @@ final class PairHudTests {
 	 * 대상이 플레이어일 때: 클라이언트에만 있는 가짜 플레이어를 세워서 체력 비율, 흡수 체력 줄, 방어도, 웅크린 상대의 32칸 제한을 확인한다.
 	 * 서버는 이 플레이어를 모른다. 어떻게 끝나든 지워서 뒤 검사에 남지 않게 한다.
 	 */
-	static void checkHealthBarPlayer(ClientGameTestContext context, int villagerId) {
+	static void checkHealthBarPlayer(ClientGameTestContext context, TestServerContext server, int villagerId) {
 		context.runOnClient(minecraft -> Modules.HEALTH_BAR.target.set("players"));
 		int fakeId = context.computeOnClient(minecraft -> {
 			RemotePlayer fake = new RemotePlayer(minecraft.level, new GameProfile(UUID.randomUUID(), "Tester"));
@@ -1182,16 +1182,19 @@ final class PairHudTests {
 				minecraft.level.getEntity(fakeId).snapTo(minecraft.player.getX(), minecraft.player.getY() + 30.0, minecraft.player.getZ() + 20.0);
 			});
 			context.waitTicks(5);
-			HealthBarRenderer.Drawn high = healthBar(context, fakeId);
+			// 고개를 들지 않은 동안 이 플레이어는 화면 위쪽 밖에 있다. 보이지 않으므로 그리지 않고, 올려다보면 그린다.
+			HealthBarRenderer.Drawn offScreen = healthBar(context, fakeId);
+			turnPlayer(context, server, 0.0, -55.0);
+			boolean high = healthBar(context, fakeId) != null;
 			context.runOnClient(minecraft -> minecraft.level.getEntity(fakeId).setShiftKeyDown(true));
 			context.waitTicks(5);
 			boolean sneaking = healthBar(context, fakeId) != null;
 			context.runOnClient(minecraft -> minecraft.level.getEntity(fakeId).setShiftKeyDown(false));
 			context.waitTicks(5);
 			boolean standing = healthBar(context, fakeId) != null;
-			check(high != null, "표시 거리 64칸 안(약 35칸)에 서 있는 플레이어에게 체력바가 뜨지 않습니다");
-			// 고개를 들지 않았으므로 이 플레이어는 화면 위쪽 밖에 있다. 화면 밖의 대상은 화면 안이 아니라 화면 밖 좌표에 놓여야 한다.
-			check(high.bottom() < 0, "화면 위쪽 밖에 있는 플레이어의 체력바가 화면 안에 놓였습니다: " + high);
+			turnPlayer(context, server, 0.0, 5.0);
+			check(offScreen == null, "화면 위쪽 밖에 있는 플레이어의 체력바가 그려졌습니다: " + offScreen);
+			check(high, "표시 거리 64칸 안(약 35칸)에 서 있는 플레이어에게 체력바가 뜨지 않습니다");
 			check(!sneaking, "32칸 밖에서 웅크린 플레이어에게 체력바가 떴습니다");
 			check(standing, "다시 일어선 플레이어에게 체력바가 뜨지 않습니다");
 		} finally {
@@ -1252,7 +1255,8 @@ final class PairHudTests {
 
 	/**
 	 * 내가 탄 엔티티에는 띄우지 않는다. 기준점이 카메라 바로 아래에 놓여서, 띄우면 화면을 덮을 만큼 크게 그려진다.
-	 * 돼지를 새로 소환해서 타고 똑바로 내려다본다. 그러면 기준점이 카메라 바로 앞 0.5칸이라, 타고 있다는 것 말고는 그리지 않을 이유가 없다.
+	 * 돼지를 새로 소환해서 타고 똑바로 내려다본다. 그러면 기준점이 카메라 바로 앞 0.5칸이다. 그만큼 가까우면 타지 않았어도 그리지 않으므로,
+	 * 높이 조정으로 1칸 더 내려 1.5칸 앞에 둔다. 타고 있다는 것 말고는 그리지 않을 이유가 없다.
 	 * 끝나면 돼지를 없앤다.
 	 */
 	static void checkHealthBarMount(ClientGameTestContext context, TestServerContext server) {
@@ -1267,10 +1271,12 @@ final class PairHudTests {
 		// 탄 채로 tp 하면 내려지므로 고개는 rotate 로 돌린다.
 		server.runCommand("execute as @a run ride @s mount " + pig);
 		server.runCommand("execute as @a run rotate @s 0 90");
+		context.runOnClient(minecraft -> Modules.HEALTH_BAR.offset.set(-1.0));
 		context.waitTicks(10);
 		boolean riding = context.computeOnClient(minecraft -> minecraft.player.getVehicle() != null && minecraft.player.getVehicle().getId() == pigId);
-		double depth = expectedHealthBarPoint(context, pigId, 1.0, 0.0)[2];
+		double depth = expectedHealthBarPoint(context, pigId, 1.0, -1.0)[2];
 		HealthBarRenderer.Drawn mounted = healthBar(context, pigId);
+		context.runOnClient(minecraft -> Modules.HEALTH_BAR.offset.reset());
 
 		server.runCommand("execute as @a run ride @s dismount");
 		server.runCommand(String.format(Locale.ROOT, "tp @a %.6f %.6f %.6f 0 5", home[0], home[1], home[2]));
@@ -1285,7 +1291,7 @@ final class PairHudTests {
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 탄 돼지의 체력바 — 타기 전 {}, 탄 채로 내려다볼 때 {} (기준점까지 카메라 앞으로 {}칸), 내린 뒤 {}", before, mounted, depth, after);
 		check(before, "소환한 돼지에게 체력바가 뜨지 않아 비교할 수 없습니다");
 		check(riding, "돼지에 타지 못해 비교할 수 없습니다");
-		check(depth > 0.05, "탄 돼지의 기준점이 카메라 앞에 있지 않아 비교할 수 없습니다: " + depth);
+		check(depth > 1.0, "탄 돼지의 기준점이 카메라 앞 1칸보다 멀리 있지 않아 비교할 수 없습니다: " + depth);
 		check(mounted == null, "내가 탄 돼지에게 체력바가 그려졌습니다: " + mounted);
 		check(after, "돼지에서 내렸는데 체력바가 다시 뜨지 않습니다");
 		check(context.computeOnClient(minecraft -> minecraft.level.getEntity(pigId)) == null, "검사에 쓴 돼지가 지워지지 않았습니다");
