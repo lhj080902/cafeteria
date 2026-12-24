@@ -224,6 +224,8 @@ class ApiTest {
 		live.event("bye", "{reason:logout}");
 		until(() -> jamsu.state().link() == State.Link.NONE);
 		until(() -> new TokenFile(file).token() == null);
+		// 알림은 파일에서 지운 다음에 온다
+		until(() -> !game.notices.isEmpty());
 		assertEquals(List.of("UNLINKED"), game.notices);
 	}
 
