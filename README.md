@@ -170,7 +170,7 @@ PvP에 필요한 기능만 기본으로 넣고, 나머지는 런처에서 원하
 
 ## 사용 방법
 
-1. `Cafeteria-Setup-2.7.0.exe` 를 실행해서 설치합니다. 바탕화면과 시작 메뉴에 `Cafeteria` 바로가기가 생깁니다.
+1. `Cafeteria-Setup-2.7.1.exe` 를 실행해서 설치합니다. 바탕화면과 시작 메뉴에 `Cafeteria` 바로가기가 생깁니다.
 2. 런처를 열고 **Microsoft 계정으로 로그인**합니다. (정품 Minecraft: Java Edition 계정 필요. 로그인하지 않고 플레이를 누르면 로그인 창이 먼저 뜹니다.)
 3. 홈의 플레이 버튼 왼쪽에서 켤 **프로필**을 고르고(처음에는 `1.21.4 Fabric` 하나뿐입니다) **플레이**를 누르면 게임 파일을 확인하고(없으면 받고) 마인크래프트가 바로 켜집니다. 공식 Minecraft 런처는 없어도 됩니다. 다른 버전이나 로더는 프로필 탭에서 새 프로필을 만들면 됩니다.
    - 처음 한 번은 약 630MB 를 받습니다. 공식 런처로 1.21.4 를 해 본 PC 는 그 파일(게임 본체, 라이브러리, 에셋)을 복사해서 쓰고, Java 약 100MB 만 받습니다.
@@ -359,7 +359,7 @@ cd mod-1.20.1     # 1.20.1, JDK 21 (만든 jar 는 Java 17 용)
 ./gradlew build
 ```
 
-결과물: `mod/build/libs/cafeteria-client-2.7.0+1.21.4.jar`, `mod-26.3/build/libs/cafeteria-client-2.7.0+26.3.jar`, `mod-26.4/build/libs/cafeteria-client-2.7.0+26.4.jar`, `mod-26.4/build/libs/cafeteria-client-2.7.0+26.4.1.jar`, `mod-1.20.1/build/libs/cafeteria-client-2.7.0+1.20.1.jar`
+결과물: `mod/build/libs/cafeteria-client-2.7.1+1.21.4.jar`, `mod-26.3/build/libs/cafeteria-client-2.7.1+26.3.jar`, `mod-26.4/build/libs/cafeteria-client-2.7.1+26.4.jar`, `mod-26.4/build/libs/cafeteria-client-2.7.1+26.4.1.jar`, `mod-1.20.1/build/libs/cafeteria-client-2.7.1+1.20.1.jar`
 
 아래 게임 테스트 명령은 네 폴더에서 같습니다 (`mod-26.3` 과 `mod-26.4` 도 `runClientGameTest`, `runProductionClientGameTest`, 게임 없이 도는 `test`. `mod-1.20.1` 은 앞의 둘, 1.20.1 용 Fabric API 에는 클라이언트 게임 테스트 API 가 없어서 4.1.1 을 옮겨 둔 것으로 돕니다). 스크린샷 경로는 각 폴더의 `build/run/*/screenshots/` 입니다.
 
@@ -413,7 +413,7 @@ npm run build:win
   - 맨 마지막 단계(창 닫기 버튼을 누르는 검사)는 2026-11-30 에 GitHub Actions 에서 한 번 실패한 적이 있습니다. 테스트 도구가 클릭을 마무리하기 전에 런처 창이 먼저 닫혀서 클릭이 오류로 끝난 것이고, 런처의 동작은 맞았습니다. 지금은 클릭과 함께 런처가 꺼지기를 기다리고, 창이 닫혀서 생기는 그 오류만 넘기도록 고쳤습니다.
   - `CAFETERIA_E2E_REAL_MOD` 에 실제 모드 jar(Xaero's Minimap) 경로를 주면 "이름을 바꿔 넣은 모드도 이름·아이콘이 나오는지"를 더 검사합니다. 이 구간은 GitHub Actions 에서는 돌지 않습니다.
 - 실제 게임 실행 확인(`launcher/test/smoke/launch-smoke.js`) – GitHub Actions 의 `launch-smoke` 작업이 Windows 러너에서 버전 다섯 × 로더 열두 칸(1.20.1 · 1.21.4 · 26.3 · 26.4 · 26.4.1 × Fabric · 바닐라, 1.20.1 · 1.21.4 × 옵티파인)의 게임을 런처의 메인 모듈로 실제로 띄워 로그를 봅니다 (Fabric 칸은 로그의 모드 목록에 `cafeteria` 가 있어야 통과합니다. 1.20.1 칸도 2.3.0 부터 그렇습니다) (로그인 없이 오프라인 이름, 소프트웨어 GL). 경로에 띄어쓰기와 `é` 를 넣었고, 한글 경로는 영어 Windows 러너에서 확인할 수 없습니다. 옵티파인 칸은 그 안에서 optifine.net 에서 파일을 받아 해시를 확인하고, 저장소·캐시·아티팩트에는 넣지 않습니다. 개발 PC 에서는 게임 창이 뜨므로 직접 돌리지 않고 CI 로 확인합니다.
-- `npm run build:win` – `launcher/dist/` 에 설치 파일 `Cafeteria-Setup-2.7.0.exe`, 압축본 `Cafeteria-2.7.0-win-x64.zip`, 자동 업데이트용 `latest.yml` 과 `.blockmap` 을 만듭니다. Windows 에서는 릴리스마다 이것으로 설치 파일을 만듭니다 (2.5.0 까지). Linux 빌드는 1.4.0 까지 확인했고, macOS 에서는 확인하지 못했습니다.
+- `npm run build:win` – `launcher/dist/` 에 설치 파일 `Cafeteria-Setup-2.7.1.exe`, 압축본 `Cafeteria-2.7.1-win-x64.zip`, 자동 업데이트용 `latest.yml` 과 `.blockmap` 을 만듭니다. Windows 에서는 릴리스마다 이것으로 설치 파일을 만듭니다 (2.5.0 까지). Linux 빌드는 1.4.0 까지 확인했고, macOS 에서는 확인하지 못했습니다.
   - Windows 가 아닌 곳에서 설치 파일을 만들려면 원래 Wine 이 필요하지만, `scripts/build-win.js` 가 electron-builder 에 들어 있는 "실행하지 않고 언인스톨러를 꺼내는" 구현을 쓰도록 해서 Wine 없이 빌드합니다. 이 때문에 electron-builder 버전은 고정해 두었습니다.
   - 빌드가 끝나면 설치 파일과 언인스톨러에 대해 NSIS 무결성 검사(CRC)를 미리 해 보고, 실패하면 빌드를 중단합니다.
 
@@ -502,6 +502,8 @@ npm run build:win
 2.6.3(모드: 콤보가 이어지는 시간도 콤보 표시의 "유지 시간" 을 따라감)도 **자동 테스트로만 확인했습니다.** 주민을 때린 뒤 정한 시간(0.5초·3초·5초·무기한) 안에 다시 때리면 콤보가 이어지고, 지나면 끊기며 사라지는지를 봅니다. 고치기 전의 모드에서는 이 검사가 실패하는 것도 봤습니다. **확인하지 못한 것**: 실제 Windows PC 의 게임과 실제 서버의 싸움.
 
 2.7.0(모드: 잠수크래프트 연동 내장, Esc 메뉴의 [S] 를 [C] 바로 아래로. 런처: 따로 설치한 잠수크래프트 모드를 꺼 둠)도 **자동 테스트로만 확인했습니다.** 진짜 사이트 대신 가짜 사이트에 연결해서 연결 전에는 통신이 없는지, 코드로 연결되는지, 잠수가 끊길 때까지 접속을 붙잡는지를 보고, 전용 서버에 드나들며 잠수를 이어받고 다시 켜는지를 봅니다. **확인하지 못한 것**: 내장한 뒤 진짜 잠수크래프트 사이트와 연결한 것, 실제 Windows PC 의 게임에서 본 모양.
+
+2.7.1(모드: 화면 밖에 있는 체력바와 글자를 그리지 않음)도 **자동 테스트로만 확인했습니다.** 주민과 같은 자리에 서서 고개를 조금만 들어 체력바가 화면 위쪽 멀리 밖에 놓이게 한 뒤 그리지 않는지, 이름 줄만 화면 밖으로 나갔을 때 체력 줄은 그대로 그리고 이름만 빼는지를 봅니다. 고치기 전의 모드에서는 이 검사가 실패하는 것도 봤습니다. **확인하지 못한 것**: 가로줄이 깜빡이던 서버에서 정말 사라졌는지.
 
 ## 참고 자료
 
