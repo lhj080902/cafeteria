@@ -225,7 +225,7 @@ abstract class ScrollScreen extends JamsuScreen {
 	@Override
 	public void setFocused(GuiEventListener listener) {
 		super.setFocused(listener);
-		if (listener instanceof AbstractWidget widget && widgets.containsKey(widget) && minecraft.getLastInputType().isKeyboard()) {
+		if (listener instanceof AbstractWidget widget && widgets.containsKey(widget) && !restoring && minecraft.getLastInputType().isKeyboard()) {
 			int y = widgets.get(widget);
 			scrollTo(Math.max(y + widget.getHeight() + GAP - (bottom - top), Math.min(scroll, y - GAP)));
 		}

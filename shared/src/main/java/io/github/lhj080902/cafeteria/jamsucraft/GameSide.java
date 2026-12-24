@@ -3,6 +3,7 @@ package io.github.lhj080902.cafeteria.jamsucraft;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.jamsucraft.core.GameHooks;
+import io.github.lhj080902.cafeteria.jamsucraft.core.Joining;
 import io.github.lhj080902.cafeteria.jamsucraft.core.Notice;
 import io.github.lhj080902.cafeteria.jamsucraft.gui.JamsuScreen;
 import io.github.lhj080902.cafeteria.jamsucraft.gui.MainScreen;
@@ -47,6 +48,16 @@ final class GameSide implements GameHooks {
 
 	@Override
 	public void leave(String serverName, boolean startedHere) {
+		leaveWhenLoaded(Jamsucraft.inside(), startedHere);
+	}
+
+	/** 리소스를 다시 읽는 중에 나가면 바닐라가 그 작업까지 버려서 읽기가 끝나지 않는다. 다 읽을 때까지 기다리고, 그 사이에 나왔으면 그만둔다 */
+	private void leaveWhenLoaded(Joining from, boolean startedHere) {
+		if (Jamsucraft.inside() != from) return;
+		if (Game.hasOverlay()) {
+			tasks.add(() -> leaveWhenLoaded(from, startedHere));
+			return;
+		}
 		Jamsucraft.leave();
 		if (startedHere) MainScreen.open(Game.screen());
 	}

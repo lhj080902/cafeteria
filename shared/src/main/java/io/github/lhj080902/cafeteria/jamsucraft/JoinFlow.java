@@ -61,6 +61,10 @@ final class JoinFlow {
 		this.jamsu = jamsu;
 	}
 
+	Joining inside() {
+		return inside;
+	}
+
 	/** 이용자가 서버 목록에 적은 주소 그대로. 서버가 옮길 때는 [data] 가 옛 서버의 것이라, 같은 곳을 가리킬 때만 쓴다 */
 	static String typed(ServerAddress address, ServerData data) {
 		if (data != null && data.ip != null && ServerAddress.parseString(data.ip).equals(address)) return data.ip;

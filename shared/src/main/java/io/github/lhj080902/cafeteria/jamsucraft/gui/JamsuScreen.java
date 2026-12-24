@@ -48,6 +48,8 @@ public abstract class JamsuScreen extends SafeScreen {
 	/** 작은 창에 놓은 것의 위 끝과 아래 끝. 바탕이 이만큼을 덮는다 (놓은 것이 없으면 top > bottom) */
 	private int contentTop;
 	private int contentBottom;
+	/** 위젯을 다시 만들고 초점을 되살리는 중. 사람이 옮긴 초점이 아니라서 굴리지 않는다 */
+	protected boolean restoring;
 
 	protected JamsuScreen(Screen parent, Component title) {
 		super(title);
@@ -93,6 +95,15 @@ public abstract class JamsuScreen extends SafeScreen {
 
 	/** 다시 만든다. 글자칸은 같은 것이 다시 붙고, 단추는 같은 자리에 같은 글로 다시 생긴 것이 초점을 이어받는다 */
 	protected final void rebuild() {
+		restoring = true;
+		try {
+			rebuildAll();
+		} finally {
+			restoring = false;
+		}
+	}
+
+	private void rebuildAll() {
 		GuiEventListener before = getFocused();
 		rebuildWidgets();
 		for (GuiEventListener child : children()) {

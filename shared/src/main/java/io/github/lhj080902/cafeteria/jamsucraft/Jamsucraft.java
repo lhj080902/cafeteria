@@ -5,6 +5,7 @@ import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.compat.Keys;
 import io.github.lhj080902.cafeteria.jamsucraft.core.Jamsu;
+import io.github.lhj080902.cafeteria.jamsucraft.core.Joining;
 import io.github.lhj080902.cafeteria.jamsucraft.gui.MainScreen;
 import io.github.lhj080902.cafeteria.jamsucraft.gui.OpenButton;
 import net.fabricmc.loader.api.FabricLoader;
@@ -102,6 +103,11 @@ public final class Jamsucraft {
 	public static boolean joining(Screen parent, ServerAddress address, ServerData data, boolean transfer, Runnable again) {
 		if (jamsu == null) return true;
 		return Safe.get("서버에 들어가기", () -> flow.connecting(parent, JoinFlow.typed(address, data), transfer, again), true);
+	}
+
+	/** 지금 들어가 있는 서버. 없으면 null */
+	static Joining inside() {
+		return flow.inside();
 	}
 
 	/** core 가 시켜서 지금 서버에서 나간다 */

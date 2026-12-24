@@ -322,6 +322,7 @@ final class JamsucraftTests {
 			http.setExecutor(threads);
 			http.createContext("/", this::answer);
 			http.start();
+			threads.execute(this::beat);
 		}
 
 		URI uri() {
@@ -335,7 +336,7 @@ final class JamsucraftTests {
 			if (line.equals("GET /api/events")) {
 				exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
 				exchange.sendResponseHeaders(200, 0);
-				write(exchange, "hello", hello());
+				write(exchange, "event: hello\ndata: " + hello() + "\n\n");
 				streams.add(exchange);
 				return;
 			}
@@ -361,7 +362,7 @@ final class JamsucraftTests {
 		}
 
 		/** 잠수를 켜거나 끄고 알린다. */
-		void turn(boolean value) throws IOException {
+		void turn(boolean value) {
 			on = value;
 			JsonObject event = new JsonObject();
 			event.addProperty("sid", SID);
@@ -371,20 +372,41 @@ final class JamsucraftTests {
 		}
 
 		/** 다른 곳에서 잠수를 켰다: 이 게임은 나가야 한다. */
-		void takeover() throws IOException {
+		void takeover() {
 			JsonObject event = new JsonObject();
 			event.addProperty("sid", SID);
 			send("takeover", event);
 		}
 
-		private void send(String name, JsonObject data) throws IOException {
+		private void send(String name, JsonObject data) {
+			sendRaw("event: " + name + "\ndata: " + data + "\n\n");
+		}
+
+		/** 끊긴 연결은 목록에서 뺀다. */
+		private void sendRaw(String text) {
 			for (HttpExchange stream : streams) {
-				write(stream, name, data);
+				try {
+					write(stream, text);
+				} catch (IOException e) {
+					streams.remove(stream);
+				}
 			}
 		}
 
-		private static synchronized void write(HttpExchange stream, String name, JsonObject data) throws IOException {
-			stream.getResponseBody().write(("event: " + name + "\ndata: " + data + "\n\n").getBytes(StandardCharsets.UTF_8));
+		/** 연동은 40초 동안 조용하면 끊고 다시 붙으므로 진짜 사이트처럼 신호를 보낸다. */
+		private void beat() {
+			try {
+				while (true) {
+					Thread.sleep(10_000);
+					sendRaw(":\n\n");
+				}
+			} catch (InterruptedException e) {
+				// 닫혔다
+			}
+		}
+
+		private static synchronized void write(HttpExchange stream, String text) throws IOException {
+			stream.getResponseBody().write(text.getBytes(StandardCharsets.UTF_8));
 			stream.getResponseBody().flush();
 		}
 
