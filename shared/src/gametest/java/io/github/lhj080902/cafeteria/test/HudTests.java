@@ -1470,7 +1470,7 @@ final class HudTests {
 	}
 
 	/**
-	 * 체력바를 띄우지 않는 조건: 벽 뒤, 투명화, 카메라 뒤, 표시 거리 밖. 조건이 풀리면 다시 뜬다.
+	 * 체력바를 띄우지 않는 조건: 벽 뒤, 투명화, 카메라 뒤, 화면 밖, 표시 거리 밖. 조건이 풀리면 다시 뜬다.
 	 * 대상이 카메라와 같은 자리에 있을 때도 죽거나 엉뚱한 곳에 그리지 않아야 한다.
 	 */
 	static void checkHealthBarVisibility(ClientGameTestContext context, TestServerContext server, int villagerId) {
@@ -1501,21 +1501,41 @@ final class HudTests {
 
 		// 주민을 플레이어와 같은 자리에 둔다. 기준점은 카메라 바로 위 0.8칸이다.
 		// 수평으로 보면 기준점이 시선과 직각이라 카메라 앞쪽으로의 거리(w)가 0 이다: 0 으로 나누지 않고 그리지 않아야 한다.
+		// 고개를 5도만 들면 그 거리가 0.07칸이다: 체력바가 글자의 점 하나가 수십 픽셀인 크기로 화면 위쪽 멀리 밖에 놓인다. 보이지 않으므로 그리지 않아야 한다.
+		// (화면 밖 멀리에 있는 글자를 화면 안으로 옮겨 그리는 서버 리소스팩이 있어서, 그리면 화면에 가로줄이 한 프레임씩 깜빡인다.)
 		// 똑바로 올려다보면 기준점이 바로 앞 0.8칸이다: 화면 한가운데에 그려져야 한다.
 		double middle = context.computeOnClient(minecraft -> minecraft.getWindow().getGuiScaledWidth()) / 2.0;
 		villagerCommand(server, "tp %s ~ ~ ~");
 		context.waitTicks(10);
 		turnPlayer(context, server, 0.0, 0.0);
 		HealthBarRenderer.Drawn horizontal = healthBar(context, villagerId);
+		turnPlayer(context, server, 0.0, -5.0);
+		double[] abovePoint = expectedHealthBarPoint(context, villagerId, 1.0, 0.0);
+		HealthBarRenderer.Drawn above = healthBar(context, villagerId);
 		turnPlayer(context, server, 0.0, -90.0);
 		HealthBarRenderer.Drawn overhead = healthBar(context, villagerId);
 		turnPlayer(context, server, 0.0, 5.0);
 		villagerCommand(server, "tp %s ~ ~ ~3");
 		context.waitTicks(10);
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 주민을 플레이어와 같은 자리에 뒀을 때의 체력바 — 수평으로 볼 때 {} / 올려다볼 때 {}", horizontal, overhead);
+
+		// 주민을 다시 3칸 앞에 세우고 고개를 25도 숙인다: 이름 줄은 화면 위로 나가고 체력 줄은 화면 위 끝에 걸친다.
+		// 체력바는 그려야 하지만, 보이지 않는 이름 글자는 내지 않아야 한다.
+		HealthBarRenderer.Drawn whole = healthBar(context, villagerId);
+		turnPlayer(context, server, 0.0, 25.0);
+		HealthBarRenderer.Drawn cut = healthBar(context, villagerId);
+		turnPlayer(context, server, 0.0, 5.0);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 주민을 플레이어와 같은 자리에 뒀을 때의 체력바 — 수평으로 볼 때 {} / 고개를 5도 들 때 {} (따로 계산한 기준점 {}) / 올려다볼 때 {} — 3칸 앞의 주민: 다 보일 때 {} / 이름 줄이 화면 위로 나갔을 때 {}",
+			horizontal, above, Arrays.toString(abovePoint), overhead, whole, cut);
 		check(horizontal == null, "기준점이 카메라 바로 위(앞쪽 거리 0)에 있는데 체력바가 그려졌습니다: " + horizontal);
+		check(abovePoint[2] > 0.05 && abovePoint[1] < 0, "고개를 5도 들었을 때 기준점이 카메라 앞, 화면 위쪽 밖에 있지 않아 비교할 수 없습니다: " + Arrays.toString(abovePoint));
+		check(above == null, "화면 위쪽 멀리 밖에 있는 체력바가 그려졌습니다: " + above);
 		check(overhead != null && Math.abs(centerX(overhead) - middle) <= 2, "바로 위에 있는 기준점을 올려다봤는데 체력바가 화면 가운데에 그려지지 않았습니다: " + overhead);
-		check(healthBar(context, villagerId) != null, "주민을 다시 앞에 세웠는데 체력바가 뜨지 않습니다");
+		check(whole != null, "주민을 다시 앞에 세웠는데 체력바가 뜨지 않습니다");
+		check(cut != null, "체력 줄이 화면 위 끝에 걸쳐 있는데 체력바가 그려지지 않았습니다");
+		// 이름 줄은 위에서부터 배경의 여백 1 과 글자 9, 전체 높이는 여백까지 21 이다 (배율 적용 전 픽셀).
+		check(cut.top() + (cut.bottom() - cut.top()) * 10 / 21 < 0 && cut.bottom() > 0, "이름 줄만 화면 위로 나간 자리가 아니어서 비교할 수 없습니다: " + cut);
+		check(whole.texts() == 3, "다 보이는 체력바의 글자(이름, 체력 수치, 방어도)를 모두 그리지 않았습니다: " + whole);
+		check(cut.texts() == 2, "화면 밖에 있는 이름 글자를 그렸습니다: " + cut);
 
 		// 표시 거리 8칸: 3칸 앞에서는 뜨고 12칸 앞에서는 뜨지 않는다.
 		context.runOnClient(minecraft -> Modules.HEALTH_BAR.distance.set(8.0));

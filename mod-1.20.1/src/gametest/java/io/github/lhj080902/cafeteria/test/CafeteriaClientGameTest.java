@@ -2727,7 +2727,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		checkHealthBarOverTitle(context, server, villagerId);
 		checkHealthBarVisibility(context, server, villagerId);
-		checkHealthBarPlayer(context, villagerId);
+		checkHealthBarPlayer(context, server, villagerId);
 
 		// 여기부터는 다시 생물이 대상이다.
 		context.runOnClient(minecraft -> Modules.HEALTH_BAR.target.set("living"));
@@ -2760,7 +2760,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 	 * 대상이 플레이어일 때: 클라이언트에만 있는 가짜 플레이어를 세워서 체력 비율, 흡수 체력 줄, 방어도, 웅크린 상대의 32칸 제한을 확인한다.
 	 * 서버는 이 플레이어를 모른다. 어떻게 끝나든 지워서 뒤 검사에 남지 않게 한다.
 	 */
-	private static void checkHealthBarPlayer(ClientGameTestContext context, int villagerId) {
+	private static void checkHealthBarPlayer(ClientGameTestContext context, TestServerContext server, int villagerId) {
 		context.runOnClient(minecraft -> Modules.HEALTH_BAR.target.set("players"));
 		int fakeId = context.computeOnClient(minecraft -> {
 			RemotePlayer fake = new RemotePlayer(minecraft.level, new GameProfile(UUID.randomUUID(), "Tester"));
@@ -2806,16 +2806,19 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				minecraft.level.getEntity(fakeId).moveTo(minecraft.player.getX(), minecraft.player.getY() + 30.0, minecraft.player.getZ() + 20.0);
 			});
 			context.waitTicks(5);
-			HealthBarRenderer.Drawn high = healthBar(context, fakeId);
+			// 고개를 들지 않은 동안 이 플레이어는 화면 위쪽 밖에 있다. 보이지 않으므로 그리지 않고, 올려다보면 그린다.
+			HealthBarRenderer.Drawn offScreen = healthBar(context, fakeId);
+			turnPlayer(context, server, 0.0, -55.0);
+			boolean high = healthBar(context, fakeId) != null;
 			context.runOnClient(minecraft -> minecraft.level.getEntity(fakeId).setShiftKeyDown(true));
 			context.waitTicks(5);
 			boolean sneaking = healthBar(context, fakeId) != null;
 			context.runOnClient(minecraft -> minecraft.level.getEntity(fakeId).setShiftKeyDown(false));
 			context.waitTicks(5);
 			boolean standing = healthBar(context, fakeId) != null;
-			check(high != null, "표시 거리 64칸 안(약 35칸)에 서 있는 플레이어에게 체력바가 뜨지 않습니다");
-			// 고개를 들지 않았으므로 이 플레이어는 화면 위쪽 밖에 있다. 화면 밖의 대상은 화면 안이 아니라 화면 밖 좌표에 놓여야 한다.
-			check(high.bottom() < 0, "화면 위쪽 밖에 있는 플레이어의 체력바가 화면 안에 놓였습니다: " + high);
+			turnPlayer(context, server, 0.0, 5.0);
+			check(offScreen == null, "화면 위쪽 밖에 있는 플레이어의 체력바가 그려졌습니다: " + offScreen);
+			check(high, "표시 거리 64칸 안(약 35칸)에 서 있는 플레이어에게 체력바가 뜨지 않습니다");
 			check(!sneaking, "32칸 밖에서 웅크린 플레이어에게 체력바가 떴습니다");
 			check(standing, "다시 일어선 플레이어에게 체력바가 뜨지 않습니다");
 		} finally {
@@ -2850,7 +2853,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		// 대조 1: 두 체력바가 같은 깊이를 쓰면 먼 쪽의 글자가 뚫고 보이고, 아래의 픽셀 검사가 그것을 잡아낸다.
 		// 깊이를 따로 받는 체력바는 MAX_LAYERS 개까지라서, 그만큼의 대상을 더 가까이에 두면 가장 먼 둘(주민과 가짜 플레이어)이 맨 뒤 깊이를 같이 쓴다.
-		// 클라이언트에만 있는 돼지를 머리 위 20칸에 겹쳐 둔다. 카메라 앞쪽으로는 약 0.9칸이라 둘보다 가깝고, 화면에서는 위쪽 밖이라 장면을 가리지 않는다.
+		// 클라이언트에만 있는 돼지를 머리 위 20칸에 겹쳐 둔다. 카메라 앞쪽으로는 약 0.9칸이라 둘보다 가깝고, 화면에서는 위쪽 밖이라 장면을 가리지 않는다
+		// (화면 밖이라 그려지지는 않지만 깊이는 하나씩 받는다).
 		List<Integer> crowd = context.computeOnClient(minecraft -> {
 			List<Integer> ids = new ArrayList<>();
 
@@ -2865,12 +2869,10 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			return ids;
 		});
 		BufferedImage sameDepth;
-		int crowded;
 
 		try {
 			context.waitTicks(5);
 			sameDepth = readImage(context.takeScreenshot("health-bar-overlap-same-depth"));
-			crowded = healthBars(context).size();
 		} finally {
 			context.runOnClient(minecraft -> crowd.forEach(id -> minecraft.level.removeEntity(id, Entity.RemovalReason.DISCARDED)));
 		}
@@ -2890,12 +2892,11 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		int uncovered = whitePixels(context, farOnly, inside);
 		int bleeding = whitePixels(context, sameDepth, inside);
 		int covered = whitePixels(context, both, inside);
-		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겹친 체력바 — 가까운 것 {} / 먼 것 {} / 가까운 바 사각형 안쪽 {} 의 흰 픽셀: 먼 것만 그렸을 때 {}, 둘이 같은 깊이를 쓸 때 {} (그린 체력바 {}개), 둘 다 제 깊이에 그렸을 때 {} / 돼지를 지운 뒤 그린 체력바 {}개",
-			near, far, Arrays.toString(inside), uncovered, bleeding, crowded, covered, remaining.size());
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 겹친 체력바 — 가까운 것 {} / 먼 것 {} / 가까운 바 사각형 안쪽 {} 의 흰 픽셀: 먼 것만 그렸을 때 {}, 둘이 같은 깊이를 쓸 때 {}, 둘 다 제 깊이에 그렸을 때 {} / 돼지를 지운 뒤 그린 체력바 {}개",
+			near, far, Arrays.toString(inside), uncovered, bleeding, covered, remaining.size());
 		check(remaining.stream().noneMatch(drawn -> drawn.entityId() == fakeId || crowd.contains(drawn.entityId())),
 			"등 뒤로 옮긴 플레이어나 지운 돼지의 체력바가 아직 그려져서 비교할 수 없습니다: " + remaining.size() + "개");
 		check(uncovered >= 50, "먼 체력바의 글자가 가까운 체력바의 바 자리에 걸치지 않아 비교할 수 없습니다: 흰 픽셀 " + uncovered + "개");
-		check(crowded >= HealthBarRenderer.MAX_LAYERS + 2, "더 가까이에 둔 돼지들의 체력바가 다 그려지지 않아 두 체력바가 같은 깊이를 쓰지 않았습니다: " + crowded + "개");
 		check(bleeding >= 50, "같은 깊이를 쓰는 두 체력바에서 먼 쪽의 글자가 뚫고 보이지 않습니다. 이 픽셀 검사로는 그 경우를 잡아낼 수 없습니다: 흰 픽셀 " + bleeding + "개");
 		check(covered == 0, "먼 체력바의 글자가 가까운 체력바의 바를 뚫고 보입니다: 흰 픽셀 " + covered + "개");
 	}

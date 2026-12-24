@@ -1049,7 +1049,7 @@ final class PairHudTests {
 
 		checkHealthBarOverTitle(context, server, villagerId);
 		checkHealthBarVisibility(context, server, villagerId);
-		checkHealthBarPlayer(context, villagerId);
+		checkHealthBarPlayer(context, server, villagerId);
 
 		// 여기부터는 다시 생물이 대상이다.
 		context.runOnClient(minecraft -> Modules.HEALTH_BAR.target.set("living"));
@@ -1132,7 +1132,7 @@ final class PairHudTests {
 	 * 대상이 플레이어일 때: 클라이언트에만 있는 가짜 플레이어를 세워서 체력 비율, 흡수 체력 줄, 방어도, 웅크린 상대의 32칸 제한을 확인한다.
 	 * 서버는 이 플레이어를 모른다. 어떻게 끝나든 지워서 뒤 검사에 남지 않게 한다.
 	 */
-	static void checkHealthBarPlayer(ClientGameTestContext context, int villagerId) {
+	static void checkHealthBarPlayer(ClientGameTestContext context, TestServerContext server, int villagerId) {
 		context.runOnClient(minecraft -> Modules.HEALTH_BAR.target.set("players"));
 		int fakeId = context.computeOnClient(minecraft -> {
 			RemotePlayer fake = new RemotePlayer(minecraft.level, new GameProfile(UUID.randomUUID(), "Tester"));
@@ -1182,16 +1182,19 @@ final class PairHudTests {
 				minecraft.level.getEntity(fakeId).snapTo(minecraft.player.getX(), minecraft.player.getY() + 30.0, minecraft.player.getZ() + 20.0);
 			});
 			context.waitTicks(5);
-			HealthBarRenderer.Drawn high = healthBar(context, fakeId);
+			// 고개를 들지 않은 동안 이 플레이어는 화면 위쪽 밖에 있다. 보이지 않으므로 그리지 않고, 올려다보면 그린다.
+			HealthBarRenderer.Drawn offScreen = healthBar(context, fakeId);
+			turnPlayer(context, server, 0.0, -55.0);
+			boolean high = healthBar(context, fakeId) != null;
 			context.runOnClient(minecraft -> minecraft.level.getEntity(fakeId).setShiftKeyDown(true));
 			context.waitTicks(5);
 			boolean sneaking = healthBar(context, fakeId) != null;
 			context.runOnClient(minecraft -> minecraft.level.getEntity(fakeId).setShiftKeyDown(false));
 			context.waitTicks(5);
 			boolean standing = healthBar(context, fakeId) != null;
-			check(high != null, "표시 거리 64칸 안(약 35칸)에 서 있는 플레이어에게 체력바가 뜨지 않습니다");
-			// 고개를 들지 않았으므로 이 플레이어는 화면 위쪽 밖에 있다. 화면 밖의 대상은 화면 안이 아니라 화면 밖 좌표에 놓여야 한다.
-			check(high.bottom() < 0, "화면 위쪽 밖에 있는 플레이어의 체력바가 화면 안에 놓였습니다: " + high);
+			turnPlayer(context, server, 0.0, 5.0);
+			check(offScreen == null, "화면 위쪽 밖에 있는 플레이어의 체력바가 그려졌습니다: " + offScreen);
+			check(high, "표시 거리 64칸 안(약 35칸)에 서 있는 플레이어에게 체력바가 뜨지 않습니다");
 			check(!sneaking, "32칸 밖에서 웅크린 플레이어에게 체력바가 떴습니다");
 			check(standing, "다시 일어선 플레이어에게 체력바가 뜨지 않습니다");
 		} finally {
