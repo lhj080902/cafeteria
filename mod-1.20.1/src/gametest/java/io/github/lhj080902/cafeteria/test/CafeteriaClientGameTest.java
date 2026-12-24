@@ -2903,7 +2903,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 	/**
 	 * 내가 탄 엔티티에는 띄우지 않는다. 기준점이 카메라 바로 아래에 놓여서, 띄우면 화면을 덮을 만큼 크게 그려진다.
-	 * 돼지를 새로 소환해서 타고 똑바로 내려다본다. 그러면 기준점이 카메라 바로 앞 0.5칸이라, 타고 있다는 것 말고는 그리지 않을 이유가 없다.
+	 * 돼지를 새로 소환해서 타고 똑바로 내려다본다. 그러면 기준점이 카메라 바로 앞 0.5칸이다. 그만큼 가까우면 타지 않았어도 그리지 않으므로,
+	 * 높이 조정으로 1칸 더 내려 1.5칸 앞에 둔다. 타고 있다는 것 말고는 그리지 않을 이유가 없다.
 	 * 끝나면 돼지를 없앤다.
 	 */
 	private static void checkHealthBarMount(ClientGameTestContext context, TestServerContext server) {
@@ -2919,10 +2920,12 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		server.runCommand("execute as @a at @s run tp @s ~ ~ ~ 0 90");
 		context.waitTicks(5);
 		server.runCommand("execute as @a run ride @s mount " + pig);
+		context.runOnClient(minecraft -> Modules.HEALTH_BAR.offset.set(-1.0));
 		context.waitTicks(10);
 		boolean riding = context.computeOnClient(minecraft -> minecraft.player.getVehicle() != null && minecraft.player.getVehicle().getId() == pigId);
-		double depth = expectedHealthBarPoint(context, pigId, 1.0, 0.0)[2];
+		double depth = expectedHealthBarPoint(context, pigId, 1.0, -1.0)[2];
 		HealthBarRenderer.Drawn mounted = healthBar(context, pigId);
+		context.runOnClient(minecraft -> Modules.HEALTH_BAR.offset.reset());
 
 		server.runCommand("execute as @a run ride @s dismount");
 		server.runCommand(String.format(Locale.ROOT, "tp @a %.6f %.6f %.6f 0 5", home[0], home[1], home[2]));
@@ -2937,7 +2940,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 탄 돼지의 체력바 — 타기 전 {}, 탄 채로 내려다볼 때 {} (기준점까지 카메라 앞으로 {}칸), 내린 뒤 {}", before, mounted, depth, after);
 		check(before, "소환한 돼지에게 체력바가 뜨지 않아 비교할 수 없습니다");
 		check(riding, "돼지에 타지 못해 비교할 수 없습니다");
-		check(depth > 0.05, "탄 돼지의 기준점이 카메라 앞에 있지 않아 비교할 수 없습니다: " + depth);
+		check(depth > 1.0, "탄 돼지의 기준점이 카메라 앞 1칸보다 멀리 있지 않아 비교할 수 없습니다: " + depth);
 		check(mounted == null, "내가 탄 돼지에게 체력바가 그려졌습니다: " + mounted);
 		check(after, "돼지에서 내렸는데 체력바가 다시 뜨지 않습니다");
 		check(context.computeOnClient(minecraft -> minecraft.level.getEntity(pigId)) == null, "검사에 쓴 돼지가 지워지지 않았습니다");
