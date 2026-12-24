@@ -476,7 +476,7 @@ final class JamsucraftTests {
 		void await(ClientGameTestContext context, BooleanSupplier done, String what) {
 			long end = System.nanoTime() + 30_000_000_000L;
 
-			while (!done.getAsBoolean()) {
+			while (!context.computeOnClient(minecraft -> done.getAsBoolean())) {
 				check(System.nanoTime() < end, what + " 이(가) 오지 않았습니다. 받은 요청: " + got + ", 화면 " + screenName(context));
 				pauseTestThread(50);
 				context.waitTick();
