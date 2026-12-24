@@ -318,7 +318,7 @@ final class ScreenTests {
 
 	/**
 	 * Esc 메뉴의 [Cafeteria]: 메뉴 키를 몰라도 배치 화면으로 들어가는 길이고, 닫으면 Esc 메뉴로 돌아온다. 전체 스위치를 꺼도 있다.
-	 * [서버 목록] 과 나란히 [게임으로 돌아가기] 오른쪽의 정사각형이다 (묶음 아래에 두면 맨 아래의 [저장하고 나가기]·[연결 끊기] 를 누르려다 잘못
+	 * [게임으로 돌아가기] 오른쪽의 정사각형이고, 그 바로 아래가 [서버 목록] 이다 (묶음 아래에 두면 맨 아래의 [저장하고 나가기]·[연결 끊기] 를 누르려다 잘못
 	 * 눌렀다). 글자가 C 와 S 뿐이라 마우스를 올리면 이름이 나온다. 둘 다 다른 버튼이나 왼쪽 위의 HUD 를 덮지 않는다.
 	 */
 	static void testPauseButtons(ClientGameTestContext context, TestInput input) {
@@ -341,8 +341,8 @@ final class ScreenTests {
 				int[] back = buttonBox(context, "menu.returnToGame");
 				String where = "GUI " + size[0] + "x" + size[1] + " 의 Esc 메뉴: Cafeteria " + Arrays.toString(first) + ", 서버 목록 " + Arrays.toString(second)
 					+ ", 게임으로 돌아가기 " + Arrays.toString(back);
-				check(Arrays.equals(first, new int[] {back[0] + back[2] + 4, back[1], 20, 20}) && Arrays.equals(second, new int[] {first[0] + 24, back[1], 20, 20})
-					&& second[0] + 20 <= size[0], where);
+				check(Arrays.equals(first, new int[] {back[0] + back[2] + 4, back[1], 20, 20}) && Arrays.equals(second, new int[] {first[0], first[1] + 24, 20, 20})
+					&& first[0] + 20 <= size[0], where);
 				context.computeOnClient(ScreenTests::visibleWidgets).forEach((name, box) -> {
 					if (!Arrays.equals(box, first) && !Arrays.equals(box, second)) {
 						check(!overlaps(box, first) && !overlaps(box, second), where + " 이(가) 다른 버튼과 겹칩니다: " + name + " " + Arrays.toString(box));
@@ -417,13 +417,14 @@ final class ScreenTests {
 		int center = width / 2 - 102;
 		int[] mods = {center, 80, 204, 20};
 		int[] quit = {center, 128, 204, 20};
-		checkPauseRow(context, "Mod Menu", List.of(mods, quit, new int[] {2, 200, 60, 20}), mods, new int[] {center + 208, 80, 20, 20}, new int[] {center + 232, 80, 20, 20});
-		// 정사각형 자리에 다른 버튼이 있으면 한 칸 더 오른쪽, 그다음은 왼쪽이다.
+		checkPauseRow(context, "Mod Menu", List.of(mods, quit, new int[] {2, 200, 60, 20}), mods, new int[] {center + 208, 80, 20, 20}, new int[] {center + 208, 104, 20, 20});
+		// 정사각형 자리에 다른 버튼이 있으면 한 칸 더 오른쪽이다. [서버 목록] 은 늘 [Cafeteria] 바로 아래이고, 거기가 막혔으면 빈자리를 찾는다.
 		int[] icon = {center + 208, 80, 20, 20};
-		checkPauseRow(context, "오른쪽 첫 자리의 다른 버튼", List.of(icon, mods, quit), icon, new int[] {center + 232, 80, 20, 20}, new int[] {center - 24, 80, 20, 20});
+		checkPauseRow(context, "오른쪽 첫 자리의 다른 버튼", List.of(icon, mods, quit), icon, new int[] {center + 232, 80, 20, 20}, new int[] {center + 232, 104, 20, 20});
+		checkPauseRow(context, "[Cafeteria] 아래의 다른 버튼", List.of(mods, quit, new int[] {center + 208, 104, 20, 20}), mods, new int[] {center + 208, 80, 20, 20}, new int[] {center + 232, 80, 20, 20});
 		// 그 줄이 다 찼으면 아랫줄이다.
 		checkPauseRow(context, "꽉 찬 첫 줄", List.of(icon, mods, quit, new int[] {center + 232, 80, 20, 20}, new int[] {center - 24, 80, 20, 20}), icon,
-			new int[] {center + 208, 104, 20, 20}, new int[] {center + 232, 104, 20, 20});
+			new int[] {center + 208, 104, 20, 20}, new int[] {center + 208, 128, 20, 20});
 		context.setScreen(() -> null);
 		context.waitFor(minecraft -> Game.screen() == null);
 	}

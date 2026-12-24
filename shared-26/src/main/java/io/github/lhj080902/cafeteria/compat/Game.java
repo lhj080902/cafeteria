@@ -1,11 +1,13 @@
 package io.github.lhj080902.cafeteria.compat;
 
 import com.mojang.authlib.GameProfile;
+import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -15,17 +17,23 @@ import net.minecraft.client.input.InputQuirks;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.network.Connection;
+import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Util;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 
+import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
 /** 게임의 상태, 화면, 채팅 (26.3, 26.4). 판마다 이름이나 자리가 다른 바닐라 호출을 공통 코드가 한 이름으로 부른다. */
 public final class Game {
+	/** 알림 하나가 떠 있는 시간 (ms). */
+	private static final SystemToast.SystemToastId TOAST = new SystemToast.SystemToastId(6000);
+
 	private Game() {
 	}
 
@@ -131,6 +139,22 @@ public final class Game {
 	/** 서버에 접속한다. 접속에 실패하거나 취소하면 서버 목록(뒤로 가면 타이틀 화면)으로 돌아간다. */
 	public static void connect(ServerData server) {
 		ConnectScreen.startConnecting(new JoinMultiplayerScreen(new TitleScreen()), Minecraft.getInstance(), ServerAddress.parseString(server.ip), server, false, null);
+	}
+
+	/** 오른쪽 위 알림. 앞의 알림을 덮지 않고 차례로 띄운다. */
+	public static void toast(Component title, Component text) {
+		SystemToast.add(Minecraft.getInstance().gui.toastManager(), TOAST, title, text);
+	}
+
+	/** 서버와의 연결이 끊긴 까닭. 아직 적히지 않았거나 까닭 없이 끊겼으면 null. */
+	public static Component leaveReason(Connection connection) {
+		DisconnectionDetails details = connection.getDisconnectionDetails();
+		return details == null ? null : details.reason();
+	}
+
+	/** 웹 브라우저로 연다. */
+	public static void openWeb(String url) {
+		Blaze3D.openUri(URI.create(url));
 	}
 
 	/** 게임 창의 창 핸들 (Window.handle). */

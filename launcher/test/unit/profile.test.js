@@ -1034,7 +1034,7 @@ test('쓰면 안 되는 모드 id 를 가진 jar 를 거절한다', async (t) =>
   fs.mkdirSync(empty.manager.modsDir);
   assert.deepEqual(RESERVED_MOD_IDS, ['minecraft', 'java', 'fabricloader']);
 
-  for (const id of ['fabric-api', 'cafeteria', 'fastpack', 'minecraft', 'fabricloader', 'java']) {
+  for (const id of ['fabric-api', 'cafeteria', 'fastpack', 'jamsucraft', 'minecraft', 'fabricloader', 'java']) {
     const jar = makeJar(path.join(stash, `disguised-${id}.jar`), { id, name: 'Disguised', version: '1.0' });
     craftProfile(filePath, { mods: [{ jar }] });
 

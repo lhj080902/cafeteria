@@ -356,6 +356,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testKeepSprint(context);
 			testServerList(context);
 			testPauseButtons(context, input);
+			JamsucraftTests.testJamsucraftInGame(context, input);
 			testScreensPauseGame(context);
 			testHitboxKey(context, input);
 			testCoordinatesWidth(context);
@@ -374,6 +375,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 
 		testChatKeptAfterLeaving(context);
 		testCombatClearedAfterLeaving(context);
+		JamsucraftTests.testJamsucraft(context, context.getInput(), address -> new net.minecraft.client.multiplayer.ServerData("Cafeteria test", address, net.minecraft.client.multiplayer.ServerData.Type.OTHER));
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 모든 검사를 통과했습니다");
 	}

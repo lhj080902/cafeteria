@@ -554,7 +554,7 @@ public class CafeteriaScreen extends BaseScreen implements PanelStyled {
 	}
 
 	/** Cafeteria 화면들이 함께 쓰는 짙은 바탕과 위쪽 강조선. */
-	static void renderPanel(Canvas canvas, int x, int y, int width, int height) {
+	public static void renderPanel(Canvas canvas, int x, int y, int width, int height) {
 		canvas.fill(x, y, x + width, y + height, Palette.PANEL);
 		canvas.fill(x, y, x + width, y + 2, Palette.ACCENT);
 	}
