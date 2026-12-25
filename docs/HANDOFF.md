@@ -337,6 +337,8 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 
 ### 우리 앱 ID 로 로그인 바꾸기 (2026-12-25 시작, 허가를 기다리는 중)
 
+**지금**: 1번과 2번을 마쳤다 (2026-12-25. 로그인 페이지가 열리고 토큰 주소도 이 ID 를 받아들인다). ID 는 브랜치의 `constants.js` 에 넣었다. 다음은 3번의 시험 로그인이다.
+
 **교체하는 차례**
 
 1. 사용자가 Azure 에 "Cafeteria Launcher" 를 등록하고 애플리케이션(클라이언트) ID 를 보낸다 (비밀 값이 아니다. 비밀번호·카드 번호는 받지 않는다).
@@ -346,7 +348,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
    curl -sL -A "Mozilla/5.0" -H "Accept-Language: ko" "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?client_id=<ID>&response_type=code&redirect_uri=https%3A%2F%2Flogin.microsoftonline.com%2Fconsumers%2Foauth2%2Fnativeclient&scope=XboxLive.signin%20offline_access&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256" | grep -oE "<title>[^<]*|unauthorized_client|invalid_request"
    ```
 
-3. 브랜치의 `constants.js` `MSA.clientId` 에 넣고(지금은 `00000000-…`), 사용자가 시험용 런처(브랜치의 소스 실행. `CAFETERIA_USER_DATA`, `CAFETERIA_DATA_DIR`, `CAFETERIA_GAME_DIR`, `CAFETERIA_MINECRAFT_DIR` 을 임시 폴더로)로 로그인해 본다. **"Minecraft 단계, HTTP 403" 으로 끝나면 등록은 맞게 된 것**이다 (남은 것은 허가뿐). 그다음에 사용자가 신청서를 낸다.
+3. 브랜치의 `constants.js` `MSA.clientId` 에 넣고, 사용자가 시험용 런처(브랜치의 소스 실행. `CAFETERIA_USER_DATA`, `CAFETERIA_DATA_DIR`, `CAFETERIA_GAME_DIR`, `CAFETERIA_MINECRAFT_DIR` 을 임시 폴더로)로 로그인해 본다. **"Minecraft 단계, HTTP 403" 으로 끝나면 등록은 맞게 된 것**이다 (남은 것은 허가뿐). 그다음에 사용자가 신청서를 낸다.
 4. 허가 메일이 오면 같은 시험용 런처로 로그인 → 게임 켜기 → 서버 들어가기를 사용자와 확인한다.
 5. 그동안 바뀐 `main` 을 브랜치에 합치고 CI 를 본 뒤 `main` 에 합친다. 버전(2.8.0 예정)은 `CLAUDE.md` 의 "버전을 올릴 때 고칠 곳"대로 올리고, 이 문서의 "1.3.0 에서 해결한 것"(위험, 절차)과 README 의 검증 현황(Microsoft 로그인 창)을 고친다. README 의 로그인 설명은 브랜치에 이미 고쳐 두었다.
 6. 패치노트 초안: "Microsoft 로그인을 Cafeteria 런처의 앱 ID 로 바꿨습니다. 이미 로그인한 계정은 그대로 이어지고, 새로 로그인할 때 Microsoft 가 Cafeteria Launcher 를 허용할지 한 번 물을 수 있습니다." / "보호자의 Microsoft 가족 그룹에 없는 미성년자 계정은 새로 로그인할 수 없습니다. 런처가 푸는 방법을 알려 줍니다." / "홈 아래에 Minecraft 공식 제품이 아니라는 안내를 넣었습니다."
