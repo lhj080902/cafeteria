@@ -22,8 +22,8 @@ const zlib = require('node:zlib');
 const { _electron: electron } = require('playwright');
 
 const launcherDir = path.join(__dirname, '..', '..');
-/** 버전마다의 고정값 (옵티파인 파일 이름 등) */
-const { VERSIONS } = require(path.join(launcherDir, 'src', 'main', 'constants'));
+/** 버전마다의 고정값 (옵티파인 파일 이름 등), 로그인에 쓰는 우리 앱 */
+const { MSA, VERSIONS } = require(path.join(launcherDir, 'src', 'main', 'constants'));
 const outputDir = path.join(__dirname, 'output');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cafeteria-e2e-'));
 const minecraftDir = path.join(root, '.minecraft');
@@ -535,6 +535,9 @@ async function main() {
     // 사이드바 아래 버전 표시와 홈 머리글은 고른 프로필을 따른다.
     assert.equal(await text('#version-label'), '1.21.4 · Fabric');
     assert.equal(await text('#hero-subtitle'), 'Minecraft 1.21.4 · Fabric Loader 0.20.1');
+    // 공식 제품이 아니라는 문구가 홈에 있다 (Mojang 이 정한 영어 문장 그대로와 한국어).
+    assert.match(await text('#unofficial-note'), /^Minecraft 공식 제품이 아닙니다\. /);
+    assert.ok((await text('#unofficial-note')).includes('NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.'));
     /**
      * 화면이 받는 상태(getState)에는 PC 의 경로(공식 런처 폴더, 프로필 폴더)가 없다. 예외는 사용자가 고른 파일 둘이다: 설정의 공식 런처 위치는
      * 설정 창에, 프로필의 javaPath 는 프로필 편집 창에 보인다. 그 둘만 빼고 나머지를 모두 본다. 받은 상태를 돌려준다 (예외인 값은 따로 확인한다).
@@ -1102,6 +1105,12 @@ async function main() {
         assert.ok(toasts.y + toasts.height <= target.y, `${size.join('x')}: 알림(아래 끝 ${toasts.y + toasts.height})이 ${selector}(위 끝 ${target.y})를 가리지 않는다`);
         assert.equal(await clickable(selector), true, `${size.join('x')}: 알림이 떠 있어도 ${selector} 를 누를 수 있다`);
       }
+
+      // 공식 제품이 아니라는 문구는 창 안에 다 보이고, 알림이 가리지 않는다.
+      const note = await page.locator('#unofficial-note').boundingBox();
+      assert.ok(note.y >= 0 && note.y + note.height <= size[1] && note.x + note.width <= size[0], `${size.join('x')}: 문구가 창 안에 있다 (${JSON.stringify(note)})`);
+      assert.equal(await clickable('#unofficial-note'), true, `${size.join('x')}: 알림이 떠 있어도 문구가 보인다`);
+      assert.deepEqual(await brokenWords('#unofficial-note'), []);
     }
 
     await shot('home-toasts-small');
@@ -4915,7 +4924,8 @@ async function main() {
     for (const login of packaged ? [] : ['ok', 'expired']) {
       const installedDir = path.join(root, `installed-${login}`);
       const accountFile = path.join(installedDir, 'user-data', 'account.json');
-      const storedAccount = (name, uuid, token) => ({ name, uuid, refreshToken: { encrypted: Buffer.from(token).toString('base64') } });
+      /** clientId 는 그 로그인을 맡은 앱. 우리 앱을 쓰기 전의 로그인(player)에는 없다. */
+      const storedAccount = (name, uuid, token, clientId) => ({ name, uuid, refreshToken: { encrypted: Buffer.from(token).toString('base64'), clientId } });
       const storedPlayer = storedAccount('E2E_Player', 'e2e', 'player-stored');
       /** 저장 파일의 선택한 계정과, 계정마다 이름과 refresh 토큰 (만료돼서 지웠으면 null). */
       const storedAccounts = () => {
@@ -4926,7 +4936,7 @@ async function main() {
       // ok 는 2.5.3 까지의 파일(계정 하나), expired 는 계정 둘 가운데 선택한 계정의 로그인이 만료됐다.
       fs.writeFileSync(
         accountFile,
-        JSON.stringify(login === 'ok' ? storedPlayer : { selected: 'e2e', accounts: [storedPlayer, storedAccount('E2E_Alex_2345678', 'e2e-alex', 'alex-stored')] }),
+        JSON.stringify(login === 'ok' ? storedPlayer : { selected: 'e2e', accounts: [storedPlayer, storedAccount('E2E_Alex_2345678', 'e2e-alex', 'alex-stored', MSA.clientId)] }),
       );
       const installed = await launch({
         preload: path.join(__dirname, 'installed.js'),
@@ -4988,6 +4998,7 @@ async function main() {
           await waitForText('#account-name', 'E2E_Alex_2345678');
           await installedPage.locator('.toast', { hasText: 'E2E_Alex_2345678 계정으로 로그인했습니다.' }).waitFor();
           assert.deepEqual(storedAccounts(), ['e2e-alex', ['E2E_Player', 'player-next'], ['E2E_Alex_2345678', 'alex-next']]);
+          assert.deepEqual(readJson(accountFile).accounts.map(({ refreshToken }) => refreshToken.clientId), [undefined, MSA.clientId], '새로 한 로그인은 우리 앱의 것이다');
           // 이름은 가장 길면 16자다. 이름도 버튼의 글도 잘리지 않고, 두 버튼은 한 줄이다.
           const accountRow = await installedPage.evaluate(() => {
             const nodes = ['#account-name', '#account-switch', '#account-logout'].map((selector) => document.querySelector(selector));

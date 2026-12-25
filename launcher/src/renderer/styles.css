@@ -501,6 +501,13 @@ input:focus-visible {
   color: var(--text-muted);
 }
 
+.unofficial-note {
+  margin: 14px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  word-break: keep-all;
+}
+
 /* ── 프로필 (홈의 고르기, 프로필 탭, 창) ─────── */
 
 /* 글과 버튼이 한 줄에 있는 안내 (홈의 새 프로필 안내, 내 모드·모드 찾기의 바닐라 안내) */
@@ -1606,9 +1613,10 @@ input[type="range"] {
   max-height: calc(100vh - 150px);
 }
 
-/* 홈에서는 알림이 맨 아래의 플레이 버튼과 프로필 고르기를 가리지 않게 그 위로 올린다. */
+/* 홈에서는 알림이 아래의 플레이 버튼과 프로필 고르기를 가리지 않게 그 위로 올린다. */
 body:not(.page-window):has(#view-home.active) .toasts {
-  bottom: 94px;
+  bottom: 141px;
+  max-height: calc(100vh - 197px);
 }
 
 .toast {

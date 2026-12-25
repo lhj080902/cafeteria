@@ -108,6 +108,26 @@ test('옛 파일(계정 하나)은 로그인된 채로 읽고, 다음에 쓸 때
   assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('S', 'S8')] });
 });
 
+test('어느 앱의 로그인인지 계정마다 적어 두고, 갱신할 때 알려 준다', async (t) => {
+  const { file, auth, create } = setup(t);
+  const { redeemCode, refreshTokens } = auth;
+  const asked = [];
+  auth.redeemCode = async (login) => ({ ...(await redeemCode(login)), clientId: 'our-app' });
+  auth.refreshTokens = async (refresh, clientId) => (asked.push([refresh, clientId]), refreshTokens(refresh));
+  const ours = (token) => ({ ...entry('A', token), refreshToken: { ...encrypted(token), clientId: 'our-app' } });
+  // Steve 는 우리 앱을 쓰기 전의 로그인이라 앱 ID 가 없다.
+  fs.writeFileSync(file, JSON.stringify({ selected: 'uuid-1', accounts: [entry('S', 'S1')] }));
+  await (await create()).completeLogin('A');
+  assert.deepEqual(stored(file).accounts, [entry('S', 'S1'), ours('A1')]);
+
+  const account = await create();
+  await account.session();
+  await account.select('uuid-1');
+  await account.session();
+  assert.deepEqual(asked, [['A1', 'our-app'], ['S1', undefined]]);
+  assert.deepEqual(stored(file).accounts, [entry('S', 'S2'), ours('A2')], '갱신해도 그 앱의 로그인이다');
+});
+
 test('유효한 세션은 다시 요청하지 않고, 만료 5분 전부터 갱신한다', async (t) => {
   const { clock, auth, create } = setup(t);
   const account = await create();

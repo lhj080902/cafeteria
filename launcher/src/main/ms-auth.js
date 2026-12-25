@@ -1,11 +1,10 @@
 'use strict';
 
-const { MSA } = require('./constants');
+const crypto = require('node:crypto');
+const { MSA, OLD_MSA } = require('./constants');
 const { LauncherError } = require('./errors');
 const { sendJson } = require('./http');
 
-const AUTHORIZE_URL = 'https://login.live.com/oauth20_authorize.srf';
-const TOKEN_URL = 'https://login.live.com/oauth20_token.srf';
 const XBOX_URL = 'https://user.auth.xboxlive.com/user/authenticate';
 const XSTS_URL = 'https://xsts.auth.xboxlive.com/xsts/authorize';
 const MINECRAFT_URL = 'https://api.minecraftservices.com/authentication/login_with_xbox';
@@ -17,18 +16,32 @@ const XBOX_ERRORS = {
   2148916235: ['XBOX_REGION', 'Xbox Live 를 쓸 수 없는 국가의 계정입니다.'],
   2148916236: ['XBOX_ADULT_VERIFY', '성인 인증이 필요한 계정입니다.'],
   2148916237: ['XBOX_ADULT_VERIFY', '성인 인증이 필요한 계정입니다.'],
-  2148916238: ['XBOX_CHILD', '미성년자 계정은 보호자의 가족 그룹에 들어 있어야 합니다.'],
+  2148916238: [
+    'XBOX_CHILD',
+    '보호자의 Microsoft 가족 그룹에 없는 미성년자 계정입니다. 보호자가 account.microsoft.com/family 에서 이 계정을 추가한 뒤 다시 로그인하거나, 설정의 "게임 실행 방식"을 "공식 런처로 실행"으로 바꿔 주세요.',
+  ],
 };
 
-/** 사용자가 Microsoft 계정으로 로그인하는 페이지 주소. */
-function authorizeUrl() {
-  const url = new URL(AUTHORIZE_URL);
+/** 갱신을 거절한 이유 가운데 다시 로그인하면 풀리는 것. */
+const EXPIRED_ERRORS = ['invalid_grant', 'interaction_required', 'consent_required'];
+/** 앱을 거절한 것. 우리 앱이면 다시 로그인해도 같지만, 옛 앱(OLD_MSA)이면 다시 로그인할 때 우리 앱으로 바뀌므로 풀린다. */
+const APP_ERRORS = ['invalid_client', 'unauthorized_client'];
+
+/**
+ * 로그인 하나를 시작한다. url 은 사용자가 Microsoft 계정으로 로그인하는 페이지, verifier 는 돌아온 코드를 토큰으로 바꿀 때 내는 검증값이다.
+ * 주소에는 검증값의 해시만 넣는다. 그래서 중간에 코드를 가로채도 토큰으로 바꿀 수 없다 (PKCE).
+ */
+function startLogin() {
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const url = new URL(MSA.authorizeUrl);
   url.searchParams.set('client_id', MSA.clientId);
   url.searchParams.set('response_type', 'code');
   url.searchParams.set('redirect_uri', MSA.redirectUri);
   url.searchParams.set('scope', MSA.scope);
   url.searchParams.set('prompt', 'select_account');
-  return url.toString();
+  url.searchParams.set('code_challenge', crypto.createHash('sha256').update(verifier).digest('base64url'));
+  url.searchParams.set('code_challenge_method', 'S256');
+  return { url: url.toString(), verifier };
 }
 
 /** 로그인이 끝나 돌아온 주소에서 코드나 오류를 꺼낸다. 돌아올 주소가 아니면 null. */
@@ -71,13 +84,14 @@ function requireBody(step, response) {
   return response.body;
 }
 
-async function requestTokens(grant) {
-  const response = await sendJson(TOKEN_URL, {
+/** app 은 그 로그인을 맡은 앱 (MSA 또는 OLD_MSA). expired 는 다시 로그인하라고 할 거절. */
+async function requestTokens(app, grant, expired = []) {
+  const response = await sendJson(app.tokenUrl, {
     method: 'POST',
-    form: { client_id: MSA.clientId, redirect_uri: MSA.redirectUri, ...grant },
+    form: { client_id: app.clientId, redirect_uri: app.redirectUri, ...grant },
   });
 
-  if (grant.grant_type === 'refresh_token' && !isOk(response) && response.body?.error === 'invalid_grant') {
+  if (!isOk(response) && expired.includes(response.body?.error)) {
     throw new LauncherError('LOGIN_EXPIRED', '로그인이 만료됐습니다. 다시 로그인해 주세요.', { step: 'Microsoft', status: response.status });
   }
 
@@ -90,14 +104,21 @@ async function requestTokens(grant) {
   return { accessToken: body.access_token, refreshToken: body.refresh_token };
 }
 
-/** 로그인 후 받은 코드를 Microsoft 토큰으로 바꾼다. */
-function redeemCode(code) {
-  return requestTokens({ grant_type: 'authorization_code', code });
+/** 로그인 후 받은 코드를 Microsoft 토큰으로 바꾼다. clientId 는 이 로그인을 맡은 앱이고, 갱신할 때 refreshTokens 에 준다. */
+async function redeemCode({ code, verifier }) {
+  const tokens = await requestTokens(MSA, { grant_type: 'authorization_code', code, code_verifier: verifier, scope: MSA.scope });
+  return { ...tokens, clientId: MSA.clientId };
 }
 
-/** 저장해 둔 refresh 토큰으로 새 Microsoft 토큰을 받는다. */
-function refreshTokens(refreshToken) {
-  return requestTokens({ grant_type: 'refresh_token', refresh_token: refreshToken });
+/** 저장해 둔 refresh 토큰으로 새 Microsoft 토큰을 받는다. refresh 토큰은 받은 앱으로만 갱신된다. clientId 가 우리 앱이 아니면 옛 앱의 로그인이다. */
+function refreshTokens(refreshToken, clientId) {
+  const grant = { grant_type: 'refresh_token', refresh_token: refreshToken };
+
+  if (clientId === MSA.clientId) {
+    return requestTokens(MSA, { ...grant, scope: MSA.scope }, EXPIRED_ERRORS);
+  }
+
+  return requestTokens(OLD_MSA, grant, [...EXPIRED_ERRORS, ...APP_ERRORS]);
 }
 
 /** Minecraft 토큰(JWT)에 들어 있는 xuid. 읽지 못하면 빈 문자열. */
@@ -181,4 +202,4 @@ async function minecraftLogin(msAccessToken, now = Date.now()) {
   };
 }
 
-module.exports = { authorizeUrl, parseRedirect, redeemCode, refreshTokens, minecraftLogin };
+module.exports = { startLogin, parseRedirect, redeemCode, refreshTokens, minecraftLogin };

@@ -8,8 +8,9 @@ const { LauncherError } = require('./errors');
 const REFRESH_MARGIN_MS = 5 * 60_000;
 
 /**
- * Microsoft 계정 저장소 (userData/account.json: { selected, accounts: [{ name, uuid, refreshToken: { encrypted } | null }] }).
+ * Microsoft 계정 저장소 (userData/account.json: { selected, accounts: [{ name, uuid, refreshToken: { encrypted, clientId? } | null }] }).
  * 계정은 여럿일 수 있고 하나가 선택돼 있다. refresh 토큰은 계정마다 OS 보안 저장소로 암호화해서 디스크에 두고, Minecraft 접근 토큰은 메모리에만 둔다.
+ * clientId 는 그 토큰을 받은 앱이다 (토큰은 받은 앱으로만 갱신된다). 우리 앱을 쓰기 전의 로그인에는 없다.
  * 토큰은 화면(renderer)에 넘기지 않고 로그에도 남기지 않는다. 화면은 계정을 id(uuid)로만 가리킨다.
  */
 class AccountManager {
@@ -39,8 +40,8 @@ class AccountManager {
 
     for (const entry of entries) {
       if (entry && typeof entry.name === 'string' && typeof entry.uuid === 'string' && entry.uuid && !this.find(entry.uuid)) {
-        const { encrypted } = entry.refreshToken || {};
-        this.accounts.push(newAccount(entry.uuid, entry.name, typeof encrypted === 'string' ? encrypted : '', this.decryptToken(encrypted)));
+        const { encrypted, clientId } = entry.refreshToken || {};
+        this.accounts.push(newAccount(entry.uuid, entry.name, clientId, typeof encrypted === 'string' ? encrypted : '', this.decryptToken(encrypted)));
       }
     }
 
@@ -65,11 +66,11 @@ class AccountManager {
     };
   }
 
-  /** 로그인을 끝내고 그 계정을 선택한다. 이미 있는 계정이면 그 자리에서 새 로그인으로 바꾼다. */
-  async completeLogin(code) {
-    const { accessToken, refreshToken } = await this.auth.redeemCode(code);
+  /** 로그인 창의 결과(openLoginWindow)로 로그인을 끝내고 그 계정을 선택한다. 이미 있는 계정이면 그 자리에서 새 로그인으로 바꾼다. */
+  async completeLogin(login) {
+    const { accessToken, refreshToken, clientId } = await this.auth.redeemCode(login);
     const minecraft = await this.auth.minecraftLogin(accessToken, this.now());
-    const account = newAccount(minecraft.uuid, minecraft.name);
+    const account = newAccount(minecraft.uuid, minecraft.name, clientId);
     const index = this.accounts.findIndex(({ uuid }) => uuid === account.uuid);
     this.accounts.splice(index === -1 ? this.accounts.length : index, 1, account);
     this.selected = account;
@@ -150,7 +151,7 @@ class AccountManager {
 
   async refresh(account) {
     try {
-      const { accessToken, refreshToken } = await this.auth.refreshTokens(account.refreshToken);
+      const { accessToken, refreshToken } = await this.auth.refreshTokens(account.refreshToken, account.clientId);
       const minecraft = await this.auth.minecraftLogin(accessToken, this.now());
       this.keep(account, refreshToken, minecraft);
       await this.save();
@@ -188,7 +189,7 @@ class AccountManager {
       // 암호화를 쓸 수 없는 동안 로그인한 계정은 평문으로 쓰지 않고 실행 중에만 유지한다.
       const accounts = this.accounts
         .filter(({ encrypted, refreshToken }) => encrypted || !refreshToken)
-        .map(({ name, uuid, encrypted }) => ({ name, uuid, refreshToken: encrypted ? { encrypted } : null }));
+        .map(({ name, uuid, encrypted, clientId }) => ({ name, uuid, refreshToken: encrypted ? { encrypted, clientId } : null }));
 
       if (accounts.length === 0) {
         await fsp.rm(this.file, { force: true });
@@ -216,9 +217,9 @@ class AccountManager {
   }
 }
 
-/** encrypted 는 파일에 적는 값, minecraft 는 접근 토큰과 게임에 넘기는 값, pending 은 진행 중인 갱신. */
-function newAccount(uuid, name, encrypted = '', refreshToken = '') {
-  return { uuid, name, encrypted, refreshToken, minecraft: null, pending: null };
+/** clientId 는 refresh 토큰을 받은 앱, encrypted 는 파일에 적는 값, minecraft 는 접근 토큰과 게임에 넘기는 값, pending 은 진행 중인 갱신. */
+function newAccount(uuid, name, clientId, encrypted = '', refreshToken = '') {
+  return { uuid, name, clientId, encrypted, refreshToken, minecraft: null, pending: null };
 }
 
 module.exports = { AccountManager, REFRESH_MARGIN_MS };

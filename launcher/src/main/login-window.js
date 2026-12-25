@@ -2,18 +2,18 @@
 
 const { BrowserWindow, session } = require('electron');
 const { LauncherError } = require('./errors');
-const { authorizeUrl, parseRedirect } = require('./ms-auth');
+const { parseRedirect, startLogin } = require('./ms-auth');
 
 /** 주소를 불러오다 멈춘 경우 (돌아올 주소로의 이동을 막았을 때 등). 오류로 보지 않는다. */
 const ERR_ABORTED = -3;
 
 /**
- * Microsoft 로그인 창을 띄우고 로그인 코드를 돌려준다.
+ * Microsoft 로그인 창을 띄우고 로그인 코드를 돌려준다. verifier 는 그 코드를 토큰으로 바꿀 때 함께 내는 검증값이다 (ms-auth.js 의 startLogin).
  * 이 창에는 preload 가 없어서 런처 기능이 전혀 노출되지 않는다.
- * 코드와 주소는 로그에 남기지 않는다.
+ * 코드와 검증값, 주소는 로그에 남기지 않는다.
  *
  * @param {{parent: BrowserWindow | null}} options
- * @returns {Promise<string>} 로그인 코드. 창을 닫거나 로그인을 거절하면 LOGIN_CANCELLED
+ * @returns {Promise<{code: string, verifier: string}>} 창을 닫거나 로그인을 거절하면 LOGIN_CANCELLED
  */
 function openLoginWindow({ parent }) {
   // 디스크에 남지 않는 세션을 창마다 새로 만든다 ('persist:' 를 붙이지 않는다).
@@ -42,6 +42,7 @@ function openLoginWindow({ parent }) {
 
   loginWindow.removeMenu();
   loginWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const { url: loginUrl, verifier } = startLogin();
 
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -71,7 +72,7 @@ function openLoginWindow({ parent }) {
       }
 
       if (result.code) {
-        finish(() => resolve(result.code));
+        finish(() => resolve({ code: result.code, verifier }));
       } else {
         finish(() => reject(cancelled()));
       }
@@ -102,7 +103,7 @@ function openLoginWindow({ parent }) {
     });
 
     // 불러오기 실패는 did-fail-load 에서 처리한다. 오류 내용에 주소가 들어 있으므로 여기서는 로그를 남기지 않는다.
-    loginWindow.loadURL(authorizeUrl()).catch(() => {});
+    loginWindow.loadURL(loginUrl).catch(() => {});
   });
 }
 

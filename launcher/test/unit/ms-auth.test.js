@@ -1,14 +1,18 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { afterEach, test } = require('node:test');
+const { MSA } = require('../../src/main/constants');
 const http = require('../../src/main/http');
 const auth = require('../../src/main/ms-auth');
 const { fakeFetch } = require('./helpers');
 
 afterEach(() => http.setFetch((...args) => globalThis.fetch(...args)));
 
-const TOKEN_URL = 'https://login.live.com/oauth20_token.srf';
+const TOKEN_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token';
+/** 옛 앱(마인크래프트 공식 런처의 공개 ID)의 토큰 주소. */
+const OLD_TOKEN_URL = 'https://login.live.com/oauth20_token.srf';
 const XBOX_URL = 'https://user.auth.xboxlive.com/user/authenticate';
 const XSTS_URL = 'https://xsts.auth.xboxlive.com/xsts/authorize';
 const MINECRAFT_URL = 'https://api.minecraftservices.com/authentication/login_with_xbox';
@@ -27,48 +31,74 @@ function routes(overrides = {}) {
   };
 }
 
-test('로그인 주소에 클라이언트 ID, 돌아올 주소, 범위, 계정 선택이 들어간다', () => {
-  const url = new URL(auth.authorizeUrl());
-  assert.equal(url.origin + url.pathname, 'https://login.live.com/oauth20_authorize.srf');
-  assert.equal(url.searchParams.get('client_id'), '00000000402b5328');
+test('로그인 주소에 우리 앱 ID, 돌아올 주소, 범위, 계정 선택이 들어간다', () => {
+  const url = new URL(auth.startLogin().url);
+  assert.equal(url.origin + url.pathname, 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize');
+  assert.equal(url.searchParams.get('client_id'), MSA.clientId);
   assert.equal(url.searchParams.get('response_type'), 'code');
-  assert.equal(url.searchParams.get('redirect_uri'), 'https://login.live.com/oauth20_desktop.srf');
+  assert.equal(url.searchParams.get('redirect_uri'), 'https://login.microsoftonline.com/consumers/oauth2/nativeclient');
   assert.equal(url.searchParams.get('scope'), 'XboxLive.signin offline_access');
   assert.equal(url.searchParams.get('prompt'), 'select_account');
 });
 
+test('로그인마다 검증값을 새로 만들고, 주소에는 그 해시만 넣는다 (PKCE)', () => {
+  const { url, verifier } = auth.startLogin();
+  const { searchParams } = new URL(url);
+  assert.match(verifier, /^[\w-]{43}$/);
+  assert.equal(searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(searchParams.get('code_challenge'), crypto.createHash('sha256').update(verifier).digest('base64url'));
+  assert.ok(!url.includes(verifier));
+  assert.notEqual(auth.startLogin().verifier, verifier);
+});
+
 test('돌아온 주소에서 코드나 오류를 꺼낸다', () => {
-  assert.deepEqual(auth.parseRedirect('https://login.live.com/oauth20_desktop.srf?code=M.C123_BAY&lc=1042'), { code: 'M.C123_BAY' });
-  assert.deepEqual(auth.parseRedirect('https://login.live.com/oauth20_desktop.srf?error=access_denied&error_description=x'), { error: 'access_denied' });
-  assert.deepEqual(auth.parseRedirect('https://login.live.com/oauth20_desktop.srf'), { error: 'no_code' });
+  assert.deepEqual(auth.parseRedirect('https://login.microsoftonline.com/consumers/oauth2/nativeclient?code=M.C123_BAY&lc=1042'), { code: 'M.C123_BAY' });
+  assert.deepEqual(auth.parseRedirect('https://login.microsoftonline.com/consumers/oauth2/nativeclient?error=access_denied&error_description=x'), { error: 'access_denied' });
+  assert.deepEqual(auth.parseRedirect('https://login.microsoftonline.com/consumers/oauth2/nativeclient'), { error: 'no_code' });
+  assert.equal(auth.parseRedirect('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?client_id=1'), null);
   assert.equal(auth.parseRedirect('https://login.live.com/oauth20_authorize.srf?client_id=1'), null);
-  assert.equal(auth.parseRedirect('https://evil.example.com/oauth20_desktop.srf?code=1'), null);
-  assert.equal(auth.parseRedirect('https://login.live.com.evil.example.com/oauth20_desktop.srf?code=1'), null);
+  assert.equal(auth.parseRedirect('https://evil.example.com/consumers/oauth2/nativeclient?code=1'), null);
+  assert.equal(auth.parseRedirect('https://login.microsoftonline.com.evil.example.com/consumers/oauth2/nativeclient?code=1'), null);
   assert.equal(auth.parseRedirect('not a url'), null);
 });
 
-test('코드를 Microsoft 토큰으로 바꾼다', async () => {
+test('코드를 Microsoft 토큰으로 바꾸고, 어느 앱의 로그인인지 알려 준다', async () => {
   const fetch = fakeFetch(routes());
   http.setFetch(fetch);
-  assert.deepEqual(await auth.redeemCode('CODE'), { accessToken: 'MS_ACCESS', refreshToken: 'MS_REFRESH' });
+  assert.deepEqual(await auth.redeemCode({ code: 'CODE', verifier: 'VERIFIER' }), { accessToken: 'MS_ACCESS', refreshToken: 'MS_REFRESH', clientId: MSA.clientId });
   const body = new URLSearchParams(fetch.calls[0].body);
   assert.equal(fetch.calls[0].method, 'POST');
   assert.deepEqual(Object.fromEntries(body), {
-    client_id: '00000000402b5328',
+    client_id: MSA.clientId,
     code: 'CODE',
+    code_verifier: 'VERIFIER',
     grant_type: 'authorization_code',
-    redirect_uri: 'https://login.live.com/oauth20_desktop.srf',
+    redirect_uri: 'https://login.microsoftonline.com/consumers/oauth2/nativeclient',
+    scope: 'XboxLive.signin offline_access',
   });
 });
 
-test('refresh 토큰으로 새 토큰을 받는다', async () => {
+test('우리 앱의 로그인은 우리 앱으로 갱신한다', async () => {
   const fetch = fakeFetch(routes());
   http.setFetch(fetch);
-  assert.deepEqual(await auth.refreshTokens('OLD_REFRESH'), { accessToken: 'MS_ACCESS', refreshToken: 'MS_REFRESH' });
+  assert.deepEqual(await auth.refreshTokens('OLD_REFRESH', MSA.clientId), { accessToken: 'MS_ACCESS', refreshToken: 'MS_REFRESH' });
   const body = new URLSearchParams(fetch.calls[0].body);
   assert.equal(body.get('grant_type'), 'refresh_token');
   assert.equal(body.get('refresh_token'), 'OLD_REFRESH');
-  assert.equal(body.get('client_id'), '00000000402b5328');
+  assert.equal(body.get('client_id'), MSA.clientId);
+  assert.equal(body.get('scope'), 'XboxLive.signin offline_access');
+});
+
+test('우리 앱을 쓰기 전의 로그인(앱 ID 가 적혀 있지 않다)은 옛 앱으로 갱신한다', async () => {
+  const fetch = fakeFetch({ [OLD_TOKEN_URL]: { json: { access_token: 'MS_ACCESS', refresh_token: 'MS_REFRESH' } } });
+  http.setFetch(fetch);
+  assert.deepEqual(await auth.refreshTokens('OLD_REFRESH', undefined), { accessToken: 'MS_ACCESS', refreshToken: 'MS_REFRESH' });
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(fetch.calls[0].body)), {
+    client_id: '00000000402b5328',
+    grant_type: 'refresh_token',
+    redirect_uri: 'https://login.live.com/oauth20_desktop.srf',
+    refresh_token: 'OLD_REFRESH',
+  });
 });
 
 test('Microsoft 토큰으로 Xbox, XSTS 를 거쳐 Minecraft 세션을 얻는다', async () => {
@@ -97,13 +127,40 @@ test('JWT 가 아닌 Minecraft 토큰이면 xuid 는 빈 문자열이다', async
   assert.equal((await auth.minecraftLogin('MS_ACCESS')).xuid, '');
 });
 
-test('refresh 토큰이 거부되면(invalid_grant) LOGIN_EXPIRED, 다른 거부는 LOGIN_FAILED', async () => {
+/** 그 주소가 갱신을 거절한 이유(error)마다 나온 오류 코드. */
+async function refusals(url, clientId, reasons) {
+  const codes = {};
+
+  for (const [error, status = 400] of reasons) {
+    http.setFetch(fakeFetch({ [url]: { status, json: { error } } }));
+    codes[error] = (await auth.refreshTokens('R', clientId).catch((caught) => caught)).code;
+  }
+
+  return codes;
+}
+
+test('다시 로그인해야 풀리는 거절은 LOGIN_EXPIRED, 다른 거절은 LOGIN_FAILED', async () => {
+  // unauthorized_client: 우리 앱에 문제가 있는 것이라 다시 로그인해도 풀리지 않는다.
+  const reasons = [['invalid_grant'], ['interaction_required'], ['consent_required'], ['unauthorized_client'], ['temporarily_unavailable', 503]];
+  assert.deepEqual(await refusals(TOKEN_URL, MSA.clientId, reasons), {
+    invalid_grant: 'LOGIN_EXPIRED',
+    interaction_required: 'LOGIN_EXPIRED',
+    consent_required: 'LOGIN_EXPIRED',
+    unauthorized_client: 'LOGIN_FAILED',
+    temporarily_unavailable: 'LOGIN_FAILED',
+  });
   http.setFetch(fakeFetch(routes({ [TOKEN_URL]: { status: 400, json: { error: 'invalid_grant' } } })));
-  await assert.rejects(auth.refreshTokens('R'), { code: 'LOGIN_EXPIRED' });
-  http.setFetch(fakeFetch(routes({ [TOKEN_URL]: { status: 400, json: { error: 'unauthorized_client' } } })));
-  await assert.rejects(auth.refreshTokens('R'), { code: 'LOGIN_FAILED' });
-  http.setFetch(fakeFetch(routes({ [TOKEN_URL]: { status: 400, json: { error: 'invalid_grant' } } })));
-  await assert.rejects(auth.redeemCode('C'), { code: 'LOGIN_FAILED' });
+  await assert.rejects(auth.redeemCode({ code: 'C', verifier: 'V' }), { code: 'LOGIN_FAILED' });
+});
+
+test('옛 앱이 막혀도 LOGIN_EXPIRED: 다시 로그인하면 우리 앱의 로그인이 된다', async () => {
+  const reasons = [['invalid_grant'], ['invalid_client'], ['unauthorized_client'], ['server_error', 500]];
+  assert.deepEqual(await refusals(OLD_TOKEN_URL, undefined, reasons), {
+    invalid_grant: 'LOGIN_EXPIRED',
+    invalid_client: 'LOGIN_EXPIRED',
+    unauthorized_client: 'LOGIN_EXPIRED',
+    server_error: 'LOGIN_FAILED',
+  });
 });
 
 test('Xbox 계정 문제는 원인별로 안내한다', async () => {
@@ -113,6 +170,9 @@ test('Xbox 계정 문제는 원인별로 안내한다', async () => {
     http.setFetch(fakeFetch(routes({ [XSTS_URL]: { status: 401, json: { XErr: Number(xerr) } } })));
     await assert.rejects(auth.minecraftLogin('MS_ACCESS'), { code });
   }
+
+  // 가족 그룹에 없는 미성년자 계정은 우리 앱에서만 막힌다. 푸는 방법을 함께 알려 준다.
+  await assert.rejects(auth.minecraftLogin('MS_ACCESS'), (error) => error.message.includes('account.microsoft.com/family') && error.message.includes('공식 런처로 실행'));
 });
 
 test('게임이 없는 계정, 서버 오류, 연결 실패를 구분한다', async () => {

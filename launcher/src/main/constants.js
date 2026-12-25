@@ -225,11 +225,25 @@ module.exports = {
   /** 스킨·망토 텍스처를 받을 수 있는 호스트. */
   TEXTURE_HOSTS: ['textures.minecraft.net'],
 
-  /** Microsoft 로그인. 마인크래프트 런처의 공개 클라이언트 ID 를 쓴다 (msmc 라이브러리의 기본값과 같다). */
+  /**
+   * Microsoft 로그인에 쓰는 우리 앱 (Azure 에 등록한 "Cafeteria Launcher"). 새 로그인은 모두 이 앱으로 한다.
+   * Mojang 이 허가하기 전에는 Minecraft 토큰을 받는 단계가 403 으로 거절된다 (docs/HANDOFF.md).
+   * redirectUri 는 Azure 에 등록한 것과 글자까지 같아야 한다.
+   */
   MSA: {
+    // 아직 등록 전이라 비어 있는 ID 다. 등록하면 나온 애플리케이션(클라이언트) ID 로 바꾼다.
+    clientId: '00000000-0000-0000-0000-000000000000',
+    redirectUri: 'https://login.microsoftonline.com/consumers/oauth2/nativeclient',
+    scope: 'XboxLive.signin offline_access',
+    authorizeUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize',
+    tokenUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
+  },
+
+  /** 우리 앱을 등록하기 전에 쓰던 마인크래프트 공식 런처의 공개 앱 ID. 그때 저장한 로그인은 이 앱으로만 갱신되므로 갱신에만 쓴다. */
+  OLD_MSA: {
     clientId: '00000000402b5328',
     redirectUri: 'https://login.live.com/oauth20_desktop.srf',
-    scope: 'XboxLive.signin offline_access',
+    tokenUrl: 'https://login.live.com/oauth20_token.srf',
   },
 
   /** 런처에서 기본 브라우저로 열 수 있는 사이트. */
