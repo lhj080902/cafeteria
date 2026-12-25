@@ -372,7 +372,7 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 - 허가 전의 앱 ID 로는 Minecraft 토큰을 받는 단계(`login_with_xbox`)가 403 (`Invalid app registration, see https://aka.ms/AppRegInfo`)으로 거절된다.
 - 신청서는 https://aka.ms/mce-reviewappid, 조건을 적은 Mojang 의 글은 https://help.minecraft.net/hc/en-us/articles/16254801392141 이다. 2주가 지나도 답이 없으면 `enforce@minecraft.net` 에 물어볼 수 있다.
 - 우리 ID 를 나중에 다른 것으로 바꾸면 그 ID 로 로그인한 사람이 모두 다시 로그인해야 한다.
-- Mojang 의 사용 지침은 문의할 방법으로 채팅이나 포럼 링크는 안 된다고 적고 있다. README 에는 GitHub Issues 링크를 넣어 두었고, 공개해도 되는 메일 주소를 사용자가 알려 주면 바꾼다.
+- Mojang 의 사용 지침은 문의할 방법으로 채팅이나 포럼 링크는 안 된다고 적고 있다. 그래서 README 에 사용자가 정한 공개 문의 메일 `jamsucraft@naver.com` 을 GitHub Issues 링크와 함께 적었다.
 
 ### FastPack: 독립 모드에서 내장 기능으로
 

@@ -8,7 +8,7 @@ PvP에 필요한 기능만 기본으로 넣고, 나머지는 런처에서 원하
 > Cafeteria is a free Windows launcher and client-side mod for Minecraft: Java Edition. You sign in with your own Microsoft account, and that account must own the game.
 > **NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
 >
-> 만든 사람 (developer): [lhj080902](https://github.com/lhj080902) · 문의 (contact): [GitHub Issues](https://github.com/lhj080902/cafeteria/issues)
+> 만든 사람 (developer): [lhj080902](https://github.com/lhj080902) · 문의 (contact): [jamsucraft@naver.com](mailto:jamsucraft@naver.com), [GitHub Issues](https://github.com/lhj080902/cafeteria/issues)
 
 2.0.0 부터 런처는 루나 클라이언트처럼 **프로필**로 Minecraft 버전(1.20.1 · 1.21.4 · 26.3 · 26.4 · 26.4.1)과 로더(Fabric · 바닐라 · 옵티파인)를 골라 켭니다. **Cafeteria 클라이언트 모드(게임 안 기능)는 다섯 버전 모두의 Fabric 에 있습니다** (26.3 은 2.1.0, 26.4 는 2.2.0, 1.20.1 은 2.3.0, 26.4.1 은 2.6.0 부터). 1.20.1 판에는 **겉날개 스왑이 없고**(1.21.4 이상에만 있습니다) 몇 가지가 다릅니다 (아래 "알아 둘 점").
 
