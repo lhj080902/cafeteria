@@ -231,8 +231,7 @@ module.exports = {
    * redirectUri 는 Azure 에 등록한 것과 글자까지 같아야 한다.
    */
   MSA: {
-    // 아직 등록 전이라 비어 있는 ID 다. 등록하면 나온 애플리케이션(클라이언트) ID 로 바꾼다.
-    clientId: '00000000-0000-0000-0000-000000000000',
+    clientId: 'dfa48b9f-a7ce-4653-a0b8-c574c2f1f0a1',
     redirectUri: 'https://login.microsoftonline.com/consumers/oauth2/nativeclient',
     scope: 'XboxLive.signin offline_access',
     authorizeUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize',
