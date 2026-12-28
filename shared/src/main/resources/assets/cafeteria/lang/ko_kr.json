@@ -64,7 +64,7 @@
 	"cafeteria.setting.zoom_cinematic": "시네마틱 카메라",
 	"cafeteria.setting.zoom_cinematic.desc": "줌 중에 시점이 영화처럼 천천히 따라 움직입니다.",
 	"cafeteria.setting.hitbox_target": "표시 대상",
-	"cafeteria.setting.hitbox_target.desc": "누구의 히트박스를 그릴지 정합니다.",
+	"cafeteria.setting.hitbox_target.desc": "누구의 히트박스를 그릴지 정합니다. 장식과 클릭 상자에는 그리지 않습니다.",
 	"cafeteria.setting.hitbox_color": "선 색상",
 	"cafeteria.setting.hitbox_color.desc": "히트박스 선의 색입니다.",
 	"cafeteria.setting.hitbox_hurt": "피격 시 색 변경",

@@ -1,4 +1,4 @@
-package io.github.lhj080902.cafeteria.fps;
+package io.github.lhj080902.cafeteria.test;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -15,10 +15,10 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /** 3D 리소스팩 서버의 팩을 흉내 낸 검사용 팩. 네모가 많은 모델, 돌려 놓은 네모, 스스로 빛나는 면, 반투명, 움직이는 텍스처가 들어 있다. */
-final class TestPack {
+final class ItemModelTestPack {
 	static final int SOLID = 12;
 
-	private TestPack() {
+	private ItemModelTestPack() {
 	}
 
 	/** @param seed 다르면 모델의 모양과 색이 다르다 (다시 읽기 검사용) */
@@ -26,15 +26,15 @@ final class TestPack {
 		Random random = new Random(seed);
 
 		try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(zip))) {
-			add(out, "pack.mcmeta", "{\"pack\":{\"description\":\"cafeteria fps test\",\"min_format\":[104,0],\"max_format\":[104,0]}}".getBytes(StandardCharsets.UTF_8));
+			add(out, "pack.mcmeta", "{\"pack\":{\"description\":\"cafeteria item model test\",\"min_format\":[65,0],\"max_format\":[999,0]}}".getBytes(StandardCharsets.UTF_8));
 
 			for (int i = 0; i < SOLID; i++) {
 				model(out, "solid" + i, random, 60 + i * 8, i % 4 == 3, false);
-				add(out, "assets/fpstest/textures/item/solid" + i + ".png", noise(random, 255));
+				add(out, "assets/cafeteria_item_test/textures/item/solid" + i + ".png", noise(random, 255));
 			}
 
 			model(out, "glass", random, 20, false, true);
-			add(out, "assets/fpstest/textures/item/glass.png", noise(random, 120));
+			add(out, "assets/cafeteria_item_test/textures/item/glass.png", noise(random, 120));
 
 			// 여섯 면이 모두 빨강과 파랑을 0.5초마다 오가는 네모
 			model(out, "moving", null, 1, false, false);
@@ -46,8 +46,8 @@ final class TestPack {
 				}
 			}
 
-			add(out, "assets/fpstest/textures/item/moving.png", png(frames));
-			add(out, "assets/fpstest/textures/item/moving.png.mcmeta", "{\"animation\":{\"frametime\":10}}".getBytes(StandardCharsets.UTF_8));
+			add(out, "assets/cafeteria_item_test/textures/item/moving.png", png(frames));
+			add(out, "assets/cafeteria_item_test/textures/item/moving.png.mcmeta", "{\"animation\":{\"frametime\":10}}".getBytes(StandardCharsets.UTF_8));
 		}
 	}
 
@@ -108,14 +108,14 @@ final class TestPack {
 		}
 
 		JsonObject textures = new JsonObject();
-		textures.addProperty("0", "fpstest:item/" + name);
-		textures.addProperty("particle", "fpstest:item/" + name);
+		textures.addProperty("0", "cafeteria_item_test:item/" + name);
+		textures.addProperty("particle", "cafeteria_item_test:item/" + name);
 		JsonObject model = new JsonObject();
 		model.add("textures", textures);
 		model.add("elements", list);
-		add(out, "assets/fpstest/models/item/" + name + ".json", model.toString().getBytes(StandardCharsets.UTF_8));
+		add(out, "assets/cafeteria_item_test/models/item/" + name + ".json", model.toString().getBytes(StandardCharsets.UTF_8));
 		String tints = tinted ? ",\"tints\":[{\"type\":\"minecraft:constant\",\"value\":16744448},{\"type\":\"minecraft:constant\",\"value\":4259648}]" : "";
-		add(out, "assets/fpstest/items/" + name + ".json", ("{\"model\":{\"type\":\"minecraft:model\",\"model\":\"fpstest:item/" + name + "\"" + tints + "}}").getBytes(StandardCharsets.UTF_8));
+		add(out, "assets/cafeteria_item_test/items/" + name + ".json", ("{\"model\":{\"type\":\"minecraft:model\",\"model\":\"cafeteria_item_test:item/" + name + "\"" + tints + "}}").getBytes(StandardCharsets.UTF_8));
 	}
 
 	private static byte[] noise(Random random, int alpha) throws IOException {

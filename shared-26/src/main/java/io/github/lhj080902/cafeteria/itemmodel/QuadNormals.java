@@ -1,7 +1,7 @@
-package io.github.lhj080902.cafeteria.fps;
+package io.github.lhj080902.cafeteria.itemmodel;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import io.github.lhj080902.cafeteria.fps.mixin.PoseAccessor;
+import io.github.lhj080902.cafeteria.mixin.itemmodel.PoseAccessor;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
 import org.joml.Vector3f;

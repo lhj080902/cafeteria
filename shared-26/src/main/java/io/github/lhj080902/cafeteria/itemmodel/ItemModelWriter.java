@@ -1,4 +1,4 @@
-package io.github.lhj080902.cafeteria.fps;
+package io.github.lhj080902.cafeteria.itemmodel;
 
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
@@ -8,8 +8,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import io.github.lhj080902.cafeteria.fps.mixin.BufferBuilderAccessor;
-import io.github.lhj080902.cafeteria.fps.mixin.ByteBufferBuilderAccessor;
+import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.mixin.itemmodel.BufferBuilderAccessor;
+import io.github.lhj080902.cafeteria.mixin.itemmodel.ByteBufferBuilderAccessor;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -32,7 +33,7 @@ import java.util.function.Function;
  * 다른 모드가 원래 방식(putBakedQuad)을 바꿔 놓았을 수 있으므로, 모델을 처음 쓸 때 한 번은 둘 다 써서 맞춰 본다 ({@link #verify}).
  *
  * <p>바닐라의 ItemFeatureRenderer 는 면마다 재질을 찾고, 버퍼에서 꼭짓점 하나만큼씩 자리를 얻고, 꼭짓점마다 객체를 만들어 좌표를 옮긴다.
- * 3D 리소스팩을 쓰는 서버에서는 이 일이 프레임마다 수만~십수만 면이라 렌더 스레드 시간의 대부분을 쓴다.
+ * 3D 리소스팩을 쓰는 서버에서는 이 일이 프레임마다 수만~십수만 면이라 렌더 스레드의 시간을 많이 쓴다.
  * 여기서는 풀어 둔 모델({@link UnpackedModel})로 묶음마다 자리를 한 번에 얻어 두고, 내용은 {@link #finish} 에서 한꺼번에 쓴다 (많으면 여러 코어로).
  *
  * <p>렌더 스레드에서만 부른다. {@link #begin} 과 {@link #finish} 사이에서만 모델을 받는다:
@@ -49,7 +50,9 @@ public final class ItemModelWriter {
 	private static final int MAX_THREADS = 6;
 	private static final boolean SUPPORTED = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN && SodiumBridge.supported();
 
-	/** 빠른 길을 쓸지. 바닐라와 견줄 때 끈다. */
+	/** 빠른 길로 쓴 면의 수 (검사용). 렌더 스레드에서만 만진다. */
+	private static long fastQuads;
+	/** 빠른 길을 쓸지. 바닐라와 견주거나 문제를 가를 때 -Dcafeteria.vanillaItemModels=true 로 끈다. */
 	private static volatile boolean enabled = !Boolean.getBoolean("cafeteria.vanillaItemModels");
 
 	/** 자리를 얻어 둔 묶음 하나. 버퍼가 커지면 주소가 바뀌므로 자리는 버퍼 처음부터의 거리로 적는다. */
@@ -74,6 +77,10 @@ public final class ItemModelWriter {
 
 	public static boolean supported() {
 		return SUPPORTED;
+	}
+
+	public static long fastQuads() {
+		return fastQuads;
 	}
 
 	/** 아이템 묶음 하나를 그리기 시작한다. */
@@ -117,7 +124,7 @@ public final class ItemModelWriter {
 			VertexConsumer builder = builders.apply(run.type());
 
 			if (reserve(builder, model, run, submit, normals, color)) {
-				FrameStats.addFast(run.to() - run.from());
+				fastQuads += run.to() - run.from();
 			} else {
 				writeOriginal(builder, submit, run, color);
 			}
@@ -165,7 +172,7 @@ public final class ItemModelWriter {
 
 			if (!mismatchReported) {
 				mismatchReported = true;
-				FpsTestMod.LOGGER.warn("다른 모드가 3D 모델을 다르게 그려서, 맞지 않는 모델은 원래 방식으로 그립니다");
+				CafeteriaClient.LOGGER.warn("다른 모드가 3D 모델을 다르게 그려서, 맞지 않는 모델은 원래 방식으로 그립니다");
 			}
 		}
 
@@ -343,9 +350,5 @@ public final class ItemModelWriter {
 				MemoryUtil.memPutByte(pointer + 34, (byte) (normal >> 16));
 			}
 		}
-	}
-
-	int cachedQuads() {
-		return cache.quads();
 	}
 }

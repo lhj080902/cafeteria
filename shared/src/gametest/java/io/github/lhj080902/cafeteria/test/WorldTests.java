@@ -14,9 +14,15 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.Interaction;
+import net.minecraft.world.entity.Marker;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
@@ -24,6 +30,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -68,7 +76,49 @@ final class WorldTests {
 		});
 		context.waitTicks(2);
 		context.takeScreenshot("hitbox-off");
-		context.runOnClient(minecraft -> Modules.HITBOX.setEnabled(true));
+		context.runOnClient(minecraft -> {
+			Modules.HITBOX.setEnabled(true);
+			checkHitboxTargets(minecraft.level);
+		});
+	}
+
+	/** 장식과 클릭 상자(3D 리소스팩 서버에 수백 개씩 있다)에는 히트박스를 그리지 않고, 때릴 수 있는 것에는 그대로 그린다. */
+	private static void checkHitboxTargets(Level level) {
+		List<Entity> decorations = List.of(
+				new Interaction(entityType("interaction"), level),
+				new Display.ItemDisplay(entityType("item_display"), level),
+				new Display.BlockDisplay(entityType("block_display"), level),
+				new Display.TextDisplay(entityType("text_display"), level),
+				new Marker(entityType("marker"), level));
+		ArmorStand stand = new ArmorStand(entityType("armor_stand"), level);
+		ItemEntity item = new ItemEntity(entityType("item"), level);
+
+		for (String target : new String[] {"all", "living", "players"}) {
+			Modules.HITBOX.target.set(target);
+
+			for (Entity entity : decorations) {
+				check(!Modules.HITBOX.shouldRender(entity), "대상이 " + target + " 일 때 장식에 히트박스를 그립니다: " + entity.getType());
+			}
+
+			check(Modules.HITBOX.shouldRender(stand) == !target.equals("players"), "대상이 " + target + " 일 때 갑옷 거치대의 히트박스가 틀립니다");
+			check(Modules.HITBOX.shouldRender(item) == target.equals("all"), "대상이 " + target + " 일 때 떨어진 아이템의 히트박스가 틀립니다");
+		}
+
+		Modules.HITBOX.target.set("all");
+		stand.setBoundingBox(new AABB(0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+		check(!Modules.HITBOX.shouldRender(stand), "크기가 없는 상자(marker 갑옷 거치대)에 히트박스를 그립니다");
+	}
+
+	/** 엔티티 종류의 상수가 판마다 다른 클래스에 있어서(26.x 는 EntityTypes) 이름으로 찾는다. */
+	@SuppressWarnings("unchecked")
+	private static <T extends Entity> EntityType<T> entityType(String name) {
+		for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
+			if (type.getDescriptionId().equals("entity.minecraft." + name)) {
+				return (EntityType<T>) type;
+			}
+		}
+
+		throw new AssertionError("엔티티 종류가 없습니다: " + name);
 	}
 
 	static void testZoom(ClientGameTestContext context, TestInput input) {

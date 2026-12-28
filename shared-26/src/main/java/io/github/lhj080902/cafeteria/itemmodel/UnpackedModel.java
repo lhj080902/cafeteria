@@ -1,4 +1,4 @@
-package io.github.lhj080902.cafeteria.fps;
+package io.github.lhj080902.cafeteria.itemmodel;
 
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -15,7 +15,7 @@ import java.util.Map;
  * 아이템 모델 하나의 면을 배열로 풀어 둔 것. 바닐라는 프레임마다 면 객체를 하나씩 따라가며 재질과 좌표를 다시 읽는데,
  * 그 값은 리소스를 다시 읽을 때까지 바뀌지 않으므로 한 번만 읽어 둔다. 만든 뒤에는 바뀌지 않아서 여러 스레드가 함께 읽어도 된다.
  */
-final class UnpackedModel {
+public final class UnpackedModel {
 	static final int VERTICES = 4;
 
 	/** 잇달아 있고 그리는 방법과 색이 같은 면들 [from, to). */

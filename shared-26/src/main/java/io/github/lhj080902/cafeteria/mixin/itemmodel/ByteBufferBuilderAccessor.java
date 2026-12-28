@@ -1,4 +1,4 @@
-package io.github.lhj080902.cafeteria.fps.mixin;
+package io.github.lhj080902.cafeteria.mixin.itemmodel;
 
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import org.spongepowered.asm.mixin.Mixin;

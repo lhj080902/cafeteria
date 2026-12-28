@@ -64,7 +64,7 @@
 	"cafeteria.setting.zoom_cinematic": "Cinematic Camera",
 	"cafeteria.setting.zoom_cinematic.desc": "While zooming, the camera follows the mouse slowly, like in a film.",
 	"cafeteria.setting.hitbox_target": "Targets",
-	"cafeteria.setting.hitbox_target.desc": "Whose hitboxes are drawn.",
+	"cafeteria.setting.hitbox_target.desc": "Whose hitboxes are drawn. Decorations and click areas are never drawn.",
 	"cafeteria.setting.hitbox_color": "Line Color",
 	"cafeteria.setting.hitbox_color.desc": "Color of the hitbox lines.",
 	"cafeteria.setting.hitbox_hurt": "Hurt Highlight",

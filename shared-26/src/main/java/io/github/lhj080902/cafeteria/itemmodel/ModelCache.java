@@ -1,4 +1,4 @@
-package io.github.lhj080902.cafeteria.fps;
+package io.github.lhj080902.cafeteria.itemmodel;
 
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 
@@ -16,11 +16,11 @@ import java.util.Set;
  *   <li>풀지 않기로 한 목록({@link #reject})은 버려질 때까지 다시 풀지 않는다.</li>
  * </ul>
  */
-final class ModelCache {
+public final class ModelCache {
 	/** 이만큼(나노초) 쓰지 않은 모델은 버린다 (길어도 두 배). */
 	private static final long LIFETIME = 5_000_000_000L;
 	/** 풀어 둘 면의 수 한도. 면 하나가 80바이트쯤이라 40 MB 안팎이다. 넘으면 새 모델은 바닐라대로 그린다. */
-	static final int MAX_QUADS = 500_000;
+	public static final int MAX_QUADS = 500_000;
 	/** 한 모델의 면 수 한도 (법선의 차례를 short 로 적는다). */
 	private static final int MAX_MODEL_QUADS = Short.MAX_VALUE;
 	/** 풀지 않고 봤다고만 적어 둔 목록의 면 수 한도. 적어 두는 동안 그 목록이 메모리에 남는다. */
@@ -37,7 +37,7 @@ final class ModelCache {
 	private long turned = System.nanoTime();
 
 	/** 오래된 것을 버릴 때가 됐는지 본다. 그리기를 시작할 때마다 부른다. */
-	void age(long now) {
+	public void age(long now) {
 		if (now - turned > LIFETIME) {
 			turned = now;
 			older = recent;
@@ -49,7 +49,7 @@ final class ModelCache {
 	}
 
 	/** 풀어 둔 모델. 아직 풀지 않았거나 받을 수 없는 목록이면 null 이고, 그때는 바닐라대로 그린다. */
-	UnpackedModel get(List<BakedQuad> quads) {
+	public UnpackedModel get(List<BakedQuad> quads) {
 		Object found = recent.get(quads);
 
 		if (found instanceof UnpackedModel model) {
@@ -99,7 +99,8 @@ final class ModelCache {
 		}
 	}
 
-	int quads() {
+	/** 풀어 둔 면의 수. */
+	public int quads() {
 		return recentQuads + olderQuads;
 	}
 }

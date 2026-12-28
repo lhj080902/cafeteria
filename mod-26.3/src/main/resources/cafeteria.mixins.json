@@ -54,7 +54,11 @@
 		"SodiumSearchIndexMixin",
 		"TextFieldHelperMixin",
 		"TextInputManagerMixin",
-		"WeatherEffectRendererMixin"
+		"WeatherEffectRendererMixin",
+		"itemmodel.BufferBuilderAccessor",
+		"itemmodel.ByteBufferBuilderAccessor",
+		"itemmodel.ItemFeatureRendererMixin",
+		"itemmodel.PoseAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

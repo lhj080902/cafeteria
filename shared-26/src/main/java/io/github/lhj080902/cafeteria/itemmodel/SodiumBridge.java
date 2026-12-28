@@ -1,5 +1,6 @@
-package io.github.lhj080902.cafeteria.fps;
+package io.github.lhj080902.cafeteria.itemmodel;
 
+import io.github.lhj080902.cafeteria.CafeteriaClient;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
@@ -40,7 +41,7 @@ final class SodiumBridge {
 					.asType(MethodType.methodType(int.class, BakedQuad.class, int.class));
 				transform = lookup.findStatic(matrices, "transformNormal", MethodType.methodType(int.class, Matrix3f.class, boolean.class, int.class));
 			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-				FpsTestMod.LOGGER.warn("이 Sodium 과 맞춰 그리는 방법을 찾지 못해 3D 모델은 원래 방식으로 그립니다: {}", e.toString());
+				CafeteriaClient.LOGGER.warn("이 Sodium 과 맞춰 그리는 방법을 찾지 못해 3D 모델은 원래 방식으로 그립니다: {}", e.toString());
 				transform = null;
 			}
 		}

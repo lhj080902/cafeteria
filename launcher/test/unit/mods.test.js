@@ -512,6 +512,14 @@ test('따로 설치한 잠수크래프트 연동 모드는 플레이 전에 꺼�
   assert.deepEqual(added.rejected, [{ name: 'jamsucraft-b.jar', reason: 'builtin-feature' }]);
 });
 
+test('따로 넣은 FPS 시험판은 같은 기능이 Cafeteria 에 들어간 뒤로 플레이 전에 꺼진다', async (t) => {
+  const { manager, modsDir } = setup(t);
+  makeJar(path.join(modsDir, 'cafeteria-client-2.8.0+26.4.1.jar'), { id: 'cafeteria' });
+  makeJar(path.join(modsDir, 'cafeteria-fps-test-0.1.0+26.4.1.jar'), { id: 'cafeteria-fps-test', name: 'Cafeteria FPS' });
+  assert.deepEqual(await manager.disableSuperseded(), ['cafeteria-fps-test-0.1.0+26.4.1.jar']);
+  assert.ok(fs.existsSync(path.join(modsDir, 'cafeteria-client-2.8.0+26.4.1.jar')), 'Cafeteria 모드 자체는 그대로 켜져 있다');
+});
+
 test('cafeteria: true 면 지금처럼 거절한다', async (t) => {
   const dir = tempDir(t);
   for (const manager of [new ModManager(path.join(dir, 'g')), new ModManager(path.join(dir, 'g'), { cafeteria: true })]) {

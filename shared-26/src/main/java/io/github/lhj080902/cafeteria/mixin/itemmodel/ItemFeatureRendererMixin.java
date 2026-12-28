@@ -1,9 +1,8 @@
-package io.github.lhj080902.cafeteria.fps.mixin;
+package io.github.lhj080902.cafeteria.mixin.itemmodel;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import io.github.lhj080902.cafeteria.fps.FrameStats;
-import io.github.lhj080902.cafeteria.fps.ItemModelWriter;
+import io.github.lhj080902.cafeteria.itemmodel.ItemModelWriter;
 import net.minecraft.client.renderer.feature.FeatureFrameContext;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
 import net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer;
@@ -27,7 +26,6 @@ public abstract class ItemFeatureRendererMixin extends RenderTypeFeatureRenderer
 	/** 아이템 묶음 하나의 자리를 모두 얻은 뒤에 내용을 한꺼번에 쓴다. 바닐라는 이 함수가 끝난 다음에 버퍼를 읽는다. */
 	@WrapMethod(method = "buildGroup(Lnet/minecraft/client/renderer/feature/FeatureFrameContext;Ljava/util/List;)V", require = 0)
 	private void cafeteria$writeTogether(FeatureFrameContext context, List<ItemFeatureRenderer.Submit> submits, Operation<Void> original) {
-		long start = System.nanoTime();
 		cafeteria$writer.begin();
 
 		try {
@@ -36,14 +34,6 @@ public abstract class ItemFeatureRendererMixin extends RenderTypeFeatureRenderer
 		} finally {
 			cafeteria$writer.discard();
 		}
-
-		int quads = 0;
-
-		for (ItemFeatureRenderer.Submit submit : submits) {
-			quads += submit.quads().size();
-		}
-
-		FrameStats.addItems(System.nanoTime() - start, quads);
 	}
 
 	@Inject(method = "prepareMainSubmit", at = @At("HEAD"), cancellable = true, require = 0)
