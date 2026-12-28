@@ -9,6 +9,7 @@ import io.netty.channel.ChannelPromise;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
+import net.fabricmc.fabric.impl.client.gametest.threading.NetworkSynchronizer;
 import net.minecraft.Util;
 import net.minecraft.util.TimeSource;
 import net.minecraft.client.Camera;
@@ -31,6 +32,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.Options;
 import net.minecraft.network.chat.ClickEvent;
@@ -383,5 +386,31 @@ final class PairHelpers {
 	/** Inputs.pressKeyWithModifiers 를 1.x 의 방법으로 넘긴다. */
 	static void pressHeld(ClientGameTestContext context, TestInput input, int key) {
 		input.pressKey(key);
+	}
+
+	/**
+	 * 게임이 스스로 서버에서 나가기를 기다리는 일을 감싼다. 게임 테스트 API 4.1.1 은 서버가 보낸 패킷이 모두 닿을 때까지 게임을 세워 두는데,
+	 * 나가는 바로 그때 서버 스레드가 보낸 패킷은 닿을 곳이 없어서 10초 뒤에 실패한다 ("Network synchronizer in invalid state").
+	 * 테스트 스레드가 나가게 하면 서버가 쉬고 있을 때라 괜찮다. 월드에서 나온 뒤에는 기다리던 패킷을 잊게 한다. 26.x 의 API 에는 이 기다림이 없다.
+	 */
+	static void leavingByItself(Runnable waiting) {
+		AtomicBoolean left = new AtomicBoolean();
+		Thread forget = new Thread(() -> {
+			while (!left.get()) {
+				if (Minecraft.getInstance().level == null) {
+					NetworkSynchronizer.CLIENTBOUND.reset();
+				}
+
+				LockSupport.parkNanos(50_000_000L);
+			}
+		}, "forget-late-packets");
+		forget.setDaemon(true);
+		forget.start();
+
+		try {
+			waiting.run();
+		} finally {
+			left.set(true);
+		}
 	}
 }

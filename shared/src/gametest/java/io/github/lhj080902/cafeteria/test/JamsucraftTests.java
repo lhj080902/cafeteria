@@ -31,6 +31,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -164,8 +165,10 @@ final class JamsucraftTests {
 	/**
 	 * 진짜 전용 서버에 들어가고 나온다 (ServerResourcePackTest 의 마지막 실행이 부른다. 다른 검사에서는 전용 서버를 켜지 않는다):
 	 * 잠수를 이어받고, 플레이 중임을 알리고, 나오면 잠수를 다시 켜고, 다른 곳에서 잠수를 켜면 게임이 서버에서 나온다.
+	 *
+	 * @param leaving 게임이 스스로 서버에서 나가기를 기다리는 일을 감싼다 (1.x 의 게임 테스트 API 때문: shared-1x 의 PairHelpers.leavingByItself)
 	 */
-	static void testPlaying(ClientGameTestContext context, int port, Function<String, ServerData> serverData) {
+	static void testPlaying(ClientGameTestContext context, int port, Function<String, ServerData> serverData, Consumer<Runnable> leaving) {
 		try (Cloud cloud = new Cloud()) {
 			cloud.address = "localhost:" + port;
 			cloud.account = context.computeOnClient(minecraft -> minecraft.getUser().getProfileId().toString());
@@ -193,7 +196,7 @@ final class JamsucraftTests {
 			context.waitFor(minecraft -> minecraft.level != null && minecraft.player != null && Game.screen() == null, 2400);
 			cloud.await(context, () -> cloud.playing(SID), "다시 들어간 뒤의 플레이 중 알림");
 			cloud.takeover();
-			context.waitFor(minecraft -> minecraft.level == null && Game.screen() instanceof JoinMultiplayerScreen, 1200);
+			leaving.accept(() -> context.waitFor(minecraft -> minecraft.level == null && Game.screen() instanceof JoinMultiplayerScreen, 1200));
 			CafeteriaClient.LOGGER.info("PACKTEST 잠수크래프트: 들어가기, 나오기, 넘겨주기");
 		} catch (IOException e) {
 			throw new AssertionError("가짜 사이트를 켜지 못했습니다", e);
