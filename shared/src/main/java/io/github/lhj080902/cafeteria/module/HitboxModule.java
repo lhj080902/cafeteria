@@ -17,11 +17,12 @@ import net.minecraft.world.phys.AABB;
 /**
  * 히트박스 표시. 바닐라의 F3+B 히트박스를 색상·대상 필터가 있는 버전으로 바꿔 그린다.
  * 바닐라와 똑같이 투명 상태인 엔티티와 "디버그 정보 축소" 서버에서는 표시하지 않는다.
- * 장식과 클릭할 자리(디스플레이, interaction, marker)에는 그리지 않는다: 때리는 상대가 아니고, 3D 리소스팩 서버에는 수백 개씩 있다.
+ * "장식 제외"가 켜져 있으면(기본) 장식과 클릭할 자리(디스플레이, interaction, marker)에는 그리지 않는다: 때리는 상대가 아니고, 3D 리소스팩 서버에는 수백 개씩 있다.
  * 그리는 자리와 방법은 판마다 달라서 compat 의 HitboxRenderer 가 이 설정으로 그린다.
  */
 public class HitboxModule extends Module {
 	public final ModeSetting target = add(new ModeSetting("hitbox_target", "all", "all", "living", "players"));
+	public final BooleanSetting skipDecorations = add(new BooleanSetting("hitbox_skip_decorations", true));
 	public final ColorSetting color = add(new ColorSetting("hitbox_color", 0xFFFFFFFF));
 	public final BooleanSetting hurtHighlight = add(new BooleanSetting("hitbox_hurt", true));
 	public final ColorSetting hurtColor = add(new ColorSetting("hitbox_hurt_color", 0xFFFF5555));
@@ -48,7 +49,7 @@ public class HitboxModule extends Module {
 			return entity instanceof Player;
 		}
 
-		return (!target.is("living") || entity instanceof LivingEntity) && !isDecoration(entity);
+		return (!target.is("living") || entity instanceof LivingEntity) && !(skipDecorations.get() && isDecoration(entity));
 	}
 
 	private static boolean isDecoration(Entity entity) {

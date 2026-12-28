@@ -99,6 +99,17 @@ public final class ModelCache {
 		}
 	}
 
+	/** 모두 버린다. 빈 채로 불러도 되고, 그때는 하는 일이 없다. */
+	public void clear() {
+		if (!recent.isEmpty() || !older.isEmpty()) {
+			recent = new IdentityHashMap<>();
+			older = new IdentityHashMap<>();
+			recentQuads = 0;
+			olderQuads = 0;
+			seenQuads = 0;
+		}
+	}
+
 	/** 풀어 둔 면의 수. */
 	public int quads() {
 		return recentQuads + olderQuads;

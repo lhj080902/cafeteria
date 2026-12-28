@@ -107,6 +107,12 @@ final class WorldTests {
 		Modules.HITBOX.target.set("all");
 		stand.setBoundingBox(new AABB(0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
 		check(!Modules.HITBOX.shouldRender(stand), "크기가 없는 상자(marker 갑옷 거치대)에 히트박스를 그립니다");
+
+		// "장식 제외"를 끄면 예전처럼 모두 그린다.
+		check(Modules.HITBOX.skipDecorations.get(), "\"장식 제외\"는 기본으로 켜져 있어야 합니다");
+		Modules.HITBOX.skipDecorations.set(false);
+		check(Modules.HITBOX.shouldRender(stand) && decorations.stream().allMatch(Modules.HITBOX::shouldRender), "\"장식 제외\"를 껐는데 장식에 히트박스를 그리지 않습니다");
+		Modules.HITBOX.skipDecorations.reset();
 	}
 
 	/** 엔티티 종류의 상수가 판마다 다른 클래스에 있어서(26.x 는 EntityTypes) 이름으로 찾는다. */

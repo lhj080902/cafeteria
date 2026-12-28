@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.mixin.itemmodel.BufferBuilderAccessor;
 import io.github.lhj080902.cafeteria.mixin.itemmodel.ByteBufferBuilderAccessor;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
@@ -52,8 +53,6 @@ public final class ItemModelWriter {
 
 	/** 빠른 길로 쓴 면의 수 (검사용). 렌더 스레드에서만 만진다. */
 	private static long fastQuads;
-	/** 빠른 길을 쓸지. 바닐라와 견주거나 문제를 가를 때 -Dcafeteria.vanillaItemModels=true 로 끈다. */
-	private static volatile boolean enabled = !Boolean.getBoolean("cafeteria.vanillaItemModels");
 
 	/** 자리를 얻어 둔 묶음 하나. 버퍼가 커지면 주소가 바뀌므로 자리는 버퍼 처음부터의 거리로 적는다. */
 	private record Piece(UnpackedModel model, int from, int to, PoseStack.Pose pose, int[] normals, int color, int overlay, int light, ByteBufferBuilder buffer, long offset) {
@@ -67,12 +66,9 @@ public final class ItemModelWriter {
 	private final ByteBufferBuilder probe = new ByteBufferBuilder(256);
 	private static boolean mismatchReported;
 
+	/** 빠른 길을 쓸지: 이 모드 구성에서 쓸 수 있고, 모듈(ItemModelsModule)이 켜져 있다. */
 	public static boolean enabled() {
-		return SUPPORTED && enabled;
-	}
-
-	public static void setEnabled(boolean enabled) {
-		ItemModelWriter.enabled = enabled;
+		return SUPPORTED && Modules.ITEM_MODELS.isEnabled();
 	}
 
 	public static boolean supported() {
@@ -86,8 +82,15 @@ public final class ItemModelWriter {
 	/** 아이템 묶음 하나를 그리기 시작한다. */
 	public void begin() {
 		discard();
+
+		// 끄면 풀어 둔 것도 버린다. 다시 켜면 모델마다 원래 방식과 맞춰 보는 것부터 새로 한다.
+		if (!enabled()) {
+			cache.clear();
+			return;
+		}
+
 		cache.age(System.nanoTime());
-		open = enabled() && plainFormat();
+		open = plainFormat();
 	}
 
 	/** 셰이더 모드가 엔티티 형식을 늘려 두지 않았는지. 늘려 두었으면 이 묶음은 모두 바닐라대로 그린다. */

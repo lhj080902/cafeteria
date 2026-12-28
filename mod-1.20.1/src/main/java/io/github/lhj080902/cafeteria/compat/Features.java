@@ -14,4 +14,9 @@ public final class Features {
 	public static Module elytraSwap() {
 		return null;
 	}
+
+	/** 3D 모델 빨리 그리기 모듈 (Modules.ITEM_MODELS). 26.x 에만 있어서 null. */
+	public static Module itemModels() {
+		return null;
+	}
 }

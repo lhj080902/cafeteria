@@ -8,8 +8,13 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
+import io.github.lhj080902.cafeteria.MasterSwitch;
+import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.gui.Motion;
+import io.github.lhj080902.cafeteria.compat.Game;
+import io.github.lhj080902.cafeteria.gui.ModuleSettingsScreen;
 import io.github.lhj080902.cafeteria.itemmodel.ItemModelWriter;
+import io.github.lhj080902.cafeteria.module.ItemModelsModule;
 import io.github.lhj080902.cafeteria.itemmodel.ModelCache;
 import io.github.lhj080902.cafeteria.itemmodel.UnpackedModel;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -73,6 +78,9 @@ public class ItemModelTest implements FabricClientGameTest {
 		}
 
 		check(ItemModelWriter.supported(), "이 모드 구성에서는 빠른 길을 쓰지 않습니다 (Sodium 의 함수를 찾지 못함)");
+		check(!new ItemModelsModule().isSwitchedOn(), "3D 모델 빨리 그리기는 기본으로 꺼져 있어야 합니다");
+		check(Modules.ITEM_MODELS.lockedReason() == null, "3D 모델 빨리 그리기를 쓸 수 있는데 잠겨 있습니다");
+		boolean switchedOn = Modules.ITEM_MODELS.isSwitchedOn();
 		Path pack = context.computeOnClient(Minecraft::getResourcePackDirectory).resolve(PACK);
 		// 마법 부여의 반짝임은 틱을 멈춰도 움직인다. 멈춰 두어야 화면을 견줄 수 있다.
 		double glintSpeed = context.computeOnClient(minecraft -> {
@@ -80,6 +88,8 @@ public class ItemModelTest implements FabricClientGameTest {
 			minecraft.options.glintSpeed().set(0.0);
 			return before;
 		});
+
+		context.runOnClient(minecraft -> Modules.ITEM_MODELS.setEnabled(true));
 
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			TestServerContext server = world.getServer();
@@ -90,6 +100,7 @@ public class ItemModelTest implements FabricClientGameTest {
 			testBytes(context);
 			testCache(context);
 			int y = buildScene(context, server);
+			testSwitch(context);
 			testSamePicture(context, server, "item-model-first");
 			testInventory(context);
 			testMovingTexture(context, server, y);
@@ -111,7 +122,7 @@ public class ItemModelTest implements FabricClientGameTest {
 			throw new UncheckedIOException(e);
 		} finally {
 			context.runOnClient(minecraft -> {
-				ItemModelWriter.setEnabled(true);
+				Modules.ITEM_MODELS.setEnabled(switchedOn);
 				minecraft.options.glintSpeed().set(glintSpeed);
 			});
 		}
@@ -239,6 +250,9 @@ public class ItemModelTest implements FabricClientGameTest {
 			cache.age(now + 12_000_000_000L);
 			cache.age(now + 18_000_000_000L);
 			check(cache.quads() == 0 && cache.get(quads) == null, "쓰지 않은 모델이 남아 있습니다: " + cache.quads());
+			check(cache.get(quads) != null, "다시 본 모델을 풀지 않았습니다");
+			cache.clear();
+			check(cache.quads() == 0 && cache.get(quads) == null, "껐는데 풀어 둔 모델이 남아 있습니다: " + cache.quads());
 			int kept = 0;
 
 			for (int i = 0; i < ModelCache.MAX_QUADS / quads.size() + 10; i++) {
@@ -338,10 +352,34 @@ public class ItemModelTest implements FabricClientGameTest {
 		check(control == 0, "끈 것끼리도 화면이 달라서 견줄 수 없습니다: " + control + "픽셀");
 		check(changed == 0, "빠른 길이 바닐라와 다르게 그렸습니다: " + changed + "픽셀");
 		context.runOnClient(minecraft -> {
-			ItemModelWriter.setEnabled(true);
+			Modules.ITEM_MODELS.setEnabled(true);
 			minecraft.gui.hud.toggle();
 		});
 		server.runCommand("tick unfreeze");
+	}
+
+	/** 모듈이나 전체 스위치를 끄면 바로 원래 방식으로 그리고, 켜면 돌아온다. */
+	private static void testSwitch(ClientGameTestContext context) {
+		// 사용자가 누르는 설정 화면의 스위치로 껐다 켠다 (화면 뒤의 월드는 계속 그려진다).
+		context.setScreen(() -> new ModuleSettingsScreen(null, Modules.ITEM_MODELS));
+		check(fastQuadsWhile(context, ItemModelTest::pressSwitch) == 0 && !Modules.ITEM_MODELS.isSwitchedOn(), "모듈을 껐는데 빠른 길로 그립니다");
+		context.takeScreenshot("item-model-settings-off");
+		check(fastQuadsWhile(context, ItemModelTest::pressSwitch) > 0 && Modules.ITEM_MODELS.isSwitchedOn(), "모듈을 켰는데 빠른 길로 그리지 않습니다");
+		context.setScreen(() -> null);
+		check(fastQuadsWhile(context, () -> MasterSwitch.set(false)) == 0, "전체 스위치를 껐는데 빠른 길로 그립니다");
+		check(fastQuadsWhile(context, () -> MasterSwitch.set(true)) > 0, "전체 스위치를 켰는데 빠른 길로 돌아오지 않았습니다");
+	}
+
+	private static void pressSwitch() {
+		Inputs.press(((ModuleSettingsScreen) Game.screen()).enabledButton());
+	}
+
+	private static long fastQuadsWhile(ClientGameTestContext context, Runnable change) {
+		context.runOnClient(minecraft -> change.run());
+		context.waitTicks(3);
+		long before = context.computeOnClient(minecraft -> ItemModelWriter.fastQuads());
+		context.waitTicks(10);
+		return context.computeOnClient(minecraft -> ItemModelWriter.fastQuads()) - before;
 	}
 
 	/** 인벤토리의 아이템 그림도 같은 길을 지난다. */
@@ -350,7 +388,7 @@ public class ItemModelTest implements FabricClientGameTest {
 
 		for (int i = 0; i < 2; i++) {
 			boolean enabled = i == 1;
-			context.runOnClient(minecraft -> ItemModelWriter.setEnabled(enabled));
+			context.runOnClient(minecraft -> Modules.ITEM_MODELS.setEnabled(enabled));
 			// 아이템 그림은 한 번 그려 둔 것을 다시 쓰므로 화면을 새로 연다.
 			context.setScreen(() -> null);
 			context.waitTicks(5);
@@ -377,7 +415,7 @@ public class ItemModelTest implements FabricClientGameTest {
 		server.runCommand("kill @e[tag=scene]");
 		server.runCommand("summon item_display 0.5 " + (y + 1.5) + " 3 {Tags:[\"moving\"],item:{id:\"minecraft:paper\",count:1,components:{\"minecraft:item_model\":\"cafeteria_item_test:moving\"}},brightness:{sky:15,block:15}}");
 		context.runOnClient(minecraft -> {
-			ItemModelWriter.setEnabled(true);
+			Modules.ITEM_MODELS.setEnabled(true);
 			// 손에 든 모델이 재는 자리를 가리지 않게 빈 칸을 고른다.
 			minecraft.player.getInventory().setSelectedSlot(8);
 		});
@@ -450,7 +488,7 @@ public class ItemModelTest implements FabricClientGameTest {
 	// ---- 도우미
 
 	private static BufferedImage shot(ClientGameTestContext context, String name, boolean enabled) {
-		context.runOnClient(minecraft -> ItemModelWriter.setEnabled(enabled));
+		context.runOnClient(minecraft -> Modules.ITEM_MODELS.setEnabled(enabled));
 		context.waitTicks(4);
 		return readImage(context.takeScreenshot(name));
 	}
