@@ -496,11 +496,13 @@ jobs:
       # 실행 5: "서버 팩 순서 변경 허용". 서버 팩과 같은 글을 바꾸는 내 팩을 켜 두고, 서버 팩을 그 아래로 옮겨 가며 어느 쪽 글이 보이는지와 리소스를 다시 읽은 횟수를 본다.
       # 켜기 전에 마지막 서버 팩 기록과 순서 기억 파일을 지운다. 실행 4 가 되돌려 놓은 기록이 남아 있으면 게임을 켤 때 그 팩이 미리 불려 와서
       # 첫 접속에서 다시 읽는 횟수가 달라지고, 기억 파일이 남아 있으면 서버 팩이 처음부터 내 팩 아래로 간다. 빈 모드 없이 켜므로 내장 FastPack 이 동작한다.
+      # 게임 테스트 API 4.1.1 은 보낸 패킷이 모두 닿을 때까지 게임과 서버를 세워 둔다. 잠수크래프트 검사에서 게임이 스스로 서버를 나가면 그 순간의 패킷은 닿을 곳이 없어서,
+      # 10초 뒤에 "Network synchronizer in invalid state" 로 실패할 때가 있다. 이 실행만 그 기다림을 끈다 (26.x 의 API 에는 처음부터 없다).
       - name: 실행 5 (서버 팩 순서) - 서버 팩을 내 팩 아래로 옮기고, 그 자리가 기억된다
         timeout-minutes: 15
         run: |
           rm -f "$RECORD" "$ORDER_MEMORY"
-          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.sameServerOnly=true -Dcafeteria.test.order=true" --console=plain 2>&1 | tee packtest-order.log
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionClientGameTest --rerun -PtestJvmArgs="-Dcafeteria.test.packUrl=$PACK_URL -Dcafeteria.test.packSha1=$PACK_SHA1 -Dcafeteria.test.serverPort=$SERVER_PORT -Dcafeteria.test.sameServerOnly=true -Dcafeteria.test.order=true -Dfabric.client.gametest.disableNetworkSynchronizer=true" --console=plain 2>&1 | tee packtest-order.log
           grep -q "PACKTEST 완료" packtest-order.log
           grep -q "PACKTEST 방식: 내장 FastPack" packtest-order.log
           # 인수가 빠져서 순서 검사를 건너뛰고(게임 시작 직후만 보고) 통과로 끝나는 일을 막는다.

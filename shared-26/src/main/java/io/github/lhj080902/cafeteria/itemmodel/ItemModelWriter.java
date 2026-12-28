@@ -26,7 +26,6 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
@@ -109,8 +108,8 @@ public final class ItemModelWriter {
 	 * @return 받지 않았으면 false (바닐라가 그린다). 받지 않을 때는 아무것도 쓰지 않는다
 	 */
 	public boolean submit(ItemFeatureRenderer.Submit submit, Function<RenderType, VertexConsumer> builders) {
-		// 반짝이는 것과 외곽선은 다른 형식으로 쓰므로 바닐라에 맡긴다.
-		if (!open || submit.foilType() != ItemStackRenderState.FoilType.NONE || submit.outlineColor() != 0) {
+		// 외곽선과 나침반·시계의 반짝임(SPECIAL)은 다른 형식으로 쓰므로 바닐라에 맡긴다. 보통의 반짝임은 그리는 방법만 다르고 꼭짓점은 같다.
+		if (!open || submit.foilType() == ItemStackRenderState.FoilType.SPECIAL || submit.outlineColor() != 0) {
 			return false;
 		}
 
@@ -124,9 +123,10 @@ public final class ItemModelWriter {
 
 		for (UnpackedModel.Run run : model.runs) {
 			int color = color(submit, run);
-			VertexConsumer builder = builders.apply(run.type());
+			RenderType type = submit.foilType() == ItemStackRenderState.FoilType.STANDARD ? run.glintType() : run.type();
+			VertexConsumer builder = builders.apply(type);
 
-			if (reserve(builder, model, run, submit, normals, color)) {
+			if (reserve(builder, type, model, run, submit, normals, color)) {
 				fastQuads += run.to() - run.from();
 			} else {
 				writeOriginal(builder, submit, run, color);
@@ -198,8 +198,8 @@ public final class ItemModelWriter {
 	}
 
 	/** 버퍼에서 이 묶음의 자리를 한 번에 얻는다. 우리가 아는 버퍼와 형식이 아니면 false (셰이더 모드가 형식을 늘린 경우 등). */
-	private boolean reserve(VertexConsumer consumer, UnpackedModel model, UnpackedModel.Run run, ItemFeatureRenderer.Submit submit, int[] normals, int color) {
-		if (consumer.getClass() != BufferBuilder.class || !run.type().canConsolidateConsecutiveGeometry()) {
+	private boolean reserve(VertexConsumer consumer, RenderType type, UnpackedModel model, UnpackedModel.Run run, ItemFeatureRenderer.Submit submit, int[] normals, int color) {
+		if (consumer.getClass() != BufferBuilder.class || !type.canConsolidateConsecutiveGeometry()) {
 			return false;
 		}
 
@@ -253,7 +253,8 @@ public final class ItemModelWriter {
 			if (pendingQuads < PARALLEL_QUADS || threads < 2) {
 				pieces.forEach(ItemModelWriter::write);
 			} else {
-				new Batch(pieces.toArray(Piece[]::new)).run(threads);
+				Piece[] batch = pieces.toArray(Piece[]::new);
+				new SplitWork(batch.length, i -> write(batch[i])).run(ForkJoinPool.commonPool(), threads);
 			}
 		} finally {
 			discard();
@@ -265,50 +266,6 @@ public final class ItemModelWriter {
 		open = false;
 		pieces.clear();
 		pendingQuads = 0;
-	}
-
-	/**
-	 * 여러 스레드가 나눠 쓰는 한 묶음. 렌더 스레드도 함께 쓰고, 다른 스레드가 이미 집어 간 조각만 기다린다.
-	 * 다른 스레드가 모두 바쁘면 렌더 스레드가 혼자 끝까지 쓴다. 늦게 온 스레드는 남은 조각이 없으므로 아무것도 하지 않는다.
-	 */
-	private static final class Batch {
-		private final Piece[] pieces;
-		private final AtomicInteger next = new AtomicInteger();
-		private final AtomicInteger done = new AtomicInteger();
-		private volatile Throwable failure;
-
-		private Batch(Piece[] pieces) {
-			this.pieces = pieces;
-		}
-
-		private void run(int threads) {
-			for (int i = 1; i < threads; i++) {
-				ForkJoinPool.commonPool().execute(this::work);
-			}
-
-			work();
-
-			while (done.get() < pieces.length) {
-				Thread.onSpinWait();
-			}
-
-			if (failure != null) {
-				throw new IllegalStateException("3D 모델을 쓰지 못했습니다", failure);
-			}
-		}
-
-		/** 오류가 나도 조각을 끝난 것으로 센다. 그래야 모든 스레드가 버퍼에서 손을 뗀 뒤에 돌아간다. */
-		private void work() {
-			for (int i = next.getAndIncrement(); i < pieces.length; i = next.getAndIncrement()) {
-				try {
-					write(pieces[i]);
-				} catch (Throwable e) {
-					failure = e;
-				} finally {
-					done.incrementAndGet();
-				}
-			}
-		}
 	}
 
 	private static void write(Piece piece) {
@@ -340,7 +297,7 @@ public final class ItemModelWriter {
 				float x = positions[vertex * 3];
 				float y = positions[vertex * 3 + 1];
 				float z = positions[vertex * 3 + 2];
-				// Matrix4f.transformPosition 과 같은 차례로 셈해야 끝자리까지 같다. 반짝이는 부분은 바닐라가 그리므로 조금만 달라도 깜빡인다.
+				// Matrix4f.transformPosition 과 같은 차례로 셈해야 끝자리까지 같다 (verify 가 바이트로 견준다).
 				MemoryUtil.memPutFloat(pointer, Math.fma(m00, x, Math.fma(m10, y, Math.fma(m20, z, m30))));
 				MemoryUtil.memPutFloat(pointer + 4, Math.fma(m01, x, Math.fma(m11, y, Math.fma(m21, z, m31))));
 				MemoryUtil.memPutFloat(pointer + 8, Math.fma(m02, x, Math.fma(m12, y, Math.fma(m22, z, m32))));

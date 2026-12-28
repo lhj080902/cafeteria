@@ -27,6 +27,7 @@ import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.core.component.DataComponents;
@@ -44,17 +45,19 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.locks.LockSupport;
 
 import static io.github.lhj080902.cafeteria.test.Checks.check;
 import static io.github.lhj080902.cafeteria.test.Checks.readImage;
 
 /**
  * 3D 아이템 모델을 빨리 그리는 길(itemmodel 패키지)의 검사: 원래 방식과 같은 것을 그리는지를 꼭짓점의 바이트와 화면의 픽셀로 본다.
- * Sodium 과 함께 돌리면(CI 의 sodium 작업) Sodium 이 바꾼 방식과 같은지를 보게 된다. 셰이더 검사는 Iris 가 있을 때만 돌고, CI 에는 Iris 작업이 없다.
+ * Sodium 과 함께 돌리면(CI 의 sodium 작업) Sodium 이 바꾼 방식과 같은지를 보게 된다. 셰이더 검사는 Iris 가 있을 때만 돈다 (CI 의 iris 작업).
  *
  * <p>걸린 시간은 PC 마다 달라서 단정하지 않는다. 대신 빠른 길로 쓴 면을 센다. 쓰는 팩은 {@link ItemModelTestPack} 이 만든다.
  */
@@ -89,7 +92,12 @@ public class ItemModelTest implements FabricClientGameTest {
 			return before;
 		});
 
-		context.runOnClient(minecraft -> Modules.ITEM_MODELS.setEnabled(true));
+		// 화면을 견주는 사이에 FPS 숫자가 바뀐다.
+		boolean fps = Modules.FPS.isSwitchedOn();
+		context.runOnClient(minecraft -> {
+			Modules.ITEM_MODELS.setEnabled(true);
+			Modules.FPS.setEnabled(false);
+		});
 
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			TestServerContext server = world.getServer();
@@ -98,15 +106,20 @@ public class ItemModelTest implements FabricClientGameTest {
 			ItemModelTestPack.write(pack, 1);
 			setPack(context, true);
 			testBytes(context);
+			testLeftToVanilla(context);
 			testCache(context);
+			testSpread(context);
 			int y = buildScene(context, server);
 			testSwitch(context);
 			testSamePicture(context, server, "item-model-first");
 			testInventory(context);
+			testGlint(context, server, y);
 			testMovingTexture(context, server, y);
 
 			// 팩의 모델이 바뀐 뒤에도 옛 모델이 남지 않는다.
+			ModelCache cache = filledCache(context);
 			setPack(context, false);
+			check(context.computeOnClient(minecraft -> cache.quads()) == 0, "리소스를 다시 읽었는데 풀어 둔 옛 모델이 남아 있습니다: " + cache.quads());
 			ItemModelTestPack.write(pack, 2);
 			setPack(context, true);
 			testBytes(context);
@@ -123,6 +136,7 @@ public class ItemModelTest implements FabricClientGameTest {
 		} finally {
 			context.runOnClient(minecraft -> {
 				Modules.ITEM_MODELS.setEnabled(switchedOn);
+				Modules.FPS.setEnabled(fps);
 				minecraft.options.glintSpeed().set(glintSpeed);
 			});
 		}
@@ -155,8 +169,9 @@ public class ItemModelTest implements FabricClientGameTest {
 
 				for (int i = 0; i < count; i++) {
 					Captured item = items.get(count == 1 ? 0 : random.nextInt(items.size()));
-					check(item.foil == ItemStackRenderState.FoilType.NONE, "반짝이는 아이템이 섞였습니다");
-					submits.add(new ItemFeatureRenderer.Submit(pose(random), item.context, random.nextInt(16) << 4 | random.nextInt(16) << 20, random.nextInt(16) | random.nextInt(16) << 16, 0, item.tints, item.quads.all(), item.foil));
+					// 마법 부여로 반짝이는 것도 섞는다. 꼭짓점은 같고 그리는 방법(RenderType)만 다르다.
+					ItemStackRenderState.FoilType foil = random.nextBoolean() ? ItemStackRenderState.FoilType.STANDARD : ItemStackRenderState.FoilType.NONE;
+					submits.add(submit(item, pose(random), random.nextInt(16) << 4 | random.nextInt(16) << 20, random.nextInt(16) | random.nextInt(16) << 16, 0, item.quads.all(), foil));
 				}
 
 				bytes += compare(submits);
@@ -167,6 +182,36 @@ public class ItemModelTest implements FabricClientGameTest {
 		});
 		check(checked[1] > 8_000, "여러 코어로 나눠 쓰는 길을 지나지 않았습니다: 면 " + checked[1] + "개");
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 꼭짓점 {}바이트가 바닐라와 같습니다 (한 번에 가장 많이 쓴 면 {}개)", checked[0], checked[1]);
+	}
+
+	private static ItemFeatureRenderer.Submit submit(Captured item, PoseStack.Pose pose, int light, int overlay, int outline, List<BakedQuad> quads, ItemStackRenderState.FoilType foil) {
+		return new ItemFeatureRenderer.Submit(pose, item.context, light, overlay, outline, item.tints, quads, foil);
+	}
+
+	/** 모델은 두 번째로 볼 때부터, 한 번에 조금씩만 풀어 둔다. 모두 받을 때까지 보여 주고, 그때 쓴 것은 버린다. 보여 준 횟수를 돌려준다. */
+	private static int warmUp(ItemModelWriter writer, List<ItemFeatureRenderer.Submit> submits) {
+		for (int round = 1; round <= 2_000; round++) {
+			int taken = 0;
+			writer.begin();
+
+			try (ByteBufferBuilder thrown = new ByteBufferBuilder(256)) {
+				BufferBuilder away = new BufferBuilder(thrown, PrimitiveTopology.QUADS, DefaultVertexFormat.ENTITY);
+
+				for (ItemFeatureRenderer.Submit submit : submits) {
+					taken += writer.submit(submit, type -> away) ? 1 : 0;
+				}
+
+				writer.finish();
+			}
+
+			if (taken == submits.size()) {
+				return round;
+			}
+
+			LockSupport.parkNanos(6_000_000L);
+		}
+
+		throw new AssertionError("여러 번 보여 준 모델을 받지 않았습니다 (원래 방식과 다르게 쓴다고 본 것입니다)");
 	}
 
 	private static long compare(List<ItemFeatureRenderer.Submit> submits) {
@@ -192,14 +237,9 @@ public class ItemModelTest implements FabricClientGameTest {
 			ItemModelWriter writer = new ItemModelWriter();
 			writer.begin();
 
-			// 모델은 두 번째로 볼 때부터 풀어 둔다. 한 번씩 보여 주고, 그때 쓴 것은 버린다 (같은 모델이 여럿이면 이때 이미 받는다).
-			try (ByteBufferBuilder thrown = new ByteBufferBuilder(256)) {
-				BufferBuilder away = new BufferBuilder(thrown, PrimitiveTopology.QUADS, DefaultVertexFormat.ENTITY);
-				check(!writer.submit(submits.getFirst(), type -> away), "처음 보는 모델을 받았습니다");
-				submits.forEach(submit -> writer.submit(submit, type -> away));
-				writer.finish();
-			}
-
+			check(!writer.submit(submits.getFirst(), type -> fast), "처음 보는 모델을 받았습니다");
+			writer.finish();
+			warmUp(writer, submits);
 			writer.begin();
 
 			// 바닐라가 쓴 꼭짓점 뒤에 이어서 써도 맞아야 한다.
@@ -209,7 +249,14 @@ public class ItemModelTest implements FabricClientGameTest {
 			long before = ItemModelWriter.fastQuads();
 
 			for (ItemFeatureRenderer.Submit submit : submits) {
-				check(writer.submit(submit, type -> fast), "두 번째로 본 모델을 받지 않았습니다 (원래 방식과 다르게 쓴다고 본 것입니다)");
+				List<RenderType> asked = new ArrayList<>();
+				check(writer.submit(submit, type -> {
+					asked.add(type);
+					return fast;
+				}), "풀어 둔 모델을 받지 않았습니다");
+				List<RenderType> expected = submit.quads().stream().map(BakedQuad::materialInfo)
+					.map(material -> submit.foilType() == ItemStackRenderState.FoilType.STANDARD ? material.itemGlintRenderType() : material.itemRenderType()).distinct().toList();
+				check(asked.stream().distinct().toList().equals(expected), "그리는 방법이 다릅니다: " + asked + ", " + expected);
 			}
 
 			check(ItemModelWriter.fastQuads() - before == quads, "면 " + quads + "개 가운데 빠른 길로 쓴 것이 " + (ItemModelWriter.fastQuads() - before) + "개입니다");
@@ -234,6 +281,80 @@ public class ItemModelTest implements FabricClientGameTest {
 		}
 	}
 
+	/** 외곽선, 나침반처럼 따로 반짝이는 것, 면이 없는 것은 받지 않는다. 받지 않을 때는 버퍼를 달라고 하지도 않는다. */
+	private static void testLeftToVanilla(ClientGameTestContext context) {
+		context.runOnClient(minecraft -> {
+			Captured item = capture(minecraft, model("solid0")).getFirst();
+			PoseStack.Pose pose = new PoseStack().last();
+			ItemModelWriter writer = new ItemModelWriter();
+			warmUp(writer, List.of(submit(item, pose, 0, 0, 0, item.quads.all(), ItemStackRenderState.FoilType.NONE)));
+
+			for (ItemFeatureRenderer.Submit submit : List.of(
+				submit(item, pose, 0, 0, 0xFFFFFFFF, item.quads.all(), ItemStackRenderState.FoilType.NONE),
+				submit(item, pose, 0, 0, 0, item.quads.all(), ItemStackRenderState.FoilType.SPECIAL),
+				submit(item, pose, 0, 0, 0, List.of(), ItemStackRenderState.FoilType.NONE)
+			)) {
+				for (int i = 0; i < 3; i++) {
+					writer.begin();
+					check(!writer.submit(submit, type -> {
+						throw new AssertionError("받지 않을 것의 버퍼를 달라고 했습니다");
+					}), "원래 방식으로 그릴 것을 받았습니다: 면 " + submit.quads().size() + "개, " + submit.foilType() + ", 외곽선 " + submit.outlineColor());
+					writer.finish();
+				}
+			}
+		});
+	}
+
+	/** 처음 보는 모델이 한꺼번에 많이 나와도 (사람이 몰린 곳에 들어갈 때) 한 번에 조금씩만 푼다. 나머지는 차례가 올 때까지 바닐라가 그린다. */
+	private static void testSpread(ClientGameTestContext context) {
+		context.runOnClient(minecraft -> {
+			Captured item = capture(minecraft, model("solid3")).getFirst();
+			List<ItemFeatureRenderer.Submit> submits = new ArrayList<>();
+
+			for (int i = 0; i < 100; i++) {
+				submits.add(submit(item, new PoseStack().last(), 0, 0, 0, List.copyOf(new ArrayList<>(item.quads.all())), ItemStackRenderState.FoilType.NONE));
+			}
+
+			int size = item.quads.all().size();
+			ItemModelWriter writer = new ItemModelWriter();
+			long most = 0;
+			long longest = 0;
+			long taken = 0;
+			int rounds = 0;
+
+			while (taken < (long) size * submits.size()) {
+				check(rounds++ < 2_000, "여러 번 보여 준 모델을 다 받지 않았습니다: " + taken);
+				long before = taken;
+				long start = System.nanoTime();
+				writer.begin();
+
+				try (ByteBufferBuilder thrown = new ByteBufferBuilder(256)) {
+					BufferBuilder away = new BufferBuilder(thrown, PrimitiveTopology.QUADS, DefaultVertexFormat.ENTITY);
+					taken = submits.stream().filter(submit -> writer.submit(submit, type -> away)).count() * size;
+					writer.finish();
+				}
+
+				longest = Math.max(longest, System.nanoTime() - start);
+				most = Math.max(most, taken - before);
+				LockSupport.parkNanos(6_000_000L);
+			}
+
+			CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 처음 보는 모델 {}개(면 {}개)를 {}번에 나눠 풀었습니다 — 한 번에 가장 많이 {}개, 가장 오래 {} ms", submits.size(), taken, rounds, most, longest / 1_000_000.0);
+			check(most <= 3_000, "처음 보는 모델을 한 번에 너무 많이 풀었습니다: 면 " + most + "개");
+		});
+	}
+
+	/** 모델이 들어 있는 캐시. 리소스를 다시 읽으면 비워져야 한다. */
+	private static ModelCache filledCache(ClientGameTestContext context) {
+		return context.computeOnClient(minecraft -> {
+			ModelCache cache = new ModelCache();
+			List<BakedQuad> quads = capture(minecraft, model("solid0")).getFirst().quads.all();
+			cache.get(quads);
+			check(cache.get(quads) != null && cache.quads() > 0, "모델을 풀지 않았습니다");
+			return cache;
+		});
+	}
+
 	/** 바뀔 수 있는 목록은 받지 않고, 한도를 넘으면 더 풀지 않고, 쓰지 않은 것은 버린다. */
 	private static void testCache(ClientGameTestContext context) {
 		context.runOnClient(minecraft -> {
@@ -253,15 +374,19 @@ public class ItemModelTest implements FabricClientGameTest {
 			check(cache.get(quads) != null, "다시 본 모델을 풀지 않았습니다");
 			cache.clear();
 			check(cache.quads() == 0 && cache.get(quads) == null, "껐는데 풀어 둔 모델이 남아 있습니다: " + cache.quads());
-			int kept = 0;
+			// 한 번에 조금씩만 풀지만, 큰 모델 하나는 통째로 푼다. 큰 모델을 볼 때마다 시간이 지난 것으로 한다.
+			List<BakedQuad> large = Collections.nCopies(20_000 / quads.size(), quads).stream().flatMap(List::stream).toList();
+			long later = now + 18_000_000_000L;
 
-			for (int i = 0; i < ModelCache.MAX_QUADS / quads.size() + 10; i++) {
-				List<BakedQuad> copy = List.copyOf(new ArrayList<>(quads));
+			for (int i = 0; i < ModelCache.MAX_QUADS / large.size() + 10; i++) {
+				List<BakedQuad> copy = List.copyOf(new ArrayList<>(large));
+				// 가운데에서 한 번은 오래 지난 것으로 한다. 그러지 않으면 봤다고 적어 두는 한도(MAX_SEEN_QUADS)에 먼저 걸린다.
+				cache.age(later += i == 13 ? 6_000_000_000L : 10_000_000L);
 				cache.get(copy);
-				kept += cache.get(copy) != null ? 1 : 0;
+				cache.get(copy);
 			}
 
-			check(kept > 10 && cache.quads() <= ModelCache.MAX_QUADS, "풀어 둔 모델이 한도를 넘었습니다: " + cache.quads());
+			check(cache.quads() <= ModelCache.MAX_QUADS && cache.quads() > ModelCache.MAX_QUADS - large.size(), "모델을 한도까지만 풀어 두어야 합니다: " + cache.quads());
 		});
 	}
 
@@ -391,7 +516,7 @@ public class ItemModelTest implements FabricClientGameTest {
 			context.runOnClient(minecraft -> Modules.ITEM_MODELS.setEnabled(enabled));
 			// 아이템 그림은 한 번 그려 둔 것을 다시 쓰므로 화면을 새로 연다.
 			context.setScreen(() -> null);
-			context.waitTicks(5);
+			context.waitTicks(20);
 			context.setScreen(() -> new InventoryScreen(Minecraft.getInstance().player));
 			context.waitTicks(10);
 			shots[i] = readImage(context.takeScreenshot("item-model-inventory-" + (enabled ? "on" : "off")));
@@ -408,6 +533,19 @@ public class ItemModelTest implements FabricClientGameTest {
 		check(changed == 0, "인벤토리의 아이템 그림이 다릅니다: " + changed + "픽셀");
 		context.setScreen(() -> null);
 		context.waitTicks(5);
+	}
+
+	/** 마법 부여로 반짝이는 아이템만 있어도 빠른 길로 그린다. 보이는 모습이 같은지는 testSamePicture 의 장면에 섞여 있어서 거기서 본다. */
+	private static void testGlint(ClientGameTestContext context, TestServerContext server, int y) {
+		server.runCommand("kill @e[tag=scene]");
+		server.runCommand("clear @a");
+		context.waitTicks(20);
+		check(fastQuadsWhile(context, () -> Modules.ITEM_MODELS.setEnabled(true)) == 0, "아이템을 모두 치웠는데 빠른 길로 그리는 것이 있습니다");
+		server.runCommand("summon item_display 0.5 " + (y + 1.5) + " 3 {Tags:[\"scene\"],item:{id:\"minecraft:paper\",count:1,components:{\"minecraft:item_model\":\"cafeteria_item_test:solid1\",\"minecraft:enchantment_glint_override\":true}}}");
+		context.waitTicks(20);
+		long written = fastQuadsWhile(context, () -> { });
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 반짝이는 아이템 — 빠른 길로 쓴 면 {}개", written);
+		check(written > 0, "마법 부여로 반짝이는 아이템을 빠른 길로 그리지 않습니다");
 	}
 
 	/** 움직이는 텍스처가 계속 움직인다. Sodium 은 그린 텍스처만 움직이므로, 그렸다고 알리지 않으면 여기서 멈춘다. */
@@ -445,6 +583,8 @@ public class ItemModelTest implements FabricClientGameTest {
 
 	/** Iris 의 셰이더를 켜면 꼭짓점 형식이 늘어난다. 그때는 원래 방식으로 그려야 하고, 끄면 다시 빠른 길로 돌아온다. */
 	private static void testShaders(ClientGameTestContext context, TestServerContext server) {
+		// Iris 는 월드를 그릴 때만 형식을 늘린다. 핫바의 반짝이는 검은 프레임마다 화면(GUI)에 새로 그려서 셰이더를 켜도 빠른 길로 쓰는 것이 맞으므로 치우고 잰다.
+		server.runCommand("item replace entity @a hotbar.2 with minecraft:air");
 		shaders(context, true);
 		server.runCommand("tick freeze");
 		context.waitTicks(20);
@@ -489,7 +629,8 @@ public class ItemModelTest implements FabricClientGameTest {
 
 	private static BufferedImage shot(ClientGameTestContext context, String name, boolean enabled) {
 		context.runOnClient(minecraft -> Modules.ITEM_MODELS.setEnabled(enabled));
-		context.waitTicks(4);
+		// 모델은 여러 프레임에 나눠 푼다. 다 푼 뒤의 화면을 찍는다.
+		context.waitTicks(20);
 		return readImage(context.takeScreenshot(name));
 	}
 

@@ -18,8 +18,8 @@ import java.util.Map;
 public final class UnpackedModel {
 	static final int VERTICES = 4;
 
-	/** 잇달아 있고 그리는 방법과 색이 같은 면들 [from, to). */
-	record Run(RenderType type, int tint, int from, int to) {
+	/** 잇달아 있고 그리는 방법과 색이 같은 면들 [from, to). glintType 은 마법 부여로 반짝일 때 그리는 방법이다. */
+	record Run(RenderType type, RenderType glintType, int tint, int from, int to) {
 	}
 
 	final int quads;
@@ -50,6 +50,7 @@ public final class UnpackedModel {
 		// 돌려 놓은 네모가 많아도 법선은 몇백 가지를 넘지 않는다. 넘더라도 차례가 short 를 벗어나지 않게 면 수를 ModelCache 가 막는다.
 		Map<Integer, Integer> normals = new LinkedHashMap<>();
 		RenderType type = null;
+		RenderType glintType = null;
 		int tint = 0;
 		int from = 0;
 
@@ -74,17 +75,18 @@ public final class UnpackedModel {
 				sprites.add(material.sprite());
 			}
 
-			if (quad > 0 && (type != material.itemRenderType() || tint != material.tintIndex())) {
-				runs.add(new Run(type, tint, from, quad));
+			if (quad > 0 && (type != material.itemRenderType() || glintType != material.itemGlintRenderType() || tint != material.tintIndex())) {
+				runs.add(new Run(type, glintType, tint, from, quad));
 				from = quad;
 			}
 
 			type = material.itemRenderType();
+			glintType = material.itemGlintRenderType();
 			tint = material.tintIndex();
 		}
 
 		if (quads > 0) {
-			runs.add(new Run(type, tint, from, quads));
+			runs.add(new Run(type, glintType, tint, from, quads));
 		}
 
 		this.normals = normals.keySet().stream().mapToInt(Integer::intValue).toArray();
