@@ -1,0 +1,74 @@
+// 26.4.1 전용 시제품: 3D 아이템 모델 빨리 그리기와 히트박스 줄이기. Cafeteria 와 따로 넣고 빼는 작은 모드다 (README.md).
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+version = "${project.mod_version}+${project.minecraft_version}"
+group = "io.github.lhj080902.cafeteria"
+
+base {
+	archivesName = "cafeteria-fps-test"
+}
+
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "cafeteria-fps-test-gametest"
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = true
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+def gametestJar = tasks.register("gametestJar", Jar) {
+	from sourceSets.gametest.output
+	archiveClassifier = "gametest-dev"
+	destinationDirectory = layout.buildDirectory.dir("devlibs")
+}
+
+// 배포용 jar 를 실제 게임에 올려 검사한다. 함께 올릴 모드: -PextraMods=/경로/a.jar,/경로/b.jar (Cafeteria jar 도 이것으로 준다)
+tasks.register("runProductionClientGameTest", net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+	mods.from(gametestJar)
+
+	if (project.hasProperty("extraMods")) {
+		mods.from(files(project.property("extraMods").toString().split(",")))
+	}
+
+	if (project.hasProperty("testJvmArgs")) {
+		jvmArgs.addAll(project.property("testJvmArgs").toString().trim().split("\\s+"))
+	}
+
+	jvmArgs.add("-Dfabric.client.gametest")
+
+	// 믹스인 엄격 검사(-PstrictMixins): require = 0 이라도 한 번도 걸리지 않은 것이 있으면 게임이 시작하다가 실패한다. 다른 모드 없이 돌릴 때만 쓴다.
+	if (project.hasProperty("strictMixins")) {
+		jvmArgs.add("-Dmixin.debug.countInjections=true")
+	}
+
+	runDir = layout.buildDirectory.dir("run/productionClientGameTest")
+}
+
+processResources {
+	def modVersion = project.version
+	inputs.property "version", modVersion
+	filesMatching("fabric.mod.json") {
+		expand "version": modVersion
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	it.options.encoding = "UTF-8"
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}

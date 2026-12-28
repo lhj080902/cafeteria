@@ -1,0 +1,13 @@
+{
+	"schemaVersion": 1,
+	"id": "cafeteria-fps-test-gametest",
+	"version": "1.0.0",
+	"name": "Cafeteria FPS 시제품 검사",
+	"environment": "client",
+	"entrypoints": {
+		"fabric-client-gametest": ["io.github.lhj080902.cafeteria.fps.FpsGameTest"]
+	},
+	"depends": {
+		"cafeteria-fps-test": "*"
+	}
+}
