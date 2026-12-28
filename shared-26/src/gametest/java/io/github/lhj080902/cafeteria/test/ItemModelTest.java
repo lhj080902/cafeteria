@@ -57,7 +57,7 @@ import static io.github.lhj080902.cafeteria.test.Checks.readImage;
 
 /**
  * 3D 아이템 모델을 빨리 그리는 길(itemmodel 패키지)의 검사: 원래 방식과 같은 것을 그리는지를 꼭짓점의 바이트와 화면의 픽셀로 본다.
- * Sodium 과 함께 돌리면(CI 의 sodium 작업) Sodium 이 바꾼 방식과 같은지를 보게 된다. 셰이더 검사는 Iris 가 있을 때만 돌고, CI 에는 Iris 작업이 없다.
+ * Sodium 과 함께 돌리면(CI 의 sodium 작업) Sodium 이 바꾼 방식과 같은지를 보게 된다. 셰이더 검사는 Iris 가 있을 때만 돈다 (CI 의 iris 작업).
  *
  * <p>걸린 시간은 PC 마다 달라서 단정하지 않는다. 대신 빠른 길로 쓴 면을 센다. 쓰는 팩은 {@link ItemModelTestPack} 이 만든다.
  */
@@ -374,19 +374,19 @@ public class ItemModelTest implements FabricClientGameTest {
 			check(cache.get(quads) != null, "다시 본 모델을 풀지 않았습니다");
 			cache.clear();
 			check(cache.quads() == 0 && cache.get(quads) == null, "껐는데 풀어 둔 모델이 남아 있습니다: " + cache.quads());
-			int kept = 0;
 			// 한 번에 조금씩만 풀지만, 큰 모델 하나는 통째로 푼다. 큰 모델을 볼 때마다 시간이 지난 것으로 한다.
 			List<BakedQuad> large = Collections.nCopies(20_000 / quads.size(), quads).stream().flatMap(List::stream).toList();
 			long later = now + 18_000_000_000L;
 
 			for (int i = 0; i < ModelCache.MAX_QUADS / large.size() + 10; i++) {
 				List<BakedQuad> copy = List.copyOf(new ArrayList<>(large));
-				cache.age(later += 10_000_000L);
+				// 가운데에서 한 번은 오래 지난 것으로 한다. 그러지 않으면 봤다고 적어 두는 한도(MAX_SEEN_QUADS)에 먼저 걸린다.
+				cache.age(later += i == 13 ? 6_000_000_000L : 10_000_000L);
 				cache.get(copy);
-				kept += cache.get(copy) != null ? 1 : 0;
+				cache.get(copy);
 			}
 
-			check(kept > 10 && cache.quads() <= ModelCache.MAX_QUADS, "풀어 둔 모델이 한도를 넘었습니다: " + cache.quads());
+			check(cache.quads() <= ModelCache.MAX_QUADS && cache.quads() > ModelCache.MAX_QUADS - large.size(), "모델을 한도까지만 풀어 두어야 합니다: " + cache.quads());
 		});
 	}
 

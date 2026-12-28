@@ -27,12 +27,22 @@ final class SplitWork {
 
 	/** 만든 스레드가 부른다. 모든 조각이 끝난 뒤에 돌아온다. 조각에서 난 오류는 모든 스레드가 손을 뗀 뒤에 던진다. */
 	void run(Executor helpers, int threads) {
-		for (int i = 1; i < threads; i++) {
-			helpers.execute(this::work);
+		try {
+			for (int i = 1; i < threads; i++) {
+				helpers.execute(this::work);
+			}
+		} finally {
+			// 스레드를 더 만들지 못해 오류가 나도(메모리 부족), 이미 시작한 스레드가 손을 뗀 뒤에 돌아간다.
+			finish();
 		}
 
-		work();
+		if (failure != null) {
+			throw new IllegalStateException("나눠 한 일이 실패했습니다", failure);
+		}
+	}
 
+	private void finish() {
+		work();
 		long asleep = System.nanoTime() + SPIN;
 
 		// 집어 간 스레드를 운영체제가 멈춰 세웠으면 오래 걸린다. 그때는 코어를 비켜 줘야 그 스레드가 빨리 돌아온다.
@@ -42,10 +52,6 @@ final class SplitWork {
 			} else {
 				LockSupport.park(this);
 			}
-		}
-
-		if (failure != null) {
-			throw new IllegalStateException("나눠 한 일이 실패했습니다", failure);
 		}
 	}
 

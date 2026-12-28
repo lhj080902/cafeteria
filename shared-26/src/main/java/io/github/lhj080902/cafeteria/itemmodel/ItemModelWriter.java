@@ -297,7 +297,7 @@ public final class ItemModelWriter {
 				float x = positions[vertex * 3];
 				float y = positions[vertex * 3 + 1];
 				float z = positions[vertex * 3 + 2];
-				// Matrix4f.transformPosition 과 같은 차례로 셈해야 끝자리까지 같다. 반짝이는 부분은 바닐라가 그리므로 조금만 달라도 깜빡인다.
+				// Matrix4f.transformPosition 과 같은 차례로 셈해야 끝자리까지 같다 (verify 가 바이트로 견준다).
 				MemoryUtil.memPutFloat(pointer, Math.fma(m00, x, Math.fma(m10, y, Math.fma(m20, z, m30))));
 				MemoryUtil.memPutFloat(pointer + 4, Math.fma(m01, x, Math.fma(m11, y, Math.fma(m21, z, m31))));
 				MemoryUtil.memPutFloat(pointer + 8, Math.fma(m02, x, Math.fma(m12, y, Math.fma(m22, z, m32))));
