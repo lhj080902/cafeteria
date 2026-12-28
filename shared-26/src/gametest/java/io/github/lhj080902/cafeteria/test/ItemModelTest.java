@@ -78,7 +78,7 @@ public class ItemModelTest implements FabricClientGameTest {
 		}
 
 		check(ItemModelWriter.supported(), "이 모드 구성에서는 빠른 길을 쓰지 않습니다 (Sodium 의 함수를 찾지 못함)");
-		check(!new ItemModelsModule().isSwitchedOn(), "3D 모델 빨리 그리기는 기본으로 꺼져 있어야 합니다");
+		check(new ItemModelsModule().isSwitchedOn(), "3D 모델 빨리 그리기는 기본으로 켜져 있어야 합니다");
 		check(Modules.ITEM_MODELS.lockedReason() == null, "3D 모델 빨리 그리기를 쓸 수 있는데 잠겨 있습니다");
 		boolean switchedOn = Modules.ITEM_MODELS.isSwitchedOn();
 		Path pack = context.computeOnClient(Minecraft::getResourcePackDirectory).resolve(PACK);
