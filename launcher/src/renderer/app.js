@@ -9,7 +9,7 @@ const $ = (selector) => document.querySelector(selector);
 const PAGE_WINDOW = ['screenshots', 'patchnotes', 'settings'].find((name) => name === new URLSearchParams(location.search).get('page')) || null;
 const compactNumber = new Intl.NumberFormat('ko-KR', { notation: 'compact', maximumFractionDigits: 1 });
 
-const SOURCE_LABELS = { modrinth: 'Modrinth', curseforge: 'CurseForge', local: '직접 추가', builtin: '기본 설치' };
+const SOURCE_LABELS = { modrinth: 'Modrinth', curseforge: 'CurseForge', local: '직접 추가', builtin: '기본 설치', performance: '자동 설치' };
 
 const state = {
   /** 메인 프로세스가 알려 준 현재 상태 (버전, 설치 여부, 설정) */
@@ -2497,6 +2497,22 @@ function showWarnings(warnings) {
   }
 }
 
+/** 플레이나 설치 복구가 성능 모드를 넣거나, 끄고 켰거나, 받지 못한 것을 알림 하나로 알린다 (performance-mods.js 의 결과). */
+function showPerformanceMods({ added, failed, off, on }) {
+  const lines = [
+    off.length > 0 && `성능 모드를 꺼 두었습니다: ${off.map(({ title, other }) => `${title} (‘${other}’ 모드와 함께 켤 수 없음)`).join(', ')}`,
+    failed.length > 0 && `성능 모드를 받지 못했습니다: ${failed.join(', ')}. 다음에 플레이할 때 다시 받습니다.`,
+    added.length > 0 && `성능 모드를 설치했습니다: ${added.join(', ')}. ‘내 모드’에서 켜고 끌 수 있습니다.`,
+    on.length > 0 && `충돌하던 모드가 없어져서 성능 모드를 다시 켰습니다: ${on.join(', ')}`,
+  ].filter(Boolean);
+
+  if (off.length > 0 || failed.length > 0) {
+    notice(lines);
+  } else {
+    toast(lines.join('\n'), 'info', { action: { label: '내 모드 보기', run: () => showView('mods') } });
+  }
+}
+
 function reportModUpdate(result) {
   showWarnings(result.warnings || []);
 
@@ -2537,6 +2553,17 @@ function problemChip(mod) {
   }
 
   return el('span', { className: 'chip warn', text: 'Fabric 모드가 아님', attrs: { title: 'Fabric 이 읽지 않는 파일입니다' } });
+}
+
+/** 런처가 넣은 성능 모드의 표시. 다른 모드와 함께 켤 수 없어서 런처가 껐으면 그렇게 적는다. */
+function performanceChips({ does, clash }) {
+  const chips = [el('span', { className: 'chip ok', text: '성능 모드', attrs: { title: `${does}. 런처가 설치하고 업데이트합니다. 문제가 생기면 꺼 두세요.` } })];
+
+  if (clash) {
+    chips.unshift(el('span', { className: 'chip warn', text: '충돌로 꺼짐', attrs: { title: `‘${clash}’ 모드와 함께 켤 수 없습니다. 그 모드를 끄거나 삭제하면 다음에 플레이할 때 다시 켜집니다.` } }));
+  }
+
+  return chips;
 }
 
 /** 모드를 켜고 끄는 스위치. */
@@ -2595,6 +2622,8 @@ function modRow(mod, update) {
     if (mod.cafeteria) {
       actions.append(modSwitch(mod));
     }
+  } else if (mod.performance) {
+    actions.append(...performanceChips(mod.performance), modSwitch(mod));
   } else {
     if (mod.superseded) {
       actions.append(el('span', { className: 'chip warn', text: 'Cafeteria 에 포함됨' }));
@@ -4861,8 +4890,9 @@ function bindEvents() {
         { label: '로그 폴더 열기', run: () => unwrap(api.openLogsFolder()).catch(showError) },
         { label: '설치 복구', run: repairInstall },
       ];
+      const modsHint = owner && owner.loader === 'fabric' ? '\n모드끼리 충돌했을 수 있습니다. ‘내 모드’에서 모드를 꺼 보세요.' : '';
       setNotice(
-        `${selected || !owner ? '' : `‘${owner.name}’ 프로필의 `}게임이 오류로 종료됐습니다 (코드 ${game.exitCode}). 로그 폴더에서 latest.log 와 launcher-stderr.log 를 확인해 주세요.`,
+        `${selected || !owner ? '' : `‘${owner.name}’ 프로필의 `}게임이 오류로 종료됐습니다 (코드 ${game.exitCode}). 로그 폴더에서 latest.log 와 launcher-stderr.log 를 확인해 주세요.${modsHint}`,
         'error',
         selected ? actions : [],
       );
@@ -4878,6 +4908,7 @@ function bindEvents() {
       renderState();
     }
   });
+  api.onPerformanceMods(showPerformanceMods);
   api.onModsUpdated(() => {
     if ($('#view-mods').classList.contains('active')) {
       refreshMods();

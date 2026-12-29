@@ -6,6 +6,7 @@ const { LauncherError } = require('./errors');
 const http = require('./http');
 const { installMod } = require('./mod-installer');
 const { baseName, sha1OfFile } = require('./mods');
+const { PERFORMANCE_PROJECTS } = require('./performance-mods');
 const curseforge = require('./sources/curseforge');
 const modrinth = require('./sources/modrinth');
 const { entryFor } = require('./versions');
@@ -17,6 +18,7 @@ const { entryFor } = require('./versions');
  *   Modrinth 에 올라와 있으면 함께 확인된다.
  * - CurseForge: 런처로 받은 모드만 확인한다 (API 키 필요).
  * - 기본 모드(Cafeteria, Fabric API)는 런처가 관리하므로 런처 업데이트와 함께 바뀐다.
+ * - 런처가 넣은 성능 모드도 런처 업데이트와 함께 바뀐다 (performance-mods.js).
  * - Cafeteria 에 같은 기능이 들어 있어서 따로 켤 수 없는 모드(mods.js 의 superseded)는 확인하지 않는다. 새 버전을 받아도 쓸 수 없다.
  * - 어느 사이트에도 없는 모드(직접 만든 모드 등)는 새 jar 를 "모드 추가"로 넣으면 예전 파일과 교체된다.
  */
@@ -59,7 +61,7 @@ async function checkModUpdates({ modManager, curseforgeKey = '', minecraft }) {
   // 모드마다 하는 확인은 오류를 안내(notes)로 바꾸므로, 버전이 잘못된 것은 여기서 먼저 알린다.
   entryFor(minecraft);
   const index = await modManager.readIndex();
-  const mods = (await modManager.list()).filter((mod) => !mod.builtin && !BUILTIN_MOD_IDS.includes(mod.modId) && !mod.superseded);
+  const mods = (await modManager.list()).filter((mod) => !mod.builtin && !BUILTIN_MOD_IDS.includes(mod.modId) && !mod.superseded && !mod.performance);
   const updates = [];
   const unknown = [];
   const notes = [];
@@ -186,7 +188,8 @@ async function applyModUpdate({ modManager, update, resolveFile, onProgress = ()
   const present = await modManager.installedProjects(update.source);
 
   for (const dependency of update.file.dependencies || []) {
-    if (present.has(String(dependency))) {
+    // 성능 모드는 런처가 넣는다 (다른 판이 필요하면 플레이할 때 그 판으로 바꾼다).
+    if (present.has(String(dependency)) || (update.source === 'modrinth' && PERFORMANCE_PROJECTS.has(String(dependency)))) {
       continue;
     }
 

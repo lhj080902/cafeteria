@@ -91,6 +91,15 @@ test('기본 모드·대신하는 모드·로더 id 는 옮기지 않는다', as
   assert.deepEqual(mod, { fileName: 'ok.jar', enabled: true, modId: 'ok', name: 'ok.jar', sha1: sha1(path.join(source.manager.modsDir, 'ok.jar')) });
 });
 
+test('런처가 넣은 성능 모드는 옮기지 않고, 직접 넣은 같은 모드는 옮긴다', async (t) => {
+  const source = profile(t, '1.21.4');
+  put(source, 'sodium.jar', 'sodium');
+  await source.manager.record('sodium.jar', { source: 'performance', modId: 'sodium' });
+  assert.equal(await hasMovableMods(source.manager, { targetHasCafeteria: true }), false);
+  put(source, 'lithium.jar', 'lithium');
+  assert.deepEqual((await listMovableMods(source.manager, { targetHasCafeteria: true })).map((mod) => mod.fileName), ['lithium.jar']);
+});
+
 test('옮길 모드가 있는지는 jar 를 해시하지 않고 본다', async (t) => {
   const source = profile(t, '1.21.4');
   put(source, 'fabric-api.jar', 'fabric-api');

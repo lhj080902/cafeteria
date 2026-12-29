@@ -4,6 +4,7 @@ const path = require('node:path');
 const { DOWNLOAD_HOSTS, FABRIC_API_PROJECT } = require('./constants');
 const { LauncherError } = require('./errors');
 const http = require('./http');
+const { PERFORMANCE_PROJECTS } = require('./performance-mods');
 
 const MAX_DEPENDENCY_DEPTH = 5;
 const SAFE_FILE_NAME = /^[^\\/:*?"<>|\u0000-\u001f]+\.jar$/i;
@@ -40,7 +41,8 @@ async function installMod({ source, projectId, resolveFile, modManager, onProgre
   async function installOne(id, depth) {
     const isDependency = depth > 0;
 
-    if (visited.has(id) || builtin.has(id)) {
+    // 성능 모드는 플레이할 때 런처가 넣는다. 필요로 하는 모드 때문에 받으면 사용자가 직접 넣은 모드가 된다.
+    if (visited.has(id) || builtin.has(id) || (isDependency && source === 'modrinth' && PERFORMANCE_PROJECTS.has(id))) {
       return;
     }
 

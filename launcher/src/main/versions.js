@@ -84,9 +84,14 @@ function hasCafeteria(minecraft) {
   return entryFor(minecraft).cafeteria;
 }
 
+/** 그 버전의 게임에 딸린 Java 가 몇인지 (17, 21, 25). */
+function javaMajor(minecraft) {
+  return Number.parseInt(entryFor(minecraft).javaRuntime.version, 10);
+}
+
 /** 그 버전에 옵티파인 정식판이 있는가 (옵티파인 프로필을 만들 수 있는가). */
 function hasOptiFine(minecraft) {
   return Boolean(entryFor(minecraft).optifine);
 }
 
-module.exports = { entryFor, pinsFor, versionId, fabricProfileUrl, hasCafeteria, hasOptiFine, optiFineUnsupported };
+module.exports = { entryFor, pinsFor, versionId, fabricProfileUrl, hasCafeteria, hasOptiFine, javaMajor, optiFineUnsupported };

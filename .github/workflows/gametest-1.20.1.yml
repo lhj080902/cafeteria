@@ -6,7 +6,7 @@
 # 서버 리소스팩 작업(serverpack)은 리소스팩을 요구하는 서버에 드나들며 내장 FastPack 이 팩을 남겨 두는지, 게임을 다시 켠 뒤에도 남는지, 잠겼을 때는 손대지 않는지,
 # 서버 팩을 내 팩 아래로 옮길 수 있고 그 자리가 기억되는지, 적용에 오래 걸리는 팩은 게임을 켤 때 미리 불러오지 않는지, 받는 도중에 나간 서버의 팩이 나중에 다 받아져도 남겨 두지 않는지를 게임을 일곱 번 켜서 본다.
 # 다른 모드를 함께 올리지 않는 작업(개발 환경, 배포용 jar, 빈 FastPack 모드)은 믹스인 엄격 검사(-PstrictMixins)를 켠다.
-# 엄격 검사는 게임에 올라온 모든 모드의 믹스인에 걸리므로 Xaero·Sodium 과 함께 도는 작업과 서버 리소스팩 작업은 켜지 않는다.
+# 엄격 검사는 게임에 올라온 모든 모드의 믹스인에 걸리므로 Xaero·Sodium·성능 모드와 함께 도는 작업과 서버 리소스팩 작업은 켜지 않는다.
 # Gradle 캐시 채우기 작업은 배포용 jar 가 1.20.1 · Java 17 용으로 만들어졌는지도 본다 (fabric.mod.json 의 조건과 클래스 파일 버전).
 # 게임이 꺼질 때마다(모든 작업, 서버 리소스팩 작업은 일곱 번 모두) 모드가 실행 표지 파일(config/cafeteria.running)을 지웠는지도 본다.
 # Linux 에서 소프트웨어 렌더링으로 돌리므로 Windows 전용 동작은 여기서 확인되지 않는다.
@@ -19,6 +19,8 @@ on:
       - "shared/**"
       - "shared-1x/**"
       - ".github/workflows/gametest-1.20.1.yml"
+      # 런처가 넣어 주는 성능 모드의 고정 목록. 바뀌면 그 파일들과 함께 다시 돌려 본다.
+      - "launcher/src/main/performance-mods.json"
   workflow_dispatch:
 
 permissions:
@@ -141,6 +143,12 @@ jobs:
             run_dir: productionClientGameTest
             extra_mods: sodium
             loaded_mod: "- sodium 0.5.13+mc1.20.1"
+          # 런처가 플레이할 때 넣어 주는 성능 모드 전부(launcher/src/main/performance-mods.json 의 그 파일들)와 함께. 사용자가 실제로 켜는 조합이다.
+          - name: productionClientGameTest-performance
+            task: runProductionClientGameTest
+            run_dir: productionClientGameTest
+            extra_mods: performance
+            loaded_mod: "- sodium "
           # 독립 FastPack 모드가 있으면 내장 FastPack 은 잠긴다. 그 모드와 id 만 같은 빈 모드를 만들어 함께 올리고 잠금 상태의 검사를 돈다.
           - name: productionClientGameTest-fastpack-stub
             task: runProductionClientGameTest
@@ -204,6 +212,15 @@ jobs:
           # 그래서 이 작업에서만 Sodium 의 그 검사(sodium.checks.issue2561)를 끈다.
           echo "TEST_JVM_ARGS=-PtestJvmArgs=-Dsodium.checks.issue2561=false" >> "$GITHUB_ENV"
 
+      # 주소와 해시는 런처의 고정 목록에 있는 것을 쓴다.
+      - name: 함께 돌릴 모드 받기 (런처가 넣는 성능 모드 전부)
+        if: matrix.extra_mods == 'performance'
+        run: |
+          mods=$(node ../launcher/scripts/fetch-performance-mods.js "1.20.1" "$RUNNER_TEMP/extra-mods")
+          echo "EXTRA_MODS=-PextraMods=$mods" >> "$GITHUB_ENV"
+          # 위 Sodium 작업과 같은 까닭으로 LWJGL 검사를 끈다.
+          echo "TEST_JVM_ARGS=-PtestJvmArgs=-Dsodium.checks.issue2561=false" >> "$GITHUB_ENV"
+
       - name: 함께 돌릴 모드 만들기 (id 가 fastpack 인 빈 모드)
         if: matrix.extra_mods == 'fastpack-stub'
         run: |
@@ -229,6 +246,13 @@ jobs:
         if: matrix.extra_mods
         run: |
           grep -qF -- "${{ matrix.loaded_mod }}" gametest-output.log
+
+      - name: 성능 모드가 모두 올라갔는지 확인
+        if: matrix.extra_mods == 'performance'
+        run: |
+          for id in $(node -p 'Object.keys(require("../launcher/src/main/performance-mods.json").mods).join(" ")'); do
+            grep -E -- "- $id [0-9]" gametest-output.log
+          done
 
       # 빈 모드가 올라갔는데도 잠기지 않아서 평소 검사가 돌고 통과로 끝나는 일을 막는다.
       - name: FastPack 잠금 상태로 검사했는지 확인

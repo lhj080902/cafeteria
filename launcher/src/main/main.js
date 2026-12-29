@@ -788,7 +788,16 @@ function install(profile, scope, repair) {
     modManager: modManagerFor(profile),
     repair,
     onProgress: (progress) => sendProgress(scope, progress),
+    onPerformanceMods: reportPerformanceMods,
   });
+}
+
+/** 성능 모드(performance-mods.js)를 넣거나 끄고 켰으면, 또는 받지 못했으면 화면에 알린다. */
+function reportPerformanceMods(result) {
+  if (Object.values(result).some((names) => names.length > 0)) {
+    send('performance-mods', result);
+    send('mods-updated');
+  }
 }
 
 /** 바로 실행에 쓰는 값. 플레이와 설치 복구가 같이 쓴다. */
@@ -800,6 +809,7 @@ function directOptions(profile, scope) {
     resourcesDir,
     modManager: modManagerFor(profile),
     onProgress: (progress) => sendProgress(scope, progress),
+    onPerformanceMods: reportPerformanceMods,
   };
 }
 

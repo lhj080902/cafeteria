@@ -7,7 +7,7 @@
  *   node test/smoke/launch-smoke.js --minecraft <버전> --loader <fabric|vanilla|optifine> --data <게임 파일 폴더> --game <프로필 폴더>
  *                                   [--mesa <opengl32.dll·libgallium_wgl.dll 이 든 폴더>]
  *
- * - 게임 파일·Java 받기(ensureGameFiles), Fabric API·Cafeteria 모드 넣기(ensureMods), 옵티파인 라이브러리 만들기(ensureOptiFine),
+ * - 게임 파일·Java 받기(ensureGameFiles), Fabric API·Cafeteria·성능 모드 넣기(ensureMods), 옵티파인 라이브러리 만들기(ensureOptiFine),
  *   실행 인수(launchLibraries, buildArgs, versionId)와 실행(launchGame)은 런처의 플레이와 같은 playDirect 로 한다. 로그인 대신 오프라인 세션을 쓴다.
  * - --mesa 를 주면 게임 파일(Java 포함)을 받은 다음, 켜기 전에 그 Java 의 javaw.exe 옆에 Mesa 의 소프트웨어 OpenGL 을 넣는다
  *   (그래픽 카드가 없는 러너에서도 게임 창을 띄우려고. Windows 는 실행 파일 옆의 opengl32.dll 을 시스템 것보다 먼저 쓴다).
@@ -38,6 +38,7 @@ const { ensureGameFiles } = require('../../src/main/game-files');
 const http = require('../../src/main/http');
 const { ModManager } = require('../../src/main/mods');
 const { importInstaller } = require('../../src/main/optifine');
+const { mods: PERFORMANCE_MODS } = require('../../src/main/performance-mods.json');
 const { playDirect } = require('../../src/main/play-direct');
 const { SettingsStore } = require('../../src/main/settings');
 const { hasCafeteria, pinsFor } = require('../../src/main/versions');
@@ -129,6 +130,10 @@ function evaluate(logs, { minecraft, loader, optifine }, run) {
     const listed = (id) => (list ? list.entries.find((entry) => entry.startsWith(`- ${id} `)) : null);
     checks.push(found('Fabric 로더의 모드 목록', list && list.header));
     checks.push(found('모드 목록에 fabric-api', listed('fabric-api')));
+
+    for (const id of Object.keys(PERFORMANCE_MODS)) {
+      checks.push(found(`모드 목록에 ${id} (성능 모드)`, listed(id)));
+    }
 
     if (hasCafeteria(minecraft)) {
       checks.push(found('모드 목록에 cafeteria', listed('cafeteria')));

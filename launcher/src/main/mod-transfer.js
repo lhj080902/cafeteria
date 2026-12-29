@@ -6,6 +6,7 @@ const { DOWNLOAD_HOSTS, FABRIC_API_PROJECT } = require('./constants');
 const { LauncherError } = require('./errors');
 const { exists } = require('./fs-util');
 const { baseName, sha1OfFile } = require('./mods');
+const { PERFORMANCE_PROJECTS } = require('./performance-mods');
 const { LIMITS, forbiddenModIds, readJarModId } = require('./profile-file');
 
 /*
@@ -17,8 +18,8 @@ const { LIMITS, forbiddenModIds, readJarModId } = require('./profile-file');
 /** mod-installer.js 와 같은 규칙: 의존 모드는 깊이 5 까지, 파일 이름은 이 식에 맞아야 한다. */
 const MAX_DEPENDENCY_DEPTH = 5;
 const SAFE_FILE_NAME = /^[^\\/:*?"<>|\u0000-\u001f]+\.jar$/i;
-/** 런처가 플레이할 때 넣어 주는 Fabric API 는 의존 모드로 받지 않는다. */
-const SKIPPED_PROJECTS = new Set([FABRIC_API_PROJECT.modrinthProjectId, 'fabric-api']);
+/** 런처가 플레이할 때 넣어 주는 Fabric API 와 성능 모드는 의존 모드로 받지 않는다. */
+const SKIPPED_PROJECTS = new Set([FABRIC_API_PROJECT.modrinthProjectId, 'fabric-api', ...PERFORMANCE_PROJECTS]);
 /** 진행률에서 모드를 찾는 단계가 차지하는 몫. 나머지는 받는 단계다. */
 const LOOKUP_SHARE = 0.2;
 const NOTICE_NAMES = 10;

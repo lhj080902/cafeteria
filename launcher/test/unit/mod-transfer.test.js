@@ -242,6 +242,15 @@ test('필수 의존 모드를 함께 받는다 (Fabric API 는 빼고)', async (
   assert.deepEqual(site.calls.resolve, ['D']);
 });
 
+test('성능 모드는 받는 쪽 런처가 넣어 주므로 의존 모드로 받지 않는다', async (t) => {
+  const { site, options } = setup(t);
+  site.project('A', { release: { deps: ['AANobbMI'] } });
+  site.project('AANobbMI', { release: { fileName: 'sodium.jar' } });
+  site.know(sha(1), 'A');
+  options.wanted = [want(1)];
+  assert.deepEqual((await stageForVersion(options)).staged.map((staged) => staged.fileName), ['a.jar']);
+});
+
 test('의존 모드의 의존 모드도 받는다 (깊이 5 까지)', async (t) => {
   const { site, options } = setup(t);
   // 뿌리 A(깊이 0) → D1 → D2 → D3 → D4 → D5 → D6. D5 까지만 받는다.

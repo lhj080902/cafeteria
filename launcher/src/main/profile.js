@@ -9,7 +9,7 @@ const { IN_USE_CODES, LauncherError } = require('./errors');
 const { exists, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
 const { describeTarget, stageForVersion, transferNotice } = require('./mod-transfer');
-const { baseName, sha1OfFile } = require('./mods');
+const { baseName, performanceOf, sha1OfFile } = require('./mods');
 const { LIMITS, PROFILE_EXTENSION, RESERVED_MOD_IDS, forbiddenModIds, packProfile, parseProfile, readProfile, readJarModId } = require('./profile-file');
 const { entryFor } = require('./versions');
 
@@ -119,7 +119,7 @@ async function checkJarsToExport(mods, limits, cafeteria) {
 }
 
 /**
- * 켜 둔 모드 구성을 프로필 파일로 내보낸다. 기본 모드와, Cafeteria 에 내장돼 따로 쓰면 안 되는 모드는 켜져 있어도 넣지 않는다.
+ * 켜 둔 모드 구성을 프로필 파일로 내보낸다. 기본 모드와 성능 모드(받는 쪽에도 런처가 넣는다), Cafeteria 에 내장돼 따로 쓰면 안 되는 모드는 켜져 있어도 넣지 않는다.
  * Modrinth 에 있는 모드는 해시만 적고, 나머지는 jar 를 파일째 넣는다.
  *
  * @param {object} options
@@ -138,7 +138,7 @@ async function checkJarsToExport(mods, limits, cafeteria) {
 async function exportProfile({ modManager, gameDir, filePath, name, includeSettings, appVersion, identifyFiles, minecraft, cafeteria = true, limits = LIMITS }) {
   entryFor(minecraft);
   const tooLarge = () => new LauncherError('PROFILE_TOO_LARGE', '모드팩 파일이 너무 큽니다. 파일이 포함되는 모드를 줄여 주세요.');
-  const targets = (await modManager.list()).filter((mod) => mod.enabled && !mod.builtin && !mod.superseded);
+  const targets = (await modManager.list()).filter((mod) => mod.enabled && !mod.builtin && !mod.superseded && !mod.performance);
 
   // 받는 쪽이 읽지 않을 만큼 많으면, 하나씩 해시를 구하고 읽어 넣기 전에 알린다.
   if (targets.length > limits.mods) {
@@ -249,6 +249,7 @@ async function inspectProfile({ filePath, modManager, minecraft, limits = LIMITS
 
 /** mods 폴더에 지금 있는 모드 파일들 (켜진 것, 꺼진 것 모두). */
 async function scanMods(modManager) {
+  const index = await modManager.readIndex();
   const files = [];
 
   for (const fileName of await modManager.fileNames()) {
@@ -259,6 +260,7 @@ async function scanMods(modManager) {
       enabled: baseName(fileName) === fileName,
       sha1: await sha1OfFile(file),
       modId: await modManager.modIdOf(file),
+      performance: performanceOf(index.files[baseName(fileName)]),
     });
   }
 
@@ -668,8 +670,11 @@ async function swapMods({ items, existing, modsDir, temporary, disableOthers, ke
 
   if (disableOthers) {
     // 프로필 모드와 모드 id 가 같은 다른 파일은 위에서 이미 자리를 내줬거나 꺼졌다. 남은 것은 프로필과 상관없는 모드다.
+    // 성능 모드는 모드팩에 넣지 않으므로(exportProfile) 없다고 끄지 않는다.
+    const managed = (file) => BUILTIN_MOD_IDS.includes(file.modId) || file.performance;
+
     for (const file of existing) {
-      if (file.enabled && !moved.has(file) && !profileHashes.has(file.sha1) && !keepHashes.has(file.sha1) && !BUILTIN_MOD_IDS.includes(file.modId)) {
+      if (file.enabled && !moved.has(file) && !profileHashes.has(file.sha1) && !keepHashes.has(file.sha1) && !managed(file)) {
         await disable(file);
       }
     }

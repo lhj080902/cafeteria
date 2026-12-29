@@ -90,6 +90,13 @@ test('JVM 인수: 런처 옵션, 바닐라(Windows 규칙), Fabric 순서이고 
   assert.deepEqual(jvm.slice(-3), ['-XX:+UnlockDiagnosticVMOptions', '-XX:-UseBASE64Intrinsics', '-DFabricMcEmu= net.minecraft.client.main.Main ']);
 });
 
+test('객체 머리를 줄이는 옵션은 켜라고 했을 때만 넣고, 사용자의 JVM 인수가 그 뒤에 온다', () => {
+  assert.ok(!build().includes('-XX:+UseCompactObjectHeaders'));
+  const args = build({ compactHeaders: true, jvmArgs: '-XX:-UseCompactObjectHeaders' });
+  assert.ok(args.indexOf('-XX:+UseCompactObjectHeaders') > 0);
+  assert.ok(args.indexOf('-XX:-UseCompactObjectHeaders') > args.indexOf('-XX:+UseCompactObjectHeaders'));
+});
+
 test('바닐라(fabric 이 null)면 버전 정보의 메인 클래스로 띄우고 Fabric JVM 인수는 없다', () => {
   const args = build({ fabric: null, versionName: '1.21.4', versionJson: { ...VERSION_JSON, mainClass: 'net.minecraft.client.main.Main' } });
   const main = args.indexOf('net.minecraft.client.main.Main');

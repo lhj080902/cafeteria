@@ -686,6 +686,35 @@ test('프로필에 없는 모드를 끈다', async (t) => {
   assert.deepEqual(Object.keys(tree(withPlain.modsDir)), [CAFETERIA_JAR, 'delta-1.0.jar.disabled', FABRIC_API_JAR, 'plain.jar']);
 });
 
+test('런처가 넣은 성능 모드는 모드팩에 넣지 않고, 묶음에 없는 모드를 끌 때도 그대로 둔다', async (t) => {
+  const performance = async ({ jar, manager }) => {
+    jar('sodium.jar', { id: 'sodium', name: 'Sodium', version: '1' });
+    await manager.record('sodium.jar', { source: 'performance', modId: 'sodium' });
+  };
+  const sender = senderWorld(t);
+  await performance(sender);
+  assert.equal((await exportFrom(sender)).mods, 2);
+  assert.deepEqual(manifestOf(sender.filePath).mods.map((mod) => mod.title), ['Alpha', 'Beta']);
+
+  const receiver = receiverWorld(t);
+  await performance(receiver);
+  receiver.jar('delta-1.0.jar', { id: 'delta', name: 'Delta', version: '1.0' });
+  assert.deepEqual((await applyTo(receiver, sender, { disableOthers: true })).disabled, ['delta-1.0.jar']);
+  assert.ok(fs.existsSync(path.join(receiver.modsDir, 'sodium.jar')));
+});
+
+test('모드팩에 든 성능 모드는 런처가 넣은 것을 대신해 사용자의 모드가 된다', async (t) => {
+  const sender = senderWorld(t);
+  sender.jar('sodium-old.jar', { id: 'sodium', name: 'Sodium', version: '0.5' });
+  await exportFrom(sender);
+  const receiver = receiverWorld(t);
+  receiver.jar('sodium.jar', { id: 'sodium', name: 'Sodium', version: '1' });
+  await receiver.manager.record('sodium.jar', { source: 'performance', modId: 'sodium' });
+  await applyTo(receiver, sender);
+  const sodium = (await receiver.manager.list()).filter((mod) => mod.modId === 'sodium');
+  assert.deepEqual(sodium.map((mod) => [mod.fileName, mod.performance]), [['sodium-old.jar', null]]);
+});
+
 test('하나라도 준비하지 못하면 아무것도 바꾸지 않는다', async (t) => {
   const sender = senderWorld(t);
   const e = sender.jar('epsilon-1.0.jar', { id: 'epsilon', name: 'Epsilon', version: '1.0' });

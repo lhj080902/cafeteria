@@ -1,0 +1,316 @@
+{
+  "mods": {
+    "sodium": {
+      "title": "Sodium",
+      "projectId": "AANobbMI",
+      "does": "지형을 훨씬 빨리 그립니다"
+    },
+    "lithium": {
+      "title": "Lithium",
+      "projectId": "gvQqBUqZ",
+      "does": "게임 계산을 가볍게 합니다"
+    },
+    "ferritecore": {
+      "title": "FerriteCore",
+      "projectId": "uXXizFIs",
+      "does": "메모리를 덜 씁니다"
+    },
+    "immediatelyfast": {
+      "title": "ImmediatelyFast",
+      "projectId": "5ZwdcRci",
+      "does": "화면의 글자와 그림, 엔티티를 빨리 그립니다"
+    },
+    "entityculling": {
+      "title": "Entity Culling",
+      "projectId": "NNAgCjsB",
+      "does": "벽에 가려 보이지 않는 엔티티를 그리지 않습니다"
+    }
+  },
+  "files": {
+    "1.20.1": {
+      "sodium": {
+        "version": "mc1.20.1-0.5.13-fabric",
+        "modVersion": "0.5.13+mc1.20.1",
+        "versionId": "OihdIimA",
+        "publishedAt": "2025-03-03T17:45:49.132919Z",
+        "fileName": "sodium-fabric-0.5.13+mc1.20.1.jar",
+        "url": "https://cdn.modrinth.com/data/AANobbMI/versions/OihdIimA/sodium-fabric-0.5.13%2Bmc1.20.1.jar",
+        "size": 971552,
+        "sha1": "bcdbf37d9494e405cba210d7a80ed58e756297b5",
+        "sha512": "81c64f9c2d3402dfa43ee54d8f5a054f5243bfb08984e3addcab9fe885073c79c43c1c8c41e8f30b625d26a656f82a8e5f370bbbbf222ff1c08f4b324edb7ea4"
+      },
+      "lithium": {
+        "version": "mc1.20.1-0.11.4-fabric",
+        "modVersion": "0.11.4",
+        "versionId": "iEcXOkz4",
+        "publishedAt": "2025-11-27T15:24:22.341495Z",
+        "fileName": "lithium-fabric-mc1.20.1-0.11.4.jar",
+        "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/iEcXOkz4/lithium-fabric-mc1.20.1-0.11.4.jar",
+        "size": 691483,
+        "sha1": "048227ed60a3005cf9fa55880dfe0cf20b0ba680",
+        "sha512": "31938b7e849609892ffa1710e41f2e163d11876f824452540658c4b53cd13c666dbdad8d200989461932bd9952814c5943e64252530c72bdd5d8641775151500"
+      },
+      "ferritecore": {
+        "version": "6.0.1",
+        "modVersion": "6.0.1",
+        "versionId": "unerR5MN",
+        "publishedAt": "2023-10-22T13:39:15.937801Z",
+        "fileName": "ferritecore-6.0.1-fabric.jar",
+        "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/unerR5MN/ferritecore-6.0.1-fabric.jar",
+        "size": 125197,
+        "sha1": "8fa3b84fc5860dbc30fdf8cced02af68dffcf3fa",
+        "sha512": "9b7dc686bfa7937815d88c7bbc6908857cd6646b05e7a96ddbdcada328a385bd4ba056532cd1d7df9d2d7f4265fd48bd49ff683f217f6d4e817177b87f6bc457"
+      },
+      "immediatelyfast": {
+        "version": "1.5.7+1.20.4-fabric",
+        "modVersion": "1.5.7+1.20.4",
+        "versionId": "m9DLVqQ4",
+        "publishedAt": "2026-12-27T23:52:00.746724Z",
+        "fileName": "ImmediatelyFast-Fabric-1.5.7+1.20.4.jar",
+        "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/m9DLVqQ4/ImmediatelyFast-Fabric-1.5.7%2B1.20.4.jar",
+        "size": 347773,
+        "sha1": "5a3abaf2362d0daa27c64d5254282c62a71c5b80",
+        "sha512": "0fcc74a30a650255696172f3d45aa2be1370febb20aa629a67345bb53c2da191aead4a50f493091ff01e816c080f926749de962e612634ba03b717711705128d"
+      },
+      "entityculling": {
+        "version": "1.12.3",
+        "modVersion": "1.12.3",
+        "versionId": "UwqQdksx",
+        "publishedAt": "2026-12-08T19:49:46.686485Z",
+        "fileName": "entityculling-fabric-1.12.3-mc1.20.1.jar",
+        "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/UwqQdksx/entityculling-fabric-1.12.3-mc1.20.1.jar",
+        "size": 1534591,
+        "sha1": "1b40f512aceca84f457312460b1d8f5ab54f69fa",
+        "sha512": "c24065afacec6612e251171f4d2625ff3a75e6b916fa8482b48fce77b1fba3688c85bd939b4d113cdeb1fa7560ce160267cff38ad42a4c58c706ebdf61f4a47b"
+      }
+    },
+    "1.21.4": {
+      "sodium": {
+        "version": "mc1.21.4-0.6.13-fabric",
+        "modVersion": "0.6.13+mc1.21.4",
+        "versionId": "c3YkZvne",
+        "publishedAt": "2025-04-04T00:09:49.666331Z",
+        "fileName": "sodium-fabric-0.6.13+mc1.21.4.jar",
+        "url": "https://cdn.modrinth.com/data/AANobbMI/versions/c3YkZvne/sodium-fabric-0.6.13%2Bmc1.21.4.jar",
+        "size": 1306799,
+        "sha1": "c881d2db971207c396b5629632437f1520c0c478",
+        "sha512": "2c72ca2ddfd27e29ff6c24fccdf6f3d80857bd1014c707017f96cb4a424f94918e53ba21d85f22e3c9171803f8d2c12c99ae857d38d8e85546cc65960b95a2f1"
+      },
+      "lithium": {
+        "version": "mc1.21.4-0.15.3-fabric",
+        "modVersion": "0.15.3+mc1.21.4",
+        "versionId": "u8pHPXJl",
+        "publishedAt": "2025-04-09T00:36:52.818932Z",
+        "fileName": "lithium-fabric-0.15.3+mc1.21.4.jar",
+        "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/u8pHPXJl/lithium-fabric-0.15.3%2Bmc1.21.4.jar",
+        "size": 797555,
+        "sha1": "b7100505d1178b0f9a1dac4a24472ad1293b890c",
+        "sha512": "b8b541c0e968571c8972872b342e34b92573bc9210d455dc1349589f30a67a90d930dbfd99b176ab9b110350ceb53e11118378dc13a35e83a9090826627bdac0"
+      },
+      "ferritecore": {
+        "version": "7.1.3-fabric",
+        "modVersion": "7.1.3",
+        "versionId": "7KqeXPRS",
+        "publishedAt": "2026-01-25T13:11:14.494758Z",
+        "fileName": "ferritecore-7.1.3-fabric.jar",
+        "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/7KqeXPRS/ferritecore-7.1.3-fabric.jar",
+        "size": 109879,
+        "sha1": "7b08d3c7242b18c9e15c11d365d368dde6955a9c",
+        "sha512": "74487d6efa6e973914665d0fdf366156c47e26a0e52a492ec5d5b68d7ea331535fa2cb46eb95a8846e3b2f0318bbcfdff3885df0bfce1bc83696b211d95e9863"
+      },
+      "immediatelyfast": {
+        "version": "1.8.9+1.21.4-fabric",
+        "modVersion": "1.8.9+1.21.4",
+        "versionId": "RpK8K0kN",
+        "publishedAt": "2026-12-27T23:54:17.614017Z",
+        "fileName": "ImmediatelyFast-Fabric-1.8.9+1.21.4.jar",
+        "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/RpK8K0kN/ImmediatelyFast-Fabric-1.8.9%2B1.21.4.jar",
+        "size": 333506,
+        "sha1": "05627c1afb992288310c1418ff5c758502f545ae",
+        "sha512": "1a651071493996781b4e0cbf1c219ed42e66706646745eeb5a91b3544a30b5a5aab220a17398f59bfb6a655ddc5d319cd410dac083bcc3266b430a0e93bc516b"
+      },
+      "entityculling": {
+        "version": "1.12.3",
+        "modVersion": "1.12.3",
+        "versionId": "9ZHqxyOt",
+        "publishedAt": "2026-12-08T19:50:17.054682Z",
+        "fileName": "entityculling-fabric-1.12.3-mc1.21.4.jar",
+        "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/9ZHqxyOt/entityculling-fabric-1.12.3-mc1.21.4.jar",
+        "size": 1538987,
+        "sha1": "2d0d5f2a25bb11039832374db3374dd012c6e659",
+        "sha512": "1c5971ec43ff0a71af31ba14f60fc0ed35b839bea08b038cf3d03fed327b918f172e1bbb6f93d33746fc0fe950e84587067166574388db73b65ef176442400e8"
+      }
+    },
+    "26.3": {
+      "sodium": {
+        "version": "mc26.3-0.9.4-fabric",
+        "modVersion": "0.9.4+mc26.3",
+        "versionId": "WpLMZKBh",
+        "publishedAt": "2026-12-07T03:11:44.405126Z",
+        "fileName": "sodium-fabric-0.9.4+mc26.3.jar",
+        "url": "https://cdn.modrinth.com/data/AANobbMI/versions/WpLMZKBh/sodium-fabric-0.9.4%2Bmc26.3.jar",
+        "size": 1918734,
+        "sha1": "861d8a780378d6b4ee7aa0ec4b15a41ae8ef9d72",
+        "sha512": "d606baea4b347afd1b210e0d27a465946e0ca0a78af61dd25b620c54637e68bdb5bd2075ad9d58b14f859e7ed837babffd746ee3b51fe4e02c00aa09650d0c3b"
+      },
+      "lithium": {
+        "version": "mc26.3-0.26.6-fabric",
+        "modVersion": "0.26.6+mc26.3",
+        "versionId": "W9og9eYF",
+        "publishedAt": "2026-12-08T12:37:20.833152Z",
+        "fileName": "lithium-fabric-0.26.6+mc26.3.jar",
+        "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/W9og9eYF/lithium-fabric-0.26.6%2Bmc26.3.jar",
+        "size": 924614,
+        "sha1": "c76412bbfb645652ca53e5d44c9419b431f18cd0",
+        "sha512": "4c607a6088867b424d3b1ada329dc073090c617f85ca4eb8311bf415e57a499d4c0b02d6fbe3a54cadbe57b36cca6e16871371982dc4316bf37075fa95558403"
+      },
+      "ferritecore": {
+        "version": "9.0.0-fabric",
+        "modVersion": "9.0.0",
+        "versionId": "d5ddUdiB",
+        "publishedAt": "2026-03-24T18:31:50.491773Z",
+        "fileName": "ferritecore-9.0.0-fabric.jar",
+        "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/d5ddUdiB/ferritecore-9.0.0-fabric.jar",
+        "size": 72677,
+        "sha1": "eac76ff0f3753422c61b2c44487d0d195d88d4bc",
+        "sha512": "d81fa97e11784c19d42f89c2f433831d007603dd7193cee45fa177e4a6a9c52b384b198586e04a0f7f63cd996fed713322578bde9a8db57e1188854ae5cbe584"
+      },
+      "immediatelyfast": {
+        "version": "1.17.2+26.3-fabric",
+        "modVersion": "1.17.2+26.3",
+        "versionId": "T5V2fmpY",
+        "publishedAt": "2026-12-14T18:52:49.819414Z",
+        "fileName": "ImmediatelyFast-Fabric-1.17.2+26.3.jar",
+        "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/T5V2fmpY/ImmediatelyFast-Fabric-1.17.2%2B26.3.jar",
+        "size": 107560,
+        "sha1": "df87bab7c3c3ce47a512832272bff961ed8c3903",
+        "sha512": "e245c1039c6889a6a3aba8ada497208ba089883dc200641648f27daadcdd8b8597dea99143858ebbc3c3bbc427354803f4f6aa500bc2e98d8d9455d3dc9b4d77"
+      },
+      "entityculling": {
+        "version": "1.12.3",
+        "modVersion": "1.12.3",
+        "versionId": "GhNW7PQ9",
+        "publishedAt": "2026-12-08T19:50:26.547005Z",
+        "fileName": "entityculling-fabric-1.12.3-mc26.3.jar",
+        "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/GhNW7PQ9/entityculling-fabric-1.12.3-mc26.3.jar",
+        "size": 1525400,
+        "sha1": "c16a0d4d72857fe7a19dafc9aea51421d0ebe06d",
+        "sha512": "a24630490778a954c48965e5ded3fe9f095389cd5617b839bb95365cd6fdb2b0cf371df693cd9f71d1e9027fefcbd6161f748d959981ebdd4e6b66b3eeeb41e4"
+      }
+    },
+    "26.4": {
+      "sodium": {
+        "version": "mc26.4-0.9.4-fabric",
+        "modVersion": "0.9.4+mc26.4",
+        "versionId": "Q5eO2uNw",
+        "publishedAt": "2026-12-08T17:00:48.347208Z",
+        "fileName": "sodium-fabric-0.9.4+mc26.4.jar",
+        "url": "https://cdn.modrinth.com/data/AANobbMI/versions/Q5eO2uNw/sodium-fabric-0.9.4%2Bmc26.4.jar",
+        "size": 2228088,
+        "sha1": "db5d21e783f2cf8d8beaaca2e4e41acf39368463",
+        "sha512": "e4dea8840af5397584f0b665b6acc551ce0170e41f47428b11f18755269203c7ab3133d89e171ea28af14dfdad279e328252246e7d1d137315e258df6cb3f391"
+      },
+      "lithium": {
+        "version": "mc26.4-0.27.1-fabric",
+        "modVersion": "0.27.1+mc26.4",
+        "versionId": "8yeb3Imo",
+        "publishedAt": "2026-12-17T17:37:09.070141Z",
+        "fileName": "lithium-fabric-0.27.1+mc26.4.jar",
+        "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/lithium-fabric-0.27.1%2Bmc26.4.jar",
+        "size": 926695,
+        "sha1": "990e22075068ae96cbf3c2f4400fd8e1fc893f64",
+        "sha512": "fa48f8b2626f7186eb8764dd29e946f489e0b158696e69e1626a204b0036d1d95964f50f774ab18097ed4b71ffeafd6b9d1b1fb8ca10eaa1eec10d1ca2b2599a"
+      },
+      "ferritecore": {
+        "version": "9.0.0-fabric",
+        "modVersion": "9.0.0",
+        "versionId": "d5ddUdiB",
+        "publishedAt": "2026-03-24T18:31:50.491773Z",
+        "fileName": "ferritecore-9.0.0-fabric.jar",
+        "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/d5ddUdiB/ferritecore-9.0.0-fabric.jar",
+        "size": 72677,
+        "sha1": "eac76ff0f3753422c61b2c44487d0d195d88d4bc",
+        "sha512": "d81fa97e11784c19d42f89c2f433831d007603dd7193cee45fa177e4a6a9c52b384b198586e04a0f7f63cd996fed713322578bde9a8db57e1188854ae5cbe584"
+      },
+      "immediatelyfast": {
+        "version": "1.18.1+26.4.1-fabric",
+        "modVersion": "1.18.1+26.4.1",
+        "versionId": "kzVmBemv",
+        "publishedAt": "2026-12-24T14:13:06.257140Z",
+        "fileName": "ImmediatelyFast-Fabric-1.18.1+26.4.1.jar",
+        "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/kzVmBemv/ImmediatelyFast-Fabric-1.18.1%2B26.4.1.jar",
+        "size": 105395,
+        "sha1": "662ecca6a95afd7de683572729116885022c63e9",
+        "sha512": "8de058548547338b3a6f5ca79c2c7bb342df4397d370ec54208c9a43847200ba41bef22cba91cc1fbfc0f26b66ca201c3822442da1c6535a8bb13b5f8c978b6c"
+      },
+      "entityculling": {
+        "version": "1.12.3",
+        "modVersion": "1.12.3",
+        "versionId": "kPeEL9g4",
+        "publishedAt": "2026-12-08T19:50:28.342810Z",
+        "fileName": "entityculling-fabric-1.12.3-mc26.4.jar",
+        "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/kPeEL9g4/entityculling-fabric-1.12.3-mc26.4.jar",
+        "size": 1525850,
+        "sha1": "e4125a71ac38e06a85d3bef9e2dc0f18558dbebb",
+        "sha512": "5daf2bded02d9c6648bea87febe9d2d5a870b66c36057543126bfb16efe10201ade14fd86a0627c4216f080c2f1cee405217205595d0cba51ef593e5de39d44f"
+      }
+    },
+    "26.4.1": {
+      "sodium": {
+        "version": "mc26.4-0.9.4-fabric",
+        "modVersion": "0.9.4+mc26.4",
+        "versionId": "Q5eO2uNw",
+        "publishedAt": "2026-12-08T17:00:48.347208Z",
+        "fileName": "sodium-fabric-0.9.4+mc26.4.jar",
+        "url": "https://cdn.modrinth.com/data/AANobbMI/versions/Q5eO2uNw/sodium-fabric-0.9.4%2Bmc26.4.jar",
+        "size": 2228088,
+        "sha1": "db5d21e783f2cf8d8beaaca2e4e41acf39368463",
+        "sha512": "e4dea8840af5397584f0b665b6acc551ce0170e41f47428b11f18755269203c7ab3133d89e171ea28af14dfdad279e328252246e7d1d137315e258df6cb3f391"
+      },
+      "lithium": {
+        "version": "mc26.4-0.27.1-fabric",
+        "modVersion": "0.27.1+mc26.4",
+        "versionId": "8yeb3Imo",
+        "publishedAt": "2026-12-17T17:37:09.070141Z",
+        "fileName": "lithium-fabric-0.27.1+mc26.4.jar",
+        "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/lithium-fabric-0.27.1%2Bmc26.4.jar",
+        "size": 926695,
+        "sha1": "990e22075068ae96cbf3c2f4400fd8e1fc893f64",
+        "sha512": "fa48f8b2626f7186eb8764dd29e946f489e0b158696e69e1626a204b0036d1d95964f50f774ab18097ed4b71ffeafd6b9d1b1fb8ca10eaa1eec10d1ca2b2599a"
+      },
+      "ferritecore": {
+        "version": "9.0.0-fabric",
+        "modVersion": "9.0.0",
+        "versionId": "d5ddUdiB",
+        "publishedAt": "2026-03-24T18:31:50.491773Z",
+        "fileName": "ferritecore-9.0.0-fabric.jar",
+        "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/d5ddUdiB/ferritecore-9.0.0-fabric.jar",
+        "size": 72677,
+        "sha1": "eac76ff0f3753422c61b2c44487d0d195d88d4bc",
+        "sha512": "d81fa97e11784c19d42f89c2f433831d007603dd7193cee45fa177e4a6a9c52b384b198586e04a0f7f63cd996fed713322578bde9a8db57e1188854ae5cbe584"
+      },
+      "immediatelyfast": {
+        "version": "1.18.1+26.4.1-fabric",
+        "modVersion": "1.18.1+26.4.1",
+        "versionId": "kzVmBemv",
+        "publishedAt": "2026-12-24T14:13:06.257140Z",
+        "fileName": "ImmediatelyFast-Fabric-1.18.1+26.4.1.jar",
+        "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/kzVmBemv/ImmediatelyFast-Fabric-1.18.1%2B26.4.1.jar",
+        "size": 105395,
+        "sha1": "662ecca6a95afd7de683572729116885022c63e9",
+        "sha512": "8de058548547338b3a6f5ca79c2c7bb342df4397d370ec54208c9a43847200ba41bef22cba91cc1fbfc0f26b66ca201c3822442da1c6535a8bb13b5f8c978b6c"
+      },
+      "entityculling": {
+        "version": "1.12.3",
+        "modVersion": "1.12.3",
+        "versionId": "kPeEL9g4",
+        "publishedAt": "2026-12-08T19:50:28.342810Z",
+        "fileName": "entityculling-fabric-1.12.3-mc26.4.jar",
+        "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/kPeEL9g4/entityculling-fabric-1.12.3-mc26.4.jar",
+        "size": 1525850,
+        "sha1": "e4125a71ac38e06a85d3bef9e2dc0f18558dbebb",
+        "sha512": "5daf2bded02d9c6648bea87febe9d2d5a870b66c36057543126bfb16efe10201ade14fd86a0627c4216f080c2f1cee405217205595d0cba51ef593e5de39d44f"
+      }
+    }
+  }
+}
