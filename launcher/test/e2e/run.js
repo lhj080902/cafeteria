@@ -5079,8 +5079,8 @@ async function main() {
           ]);
           ui = installedPage;
         } else if (login === 'old') {
-          // 2.8.1 까지의 로그인은 쓸 수 없다. 이름을 남긴 채 다시 로그인하라고 나오고, 파일의 토큰은 지운다. 오류 알림은 뜨지 않는다.
-          await happened('check');
+          // 2.8.1 까지의 로그인은 쓸 수 없다. 서버에 묻지 않고 이름을 남긴 채 다시 로그인하라고 나오고, 파일의 토큰은 지운다. 오류 알림은 뜨지 않는다.
+          assert.deepEqual((await happened('check')).filter((name) => name.startsWith('refresh:')), []);
           await waitForText('#account-note', '다시 로그인해 주세요');
           assert.equal(await text('#account-name'), 'E2E_Player');
           assert.deepEqual(await accountButtons(), ['Microsoft 로그인', '계정 전환', '로그아웃']);
