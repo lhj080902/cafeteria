@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.9.0",
+    "date": "2026-12-29",
+    "sections": [
+      {
+        "title": "바뀐 점",
+        "items": [
+          { "text": "Microsoft 로그인을 Cafeteria 런처의 앱 ID 로 바꿨습니다. 이미 로그인한 계정은 그대로 이어지고, 새로 로그인할 때 Microsoft 가 Cafeteria Launcher 를 허용할지 한 번 물을 수 있습니다.", "important": true },
+          { "text": "보호자의 Microsoft 가족 그룹에 없는 미성년자 계정은 새로 로그인할 수 없습니다. 그럴 때는 런처가 푸는 방법을 알려 줍니다." },
+          { "text": "홈 아래에 Minecraft 공식 제품이 아니라는 안내를 추가했습니다." }
+        ]
+      }
+    ]
+  },
+  {
     "version": "2.8.1",
     "date": "2026-12-28",
     "sections": [
