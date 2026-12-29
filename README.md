@@ -178,7 +178,7 @@ PvP에 필요한 기능만 기본으로 넣고, 나머지는 런처에서 원하
 
 ## 사용 방법
 
-1. `Cafeteria-Setup-2.9.0.exe` 를 실행해서 설치합니다. 바탕화면과 시작 메뉴에 `Cafeteria` 바로가기가 생깁니다.
+1. `Cafeteria-Setup-2.9.1.exe` 를 실행해서 설치합니다. 바탕화면과 시작 메뉴에 `Cafeteria` 바로가기가 생깁니다.
 2. 런처를 열고 **Microsoft 계정으로 로그인**합니다. (정품 Minecraft: Java Edition 계정 필요. 로그인하지 않고 플레이를 누르면 로그인 창이 먼저 뜹니다.)
 3. 홈의 플레이 버튼 왼쪽에서 켤 **프로필**을 고르고(처음에는 `1.21.4 Fabric` 하나뿐입니다) **플레이**를 누르면 게임 파일을 확인하고(없으면 받고) 마인크래프트가 바로 켜집니다. 공식 Minecraft 런처는 없어도 됩니다. 다른 버전이나 로더는 프로필 탭에서 새 프로필을 만들면 됩니다.
    - 처음 한 번은 약 630MB 를 받습니다. 공식 런처로 1.21.4 를 해 본 PC 는 그 파일(게임 본체, 라이브러리, 에셋)을 복사해서 쓰고, Java 약 100MB 만 받습니다.
@@ -267,7 +267,7 @@ PvP에 필요한 기능만 기본으로 넣고, 나머지는 런처에서 원하
 
 ## 알아 둘 점
 
-- **로그인은 이 런처의 앱 ID 로 합니다.** Microsoft 에 "Cafeteria Launcher"로 등록한 ID 입니다. 처음 로그인할 때 Microsoft 가 이 앱을 허용할지 한 번 물을 수 있습니다. 예전에 로그인해 둔 계정은 그때의 방식(마인크래프트 공식 런처의 공개 클라이언트 ID)으로 유지되고, 다시 로그인하면 이 앱 ID 로 바뀝니다.
+- **로그인은 이 런처의 앱 ID 로 합니다.** Microsoft 에 "Cafeteria Launcher"로 등록한 ID 입니다. 처음 로그인할 때 Microsoft 가 이 앱을 허용할지 한 번 물을 수 있습니다. 2.8.1 까지 로그인해 둔 계정은 2.9.1 부터 한 번 다시 로그인해야 합니다 (그때 쓰던 마인크래프트 공식 런처의 공개 클라이언트 ID 를 더는 쓰지 않습니다).
 - **미성년자 계정**은 보호자의 Microsoft 가족 그룹에 들어 있어야 로그인할 수 있습니다. 보호자가 <https://account.microsoft.com/family> 에서 추가하거나, 설정의 "게임 실행 방식"을 "공식 런처로 실행"으로 바꿔 쓰세요.
 - **계정 정보 저장**: 로그인을 유지하기 위한 refresh 토큰을 OS 보안 저장소(Windows 에서는 DPAPI)로 암호화해서 이 PC 의 런처 설정 폴더(`%APPDATA%` 아래 Electron userData, `account.json`)에 둡니다. 같은 파일에 Minecraft 이름과 UUID 도 암호화하지 않고 들어 있습니다 (누구나 조회할 수 있는 공개 값입니다). 계정이 여럿이면 한 파일에 계정마다 따로 암호화해서 둡니다. 게임용 접근 토큰은 메모리에만 있고, 비밀번호는 런처가 받지 않습니다. 로그아웃하면 그 계정이 파일에서 삭제되고, 마지막 계정이면 `account.json` 이 삭제됩니다. 로그인이 만료된 계정은 토큰을 지우고 이름만 남깁니다. 암호화를 쓸 수 없는 환경에서는 디스크에 저장하지 않아서, 런처를 끄면 로그아웃됩니다. 2.6.0 에서 파일의 모양이 바뀌어서, 2.5.3 이하의 런처로 되돌리면 다시 로그인해야 합니다. 2.9.0 부터 새로 로그인한 계정도 2.8.1 이하의 런처로 되돌리면 다시 로그인해야 합니다 (로그인을 맡은 앱이 다릅니다).
 - **공식 런처로 실행**을 고른 경우, 공식 런처가 켜져 있는 상태에서 플레이를 누르면 Cafeteria 항목이 바로 보이지 않을 수 있습니다. 공식 런처를 완전히 끈 뒤 다시 플레이를 눌러 주세요.
@@ -368,7 +368,7 @@ cd mod-1.20.1     # 1.20.1, JDK 21 (만든 jar 는 Java 17 용)
 ./gradlew build
 ```
 
-결과물: `mod/build/libs/cafeteria-client-2.9.0+1.21.4.jar`, `mod-26.3/build/libs/cafeteria-client-2.9.0+26.3.jar`, `mod-26.4/build/libs/cafeteria-client-2.9.0+26.4.jar`, `mod-26.4/build/libs/cafeteria-client-2.9.0+26.4.1.jar`, `mod-1.20.1/build/libs/cafeteria-client-2.9.0+1.20.1.jar`
+결과물: `mod/build/libs/cafeteria-client-2.9.1+1.21.4.jar`, `mod-26.3/build/libs/cafeteria-client-2.9.1+26.3.jar`, `mod-26.4/build/libs/cafeteria-client-2.9.1+26.4.jar`, `mod-26.4/build/libs/cafeteria-client-2.9.1+26.4.1.jar`, `mod-1.20.1/build/libs/cafeteria-client-2.9.1+1.20.1.jar`
 
 아래 게임 테스트 명령은 네 폴더에서 같습니다 (`mod-26.3` 과 `mod-26.4` 도 `runClientGameTest`, `runProductionClientGameTest`, 게임 없이 도는 `test`. `mod-1.20.1` 은 앞의 둘, 1.20.1 용 Fabric API 에는 클라이언트 게임 테스트 API 가 없어서 4.1.1 을 옮겨 둔 것으로 돕니다). 스크린샷 경로는 각 폴더의 `build/run/*/screenshots/` 입니다.
 
@@ -422,7 +422,7 @@ npm run build:win
   - 맨 마지막 단계(창 닫기 버튼을 누르는 검사)는 2026-11-30 에 GitHub Actions 에서 한 번 실패한 적이 있습니다. 테스트 도구가 클릭을 마무리하기 전에 런처 창이 먼저 닫혀서 클릭이 오류로 끝난 것이고, 런처의 동작은 맞았습니다. 지금은 클릭과 함께 런처가 꺼지기를 기다리고, 창이 닫혀서 생기는 그 오류만 넘기도록 고쳤습니다.
   - `CAFETERIA_E2E_REAL_MOD` 에 실제 모드 jar(Xaero's Minimap) 경로를 주면 "이름을 바꿔 넣은 모드도 이름·아이콘이 나오는지"를 더 검사합니다. 이 구간은 GitHub Actions 에서는 돌지 않습니다.
 - 실제 게임 실행 확인(`launcher/test/smoke/launch-smoke.js`) – GitHub Actions 의 `launch-smoke` 작업이 Windows 러너에서 버전 다섯 × 로더 열두 칸(1.20.1 · 1.21.4 · 26.3 · 26.4 · 26.4.1 × Fabric · 바닐라, 1.20.1 · 1.21.4 × 옵티파인)의 게임을 런처의 메인 모듈로 실제로 띄워 로그를 봅니다 (Fabric 칸은 로그의 모드 목록에 `cafeteria` 가 있어야 통과합니다. 1.20.1 칸도 2.3.0 부터 그렇습니다) (로그인 없이 오프라인 이름, 소프트웨어 GL). 경로에 띄어쓰기와 `é` 를 넣었고, 한글 경로는 영어 Windows 러너에서 확인할 수 없습니다. 옵티파인 칸은 그 안에서 optifine.net 에서 파일을 받아 해시를 확인하고, 저장소·캐시·아티팩트에는 넣지 않습니다. 개발 PC 에서는 게임 창이 뜨므로 직접 돌리지 않고 CI 로 확인합니다.
-- `npm run build:win` – `launcher/dist/` 에 설치 파일 `Cafeteria-Setup-2.9.0.exe`, 압축본 `Cafeteria-2.9.0-win-x64.zip`, 자동 업데이트용 `latest.yml` 과 `.blockmap` 을 만듭니다. Windows 에서는 릴리스마다 이것으로 설치 파일을 만듭니다 (2.5.0 까지). Linux 빌드는 1.4.0 까지 확인했고, macOS 에서는 확인하지 못했습니다.
+- `npm run build:win` – `launcher/dist/` 에 설치 파일 `Cafeteria-Setup-2.9.1.exe`, 압축본 `Cafeteria-2.9.1-win-x64.zip`, 자동 업데이트용 `latest.yml` 과 `.blockmap` 을 만듭니다. Windows 에서는 릴리스마다 이것으로 설치 파일을 만듭니다 (2.5.0 까지). Linux 빌드는 1.4.0 까지 확인했고, macOS 에서는 확인하지 못했습니다.
   - Windows 가 아닌 곳에서 설치 파일을 만들려면 원래 Wine 이 필요하지만, `scripts/build-win.js` 가 electron-builder 에 들어 있는 "실행하지 않고 언인스톨러를 꺼내는" 구현을 쓰도록 해서 Wine 없이 빌드합니다. 이 때문에 electron-builder 버전은 고정해 두었습니다.
   - 빌드가 끝나면 설치 파일과 언인스톨러에 대해 NSIS 무결성 검사(CRC)를 미리 해 보고, 실패하면 빌드를 중단합니다.
 
