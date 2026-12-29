@@ -87,6 +87,8 @@ public final class Modules {
 	public static final HotbarCycleModule HOTBAR_CYCLE = new HotbarCycleModule();
 	/** 겉날개 스왑 (ElytraSwapModule). 이 판에 없으면(1.20.1) null 이고 아래 목록에도 넣지 않는다 (Features.elytraSwap, present). */
 	public static final Module ELYTRA_SWAP = Features.elytraSwap();
+	/** 3D 모델 빨리 그리기 (ItemModelsModule). 26.x 에만 있고, 없는 판에서는 null 이다 (Features.itemModels, present). */
+	public static final Module ITEM_MODELS = Features.itemModels();
 	public static final BackgroundSaverModule BACKGROUND_SAVER = new BackgroundSaverModule();
 	public static final FastPackModule FASTPACK = new FastPackModule();
 
@@ -114,7 +116,7 @@ public final class Modules {
 	public static final ChatSearchHud CHAT_SEARCH_BAR = new ChatSearchHud();
 
 	/** 설정 화면의 "기능" 묶음. 이 판에 없는 모듈(null)은 넣지 않는다. */
-	public static final List<Module> FEATURES = present(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, CHAT_COPY, CHAT_SEARCH, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, HOTBAR_CYCLE, ELYTRA_SWAP, BACKGROUND_SAVER, SERVER_LIST, FASTPACK);
+	public static final List<Module> FEATURES = present(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, CHAT_COPY, CHAT_SEARCH, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, HOTBAR_CYCLE, ELYTRA_SWAP, ITEM_MODELS, BACKGROUND_SAVER, SERVER_LIST, FASTPACK);
 	/** 설정 화면의 "HUD" 묶음이자 화면에 그리는 순서. */
 	public static final List<HudElement> HUD = List.of(FPS, CPS, PING, COORDINATES, KEYSTROKES, ARMOR, POTIONS, COMBO, REACH, INVENTORY, CLOCK, TITLE, SCOREBOARD, BOSSBAR, CHAT);
 	public static final List<Module> ALL;
@@ -128,7 +130,7 @@ public final class Modules {
 	private Modules() {
 	}
 
-	/** null 이 아닌 모듈만 담은 바꿀 수 없는 목록 (List.of 와 같은 종류). 이 판에 없는 모듈(ELYTRA_SWAP)이 섞인 목록을 만들 때 쓴다. */
+	/** null 이 아닌 모듈만 담은 바꿀 수 없는 목록 (List.of 와 같은 종류). 이 판에 없는 모듈(ELYTRA_SWAP, ITEM_MODELS)이 섞인 목록을 만들 때 쓴다. */
 	public static List<Module> present(Module... modules) {
 		List<Module> present = new ArrayList<>();
 

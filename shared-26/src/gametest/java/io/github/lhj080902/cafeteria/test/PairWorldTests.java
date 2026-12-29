@@ -1856,6 +1856,13 @@ final class PairWorldTests {
 		context.waitTicks(5);
 		clientWorld.waitForChunksRender();
 		int[] waterFog = centerColor(context, "fog-water-normal");
+
+		// Sodium 과 Iris 가 함께 있으면 먼 청크가 늦게 다시 그려져, 아직 붉은 용암이 보일 때가 있다 (waitForChunksRender 는 바닐라의 청크만 안다).
+		for (int i = 0; i < 20 && waterFog[0] > waterFog[2]; i++) {
+			context.waitTicks(2);
+			waterFog = centerColor(context, "fog-water-normal");
+		}
+
 		check(waterFog[2] > waterFog[1] + 20, "물속인데 벽이 안개에 묻히지 않았습니다: " + Arrays.toString(waterFog));
 		context.runOnClient(minecraft -> Modules.NO_FOG.setEnabled(true));
 		nudgeCamera(context, input);
