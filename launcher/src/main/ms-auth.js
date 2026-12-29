@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { MSA, OLD_MSA } = require('./constants');
+const { MSA } = require('./constants');
 const { LauncherError } = require('./errors');
 const { sendJson } = require('./http');
 
@@ -24,8 +24,6 @@ const XBOX_ERRORS = {
 
 /** 갱신을 거절한 이유 가운데 다시 로그인하면 풀리는 것. */
 const EXPIRED_ERRORS = ['invalid_grant', 'interaction_required', 'consent_required'];
-/** 앱을 거절한 것. 우리 앱이면 다시 로그인해도 같지만, 옛 앱(OLD_MSA)이면 다시 로그인할 때 우리 앱으로 바뀌므로 풀린다. */
-const APP_ERRORS = ['invalid_client', 'unauthorized_client'];
 
 /**
  * 로그인 하나를 시작한다. url 은 사용자가 Microsoft 계정으로 로그인하는 페이지, verifier 는 돌아온 코드를 토큰으로 바꿀 때 내는 검증값이다.
@@ -98,11 +96,11 @@ function requireBody(step, response) {
   return response.body;
 }
 
-/** app 은 그 로그인을 맡은 앱 (MSA 또는 OLD_MSA). expired 는 다시 로그인하라고 할 거절. */
-async function requestTokens(app, grant, expired = []) {
-  const response = await sendJson(app.tokenUrl, {
+/** expired 는 다시 로그인하라고 할 거절. */
+async function requestTokens(grant, expired = []) {
+  const response = await sendJson(MSA.tokenUrl, {
     method: 'POST',
-    form: { client_id: app.clientId, redirect_uri: app.redirectUri, ...grant },
+    form: { client_id: MSA.clientId, redirect_uri: MSA.redirectUri, scope: MSA.scope, ...grant },
   });
 
   if (!isOk(response) && expired.includes(response.body?.error)) {
@@ -118,21 +116,14 @@ async function requestTokens(app, grant, expired = []) {
   return { accessToken: body.access_token, refreshToken: body.refresh_token };
 }
 
-/** 로그인 후 받은 코드를 Microsoft 토큰으로 바꾼다. clientId 는 이 로그인을 맡은 앱이고, 갱신할 때 refreshTokens 에 준다. */
-async function redeemCode({ code, verifier }) {
-  const tokens = await requestTokens(MSA, { grant_type: 'authorization_code', code, code_verifier: verifier, scope: MSA.scope });
-  return { ...tokens, clientId: MSA.clientId };
+/** 로그인 후 받은 코드를 Microsoft 토큰으로 바꾼다. */
+function redeemCode({ code, verifier }) {
+  return requestTokens({ grant_type: 'authorization_code', code, code_verifier: verifier });
 }
 
-/** 저장해 둔 refresh 토큰으로 새 Microsoft 토큰을 받는다. refresh 토큰은 받은 앱으로만 갱신된다. clientId 가 우리 앱이 아니면 옛 앱의 로그인이다. */
-function refreshTokens(refreshToken, clientId) {
-  const grant = { grant_type: 'refresh_token', refresh_token: refreshToken };
-
-  if (clientId === MSA.clientId) {
-    return requestTokens(MSA, { ...grant, scope: MSA.scope }, EXPIRED_ERRORS);
-  }
-
-  return requestTokens(OLD_MSA, grant, [...EXPIRED_ERRORS, ...APP_ERRORS]);
+/** 저장해 둔 refresh 토큰으로 새 Microsoft 토큰을 받는다. */
+function refreshTokens(refreshToken) {
+  return requestTokens({ grant_type: 'refresh_token', refresh_token: refreshToken }, EXPIRED_ERRORS);
 }
 
 /** Minecraft 토큰(JWT)에 들어 있는 xuid. 읽지 못하면 빈 문자열. */

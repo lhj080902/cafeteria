@@ -4921,23 +4921,25 @@ async function main() {
     }
 
     // ── Windows 에 설치한 런처 (installed.js 가 그렇게 보이게 한다): 창과 첫 화면이 먼저 뜨고, 업데이트 확인과 로그인 갱신은 그 뒤에 한다 ──
-    for (const login of packaged ? [] : ['ok', 'expired']) {
+    for (const login of packaged ? [] : ['ok', 'expired', 'old']) {
       const installedDir = path.join(root, `installed-${login}`);
       const accountFile = path.join(installedDir, 'user-data', 'account.json');
-      /** clientId 는 그 로그인을 맡은 앱. 우리 앱을 쓰기 전의 로그인(player)에는 없다. */
-      const storedAccount = (name, uuid, token, clientId) => ({ name, uuid, refreshToken: { encrypted: Buffer.from(token).toString('base64'), clientId } });
+      const storedAccount = (name, uuid, token) => ({ name, uuid, refreshToken: { encrypted: Buffer.from(token).toString('base64'), clientId: MSA.clientId } });
       const storedPlayer = storedAccount('E2E_Player', 'e2e', 'player-stored');
+      const accountFiles = {
+        ok: { selected: 'e2e', accounts: [storedPlayer] },
+        // 계정 둘 가운데 선택한 계정의 로그인이 만료됐다.
+        expired: { selected: 'e2e', accounts: [storedPlayer, storedAccount('E2E_Alex_2345678', 'e2e-alex', 'alex-stored')] },
+        // 2.8.1 까지의 로그인에는 어느 앱의 것인지(clientId)가 없다. 모양은 2.5.3 까지의 것 (계정 하나).
+        old: { ...storedPlayer, refreshToken: { encrypted: storedPlayer.refreshToken.encrypted } },
+      };
       /** 저장 파일의 선택한 계정과, 계정마다 이름과 refresh 토큰 (만료돼서 지웠으면 null). */
       const storedAccounts = () => {
         const { selected, accounts } = readJson(accountFile);
         return [selected, ...accounts.map(({ name, refreshToken }) => [name, refreshToken && Buffer.from(refreshToken.encrypted, 'base64').toString()])];
       };
       fs.mkdirSync(path.dirname(accountFile), { recursive: true });
-      // ok 는 2.5.3 까지의 파일(계정 하나), expired 는 계정 둘 가운데 선택한 계정의 로그인이 만료됐다.
-      fs.writeFileSync(
-        accountFile,
-        JSON.stringify(login === 'ok' ? storedPlayer : { selected: 'e2e', accounts: [storedPlayer, storedAccount('E2E_Alex_2345678', 'e2e-alex', 'alex-stored', MSA.clientId)] }),
-      );
+      fs.writeFileSync(accountFile, JSON.stringify(accountFiles[login]));
       const installed = await launch({
         preload: path.join(__dirname, 'installed.js'),
         env: {
@@ -4992,13 +4994,13 @@ async function main() {
           assert.deepEqual(await accountButtons(), ['계정 전환', '로그아웃']);
           assert.equal(await installedPage.locator('#account-note').isHidden(), true);
 
-          // 계정을 추가하면 그 계정을 쓰고, 앞 계정도 남는다 (2.5.3 까지의 파일은 이때 새 모양으로 바뀐다).
+          // 계정을 추가하면 그 계정을 쓰고, 앞 계정도 남는다.
           assert.deepEqual(await openAccounts(), ['●E2E_Player', '―', '계정 추가']);
           await installedPage.locator('#popup-menu [data-action="add"]').click();
           await waitForText('#account-name', 'E2E_Alex_2345678');
           await installedPage.locator('.toast', { hasText: 'E2E_Alex_2345678 계정으로 로그인했습니다.' }).waitFor();
           assert.deepEqual(storedAccounts(), ['e2e-alex', ['E2E_Player', 'player-next'], ['E2E_Alex_2345678', 'alex-next']]);
-          assert.deepEqual(readJson(accountFile).accounts.map(({ refreshToken }) => refreshToken.clientId), [undefined, MSA.clientId], '새로 한 로그인은 우리 앱의 것이다');
+          assert.deepEqual(readJson(accountFile).accounts.map(({ refreshToken }) => refreshToken.clientId), [MSA.clientId, MSA.clientId], '우리 앱의 로그인이라고 적어 둔다');
           // 이름은 가장 길면 16자다. 이름도 버튼의 글도 잘리지 않고, 두 버튼은 한 줄이다.
           const accountRow = await installedPage.evaluate(() => {
             const nodes = ['#account-name', '#account-switch', '#account-logout'].map((selector) => document.querySelector(selector));
@@ -5076,6 +5078,24 @@ async function main() {
               }),
           ]);
           ui = installedPage;
+        } else if (login === 'old') {
+          // 2.8.1 까지의 로그인은 쓸 수 없다. 이름을 남긴 채 다시 로그인하라고 나오고, 파일의 토큰은 지운다. 오류 알림은 뜨지 않는다.
+          await happened('check');
+          await waitForText('#account-note', '다시 로그인해 주세요');
+          assert.equal(await text('#account-name'), 'E2E_Player');
+          assert.deepEqual(await accountButtons(), ['Microsoft 로그인', '계정 전환', '로그아웃']);
+          assert.equal(await text('#install-status'), '로그인 필요');
+          assert.deepEqual(storedAccounts(), ['e2e', ['E2E_Player', null]]);
+          assert.equal(await installedPage.locator('.toast.error').count(), 0);
+          await shot('home-login-old');
+
+          // 같은 계정으로 다시 로그인하면 그 자리에서 풀린다.
+          await installedPage.locator('#account-login').click();
+          await installedPage.locator('.toast', { hasText: 'E2E_Player 계정으로 로그인했습니다.' }).waitFor();
+          assert.equal(await installedPage.locator('#account-note').isHidden(), true);
+          assert.deepEqual(await accountButtons(), ['계정 전환', '로그아웃']);
+          assert.deepEqual(storedAccounts(), ['e2e', ['E2E_Player', 'player-next']]);
+          assert.deepEqual(await openAccounts(), ['●E2E_Player', '―', '계정 추가']);
         } else {
           // 만료된 계정은 이름이 남아서 어느 계정에 다시 로그인해야 하는지 보인다. 다른 계정으로 저절로 바뀌지 않는다.
           await waitForText('#account-note', '다시 로그인해 주세요');

@@ -226,8 +226,9 @@ module.exports = {
   TEXTURE_HOSTS: ['textures.minecraft.net'],
 
   /**
-   * Microsoft 로그인에 쓰는 우리 앱 (Azure 에 등록한 "Cafeteria Launcher"). 새 로그인은 모두 이 앱으로 한다.
-   * Mojang 의 허용 목록에 오른 ID 다. 다른 ID 로 바꾸면 허가를 새로 받을 때까지 Minecraft 토큰을 받는 단계가 403 으로 거절된다 (docs/HANDOFF.md).
+   * Microsoft 로그인에 쓰는 우리 앱 (Azure 에 등록한 "Cafeteria Launcher").
+   * Mojang 의 허용 목록에 오른 ID 다. 다른 ID 로 바꾸면 허가를 새로 받을 때까지 Minecraft 토큰을 받는 단계가 403 으로 거절되고,
+   * 앞의 ID 로 로그인한 사람은 모두 다시 로그인해야 한다 (docs/HANDOFF.md).
    * redirectUri 는 Azure 에 등록한 것과 글자까지 같아야 한다.
    */
   MSA: {
@@ -236,13 +237,6 @@ module.exports = {
     scope: 'XboxLive.signin offline_access',
     authorizeUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize',
     tokenUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
-  },
-
-  /** 우리 앱을 등록하기 전에 쓰던 마인크래프트 공식 런처의 공개 앱 ID. 그때 저장한 로그인은 이 앱으로만 갱신되므로 갱신에만 쓴다. */
-  OLD_MSA: {
-    clientId: '00000000402b5328',
-    redirectUri: 'https://login.live.com/oauth20_desktop.srf',
-    tokenUrl: 'https://login.live.com/oauth20_token.srf',
   },
 
   /** 런처에서 기본 브라우저로 열 수 있는 사이트. */

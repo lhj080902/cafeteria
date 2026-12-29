@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { AccountManager } = require('../../src/main/account');
+const { MSA } = require('../../src/main/constants');
 const { LauncherError } = require('../../src/main/errors');
 const { tempDir } = require('./helpers');
 
@@ -58,7 +59,8 @@ function setup(t, { vault = fakeVault(), overrides } = {}) {
 }
 
 const stored = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const encrypted = (token) => ({ encrypted: Buffer.from(`enc:${token}`).toString('base64') });
+/** 우리 앱으로 받은 refresh 토큰을 파일에 적은 것. */
+const encrypted = (token) => ({ encrypted: Buffer.from(`enc:${token}`).toString('base64'), clientId: MSA.clientId });
 /** 저장 파일의 계정 하나. token 이 없으면 만료된 계정. */
 const entry = (person, token) => ({ name: PEOPLE[person].name, uuid: PEOPLE[person].uuid, refreshToken: token ? encrypted(token) : null });
 /** 목록에 보이는 차례: 만료된 계정은 이름 뒤에 *, 선택한 계정은 [ ]. */
@@ -98,34 +100,38 @@ test('런처를 다시 켜면 네트워크 없이 이름을 보여 주고, 세�
   assert.deepEqual(stored(file).accounts, [entry('S', 'S2')]);
 });
 
-test('옛 파일(계정 하나)은 로그인된 채로 읽고, 다음에 쓸 때 새 모양이 된다', async (t) => {
-  const { file, create } = setup(t);
-  // 2.5.3 까지의 모양
-  fs.writeFileSync(file, JSON.stringify({ name: 'Steve', uuid: 'uuid-1', refreshToken: encrypted('S7') }));
+test('우리 앱을 쓰기 전의 로그인(2.8.1 까지)은 이름만 남기고 다시 로그인하게 한다. 서버에 묻지 않고, 파일의 토큰도 지운다', async (t) => {
+  const { file, auth, create } = setup(t);
+  const old = (person, token) => ({ ...entry(person), refreshToken: { encrypted: encrypted(token).encrypted } });
+
+  // 2.5.3 까지의 모양 (계정 하나)
+  fs.writeFileSync(file, JSON.stringify(old('S', 'S7')));
+  assert.equal(listed(await create()), '[Steve*]');
+  assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('S')] });
+
+  // 2.6.0 부터의 모양. 2.9.0 에서 새로 로그인한 계정(A)은 그대로 쓴다.
+  const other = { ...entry('N'), refreshToken: { ...encrypted('N1'), clientId: 'other-app' } };
+  fs.writeFileSync(file, JSON.stringify({ selected: 'uuid-1', accounts: [old('S', 'S7'), entry('A', 'A1'), other] }));
   const account = await create();
-  assert.deepEqual(account.publicView(), { loggedIn: true, id: 'uuid-1', name: 'Steve', accounts: [{ id: 'uuid-1', name: 'Steve', expired: false }] });
-  assert.equal((await account.session()).accessToken, 'MC-MS-S8');
-  assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('S', 'S8')] });
+  assert.equal(listed(account), '[Steve*] Alex Notch*', '쓸 수 있는 계정으로 저절로 바뀌지 않는다');
+  assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('S'), entry('A', 'A1'), entry('N')] });
+  await assert.rejects(account.session(), { code: 'LOGIN_REQUIRED' });
+  assert.deepEqual(auth.calls, []);
+
+  // 다시 로그인하면 그 자리에서 풀리고, 런처를 다시 켜도 이어진다.
+  await account.completeLogin('S');
+  assert.equal(listed(account), '[Steve] Alex Notch*');
+  assert.equal((await (await create()).session()).accessToken, 'MC-MS-S2');
 });
 
-test('어느 앱의 로그인인지 계정마다 적어 두고, 갱신할 때 알려 준다', async (t) => {
-  const { file, auth, create } = setup(t);
-  const { redeemCode, refreshTokens } = auth;
-  const asked = [];
-  auth.redeemCode = async (login) => ({ ...(await redeemCode(login)), clientId: 'our-app' });
-  auth.refreshTokens = async (refresh, clientId) => (asked.push([refresh, clientId]), refreshTokens(refresh));
-  const ours = (token) => ({ ...entry('A', token), refreshToken: { ...encrypted(token), clientId: 'our-app' } });
-  // Steve 는 우리 앱을 쓰기 전의 로그인이라 앱 ID 가 없다.
-  fs.writeFileSync(file, JSON.stringify({ selected: 'uuid-1', accounts: [entry('S', 'S1')] }));
-  await (await create()).completeLogin('A');
-  assert.deepEqual(stored(file).accounts, [entry('S', 'S1'), ours('A1')]);
-
-  const account = await create();
-  await account.session();
-  await account.select('uuid-1');
-  await account.session();
-  assert.deepEqual(asked, [['A1', 'our-app'], ['S1', undefined]]);
-  assert.deepEqual(stored(file).accounts, [entry('S', 'S2'), ours('A2')], '갱신해도 그 앱의 로그인이다');
+test('쓸 수 없게 된 토큰을 파일에서 지우지 못해도 런처는 켜진다', async (t) => {
+  const { file, auth } = setup(t);
+  fs.writeFileSync(file, JSON.stringify({ ...entry('S'), refreshToken: { encrypted: encrypted('S7').encrypted } }));
+  const account = new AccountManager({ file, vault: fakeVault(), auth });
+  account.save = async () => {
+    throw new Error('EPERM');
+  };
+  assert.equal(listed(await account.load()), '[Steve*]');
 });
 
 test('유효한 세션은 다시 요청하지 않고, 만료 5분 전부터 갱신한다', async (t) => {
@@ -174,20 +180,6 @@ test('같은 계정으로 다시 로그인하면 늘어나지 않고 그 자리�
   assert.equal(listed(account), '[Steve] Alex');
   assert.deepEqual(stored(file), { selected: 'uuid-1', accounts: [entry('S', 'S50'), entry('A', 'A1')] });
   assert.equal((await account.session()).accessToken, 'MC-MS-S50');
-});
-
-test('우리 앱을 쓰기 전의 계정으로 다시 로그인하면 우리 앱의 로그인으로 바뀌고, 그 뒤로는 우리 앱으로 갱신한다', async (t) => {
-  const { file, auth, create } = setup(t);
-  const { redeemCode, refreshTokens } = auth;
-  const asked = [];
-  auth.redeemCode = async (login) => ({ ...(await redeemCode(login)), clientId: 'our-app' });
-  auth.refreshTokens = async (refresh, clientId) => (asked.push([refresh, clientId]), refreshTokens(refresh));
-  fs.writeFileSync(file, JSON.stringify({ selected: 'uuid-1', accounts: [entry('S', 'S7')] }));
-  await (await create()).completeLogin('S');
-  assert.deepEqual(stored(file).accounts, [{ ...entry('S', 'S1'), refreshToken: { ...encrypted('S1'), clientId: 'our-app' } }]);
-
-  await (await create()).session();
-  assert.deepEqual(asked, [['S1', 'our-app']]);
 });
 
 test('새로 하는 로그인이 실패하면 있던 계정과 파일이 그대로다', async (t) => {
@@ -326,28 +318,6 @@ test('연결 실패나 서버 오류에는 계정을 지우지 않는다', async
   }
 });
 
-test('옛 앱이 Minecraft 서버에서 막히면 토큰은 두고 다시 로그인하라고 알린다', async (t) => {
-  const refused = (step, status) => async () => {
-    throw new LauncherError('LOGIN_FAILED', '잠시 후 다시 시도해 주세요.', { step, status });
-  };
-  const { file, auth, create } = setup(t);
-  const ours = { ...entry('A', 'A1'), refreshToken: { ...encrypted('A1'), clientId: 'our-app' } };
-  fs.writeFileSync(file, JSON.stringify({ selected: 'uuid-1', accounts: [entry('S', 'S1'), ours] }));
-  const account = await create();
-
-  auth.minecraftLogin = refused('Minecraft', 403);
-  await assert.rejects(account.session(), (error) => error.code === 'LOGIN_FAILED' && error.message.includes('계정 추가') && error.details.status === 403);
-  assert.equal(listed(account), '[Steve] Alex', '잠깐의 거절일 수도 있어서 로그인은 지우지 않는다');
-  assert.deepEqual(stored(file).accounts, [entry('S', 'S1'), ours]);
-
-  // 다른 단계나 다른 상태, 그리고 우리 앱의 로그인은 다시 로그인해도 풀리지 않는다.
-  for (const [id, step, status] of [['uuid-1', 'Minecraft', 503], ['uuid-1', '프로필', 403], ['uuid-2', 'Minecraft', 403]]) {
-    auth.minecraftLogin = refused(step, status);
-    await account.select(id);
-    await assert.rejects(account.session(), { code: 'LOGIN_FAILED', message: '잠시 후 다시 시도해 주세요.' });
-  }
-});
-
 test('로그인하지 않았으면 LOGIN_REQUIRED', async (t) => {
   const { create } = setup(t);
   await assert.rejects((await create()).session(), { code: 'LOGIN_REQUIRED' });
@@ -391,8 +361,8 @@ test('깨진 파일은 로그인하지 않은 것으로 보고, 모양이 틀린
 
 test('저장한 토큰을 풀 수 없으면 이름을 남기고 다시 로그인하게 한다. 풀지 못한 값은 버리지 않는다', async (t) => {
   const { file, create } = setup(t);
-  const foreign = { encrypted: Buffer.from('다른 PC 의 값').toString('base64') };
-  fs.writeFileSync(file, JSON.stringify({ name: 'Steve', uuid: 'uuid-1', refreshToken: foreign }));
+  const foreign = { encrypted: Buffer.from('다른 PC 의 값').toString('base64'), clientId: MSA.clientId };
+  fs.writeFileSync(file, JSON.stringify({ selected: 'uuid-1', accounts: [{ ...entry('S'), refreshToken: foreign }] }));
   const account = await create();
   assert.equal(listed(account), '[Steve*]');
   await assert.rejects(account.session(), { code: 'LOGIN_REQUIRED' });

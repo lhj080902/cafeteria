@@ -11,8 +11,6 @@ const { fakeFetch } = require('./helpers');
 afterEach(() => http.setFetch((...args) => globalThis.fetch(...args)));
 
 const TOKEN_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token';
-/** 옛 앱(마인크래프트 공식 런처의 공개 ID)의 토큰 주소. */
-const OLD_TOKEN_URL = 'https://login.live.com/oauth20_token.srf';
 const XBOX_URL = 'https://user.auth.xboxlive.com/user/authenticate';
 const XSTS_URL = 'https://xsts.auth.xboxlive.com/xsts/authorize';
 const MINECRAFT_URL = 'https://api.minecraftservices.com/authentication/login_with_xbox';
@@ -82,10 +80,10 @@ test('로그인 페이지가 코드 없이 돌아오면, 사용자가 허용하�
   }
 });
 
-test('코드를 Microsoft 토큰으로 바꾸고, 어느 앱의 로그인인지 알려 준다', async () => {
+test('코드를 Microsoft 토큰으로 바꾼다', async () => {
   const fetch = fakeFetch(routes());
   http.setFetch(fetch);
-  assert.deepEqual(await auth.redeemCode({ code: 'CODE', verifier: 'VERIFIER' }), { accessToken: 'MS_ACCESS', refreshToken: 'MS_REFRESH', clientId: MSA.clientId });
+  assert.deepEqual(await auth.redeemCode({ code: 'CODE', verifier: 'VERIFIER' }), { accessToken: 'MS_ACCESS', refreshToken: 'MS_REFRESH' });
   const body = new URLSearchParams(fetch.calls[0].body);
   assert.equal(fetch.calls[0].method, 'POST');
   assert.deepEqual(Object.fromEntries(body), {
@@ -98,27 +96,15 @@ test('코드를 Microsoft 토큰으로 바꾸고, 어느 앱의 로그인인지 
   });
 });
 
-test('우리 앱의 로그인은 우리 앱으로 갱신한다', async () => {
+test('저장한 로그인을 우리 앱으로 갱신한다', async () => {
   const fetch = fakeFetch(routes());
   http.setFetch(fetch);
-  assert.deepEqual(await auth.refreshTokens('OLD_REFRESH', MSA.clientId), { accessToken: 'MS_ACCESS', refreshToken: 'MS_REFRESH' });
+  assert.deepEqual(await auth.refreshTokens('OLD_REFRESH'), { accessToken: 'MS_ACCESS', refreshToken: 'MS_REFRESH' });
   const body = new URLSearchParams(fetch.calls[0].body);
   assert.equal(body.get('grant_type'), 'refresh_token');
   assert.equal(body.get('refresh_token'), 'OLD_REFRESH');
   assert.equal(body.get('client_id'), MSA.clientId);
   assert.equal(body.get('scope'), 'XboxLive.signin offline_access');
-});
-
-test('우리 앱을 쓰기 전의 로그인(앱 ID 가 적혀 있지 않다)은 옛 앱으로 갱신한다', async () => {
-  const fetch = fakeFetch({ [OLD_TOKEN_URL]: { json: { access_token: 'MS_ACCESS', refresh_token: 'MS_REFRESH' } } });
-  http.setFetch(fetch);
-  assert.deepEqual(await auth.refreshTokens('OLD_REFRESH', undefined), { accessToken: 'MS_ACCESS', refreshToken: 'MS_REFRESH' });
-  assert.deepEqual(Object.fromEntries(new URLSearchParams(fetch.calls[0].body)), {
-    client_id: '00000000402b5328',
-    grant_type: 'refresh_token',
-    redirect_uri: 'https://login.live.com/oauth20_desktop.srf',
-    refresh_token: 'OLD_REFRESH',
-  });
 });
 
 test('Microsoft 토큰으로 Xbox, XSTS 를 거쳐 Minecraft 세션을 얻는다', async () => {
@@ -147,13 +133,13 @@ test('JWT 가 아닌 Minecraft 토큰이면 xuid 는 빈 문자열이다', async
   assert.equal((await auth.minecraftLogin('MS_ACCESS')).xuid, '');
 });
 
-/** 그 주소가 갱신을 거절한 이유(error)마다 나온 오류 코드. */
-async function refusals(url, clientId, reasons) {
+/** 갱신을 거절한 이유(error)마다 나온 오류 코드. */
+async function refusals(reasons) {
   const codes = {};
 
   for (const [error, status = 400] of reasons) {
-    http.setFetch(fakeFetch({ [url]: { status, json: { error } } }));
-    codes[error] = (await auth.refreshTokens('R', clientId).catch((caught) => caught)).code;
+    http.setFetch(fakeFetch({ [TOKEN_URL]: { status, json: { error } } }));
+    codes[error] = (await auth.refreshTokens('R').catch((caught) => caught)).code;
   }
 
   return codes;
@@ -162,7 +148,7 @@ async function refusals(url, clientId, reasons) {
 test('다시 로그인해야 풀리는 거절은 LOGIN_EXPIRED, 다른 거절은 LOGIN_FAILED', async () => {
   // unauthorized_client: 우리 앱에 문제가 있는 것이라 다시 로그인해도 풀리지 않는다.
   const reasons = [['invalid_grant'], ['interaction_required'], ['consent_required'], ['unauthorized_client'], ['invalid_request'], ['slow_down', 429], ['temporarily_unavailable', 503]];
-  assert.deepEqual(await refusals(TOKEN_URL, MSA.clientId, reasons), {
+  assert.deepEqual(await refusals(reasons), {
     invalid_grant: 'LOGIN_EXPIRED',
     interaction_required: 'LOGIN_EXPIRED',
     consent_required: 'LOGIN_EXPIRED',
@@ -173,18 +159,6 @@ test('다시 로그인해야 풀리는 거절은 LOGIN_EXPIRED, 다른 거절은
   });
   http.setFetch(fakeFetch(routes({ [TOKEN_URL]: { status: 400, json: { error: 'invalid_grant' } } })));
   await assert.rejects(auth.redeemCode({ code: 'C', verifier: 'V' }), { code: 'LOGIN_FAILED' });
-});
-
-test('옛 앱이 막혀도 LOGIN_EXPIRED: 다시 로그인하면 우리 앱의 로그인이 된다', async () => {
-  const reasons = [['invalid_grant'], ['invalid_client'], ['unauthorized_client'], ['invalid_request'], ['slow_down', 429], ['server_error', 500]];
-  assert.deepEqual(await refusals(OLD_TOKEN_URL, undefined, reasons), {
-    invalid_grant: 'LOGIN_EXPIRED',
-    invalid_client: 'LOGIN_EXPIRED',
-    unauthorized_client: 'LOGIN_EXPIRED',
-    invalid_request: 'LOGIN_FAILED',
-    slow_down: 'LOGIN_FAILED',
-    server_error: 'LOGIN_FAILED',
-  });
 });
 
 test('Xbox 계정 문제는 원인별로 안내한다', async () => {
@@ -228,8 +202,7 @@ test('오류 안내에 토큰이나 서버 응답 본문이 들어가지 않는�
 test('Microsoft 토큰을 받지 못한 오류에도 코드, 검증값, refresh 토큰, 응답 본문이 들어가지 않는다', async () => {
   const tries = [
     () => auth.redeemCode({ code: 'SECRET_CODE', verifier: 'SECRET_VERIFIER' }),
-    () => auth.refreshTokens('SECRET_REFRESH', MSA.clientId),
-    () => auth.refreshTokens('SECRET_REFRESH', undefined),
+    () => auth.refreshTokens('SECRET_REFRESH'),
   ];
   const answers = [
     { status: 400, json: { error: 'invalid_grant', error_description: 'SECRET_BODY' } },
@@ -238,7 +211,7 @@ test('Microsoft 토큰을 받지 못한 오류에도 코드, 검증값, refresh 
   ];
 
   for (const answer of answers) {
-    http.setFetch(fakeFetch({ [TOKEN_URL]: answer, [OLD_TOKEN_URL]: answer }));
+    http.setFetch(fakeFetch({ [TOKEN_URL]: answer }));
 
     for (const attempt of tries) {
       const error = await attempt().catch((caught) => caught);
