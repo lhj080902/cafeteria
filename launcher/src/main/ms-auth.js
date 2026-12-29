@@ -67,6 +67,20 @@ function parseRedirect(address) {
   return { error: url.searchParams.get('error') || 'no_code' };
 }
 
+/**
+ * 로그인 페이지가 코드 없이 돌아온 까닭(parseRedirect 의 error)에 맞는 오류. 사용자가 허용하지 않은 것(access_denied)만 취소이고,
+ * 나머지는 Microsoft 쪽의 실패다. 알리지 않으면 로그인 창이 까닭 없이 사라진 것으로 보인다.
+ */
+function redirectError(reason) {
+  if (reason === 'access_denied') {
+    return new LauncherError('LOGIN_CANCELLED', '로그인을 취소했습니다.');
+  }
+
+  // 주소에 적힌 글이므로 오류 코드의 꼴일 때만 보여 준다.
+  const cause = /^[a-z_]{1,40}$/.test(reason) ? reason : 'unknown';
+  return new LauncherError('LOGIN_FAILED', `로그인하지 못했습니다 (Microsoft 단계, ${cause}). 잠시 후 다시 시도해 주세요.`, { step: 'Microsoft', cause });
+}
+
 function loginFailed(step, status) {
   return new LauncherError('LOGIN_FAILED', `로그인하지 못했습니다 (${step} 단계, HTTP ${status}). 잠시 후 다시 시도해 주세요.`, { step, status });
 }
@@ -202,4 +216,4 @@ async function minecraftLogin(msAccessToken, now = Date.now()) {
   };
 }
 
-module.exports = { startLogin, parseRedirect, redeemCode, refreshTokens, minecraftLogin };
+module.exports = { startLogin, parseRedirect, redirectError, redeemCode, refreshTokens, minecraftLogin };

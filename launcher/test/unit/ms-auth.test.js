@@ -59,7 +59,27 @@ test('돌아온 주소에서 코드나 오류를 꺼낸다', () => {
   assert.equal(auth.parseRedirect('https://login.live.com/oauth20_authorize.srf?client_id=1'), null);
   assert.equal(auth.parseRedirect('https://evil.example.com/consumers/oauth2/nativeclient?code=1'), null);
   assert.equal(auth.parseRedirect('https://login.microsoftonline.com.evil.example.com/consumers/oauth2/nativeclient?code=1'), null);
+  assert.equal(auth.parseRedirect('https://login.microsoftonline.com/consumers/oauth2/nativeclient2?code=1'), null);
+  assert.equal(auth.parseRedirect('https://login.microsoftonline.com/consumers/oauth2/nativeclient/x?code=1'), null);
   assert.equal(auth.parseRedirect('not a url'), null);
+});
+
+test('로그인 페이지가 코드 없이 돌아오면, 사용자가 허용하지 않은 것만 취소이고 나머지는 까닭을 알린다', () => {
+  assert.equal(auth.redirectError('access_denied').code, 'LOGIN_CANCELLED');
+
+  for (const reason of ['server_error', 'temporarily_unavailable', 'unauthorized_client', 'no_code']) {
+    const error = auth.redirectError(reason);
+    assert.equal(error.code, 'LOGIN_FAILED');
+    assert.ok(error.message.includes(reason), error.message);
+    assert.deepEqual(error.details, { step: 'Microsoft', cause: reason });
+  }
+
+  // 주소에 적힌 글이라 오류 코드의 꼴이 아니면 보여 주지도 기록하지도 않는다.
+  for (const text of ['<b>x</b>', 'https://evil.example.com', '비밀번호를 보내 주세요', 'a'.repeat(200)]) {
+    const error = auth.redirectError(text);
+    assert.equal(error.code, 'LOGIN_FAILED');
+    assert.ok(!JSON.stringify([error.message, error.details]).includes(text), text);
+  }
 });
 
 test('코드를 Microsoft 토큰으로 바꾸고, 어느 앱의 로그인인지 알려 준다', async () => {
@@ -141,12 +161,14 @@ async function refusals(url, clientId, reasons) {
 
 test('다시 로그인해야 풀리는 거절은 LOGIN_EXPIRED, 다른 거절은 LOGIN_FAILED', async () => {
   // unauthorized_client: 우리 앱에 문제가 있는 것이라 다시 로그인해도 풀리지 않는다.
-  const reasons = [['invalid_grant'], ['interaction_required'], ['consent_required'], ['unauthorized_client'], ['temporarily_unavailable', 503]];
+  const reasons = [['invalid_grant'], ['interaction_required'], ['consent_required'], ['unauthorized_client'], ['invalid_request'], ['slow_down', 429], ['temporarily_unavailable', 503]];
   assert.deepEqual(await refusals(TOKEN_URL, MSA.clientId, reasons), {
     invalid_grant: 'LOGIN_EXPIRED',
     interaction_required: 'LOGIN_EXPIRED',
     consent_required: 'LOGIN_EXPIRED',
     unauthorized_client: 'LOGIN_FAILED',
+    invalid_request: 'LOGIN_FAILED',
+    slow_down: 'LOGIN_FAILED',
     temporarily_unavailable: 'LOGIN_FAILED',
   });
   http.setFetch(fakeFetch(routes({ [TOKEN_URL]: { status: 400, json: { error: 'invalid_grant' } } })));
@@ -154,11 +176,13 @@ test('다시 로그인해야 풀리는 거절은 LOGIN_EXPIRED, 다른 거절은
 });
 
 test('옛 앱이 막혀도 LOGIN_EXPIRED: 다시 로그인하면 우리 앱의 로그인이 된다', async () => {
-  const reasons = [['invalid_grant'], ['invalid_client'], ['unauthorized_client'], ['server_error', 500]];
+  const reasons = [['invalid_grant'], ['invalid_client'], ['unauthorized_client'], ['invalid_request'], ['slow_down', 429], ['server_error', 500]];
   assert.deepEqual(await refusals(OLD_TOKEN_URL, undefined, reasons), {
     invalid_grant: 'LOGIN_EXPIRED',
     invalid_client: 'LOGIN_EXPIRED',
     unauthorized_client: 'LOGIN_EXPIRED',
+    invalid_request: 'LOGIN_FAILED',
+    slow_down: 'LOGIN_FAILED',
     server_error: 'LOGIN_FAILED',
   });
 });
@@ -198,5 +222,28 @@ test('오류 안내에 토큰이나 서버 응답 본문이 들어가지 않는�
 
   for (const secret of ['MS_ACCESS', 'XBL_TOKEN', 'XSTS_TOKEN', 'UHS', 'SERVER_BODY']) {
     assert.ok(!text.includes(secret), secret);
+  }
+});
+
+test('Microsoft 토큰을 받지 못한 오류에도 코드, 검증값, refresh 토큰, 응답 본문이 들어가지 않는다', async () => {
+  const tries = [
+    () => auth.redeemCode({ code: 'SECRET_CODE', verifier: 'SECRET_VERIFIER' }),
+    () => auth.refreshTokens('SECRET_REFRESH', MSA.clientId),
+    () => auth.refreshTokens('SECRET_REFRESH', undefined),
+  ];
+  const answers = [
+    { status: 400, json: { error: 'invalid_grant', error_description: 'SECRET_BODY' } },
+    { status: 503, json: { error: 'SECRET_BODY' } },
+    { json: { access_token: 'SECRET_ACCESS' } },
+  ];
+
+  for (const answer of answers) {
+    http.setFetch(fakeFetch({ [TOKEN_URL]: answer, [OLD_TOKEN_URL]: answer }));
+
+    for (const attempt of tries) {
+      const error = await attempt().catch((caught) => caught);
+      assert.match(error.code, /^LOGIN_(FAILED|EXPIRED)$/);
+      assert.ok(!JSON.stringify([error.message, error.details]).includes('SECRET'), error.message);
+    }
   }
 });

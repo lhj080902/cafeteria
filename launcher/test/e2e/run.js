@@ -5113,6 +5113,22 @@ async function main() {
           assert.deepEqual(await accountButtons(), ['Microsoft 로그인']);
           assert.equal(fs.existsSync(accountFile), false);
 
+          // 로그인 페이지가 오류로 끝나면 까닭을 알리고, 다시 로그인할 수 있다. 허용하지 않은 것은 사용자가 고른 일이라 알리지 않는다.
+          for (const [reason, notices] of [['access_denied', []], ['server_error', ['로그인하지 못했습니다 (Microsoft 단계, server_error). 잠시 후 다시 시도해 주세요.']]]) {
+            await installed.evaluate((_electron, wanted) => {
+              globalThis.e2eLoginError = wanted;
+            }, reason);
+            await installedPage.locator('#account-login').click();
+            // 로그인하는 동안 버튼은 막히고 문구가 바뀐다.
+            await installedPage.locator('#account-login:not([disabled])', { hasText: 'Microsoft 로그인' }).waitFor();
+            assert.deepEqual(await installedPage.locator('.toast.error .toast-text', { hasText: '로그인' }).allInnerTexts(), notices);
+            assert.equal(await text('#account-name'), '로그인하지 않음');
+            assert.equal(fs.existsSync(accountFile), false);
+          }
+
+          await shot('login-page-error');
+          await toastGone();
+
           // 스킨 탭에서 처음 로그인하면 탭과 계정 줄이 그 계정의 것으로 바뀐다.
           await installedPage.locator('.nav-item[data-view="skins"]').click();
           await installedPage.locator('#skins-login-notice [data-login]').click();

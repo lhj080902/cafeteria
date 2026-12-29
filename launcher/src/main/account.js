@@ -162,6 +162,16 @@ class AccountManager {
         await this.save();
       }
 
+      // 옛 앱(clientId 가 없다)의 로그인을 Minecraft 서버가 받지 않으면 기다려도 풀리지 않고, 다시 로그인하면 우리 앱의 로그인이 되어 풀린다.
+      // 잠깐의 거절일 수도 있으므로 만료로 보지 않고 방법만 알린다.
+      if (!account.clientId && error?.details?.step === 'Minecraft' && error.details.status === 403) {
+        throw new LauncherError(
+          error.code,
+          '예전 방식으로 로그인해 둔 계정이라 Minecraft 서버가 받지 않습니다. "계정 전환"의 "계정 추가"에서 이 계정으로 다시 로그인해 주세요.',
+          error.details,
+        );
+      }
+
       throw error;
     }
   }

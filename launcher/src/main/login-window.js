@@ -2,7 +2,7 @@
 
 const { BrowserWindow, session } = require('electron');
 const { LauncherError } = require('./errors');
-const { parseRedirect, startLogin } = require('./ms-auth');
+const { parseRedirect, redirectError, startLogin } = require('./ms-auth');
 
 /** 주소를 불러오다 멈춘 경우 (돌아올 주소로의 이동을 막았을 때 등). 오류로 보지 않는다. */
 const ERR_ABORTED = -3;
@@ -13,7 +13,7 @@ const ERR_ABORTED = -3;
  * 코드와 검증값, 주소는 로그에 남기지 않는다.
  *
  * @param {{parent: BrowserWindow | null}} options
- * @returns {Promise<{code: string, verifier: string}>} 창을 닫거나 로그인을 거절하면 LOGIN_CANCELLED
+ * @returns {Promise<{code: string, verifier: string}>} 창을 닫거나 로그인을 허용하지 않으면 LOGIN_CANCELLED, 로그인 페이지가 오류로 끝나면 LOGIN_FAILED
  */
 function openLoginWindow({ parent }) {
   // 디스크에 남지 않는 세션을 창마다 새로 만든다 ('persist:' 를 붙이지 않는다).
@@ -74,7 +74,7 @@ function openLoginWindow({ parent }) {
       if (result.code) {
         finish(() => resolve({ code: result.code, verifier }));
       } else {
-        finish(() => reject(cancelled()));
+        finish(() => reject(redirectError(result.error)));
       }
 
       return true;
@@ -98,17 +98,14 @@ function openLoginWindow({ parent }) {
 
       if (!settled) {
         settled = true;
-        reject(cancelled());
+        // 창을 닫은 것은 허용하지 않은 것과 같다.
+        reject(redirectError('access_denied'));
       }
     });
 
     // 불러오기 실패는 did-fail-load 에서 처리한다. 오류 내용에 주소가 들어 있으므로 여기서는 로그를 남기지 않는다.
     loginWindow.loadURL(loginUrl).catch(() => {});
   });
-}
-
-function cancelled() {
-  return new LauncherError('LOGIN_CANCELLED', '로그인을 취소했습니다.');
 }
 
 module.exports = { openLoginWindow };

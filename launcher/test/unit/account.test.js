@@ -176,6 +176,45 @@ test('같은 계정으로 다시 로그인하면 늘어나지 않고 그 자리�
   assert.equal((await account.session()).accessToken, 'MC-MS-S50');
 });
 
+test('우리 앱을 쓰기 전의 계정으로 다시 로그인하면 우리 앱의 로그인으로 바뀌고, 그 뒤로는 우리 앱으로 갱신한다', async (t) => {
+  const { file, auth, create } = setup(t);
+  const { redeemCode, refreshTokens } = auth;
+  const asked = [];
+  auth.redeemCode = async (login) => ({ ...(await redeemCode(login)), clientId: 'our-app' });
+  auth.refreshTokens = async (refresh, clientId) => (asked.push([refresh, clientId]), refreshTokens(refresh));
+  fs.writeFileSync(file, JSON.stringify({ selected: 'uuid-1', accounts: [entry('S', 'S7')] }));
+  await (await create()).completeLogin('S');
+  assert.deepEqual(stored(file).accounts, [{ ...entry('S', 'S1'), refreshToken: { ...encrypted('S1'), clientId: 'our-app' } }]);
+
+  await (await create()).session();
+  assert.deepEqual(asked, [['S1', 'our-app']]);
+});
+
+test('새로 하는 로그인이 실패하면 있던 계정과 파일이 그대로다', async (t) => {
+  const { file, auth, create } = setup(t);
+  const account = await create();
+  await account.completeLogin('S');
+  await account.completeLogin('A');
+  const before = stored(file);
+  const { redeemCode, minecraftLogin } = auth;
+
+  for (const [step, code] of [['redeemCode', 'LOGIN_FAILED'], ['minecraftLogin', 'XBOX_CHILD'], ['minecraftLogin', 'NO_MINECRAFT'], ['minecraftLogin', 'NETWORK']]) {
+    Object.assign(auth, { redeemCode, minecraftLogin });
+    auth[step] = async () => {
+      throw new LauncherError(code, '실패');
+    };
+
+    // 없던 계정(N)을 추가하다가, 그리고 있는 계정(S)에 다시 로그인하다가
+    for (const login of ['N', 'S']) {
+      await assert.rejects(account.completeLogin(login), { code });
+      assert.equal(listed(account), 'Steve [Alex]');
+      assert.deepEqual(stored(file), before);
+    }
+  }
+
+  assert.equal((await account.session()).name, 'Alex');
+});
+
 test('계정을 바꾸면 그 계정의 세션을 주고, 오갈 때 유효한 세션을 다시 받지 않으며, 다시 켜도 선택이 남는다', async (t) => {
   const { file, auth, create } = setup(t);
   const account = await create();
@@ -284,6 +323,28 @@ test('연결 실패나 서버 오류에는 계정을 지우지 않는다', async
     await assert.rejects(account.session(), { code });
     assert.equal(listed(account), '[Steve]');
     assert.deepEqual(stored(file).accounts, [entry('S', 'S1')]);
+  }
+});
+
+test('옛 앱이 Minecraft 서버에서 막히면 토큰은 두고 다시 로그인하라고 알린다', async (t) => {
+  const refused = (step, status) => async () => {
+    throw new LauncherError('LOGIN_FAILED', '잠시 후 다시 시도해 주세요.', { step, status });
+  };
+  const { file, auth, create } = setup(t);
+  const ours = { ...entry('A', 'A1'), refreshToken: { ...encrypted('A1'), clientId: 'our-app' } };
+  fs.writeFileSync(file, JSON.stringify({ selected: 'uuid-1', accounts: [entry('S', 'S1'), ours] }));
+  const account = await create();
+
+  auth.minecraftLogin = refused('Minecraft', 403);
+  await assert.rejects(account.session(), (error) => error.code === 'LOGIN_FAILED' && error.message.includes('계정 추가') && error.details.status === 403);
+  assert.equal(listed(account), '[Steve] Alex', '잠깐의 거절일 수도 있어서 로그인은 지우지 않는다');
+  assert.deepEqual(stored(file).accounts, [entry('S', 'S1'), ours]);
+
+  // 다른 단계나 다른 상태, 그리고 우리 앱의 로그인은 다시 로그인해도 풀리지 않는다.
+  for (const [id, step, status] of [['uuid-1', 'Minecraft', 503], ['uuid-1', '프로필', 403], ['uuid-2', 'Minecraft', 403]]) {
+    auth.minecraftLogin = refused(step, status);
+    await account.select(id);
+    await assert.rejects(account.session(), { code: 'LOGIN_FAILED', message: '잠시 후 다시 시도해 주세요.' });
   }
 });
 

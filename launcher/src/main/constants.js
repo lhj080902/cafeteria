@@ -227,7 +227,7 @@ module.exports = {
 
   /**
    * Microsoft 로그인에 쓰는 우리 앱 (Azure 에 등록한 "Cafeteria Launcher"). 새 로그인은 모두 이 앱으로 한다.
-   * Mojang 이 허가하기 전에는 Minecraft 토큰을 받는 단계가 403 으로 거절된다 (docs/HANDOFF.md).
+   * Mojang 의 허용 목록에 오른 ID 다. 다른 ID 로 바꾸면 허가를 새로 받을 때까지 Minecraft 토큰을 받는 단계가 403 으로 거절된다 (docs/HANDOFF.md).
    * redirectUri 는 Azure 에 등록한 것과 글자까지 같아야 한다.
    */
   MSA: {

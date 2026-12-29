@@ -13,6 +13,7 @@
  * 일어난 일의 이름을 차례대로 globalThis.e2eLog 에 적는다:
  * window(런처 창이 보임), state(첫 화면의 상태를 줌), electron-updater(읽음), check(새 버전 확인), refresh:계정(로그인 갱신),
  * quitAndInstall(받아 둔 새 버전을 설치하려고 런처를 끄려 함. 가짜라서 끄지는 않는다).
+ * globalThis.e2eLoginError 에 오류 코드를 적어 두면 다음에 연 로그인 창 하나가 그 오류로 끝난다.
  */
 const { app, ipcMain, safeStorage } = require('electron');
 const crypto = require('node:crypto');
@@ -133,12 +134,20 @@ http.setFetch(async (address, { body, headers }) => {
   return Response.json(answer, { status });
 });
 // 로그인 창이 여는 Microsoft 페이지. 사람이 alex 로 로그인을 마친 것처럼 곧바로 돌아올 주소로 간다. 디스크에 남지 않는 세션은 로그인 창의 것뿐이다.
+// 돌아올 주소로는 서버가 보낼 수도(302) 페이지의 스크립트가 보낼 수도 있어서, 로그인은 앞의 것으로, 오류는 뒤의 것으로 본다.
 app.on('session-created', (created) => {
   if (!created.isPersistent()) {
     created.protocol.handle('https', ({ url }) => {
       const asked = new URL(url).searchParams;
       challenge = asked.get('code_challenge');
-      return new Response(`<script>location.href = ${JSON.stringify(`${asked.get('redirect_uri')}?code=alex-code`)}</script>`, { headers: { 'content-type': 'text/html' } });
+      const { e2eLoginError } = globalThis;
+      globalThis.e2eLoginError = null;
+
+      if (e2eLoginError) {
+        return new Response(`<script>location.href = ${JSON.stringify(`${asked.get('redirect_uri')}?error=${e2eLoginError}`)}</script>`, { headers: { 'content-type': 'text/html' } });
+      }
+
+      return new Response(null, { status: 302, headers: { location: `${asked.get('redirect_uri')}?code=alex-code` } });
     });
   }
 });
