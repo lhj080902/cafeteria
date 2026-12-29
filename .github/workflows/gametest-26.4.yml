@@ -79,7 +79,7 @@ jobs:
       fail-fast: false
       matrix:
         minecraft: ["26.4", "26.4.1"]
-        name: [clientGameTest, productionClientGameTest, productionClientGameTest-xaero, productionClientGameTest-sodium, productionClientGameTest-iris, productionClientGameTest-fastpack-stub]
+        name: [clientGameTest, productionClientGameTest, productionClientGameTest-xaero, productionClientGameTest-sodium, productionClientGameTest-iris, productionClientGameTest-performance, productionClientGameTest-fastpack-stub]
         # 이름이 같은 작업에 나머지 값을 더한다 (두 버전 모두).
         include:
           - name: clientGameTest
