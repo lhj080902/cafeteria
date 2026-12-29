@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -273,9 +274,11 @@ final class JamsucraftTests {
 		Door() throws IOException {
 			Thread thread = new Thread(() -> {
 				while (!socket.isClosed()) {
-					try {
-						socket.accept().close();
+					try (Socket guest = socket.accept()) {
 						knocks.incrementAndGet();
+						// 게임의 첫 패킷을 받은 뒤에 끊는다. 바닐라는 접속 화면에 연결을 넣고 나서 끊김을 들을 곳을 정하므로,
+						// 받자마자 끊으면 그 사이에 온 틱이 아무에게도 알리지 못하고 화면이 "연결 중" 에 머물 때가 있다.
+						guest.getInputStream().read();
 					} catch (IOException e) {
 						return;
 					}
