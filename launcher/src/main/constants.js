@@ -214,7 +214,7 @@ module.exports = {
    */
   SUPERSEDED_MOD_IDS: ['fastpack', 'jamsucraft', 'cafeteria-fps-test'],
 
-  USER_AGENT: 'CafeteriaLauncher/2.8.1',
+  USER_AGENT: 'CafeteriaLauncher/2.9.0',
 
   /** 새 버전 설치 파일이 올라오는 곳 (자동 업데이트를 지원하지 않는 실행 방식에서 안내하는 페이지). */
   RELEASES_URL: 'https://github.com/lhj080902/cafeteria/releases/latest',
@@ -225,11 +225,24 @@ module.exports = {
   /** 스킨·망토 텍스처를 받을 수 있는 호스트. */
   TEXTURE_HOSTS: ['textures.minecraft.net'],
 
-  /** Microsoft 로그인. 마인크래프트 런처의 공개 클라이언트 ID 를 쓴다 (msmc 라이브러리의 기본값과 같다). */
+  /**
+   * Microsoft 로그인에 쓰는 우리 앱 (Azure 에 등록한 "Cafeteria Launcher"). 새 로그인은 모두 이 앱으로 한다.
+   * Mojang 의 허용 목록에 오른 ID 다. 다른 ID 로 바꾸면 허가를 새로 받을 때까지 Minecraft 토큰을 받는 단계가 403 으로 거절된다 (docs/HANDOFF.md).
+   * redirectUri 는 Azure 에 등록한 것과 글자까지 같아야 한다.
+   */
   MSA: {
+    clientId: 'dfa48b9f-a7ce-4653-a0b8-c574c2f1f0a1',
+    redirectUri: 'https://login.microsoftonline.com/consumers/oauth2/nativeclient',
+    scope: 'XboxLive.signin offline_access',
+    authorizeUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize',
+    tokenUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
+  },
+
+  /** 우리 앱을 등록하기 전에 쓰던 마인크래프트 공식 런처의 공개 앱 ID. 그때 저장한 로그인은 이 앱으로만 갱신되므로 갱신에만 쓴다. */
+  OLD_MSA: {
     clientId: '00000000402b5328',
     redirectUri: 'https://login.live.com/oauth20_desktop.srf',
-    scope: 'XboxLive.signin offline_access',
+    tokenUrl: 'https://login.live.com/oauth20_token.srf',
   },
 
   /** 런처에서 기본 브라우저로 열 수 있는 사이트. */

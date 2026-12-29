@@ -1415,15 +1415,15 @@ function registerHandlers() {
     }
 
     loggingIn = true;
-    let code;
+    let login;
 
     try {
-      code = await openLoginWindow({ parent: window });
+      login = await openLoginWindow({ parent: window });
     } finally {
       loggingIn = false;
     }
 
-    return account.completeLogin(code);
+    return account.completeLogin(login);
   });
   handle('account:select', async (id) => {
     // 준비하던 게임은 누른 때의 계정으로 켜진다. 그 사이에 화면의 계정이 바뀌면 어느 계정으로 켜지는지 알 수 없다.
