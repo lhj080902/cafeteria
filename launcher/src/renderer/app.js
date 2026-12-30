@@ -2620,7 +2620,7 @@ function performanceChips({ does, clash, needs }) {
   const chips = [el('span', { className: 'chip ok', text: '성능 모드', attrs: { title: `${does}. 런처가 설치하고 업데이트합니다. 문제가 생기면 꺼 두세요.` } })];
 
   if (clash) {
-    chips.unshift(el('span', { className: 'chip warn', text: '충돌로 꺼짐', attrs: { title: `‘${clash}’ 모드와 함께 켤 수 없습니다. 그 모드를 끄거나 삭제하면 다음에 플레이할 때 다시 켜집니다.` } }));
+    chips.unshift(el('span', { className: 'chip warn', text: '충돌로 꺼짐', attrs: { title: `지금의 ‘${clash}’ 모드와 함께 켤 수 없습니다. 그 모드를 끄거나 삭제하거나 맞는 버전으로 업데이트하면 다음에 플레이할 때 다시 켜집니다.` } }));
   } else if (needs) {
     chips.unshift(el('span', { className: 'chip warn', text: `${needs} 필요`, attrs: { title: `맞는 버전의 ${needs} 모드가 켜져 있어야 합니다. ${needs} 모드를 켜면 함께 켜집니다.` } }));
   }
