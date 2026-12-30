@@ -1108,13 +1108,14 @@ test('켜 둔 다른 모드가 다른 판을 필요로 하면 그 판을 쓰고,
 });
 
 test('같은 모드를 두 판 켜 두었는데 고정한 판이 둘 다와 맞지 않으면, 둘 다 받는 판을 먼저 찾는다', async (t) => {
-  const versions = ['0.5.13', '0.5.12', '0.5.11', '0.5.8'].map((version) => sodiumRelease(`${version}+mc1.20.1`));
+  const versions = ['0.5.14', '0.5.13', '0.5.12', '0.5.11', '0.5.8'].map((version) => sodiumRelease(`${version}+mc1.20.1`));
 
   for (const [conditions, expected] of [
     // 진짜 조건: Iris 1.7.5 는 0.5.10 과 0.5.11 만 받고, 1.6.7 은 아무것도 적지 않았다. 고정한 0.5.13 은 1.7.6 보다 옛 Iris 를 모두 거절한다.
     [[undefined, { sodium: ['0.5.10', '0.5.11'] }], '0.5.11+mc1.20.1'],
     // 둘 다 받는 판이 없으면 어느 한쪽이 받는 가장 새 판
     [[{ sodium: '0.5.8' }, { sodium: '0.5.11' }], '0.5.11+mc1.20.1'],
+    // 그것이 고정한 판이면 더 새 판이 있어도 고정한 판
     [[{ sodium: '0.5.x' }, { sodium: '0.7.0' }], '0.5.13+mc1.20.1'],
   ]) {
     const { put, ensure, find, asked } = setupReleases(t, versions, '1.20.1');
