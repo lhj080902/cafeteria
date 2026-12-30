@@ -82,8 +82,8 @@ async function ensurePerformanceMods({
     const rivals = rivalsOf(present, modId, pins);
 
     if (rivals.length > 0 && !replaceable.has(modId)) {
-      // 직접 넣은 것이 꺼져 있거나 다른 모드와 맞지 않는 판이면 Fabric 은 이쪽 것을 쓰고 있다. 치우면 켜지던 게임이 켜지지 않으므로 둔다.
-      if (rivals.some((mod) => mod.enabled && (mod.modId !== modId || usableWith(others, mod.metadata)))) {
+      // 직접 넣은 것이 꺼져 있거나 쓸 수 없는 판이면 Fabric 은 이쪽 것을 쓰고 있다. 치우면 켜지던 게임이 켜지지 않으므로 둔다.
+      if (rivals.some((mod) => mod.enabled && (mod.modId !== modId || isUsable(others, mod)))) {
         await discard(modManager, ours);
       }
 
@@ -92,25 +92,26 @@ async function ensurePerformanceMods({
 
     // 성능 모드끼리는 보지 않는다. Indium 이 받지 않는 판의 Sodium 을 다른 모드가 필요로 하면 Sodium 을 바꾸고 Indium 을 꺼 둔다 (followNeeds).
     const fits = (version) => everyMod(others, (mod) => accepts(mod, modId, version));
+    const pinFits = fits(pinned.modVersion);
     let pin = pinned;
 
-    if (!fits(pinned.modVersion)) {
-      const kept = ours.find((mod) => fits(mod.metadata.version));
+    if (!pinFits || !usableWith(others, pinnedInfo(modId, pinned))) {
+      // 다른 모드가 고정한 판을 받지 않으면 받는 판을 쓴다. 고정한 판이 다른 모드를 거절하면(런처가 판을 올린 뒤의 옛 Iris 처럼) 거절하지 않는 지금 것을 둔다.
+      const kept = ours.find((mod) => (pinFits ? usableWith(others, withClashes(modId, mod.metadata)) : fits(mod.metadata.version)));
 
       if (kept) {
         await discard(modManager, ours.filter((mod) => mod !== kept));
         continue;
       }
 
-      pin = (await findFitting(modId, minecraft, fits, listVersions)) || pinned;
+      pin = (!pinFits && (await findFitting(modId, minecraft, fits, listVersions))) || pinned;
     }
 
     const same = currentOf(ours, pin);
     const intact = same && !(repair && (await sha1OfFile(path.join(modManager.modsDir, same.fileName))) !== pin.sha1);
 
-    if (intact && rivals.length === 0) {
-      await discard(modManager, ours.filter((mod) => mod !== same));
-    } else {
+    // 온전한 이쪽 것 하나만 있으면 할 일이 없다.
+    if (!intact || rivals.length + ours.length > 1) {
       // 다 받아 출처를 적을 때까지는 Fabric 과 목록이 읽지 않는 이름으로 둔다. 그 전에 런처가 꺼지면 사용자가 넣은 모드로 남기 때문이다.
       work.push({ modId, pin, title: MODS[modId].title, exists: rivals.length + ours.length > 0, received: 0, file: intact ? null : path.join(modManager.modsDir, `${pin.fileName}.new`) });
     }
@@ -188,17 +189,20 @@ async function adoptPinned(modManager, pins, replaceable, result) {
 
 /** 사용자가 넣은 것이 있을 때 고정한 판으로 바꿔도 되는 성능 모드의 id. 그 모드를 대신하는 다른 모드(provides)가 있거나, 켜 둔 다른 모드와 함께 켤 수 없으면 뺀다. */
 function replaceableIds(present, pins) {
-  // 잠겨서 읽지 못한 모드가 켜져 있으면 고정한 판과 함께 켤 수 있는지 알 수 없다. 다음에 플레이할 때 다시 본다.
-  if (present.some((mod) => mod.enabled && mod.metadata.unreadable)) {
-    return new Set();
-  }
-
   const others = othersOf(present, new Set(Object.keys(pins)));
-  // 받기 전이라 jar 대신 고정 목록에 옮겨 적은 breaks 를 본다.
-  const usable = (modId) => usableWith(others, { id: modId, version: pins[modId].modVersion, breaks: { ...pins[modId].breaks, ...MODS[modId].clashes } });
-  const ids = Object.keys(pins).filter((modId) => usable(modId) && rivalsOf(present, modId, pins).every((mod) => mod.modId === modId));
+  const ids = Object.keys(pins).filter((modId) => usableWith(others, pinnedInfo(modId, pins[modId])) && rivalsOf(present, modId, pins).every((mod) => mod.modId === modId));
   const together = PAIR.every((modId) => !Object.hasOwn(pins, modId) || ids.includes(modId));
   return new Set(together ? ids : ids.filter((modId) => !PAIR.includes(modId)));
+}
+
+/** 고정한 판의 정보. 받기 전이라 jar 대신 고정 목록에 옮겨 적은 breaks 를 본다. */
+function pinnedInfo(modId, { modVersion, breaks }) {
+  return withClashes(modId, { id: modId, version: modVersion, breaks });
+}
+
+/** 성능 모드의 정보에, 서로 적어 두지 않은 충돌(목록의 clashes)을 breaks 로 더한 것 */
+function withClashes(modId, metadata) {
+  return { ...metadata, breaks: { ...metadata.breaks, ...MODS[modId].clashes } };
 }
 
 /** 사용자가 넣은 그 모드와, 그 모드를 대신한다고 적은(provides) 다른 모드. 다른 성능 모드가 대신하는 것(Sodium 0.6 의 Indium)은 그 모드와 함께 바뀌므로 치지 않는다. */
@@ -211,9 +215,17 @@ function othersOf(present, ids) {
   return present.filter((mod) => mod.enabled && !mod.performance && !ids.has(mod.modId));
 }
 
-/** 그 정보(fabric.mod.json 의 id, version, breaks)의 모드를 다른 모드들과 함께 켤 수 있는지. */
+/** 그 정보(fabric.mod.json 의 id, version, breaks)의 모드를 다른 모드들과 함께 켤 수 있는지. 잠겨서 읽지 못한 모드가 있으면 알 수 없으므로 아니라고 본다. */
 function usableWith(others, metadata) {
-  return everyMod(others, (other) => accepts(other, metadata.id, metadata.version) && !breaks(metadata, other.metadata) && !breaks(other.metadata, metadata));
+  return everyMod(
+    others,
+    (other) => !other.metadata.unreadable && accepts(other, metadata.id, metadata.version) && !breaks(metadata, other.metadata) && !breaks(other.metadata, metadata),
+  );
+}
+
+/** 켜 둔 그 파일을 Fabric 이 쓸 수 있는지. 다른 Minecraft 버전용은 같은 모드의 다른 판이 있으면 쓰이지 않는다. */
+function isUsable(others, mod) {
+  return mod.problem !== 'other-game' && usableWith(others, mod.metadata);
 }
 
 /** 그 모드가 필요로 하는 성능 모드의 판(depends)에 맞는지. 적지 않았거나 모르는 꼴의 조건이면 맞는다고 본다. */
@@ -223,7 +235,14 @@ function accepts({ metadata: { depends } }, modId, version) {
 
 /** 모드마다 맞는지. 같은 모드를 두 판 켜 두었으면 Fabric 이 맞는 쪽을 골라 쓰므로 하나만 맞아도 된다. */
 function everyMod(mods, fits) {
-  return mods.every((mod) => fits(mod) || mods.some((twin) => twin.modId && twin.modId === mod.modId && fits(twin)));
+  return mods.every((mod) => fits(mod) || mods.some((twin) => twin.modId && twin.modId === mod.modId && twin.problem !== 'other-game' && fits(twin)));
+}
+
+/** 켜 둔 것 가운데 그 id 의 모드로 쓰이는 것. 두 판을 켜 두었으면 Fabric 은 다른 모드들과 맞는 판을 쓰므로 맞지 않는 판은 뺀다. */
+function inUse(mods, id) {
+  const copies = mods.filter(({ enabled, metadata }) => enabled && namesOf(metadata).includes(id));
+  const usable = copies.filter((mod) => isUsable(othersOf(mods, new Set([id])), mod));
+  return usable.length > 0 ? usable : copies;
 }
 
 /** 목록과 함께 모드마다의 fabric.mod.json 정보(metadata)를 준다. 그사이 없어진 파일은 읽지 못한 것으로 친다. */
@@ -378,8 +397,8 @@ async function settleClashes(modManager, result) {
   const others = mods.filter((mod) => mod.enabled && !mod.performance);
 
   for (const mod of mods.filter(({ performance }) => performance)) {
-    const { title, clashes } = MODS[mod.performance.modId];
-    const known = { breaks: { ...mod.metadata.breaks, ...clashes } };
+    const { title } = MODS[mod.performance.modId];
+    const known = withClashes(mod.performance.modId, mod.metadata);
     // 켜 둔 다른 모드가 꼭 필요로 하면 꺼도 게임이 켜지지 않는다. 켜 둬야 Fabric 이 진짜 까닭(함께 켤 수 없는 판)을 보여 준다.
     const other = mod.performance.requiredBy ? undefined : others.find(({ metadata }) => breaks(known, metadata) || breaks(metadata, mod.metadata));
 
@@ -406,8 +425,7 @@ async function followNeeds(modManager) {
 
   for (const mod of mods.filter(({ performance }) => performance)) {
     const lacking = Object.entries(mod.metadata.depends || {}).find(
-      ([id, condition]) =>
-        Object.hasOwn(MODS, id) && !mods.some(({ enabled, metadata }) => enabled && namesOf(metadata).includes(id) && versionMeets(condition, metadata.version) !== false),
+      ([id, condition]) => Object.hasOwn(MODS, id) && !inUse(mods, id).some(({ metadata }) => versionMeets(condition, metadata.version) !== false),
     );
 
     try {
