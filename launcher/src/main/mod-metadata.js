@@ -16,6 +16,7 @@ const MAX_ICON_BYTES = 256 * 1024;
  * @property {string} [icon] data URI
  * @property {unknown} [minecraft] 적어 둔 Minecraft 버전 (depends.minecraft 그대로. 글이나 배열이 아닐 수도 있다)
  * @property {string[]} [provides] 이 모드가 대신한다고 적은 다른 모드 id
+ * @property {Record<string, unknown>} [depends] 있어야 한다고 적은 모드 id 와 버전 조건 (없으면 Fabric 이 게임을 켜 주지 않는다)
  * @property {Record<string, unknown>} [breaks] 함께 켤 수 없다고 적은 모드 id 와 버전 조건 (맞으면 Fabric 이 게임을 켜 주지 않는다)
  * @property {true} [notFabric] fabric.mod.json 이 없는 파일 (Forge 모드, 모드가 아닌 jar, 깨진 파일). 이때 나머지는 모두 없다
  */
@@ -106,6 +107,11 @@ function parseMetadata(data) {
   } catch {
     return {};
   }
+}
+
+/** 다른 모드가 이 모드를 부르는 이름: id 와, 대신한다고 적은 id (provides). */
+function namesOf({ id, provides = [] }) {
+  return id ? [id, ...provides] : [];
 }
 
 /** 모드 id → 버전 조건 (depends, breaks). 그 꼴이 아니면 undefined. */
@@ -256,4 +262,4 @@ function gameLabel(depends) {
   return versions.length > 0 && versions.length <= 3 && versions.every(Boolean) ? `${versions.map((match) => match[1]).join(', ')} 용` : null;
 }
 
-module.exports = { ModMetadataCache, gameLabel, parseMetadata, versionMeets, wrongGame };
+module.exports = { ModMetadataCache, gameLabel, namesOf, parseMetadata, versionMeets, wrongGame };

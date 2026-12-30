@@ -38,7 +38,7 @@ const { ensureGameFiles } = require('../../src/main/game-files');
 const http = require('../../src/main/http');
 const { ModManager } = require('../../src/main/mods');
 const { importInstaller } = require('../../src/main/optifine');
-const { mods: PERFORMANCE_MODS } = require('../../src/main/performance-mods.json');
+const { files: PERFORMANCE_FILES } = require('../../src/main/performance-mods.json');
 const { playDirect } = require('../../src/main/play-direct');
 const { SettingsStore } = require('../../src/main/settings');
 const { hasCafeteria, pinsFor } = require('../../src/main/versions');
@@ -131,7 +131,7 @@ function evaluate(logs, { minecraft, loader, optifine }, run) {
     checks.push(found('Fabric 로더의 모드 목록', list && list.header));
     checks.push(found('모드 목록에 fabric-api', listed('fabric-api')));
 
-    for (const id of Object.keys(PERFORMANCE_MODS)) {
+    for (const id of Object.keys(PERFORMANCE_FILES[minecraft])) {
       checks.push(found(`모드 목록에 ${id} (성능 모드)`, listed(id)));
     }
 

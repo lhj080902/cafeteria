@@ -50,7 +50,11 @@ async function main() {
   for (const minecraft of SUPPORTED_MINECRAFT) {
     files[minecraft] = {};
 
-    for (const [modId, { projectId, title }] of Object.entries(mods)) {
+    for (const [modId, { projectId, title, minecraft: only }] of Object.entries(mods)) {
+      if (only && !only.includes(minecraft)) {
+        continue;
+      }
+
       files[minecraft][modId] = await pin(projectId, title, minecraft);
       console.log(`${minecraft} ${title} ${files[minecraft][modId].version}`);
     }

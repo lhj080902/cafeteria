@@ -3,7 +3,11 @@
     "sodium": {
       "title": "Sodium",
       "projectId": "AANobbMI",
-      "does": "지형을 훨씬 빨리 그립니다"
+      "does": "지형을 훨씬 빨리 그립니다",
+      "clashes": {
+        "vulkanmod": "*",
+        "embeddium": "*"
+      }
     },
     "lithium": {
       "title": "Lithium",
@@ -18,12 +22,26 @@
     "immediatelyfast": {
       "title": "ImmediatelyFast",
       "projectId": "5ZwdcRci",
-      "does": "화면의 글자와 그림, 엔티티를 빨리 그립니다"
+      "does": "화면의 글자와 그림, 엔티티를 빨리 그립니다",
+      "clashes": {
+        "vulkanmod": "*"
+      }
     },
     "entityculling": {
       "title": "Entity Culling",
       "projectId": "NNAgCjsB",
       "does": "벽에 가려 보이지 않는 엔티티를 그리지 않습니다"
+    },
+    "indium": {
+      "title": "Indium",
+      "projectId": "Orvt0mRa",
+      "does": "연결 텍스처 같은 모드가 Sodium 과 함께 제대로 보이게 합니다",
+      "minecraft": [
+        "1.20.1"
+      ],
+      "clashes": {
+        "fabric-api": "<0.89.0"
+      }
     }
   },
   "files": {
@@ -82,6 +100,17 @@
         "size": 1534591,
         "sha1": "1b40f512aceca84f457312460b1d8f5ab54f69fa",
         "sha512": "c24065afacec6612e251171f4d2625ff3a75e6b916fa8482b48fce77b1fba3688c85bd939b4d113cdeb1fa7560ce160267cff38ad42a4c58c706ebdf61f4a47b"
+      },
+      "indium": {
+        "version": "1.0.36+mc1.20.1",
+        "modVersion": "1.0.36+mc1.20.1",
+        "versionId": "nQHYSjxO",
+        "publishedAt": "2025-02-25T22:48:55.052967Z",
+        "fileName": "indium-1.0.36+mc1.20.1.jar",
+        "url": "https://cdn.modrinth.com/data/Orvt0mRa/versions/nQHYSjxO/indium-1.0.36%2Bmc1.20.1.jar",
+        "size": 105382,
+        "sha1": "d824614e7a173d273167969f427702f51846aca7",
+        "sha512": "7c5a1851f1fc08ae69318e151d07151fabba6cda2a24616c9251e1a4e5b969453e88b97d60f926271d60e3511bfc6fa05a64a108466efb7f29bec4519547e0c9"
       }
     },
     "1.21.4": {

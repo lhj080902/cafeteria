@@ -19,7 +19,8 @@ function setFetch(fetchFunction) {
   fetchImpl = fetchFunction;
 }
 
-async function request(url, { headers = {}, timeoutMs, method = 'GET', body }) {
+async function request(url, { headers = {}, timeoutMs, method = 'GET', body, signal }) {
+  const timeout = AbortSignal.timeout(timeoutMs);
   let response;
 
   try {
@@ -27,7 +28,7 @@ async function request(url, { headers = {}, timeoutMs, method = 'GET', body }) {
       method,
       body,
       headers: { 'User-Agent': USER_AGENT, ...headers },
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch (error) {
     throw new LauncherError('NETWORK', '서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.', {
@@ -184,15 +185,16 @@ function writeFailed(error) {
  * @param {string[]} options.allowedHosts 이 목록에 없는 호스트의 주소는 받지 않는다
  * @param {{sha1?: string, sha512?: string}} [options.hashes] 주어진 해시와 다르면 실패로 처리한다
  * @param {(received: number, total: number) => void} [options.onProgress]
+ * @param {AbortSignal} [options.signal] 취소하면 그만 받고 NETWORK 오류로 실패한다
  */
-async function download(url, destination, { allowedHosts, hashes = {}, onProgress, headers = {} }) {
+async function download(url, destination, { allowedHosts, hashes = {}, onProgress, headers = {}, signal }) {
   const parsed = new URL(url);
 
   if (parsed.protocol !== 'https:' || !allowedHosts.includes(parsed.hostname)) {
     throw new LauncherError('UNTRUSTED_URL', '허용되지 않은 주소라서 다운로드하지 않았습니다.', { url: String(url) });
   }
 
-  const response = await request(url, { headers, timeoutMs: DOWNLOAD_TIMEOUT_MS });
+  const response = await request(url, { headers, timeoutMs: DOWNLOAD_TIMEOUT_MS, signal });
   // 리다이렉트된 최종 주소도 허용 목록 안에 있어야 한다.
   const finalHost = response.url ? new URL(response.url).hostname : parsed.hostname;
 

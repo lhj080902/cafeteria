@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { evaluate } = require('../smoke/launch-smoke');
-const PERFORMANCE = Object.keys(require('../../src/main/performance-mods.json').mods);
+const { files: PERFORMANCE_FILES } = require('../../src/main/performance-mods.json');
 const { pinsFor } = require('../../src/main/versions');
 
 const START = '[01:26:02] [Render thread/INFO]: Setting user: CafeteriaCI';
@@ -15,6 +15,8 @@ const STAYED = { exit: null, stopped: true };
 const logs = (latest, more = {}) => ({ latest: latest.map((line) => `${line}\r\n`).join(''), stderr: '', crashes: [], ...more });
 const cell = (minecraft, loader) => ({ minecraft, loader, optifine: pinsFor(minecraft, loader).optifine });
 const failed = (checks) => checks.filter((check) => !check.ok).map((check) => check.name);
+/** 그 버전에 런처가 넣는 성능 모드가 모드 목록에 나온 줄 */
+const performance = (minecraft) => Object.keys(PERFORMANCE_FILES[minecraft]).map((id) => `- ${id} 1.0.0`);
 const modList = (...mods) => [`[01:25:52] [main/INFO]: Loading ${mods.length} mods:`, ...mods.map((mod) => `\t${mod}`)];
 
 test('바닐라: 게임 시작, 리소스를 다 불러온 줄, 첫 화면까지 켜져 있다가 끄면 통과하고 근거 줄을 돌려준다', () => {
@@ -61,30 +63,29 @@ test('옵티파인 칸은 그 버전의 옵티파인 줄이 있어야 한다', (
 });
 
 test('Fabric 인데 모드 목록이 없으면 목록과 fabric-api, 성능 모드, cafeteria 가 실패한다', () => {
-  assert.deepEqual(failed(evaluate(logs([START, LOADED]), cell('1.20.1', 'fabric'), STAYED)), ['Fabric 로더의 모드 목록', '모드 목록에 fabric-api', ...PERFORMANCE.map((id) => `모드 목록에 ${id} (성능 모드)`), '모드 목록에 cafeteria']);
+  assert.deepEqual(failed(evaluate(logs([START, LOADED]), cell('1.20.1', 'fabric'), STAYED)), ['Fabric 로더의 모드 목록', '모드 목록에 fabric-api', ...Object.keys(PERFORMANCE_FILES['1.20.1']).map((id) => `모드 목록에 ${id} (성능 모드)`), '모드 목록에 cafeteria']);
 });
 
 test('Fabric 은 성능 모드가 하나라도 올라오지 않으면 실패한다', () => {
-  const mods = ['- cafeteria 1.9.1+1.21.4', '- fabric-api 0.119.4+1.21.4', ...PERFORMANCE.filter((id) => id !== 'lithium').map((id) => `- ${id} 1.0.0`)];
+  const mods = ['- cafeteria 1.9.1+1.21.4', '- fabric-api 0.119.4+1.21.4', ...performance('1.21.4').filter((line) => !line.includes('lithium'))];
   assert.deepEqual(failed(evaluate(logs([...modList(...mods), START, LOADED]), cell('1.21.4', 'fabric'), STAYED)), ['모드 목록에 lithium (성능 모드)']);
 });
 
 test('1.21.4 Fabric 은 모드 목록에 cafeteria 가 있어야 하고, 안에 든 모드 줄은 fabric-api 로 치지 않는다', () => {
   const fabric = cell('1.21.4', 'fabric');
-  const performance = PERFORMANCE.map((id) => `- ${id} 1.0.0`);
-  const listed = (...mods) => failed(evaluate(logs([...modList(...performance, ...mods), START, LOADED]), fabric, STAYED));
+  const listed = (...mods) => failed(evaluate(logs([...modList(...performance('1.21.4'), ...mods), START, LOADED]), fabric, STAYED));
 
   assert.deepEqual(listed('- cafeteria 1.9.1+1.21.4', '- fabric-api 0.119.4+1.21.4', '   |-- fabric-api-base 0.4.54+b47eab6b04'), []);
   assert.deepEqual(listed('- fabric-api 0.119.4+1.21.4', '- minecraft 1.21.4'), ['모드 목록에 cafeteria']);
   assert.deepEqual(listed('- cafeteria 1.9.1+1.21.4', '   |-- fabric-api-base 0.4.54+b47eab6b04'), ['모드 목록에 fabric-api']);
   // 1.20.1 도 Cafeteria 모드가 있어서 모드 목록에 cafeteria 가 있어야 한다.
   const fabric1201 = cell('1.20.1', 'fabric');
-  assert.deepEqual(failed(evaluate(logs([...modList(...performance, '- fabric-api 0.92.13+1.20.1'), START, LOADED]), fabric1201, STAYED)), ['모드 목록에 cafeteria']);
-  assert.deepEqual(failed(evaluate(logs([...modList(...performance, '- cafeteria 2.2.1+1.20.1', '- fabric-api 0.92.13+1.20.1'), START, LOADED]), fabric1201, STAYED)), []);
+  assert.deepEqual(failed(evaluate(logs([...modList(...performance('1.20.1'), '- fabric-api 0.92.13+1.20.1'), START, LOADED]), fabric1201, STAYED)), ['모드 목록에 cafeteria']);
+  assert.deepEqual(failed(evaluate(logs([...modList(...performance('1.20.1'), '- cafeteria 2.2.1+1.20.1', '- fabric-api 0.92.13+1.20.1'), START, LOADED]), fabric1201, STAYED)), []);
   // 26.3 도 Cafeteria 모드가 있어서 모드 목록에 cafeteria 가 있어야 한다.
   const fabric263 = cell('26.3', 'fabric');
-  assert.deepEqual(failed(evaluate(logs([...modList(...performance, '- fabric-api 0.168.0+26.3'), START, LOADED]), fabric263, STAYED)), ['모드 목록에 cafeteria']);
-  assert.deepEqual(failed(evaluate(logs([...modList(...performance, '- cafeteria 2.1.0+26.3', '- fabric-api 0.168.0+26.3'), START, LOADED]), fabric263, STAYED)), []);
+  assert.deepEqual(failed(evaluate(logs([...modList(...performance('26.3'), '- fabric-api 0.168.0+26.3'), START, LOADED]), fabric263, STAYED)), ['모드 목록에 cafeteria']);
+  assert.deepEqual(failed(evaluate(logs([...modList(...performance('26.3'), '- cafeteria 2.1.0+26.3', '- fabric-api 0.168.0+26.3'), START, LOADED]), fabric263, STAYED)), []);
 });
 
 test('빈 로그는 게임 시작, 리소스, 첫 화면이 모두 실패한다', () => {

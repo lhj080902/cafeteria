@@ -2385,6 +2385,27 @@ function renderMods() {
   }
 }
 
+/** 게임이 오류로 꺼졌을 때, 런처가 설치한 성능 모드가 까닭인지 가려 보게 한꺼번에 끈다. 켜 둔 다른 모드에 꼭 필요한 것은 끄면 게임이 켜지지 않으므로 남기고 알린다. */
+async function turnOffPerformanceMods() {
+  try {
+    const mods = (await unwrap(api.listMods())).filter((mod) => mod.performance && mod.enabled);
+    const needed = mods.filter((mod) => mod.performance.requiredBy);
+    const others = mods.filter((mod) => !mod.performance.requiredBy);
+
+    if (others.length > 0) {
+      await setModsEnabled(others.map((mod) => mod.fileName), false, { undoable: true });
+    }
+
+    if (needed.length > 0) {
+      toast(`끄지 않은 성능 모드: ${needed.map((mod) => `${mod.name} (‘${mod.performance.requiredBy}’ 모드에 필요)`).join(', ')}`);
+    } else if (others.length === 0) {
+      toast('켜져 있는 성능 모드가 없습니다.');
+    }
+  } catch (error) {
+    showError(error);
+  }
+}
+
 /** 모드 여러 개를 한꺼번에 켜거나 끈다. undoable 이면 알림에 [되돌리기] 를 단다. 되돌리기는 이번에 바뀐 것만 바꾼다. */
 async function setModsEnabled(fileNames, enabled, { undoable = false } = {}) {
   const profileId = state.info.profile.id;
@@ -2594,12 +2615,14 @@ function problemChip(mod) {
   return el('span', { className: 'chip warn', text: 'Fabric 모드가 아님', attrs: { title: 'Fabric 이 읽지 않는 파일입니다' } });
 }
 
-/** 런처가 넣은 성능 모드의 표시. 다른 모드와 함께 켤 수 없어서 런처가 껐으면 그렇게 적는다. */
-function performanceChips({ does, clash }) {
+/** 런처가 넣은 성능 모드의 표시. 런처가 꺼 두었으면(다른 모드와 함께 켤 수 없음, 함께 켜야 하는 모드가 꺼짐) 그 까닭도 적는다. */
+function performanceChips({ does, clash, needs }) {
   const chips = [el('span', { className: 'chip ok', text: '성능 모드', attrs: { title: `${does}. 런처가 설치하고 업데이트합니다. 문제가 생기면 꺼 두세요.` } })];
 
   if (clash) {
-    chips.unshift(el('span', { className: 'chip warn', text: '충돌로 꺼짐', attrs: { title: `‘${clash}’ 모드와 함께 켤 수 없습니다. 그 모드를 끄거나 삭제하면 다음에 플레이할 때 다시 켜집니다.` } }));
+    chips.unshift(el('span', { className: 'chip warn', text: '충돌로 꺼짐', attrs: { title: `지금의 ‘${clash}’ 모드와 함께 켤 수 없습니다. 그 모드를 끄거나 삭제하거나 맞는 버전으로 업데이트하면 다음에 플레이할 때 다시 켜집니다.` } }));
+  } else if (needs) {
+    chips.unshift(el('span', { className: 'chip warn', text: `${needs} 필요`, attrs: { title: `맞는 버전의 ${needs} 모드가 켜져 있어야 합니다. ${needs} 모드를 켜면 함께 켜집니다.` } }));
   }
 
   return chips;
@@ -4929,7 +4952,13 @@ function bindEvents() {
         { label: '로그 폴더 열기', run: () => unwrap(api.openLogsFolder()).catch(showError) },
         { label: '설치 복구', run: repairInstall },
       ];
-      const modsHint = owner && owner.loader === 'fabric' ? '\n모드끼리 충돌했을 수 있습니다. ‘내 모드’에서 모드를 꺼 보세요.' : '';
+      const modded = Boolean(owner) && owner.loader === 'fabric';
+      const modsHint = modded ? '\n모드끼리 충돌했을 수 있습니다. ‘내 모드’에서 모드를 꺼 보세요.' : '';
+
+      if (modded) {
+        actions.push({ label: '성능 모드 끄기', run: turnOffPerformanceMods });
+      }
+
       setNotice(
         `${selected || !owner ? '' : `‘${owner.name}’ 프로필의 `}게임이 오류로 종료됐습니다 (코드 ${game.exitCode}). 로그 폴더에서 latest.log 와 launcher-stderr.log 를 확인해 주세요.${modsHint}`,
         'error',

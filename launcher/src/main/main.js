@@ -25,6 +25,7 @@ const { ModManager, baseName } = require('./mods');
 const { isOfficialLauncherRunning, launchOfficialLauncher } = require('./official-launcher');
 const optiFine = require('./optifine');
 const paths = require('./paths');
+const { followNeeds } = require('./performance-mods');
 const { playDirect, repairDirect } = require('./play-direct');
 const { PROFILE_EXTENSION } = require('./profile');
 const profileFlow = require('./profile-flow');
@@ -1105,7 +1106,9 @@ function registerHandlers() {
 
   handle('mods:setEnabled', async (fileName, enabled) => {
     const profile = moddedProfile();
-    const renamed = await modManagerFor(profile).setEnabled(fileName, Boolean(enabled), { isGameRunning: () => isProfileRunning(profile) });
+    const manager = modManagerFor(profile);
+    const renamed = await manager.setEnabled(fileName, Boolean(enabled), { isGameRunning: () => isProfileRunning(profile) });
+    await followNeeds(manager);
     forgetModUpdate(fileName, renamed);
     return renamed;
   });
@@ -1115,7 +1118,9 @@ function registerHandlers() {
       throw new LauncherError('BAD_REQUEST', '바꿀 모드 목록이 올바르지 않습니다.');
     }
 
-    const result = await modManagerFor(moddedProfile()).setEnabledMany(fileNames, Boolean(enabled));
+    const manager = modManagerFor(moddedProfile());
+    const result = await manager.setEnabledMany(fileNames, Boolean(enabled));
+    await followNeeds(manager);
     forgetModUpdates(result.changed);
     return result;
   });

@@ -1,14 +1,17 @@
 'use strict';
 
+const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { DOWNLOAD_HOSTS } = require('./constants');
 const http = require('./http');
-const { versionMeets } = require('./mod-metadata');
+const { namesOf, versionMeets } = require('./mod-metadata');
 const { baseName, sha1OfFile } = require('./mods');
 const { mods: MODS, files: FILES } = require('./performance-mods.json');
 const modrinth = require('./sources/modrinth');
 
 const SAFE_FILE_NAME = /^[\w.+-]+\.jar$/;
+/** 이만큼 한 바이트도 오지 않으면 그만 받는다. 성능 모드를 받느라 플레이가 멈춰 있지 않게 한다. */
+const STALL_MS = 20_000;
 
 /*
  * 성능 모드: 런처가 Fabric 프로필에 플레이할 때 넣어 주는, 다른 사람들이 만든 모드 (performance-mods.json).
@@ -20,7 +23,11 @@ const SAFE_FILE_NAME = /^[\w.+-]+\.jar$/;
  *   그 모드가 고정한 판도 받게 되면 고정한 판으로 돌아온다.
  * - 사용자가 직접 넣은 같은 모드가 있으면(꺼 두었어도) 그것을 쓰고 이쪽 것은 넣지 않는다.
  * - 켜 둔 다른 모드와 함께 켤 수 없으면(fabric.mod.json 의 breaks. 그대로 두면 Fabric 이 게임을 켜 주지 않는다) 성능 모드 쪽을 끄고,
- *   그 모드가 없어지면 다시 켠다. 사용자가 직접 끈 것은 다시 켜지 않는다.
+ *   그 모드가 없어지면 다시 켠다. 사용자가 직접 끈 것은 다시 켜지 않는다. 서로 적어 두지 않았지만 함께 켜면 게임이 켜지지 않는 모드는 목록의 clashes 에
+ *   breaks 와 같은 꼴로 적는다 (Indium 의 fabric-api: 0.89.0 보다 옛 판에는 Indium 이 필요로 하는 렌더러 API 3.2 가 없다).
+ * - Indium 은 1.20.1 에만 넣는다 (목록의 minecraft). Sodium 0.5 가 켜져 있으면 Fabric API 의 렌더러가 꺼져서, 그것으로 그리는 모드가 제대로 보이지 않는다
+ *   (CI 에서 봤다: Continuity 는 유리가 이어지지 않고, AE2 는 모델을 만들지 못한다). Indium 이 그 렌더러를 준다. Sodium 0.6 부터는 Sodium 에 들어 있다.
+ *   Indium 은 Sodium 이 켜져 있을 때만 켤 수 있어서 Sodium 을 따라 켜고 끈다 (followNeeds).
  * - 받지 못해도 플레이는 막지 않는다. 다음에 플레이할 때 다시 받는다.
  */
 
@@ -40,9 +47,18 @@ const SAFE_FILE_NAME = /^[\w.+-]+\.jar$/;
  * @param {(ratio: number) => void} [options.onProgress] 받는 동안의 진행률 (받을 것이 없으면 부르지 않는다)
  * @param {typeof http.download} [options.download]
  * @param {typeof modrinth.listVersions} [options.listVersions]
+ * @param {number} [options.stallMs] 받는 것이 모두 이만큼 멈춰 있으면 그만 받는다
  * @returns {Promise<PerformanceResult>}
  */
-async function ensurePerformanceMods({ modManager, minecraft, repair = false, onProgress = () => {}, download = http.download, listVersions = modrinth.listVersions }) {
+async function ensurePerformanceMods({
+  modManager,
+  minecraft,
+  repair = false,
+  onProgress = () => {},
+  download = http.download,
+  listVersions = modrinth.listVersions,
+  stallMs = STALL_MS,
+}) {
   const result = { added: [], failed: [], off: [], on: [] };
   const missing = [];
   const present = await listWithMetadata(modManager);
@@ -50,12 +66,13 @@ async function ensurePerformanceMods({ modManager, minecraft, repair = false, on
   for (const [modId, pinned] of Object.entries(FILES[minecraft])) {
     const ours = present.filter((mod) => mod.performance && mod.performance.modId === modId);
 
-    if (present.some((mod) => !mod.performance && mod.modId === modId)) {
+    if (present.some((mod) => !mod.performance && namesOf(mod.metadata).includes(modId))) {
       await discard(modManager, ours);
       continue;
     }
 
-    const needs = present.filter((mod) => mod.enabled).flatMap(({ metadata: { depends } }) => (depends && Object.hasOwn(depends, modId) ? [depends[modId]] : []));
+    // 성능 모드끼리는 보지 않는다. Indium 이 받지 않는 판의 Sodium 을 다른 모드가 필요로 하면 Sodium 을 바꾸고 Indium 을 꺼 둔다 (followNeeds).
+    const needs = present.filter((mod) => mod.enabled && !mod.performance).flatMap(({ metadata: { depends } }) => (depends && Object.hasOwn(depends, modId) ? [depends[modId]] : []));
     const fits = (version) => needs.every((condition) => versionMeets(condition, version) !== false);
     let pin = pinned;
 
@@ -77,19 +94,24 @@ async function ensurePerformanceMods({ modManager, minecraft, repair = false, on
     if (intact) {
       await discard(modManager, ours.filter((mod) => mod !== same[0]));
     } else {
-      missing.push({ modId, pin, title: MODS[modId].title, received: 0 });
+      // 다 받아 출처를 적을 때까지는 Fabric 과 목록이 읽지 않는 이름으로 둔다. 그 전에 런처가 꺼지면 사용자가 넣은 모드로 남기 때문이다.
+      missing.push({ modId, pin, title: MODS[modId].title, received: 0, file: path.join(modManager.modsDir, `${pin.fileName}.new`) });
     }
   }
 
   const total = missing.reduce((sum, item) => sum + item.pin.size, 0);
+  const stalled = new AbortController();
+  const timer = setTimeout(() => stalled.abort(), stallMs);
 
   await Promise.all(
     missing.map(async (item) => {
       try {
-        await download(item.pin.url, path.join(modManager.modsDir, item.pin.fileName), {
+        await download(item.pin.url, item.file, {
           allowedHosts: DOWNLOAD_HOSTS,
           hashes: { sha1: item.pin.sha1, sha512: item.pin.sha512 },
+          signal: stalled.signal,
           onProgress: (received) => {
+            timer.refresh();
             item.received = received;
             onProgress(Math.min(1, missing.reduce((sum, { received: bytes }) => sum + bytes, 0) / total));
           },
@@ -100,6 +122,7 @@ async function ensurePerformanceMods({ modManager, minecraft, repair = false, on
       }
     }),
   );
+  clearTimeout(timer);
 
   // 출처 기록은 파일 하나를 읽고 고쳐 쓰므로 하나씩 넣는다.
   for (const item of missing.filter(({ downloaded }) => downloaded)) {
@@ -109,9 +132,13 @@ async function ensurePerformanceMods({ modManager, minecraft, repair = false, on
       }
     } catch {
       result.failed.push(item.title);
+      await fsp.rm(item.file, { force: true }).catch(() => {});
     }
   }
 
+  await settleClashes(modManager, result);
+  await followNeeds(modManager);
+  // 다시 켜진 Sodium 을 따라 켜진 Indium 도 함께 켤 수 없는 모드가 있는지 본다.
   await settleClashes(modManager, result);
   return result;
 }
@@ -124,7 +151,7 @@ async function listWithMetadata(modManager) {
 
 /**
  * 고정한 판으로는 안 될 때, 켜 둔 다른 모드들이 받는 가장 새 정식판을 Modrinth 에서 찾는다.
- * 목록에는 fabric.mod.json 의 버전이 없어서 파일 이름(sodium-fabric-0.9.4+mc26.3.jar)에서 읽는다. 없거나 묻지 못하면 null.
+ * 목록에는 fabric.mod.json 의 버전이 없어서 파일 이름(sodium-fabric-0.9.4+mc26.3.jar, 옛 판은 sodium-fabric-mc1.20.1-0.5.3.jar)에서 읽는다. 없거나 묻지 못하면 null.
  */
 async function findFitting(modId, minecraft, fits, listVersions) {
   const { projectId, title } = MODS[modId];
@@ -132,7 +159,7 @@ async function findFitting(modId, minecraft, fits, listVersions) {
   try {
     for (const version of await listVersions(projectId, { minecraft })) {
       const { versionId, fileName, url, size, hashes } = await modrinth.describeVersion({ ...version, dependencies: [] }, title);
-      const [modVersion] = /\d+\.\d.*(?=\.jar$)/.exec(fileName) || [];
+      const [, modVersion] = /(?:mc[\d.]+-)?(\d+\.\d.*)\.jar$/.exec(fileName) || [];
 
       if (version.version_type === 'release' && SAFE_FILE_NAME.test(fileName) && modVersion && size && hashes.sha1 && hashes.sha512 && fits(modVersion)) {
         return { modVersion, versionId, fileName, url, size, ...hashes };
@@ -146,22 +173,17 @@ async function findFitting(modId, minecraft, fits, listVersions) {
 }
 
 /**
- * 받아 둔 파일을 목록에 올리고 예전 판을 치운다. 예전 판이 꺼져 있었으면 새 판도 끈다.
+ * 받아 둔 파일을 목록에 올리고 예전 판을 치운다. 예전 판이 꺼져 있었으면 새 판도 끈다. 새 파일을 놓지 못하면 예전 판이 그대로 남는다.
  *
  * @returns {Promise<boolean>} 이 프로필에 처음 넣은 것이면 true
  */
-async function place(modManager, { modId, pin, title }) {
+async function place(modManager, { modId, pin, title, file }) {
   // 받는 동안 내 모드에서 켜거나 껐을 수 있으므로 지금 목록을 본다.
-  const old = (await modManager.list()).filter((mod) => mod.performance && mod.performance.modId === modId && mod.fileName !== pin.fileName);
+  const old = (await modManager.list()).filter((mod) => mod.performance && mod.performance.modId === modId);
   const known = Boolean((await modManager.readIndex()).files[pin.fileName]);
   const off = old.length > 0 && !old.some((mod) => mod.enabled);
-  const clash = old.map((mod) => mod.performance.clash).find(Boolean);
-
-  await discard(modManager, old);
-
-  if (off) {
-    await modManager.setEnabled(pin.fileName, false);
-  }
+  const { clash, needs } = (off && old.map((mod) => mod.performance).find((info) => info.clash || info.needs)) || {};
+  const fileName = off ? `${pin.fileName}.disabled` : pin.fileName;
 
   await modManager.record(pin.fileName, {
     source: 'performance',
@@ -170,8 +192,11 @@ async function place(modManager, { modId, pin, title }) {
     projectId: MODS[modId].projectId,
     versionId: pin.versionId,
     title,
-    ...(off && clash ? { clash } : {}),
+    ...(clash ? { clash } : {}),
+    ...(needs ? { needs } : {}),
   });
+  await fsp.rename(file, path.join(modManager.modsDir, fileName));
+  await discard(modManager, old.filter((mod) => mod.fileName !== fileName));
   return old.length === 0 && !known;
 }
 
@@ -188,15 +213,14 @@ async function settleClashes(modManager, result) {
   const others = mods.filter((mod) => mod.enabled && !mod.performance);
 
   for (const mod of mods.filter(({ performance }) => performance)) {
+    const { title, clashes } = MODS[mod.performance.modId];
+    const known = { breaks: { ...mod.metadata.breaks, ...clashes } };
     // 켜 둔 다른 모드가 꼭 필요로 하면 꺼도 게임이 켜지지 않는다. 켜 둬야 Fabric 이 진짜 까닭(함께 켤 수 없는 판)을 보여 준다.
-    const required = others.some(({ metadata: { depends } }) => namesOf(mod.metadata).some((id) => depends && Object.hasOwn(depends, id)));
-    const other = required ? undefined : others.find(({ metadata }) => breaks(mod.metadata, metadata) || breaks(metadata, mod.metadata));
-    const { title } = MODS[mod.performance.modId];
+    const other = mod.performance.requiredBy ? undefined : others.find(({ metadata }) => breaks(known, metadata) || breaks(metadata, mod.metadata));
 
     try {
       if (mod.enabled && other) {
-        await modManager.setEnabled(mod.fileName, false);
-        await modManager.record(mod.fileName, { ...(await modManager.readIndex()).files[baseName(mod.fileName)], clash: other.name });
+        await turnOff(modManager, mod, { clash: other.name });
         result.off.push({ title, other: other.name });
       } else if (!mod.enabled && mod.performance.clash && !other) {
         await modManager.setEnabled(mod.fileName, true);
@@ -208,17 +232,43 @@ async function settleClashes(modManager, result) {
   }
 }
 
+/**
+ * 다른 성능 모드가 있어야 켜지는 성능 모드(Indium 은 Sodium)를 그것에 맞춰 끄고 켠다. 없는데 켜 두면 Fabric 이 게임을 켜 주지 않는다.
+ * 플레이할 때와 내 모드에서 켜고 끈 뒤에 부른다.
+ */
+async function followNeeds(modManager) {
+  const mods = await listWithMetadata(modManager);
+
+  for (const mod of mods.filter(({ performance }) => performance)) {
+    const lacking = Object.entries(mod.metadata.depends || {}).find(
+      ([id, condition]) =>
+        Object.hasOwn(MODS, id) && !mods.some(({ enabled, metadata }) => enabled && namesOf(metadata).includes(id) && versionMeets(condition, metadata.version) !== false),
+    );
+
+    try {
+      if (mod.enabled && lacking) {
+        await turnOff(modManager, mod, { needs: MODS[lacking[0]].title });
+      } else if (!mod.enabled && mod.performance.needs && !lacking) {
+        await modManager.setEnabled(mod.fileName, true);
+      }
+    } catch {
+      // 바꾸지 못한 파일은 그대로 둔다. 없는 모드는 Fabric 이 알려 준다.
+    }
+  }
+}
+
+/** 런처가 성능 모드를 끄고 까닭(clash 나 needs)을 적는다. 그 까닭이 없어지면 다시 켠다. */
+async function turnOff(modManager, mod, reason) {
+  await modManager.setEnabled(mod.fileName, false);
+  await modManager.changeIndex((files) => Object.assign(files[baseName(mod.fileName)], reason));
+}
+
 /** 모드 a 가 모드 b 와 함께 켤 수 없다고 적어 두었는지 (fabric.mod.json 의 breaks). 모르는 꼴의 버전 조건이면 아니라고 본다. */
 function breaks(a, b) {
   return namesOf(b).some((id) => a.breaks && Object.hasOwn(a.breaks, id) && versionMeets(a.breaks[id], b.version) === true);
 }
 
-/** 다른 모드가 이 모드를 부르는 이름: id 와, 대신한다고 적은 id (provides). */
-function namesOf({ id, provides = [] }) {
-  return id ? [id, ...provides] : [];
-}
-
 /** 플레이할 때 런처가 넣어 주는 모드의 Modrinth 프로젝트. 다른 모드가 필요로 해도 따로 받지 않는다. */
 const PERFORMANCE_PROJECTS = new Set(Object.values(MODS).map((mod) => mod.projectId));
 
-module.exports = { PERFORMANCE_PROJECTS, ensurePerformanceMods };
+module.exports = { PERFORMANCE_PROJECTS, ensurePerformanceMods, followNeeds };
