@@ -84,11 +84,6 @@ async function ensurePerformanceMods({
     const rivals = rivalsOf(present, modId, pins);
 
     if (rivals.length > 0 && !replaceable.has(modId)) {
-      // 직접 넣은 것이 꺼져 있거나 쓸 수 없는 판이면 Fabric 은 이쪽 것을 쓰고 있다. 치우면 켜지던 게임이 켜지지 않으므로 둔다.
-      if (rivals.some((mod) => mod.enabled && (mod.modId !== modId || (isUsable(others, mod) && !lackingOf(present, mod))))) {
-        await discard(modManager, ours);
-      }
-
       continue;
     }
 
@@ -171,6 +166,7 @@ async function ensurePerformanceMods({
     await fsp.rm(file, { force: true }).catch(() => {});
   }
 
+  await yieldToOwn(modManager, pins);
   await settleClashes(modManager, result);
   await followNeeds(modManager);
   // 다시 켜진 Sodium 을 따라 켜진 Indium 도 함께 켤 수 없는 모드가 있는지 본다.
@@ -193,6 +189,22 @@ async function adoptPinned(modManager, pins, replaceable, result) {
       }
     } catch {
       // 읽거나 적지 못했으면 사용자의 것으로 남는다. 다음에 플레이할 때 다시 본다.
+    }
+  }
+}
+
+/**
+ * 바꿀 수 없어서 사용자의 것을 쓰는 모드는 이쪽 것을 치운다. 사용자의 것이 꺼져 있거나 쓸 수 없는 판이면 Fabric 은 이쪽 것을 쓰고 있다.
+ * 치우면 켜지던 게임이 켜지지 않으므로 둔다. 쓸 수 있는지는 함께 켜는 Sodium 의 판에도 달려 있어서 다 넣고 바꾼 뒤에 본다.
+ */
+async function yieldToOwn(modManager, pins) {
+  const present = await listWithMetadata(modManager);
+  const replaceable = replaceableIds(present, pins);
+  const others = othersOf(present, replaceable);
+
+  for (const modId of isUnsure(present) ? [] : Object.keys(pins).filter((id) => !replaceable.has(id))) {
+    if (rivalsOf(present, modId, pins).some((mod) => mod.enabled && (mod.modId !== modId || (isUsable(others, mod) && !lackingOf(present, mod))))) {
+      await discard(modManager, present.filter((mod) => mod.performance && mod.performance.modId === modId));
     }
   }
 }

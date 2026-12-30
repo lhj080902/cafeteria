@@ -618,10 +618,9 @@ test('받는 동안 직접 넣은 것도 바꿀 수 없으면 건드리지 않�
       }
     };
     assert.deepEqual(await ensure({ download }), { ...NOTHING, added: TITLES.filter((title) => title !== 'Sodium') });
-    assert.deepEqual([trashed, names().filter((name) => /sodium|\.new$/.test(name))], [[], ['my-sodium.jar', ...(old ? [old] : [])]]);
-    // 다음 플레이는 직접 넣은 것을 쓴다.
+    // 바꿀 수 없으므로 직접 넣은 것을 쓰고 런처의 것은 치운다.
+    assert.deepEqual([trashed, names().filter((name) => /sodium|\.new$/.test(name))], [[], ['my-sodium.jar']]);
     assert.deepEqual(await ensure(), NOTHING);
-    assert.deepEqual(names().filter((name) => /sodium/.test(name)), ['my-sodium.jar']);
   }
 });
 
@@ -943,6 +942,18 @@ test('직접 넣은 Indium 이 지금의 Sodium 을 받지 않는 판이면, 쓰
   put('my-indium.jar', { id: 'indium', name: 'Indium', version: '1.0.34+mc1.20.1', depends: { sodium: '~0.5.10' } });
   assert.deepEqual(await ensure(), NOTHING);
   assert.deepEqual(await state(), [['1.0.34+mc1.20.1', true]]);
+});
+
+test('직접 넣은 Indium 을 쓸 수 있는지는 이번에 넣은 Sodium 의 판으로 본다', async (t) => {
+  // 진짜 조건: Noxesium 0.1.9 는 Sodium 0.5.3 이 있어야 하고, Indium 1.0.27 은 그 판을, 1.0.36 은 0.5.11 부터 받는다.
+  const { manager, put, ensure, find } = setupReleases(t, [sodiumRelease('0.5.3', 'release', 'sodium-fabric-mc1.20.1-0.5.3.jar')], '1.20.1');
+  const { fileName, modVersion } = FILES['1.20.1'].indium;
+  put(fileName, { id: 'indium', name: 'Indium', version: modVersion, depends: { sodium: '~0.5.11' } });
+  await manager.record(fileName, { source: 'performance', modId: 'indium' });
+  put('my-indium.jar', { id: 'indium', name: 'Indium', version: '1.0.27+mc1.20.1', depends: { sodium: '~0.5.3' } });
+  put('noxesium.jar', { id: 'noxesium', name: 'Noxesium', version: '0.1.9', depends: { sodium: '0.5.3' } });
+  await ensure();
+  assert.deepEqual([...(await find('sodium')), ...(await find('indium'))].map((mod) => [mod.version, mod.enabled]), [['0.5.3', true], ['1.0.27+mc1.20.1', true]]);
 });
 
 test('Sodium 을 두 판 켜 두었으면 Indium 은 다른 모드와 맞아서 실제로 쓰이는 판을 따른다', async (t) => {
