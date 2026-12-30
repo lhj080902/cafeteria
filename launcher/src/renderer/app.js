@@ -2559,14 +2559,15 @@ function showWarnings(warnings) {
 /** 성능 모드의 마지막 알림. 새 알림이 오면 치운다 ("꺼 두었습니다" 가 다시 켠 뒤에도 남지 않게). */
 let performanceNotice = null;
 
-/** 플레이나 설치 복구가 성능 모드를 넣거나, 사용자의 것을 바꾸거나, 끄고 켰거나, 받지 못한 것을 알림 하나로 알린다 (performance-mods.js 의 결과). */
-function showPerformanceMods({ added, replaced, failed, off, on }) {
+/** 플레이나 설치 복구가 성능 모드를 넣거나, 사용자의 것을 바꾸거나, 끄고 켰거나, 받거나 바꾸지 못한 것을 알림 하나로 알린다 (performance-mods.js 의 결과). */
+function showPerformanceMods({ added, replaced, kept, failed, off, on }) {
   const lines = [
     off.length > 0 && `성능 모드를 꺼 두었습니다: ${off.map(({ title, other }) => `${title} (‘${other}’ 모드와 함께 켤 수 없음)`).join(', ')}`,
     failed.length > 0 && `성능 모드를 받지 못했습니다: ${failed.join(', ')}. 다음에 플레이할 때 다시 받습니다.`,
+    kept.length > 0 && `다른 프로그램이 파일을 쓰고 있어서 성능 모드를 교체하지 못했습니다: ${kept.join(', ')}. 원래 파일을 그대로 쓰고, 다음에 플레이할 때 다시 시도합니다.`,
     added.length > 0 && `성능 모드를 설치했습니다: ${added.join(', ')}. ‘내 모드’에서 켜고 끌 수 있습니다.`,
     replaced.length > 0 &&
-      `이미 있던 모드를 런처의 성능 모드로 교체했습니다: ${[...new Set(replaced.map(({ title }) => title))].join(', ')}.${replaced.some(({ trashed }) => trashed) ? ' 원래 파일은 휴지통에 있습니다.' : ''}`,
+      `이미 있던 모드를 런처의 성능 모드로 교체했습니다: ${[...new Set(replaced.map(({ title }) => title))].join(', ')}.${replaced.some(({ trashed }) => trashed) ? ' 원래 파일은 휴지통에 있습니다.' : ''}${replaced.some(({ trashed }) => trashed === false) ? ' 휴지통으로 보내지 못한 파일은 꺼 두었습니다.' : ''}`,
     on.length > 0 && `충돌하던 모드가 없어져서 성능 모드를 다시 켰습니다: ${on.join(', ')}`,
   ].filter(Boolean);
 
@@ -2575,7 +2576,7 @@ function showPerformanceMods({ added, replaced, failed, off, on }) {
   }
 
   performanceNotice =
-    off.length > 0 || failed.length > 0
+    off.length > 0 || failed.length > 0 || kept.length > 0
       ? notice(lines)
       : toast(lines.join('\n'), 'info', { action: { label: '내 모드 보기', run: () => showView('mods') } });
 }

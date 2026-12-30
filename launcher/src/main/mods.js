@@ -489,13 +489,20 @@ class ModManager {
     });
   }
 
-  /** 런처가 넣은 모드 파일을 휴지통을 거치지 않고 지운다. 켜진 것과 꺼진 것 가운데 다른 하나가 남으면 출처 기록은 둔다. */
+  /**
+   * 런처가 넣은 모드 파일을 휴지통을 거치지 않고 지운다. 켜진 것(이름.jar)과 꺼진 것(이름.jar.disabled)이 함께 있으면 출처 기록이 하나라서
+   * 어느 쪽이 사용자가 넣은 것인지 알 수 없다. 그때는 휴지통으로 보내고, 기록은 남은 것의 것으로 둔다.
+   */
   async discard(fileName) {
-    await changeModFile(() => fsp.rm(this.resolve(fileName), { force: true }));
+    const file = this.resolve(fileName);
 
-    if (!(await this.fileNames()).some((name) => baseName(name) === baseName(fileName))) {
-      await this.forget(fileName);
+    if ((await this.fileNames()).some((name) => name !== fileName && baseName(name) === baseName(fileName))) {
+      await this.trash(file);
+      return;
     }
+
+    await changeModFile(() => fsp.rm(file, { force: true }));
+    await this.forget(fileName);
   }
 
   /** 모드 파일을 휴지통으로 보낸다. */

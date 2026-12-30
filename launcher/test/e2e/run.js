@@ -2139,7 +2139,7 @@ async function main() {
     await waitForText('.toast', '이미 있던 모드를 런처의 성능 모드로 교체했습니다: Sodium. 원래 파일은 휴지통에 있습니다.');
     await shot('home-performance-replaced');
     await waitForText('#play-message', '공식 Minecraft 런처를 열었습니다.');
-    assert.deepEqual(await takeTrashed(), [path.join(modsDir, 'my-sodium-0.6.0.jar')]);
+    assert.deepEqual(await takeTrashed(), [path.join(modsDir, 'my-sodium-0.6.0.jar.disabled')]);
     assert.deepEqual(fs.readdirSync(modsDir).sort(), managedMods());
     await toastGone();
     await nav('mods');

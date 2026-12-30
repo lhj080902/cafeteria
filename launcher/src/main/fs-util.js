@@ -53,4 +53,4 @@ async function readJson(file, fallback) {
   }
 }
 
-module.exports = { exists, writeFileAtomic, readJson };
+module.exports = { exists, writeFileAtomic, readJson, renameOver };
