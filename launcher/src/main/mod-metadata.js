@@ -109,6 +109,11 @@ function parseMetadata(data) {
   }
 }
 
+/** 다른 모드가 이 모드를 부르는 이름: id 와, 대신한다고 적은 id (provides). */
+function namesOf({ id, provides = [] }) {
+  return id ? [id, ...provides] : [];
+}
+
 /** 모드 id → 버전 조건 (depends, breaks). 그 꼴이 아니면 undefined. */
 function conditionsOf(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
@@ -257,4 +262,4 @@ function gameLabel(depends) {
   return versions.length > 0 && versions.length <= 3 && versions.every(Boolean) ? `${versions.map((match) => match[1]).join(', ')} 용` : null;
 }
 
-module.exports = { ModMetadataCache, gameLabel, parseMetadata, versionMeets, wrongGame };
+module.exports = { ModMetadataCache, gameLabel, namesOf, parseMetadata, versionMeets, wrongGame };

@@ -2161,11 +2161,21 @@ async function main() {
     await waitForText('#home-notice .button', '설치 복구');
     await toastGone();
     // 성능 모드가 까닭인지 가려 보게 한꺼번에 끄고, 알림에서 되돌린다. 더 끌 것이 없으면 그렇게 알린다.
+    // 켜 둔 다른 모드에 꼭 필요한 것(Sodium)은 끄면 게임이 켜지지 않으므로 남긴다.
     const turnOffPerformance = page.locator('#home-notice .button', { hasText: '성능 모드 끄기' });
+    putModJar('e2e-needs-1.0.jar', { id: 'e2e-needs', name: '셰이더 모드', version: '1.0', depends: { sodium: '*' } });
+    await turnOffPerformance.click();
+    await waitForText('.toast', '모드 4개를 껐습니다');
+    await waitForText('.toast', '끄지 않은 성능 모드: Sodium (‘셰이더 모드’ 모드에 필요)');
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), [...managedMods(...Object.values(performanceFiles).filter((name) => name !== performanceFiles.sodium)), 'e2e-needs-1.0.jar'].sort());
+    await shot('home-performance-off');
+    await page.locator('.toast .button', { hasText: '되돌리기' }).click();
+    await waitForText('.toast', '모드 4개를 켰습니다');
+    fs.rmSync(path.join(modsDir, 'e2e-needs-1.0.jar'));
+    await toastGone();
     await turnOffPerformance.click();
     await waitForText('.toast', '모드 5개를 껐습니다');
     assert.deepEqual(fs.readdirSync(modsDir).sort(), managedMods(...Object.values(performanceFiles)));
-    await shot('home-performance-off');
     await turnOffPerformance.click();
     await waitForText('.toast', '켜져 있는 성능 모드가 없습니다.');
     await page.locator('.toast .button', { hasText: '되돌리기' }).click();

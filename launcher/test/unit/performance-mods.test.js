@@ -67,7 +67,7 @@ test('처음에는 모두 받아 켜고, 다음부터는 받지 않는다', asyn
   assert.equal(ratios.at(-1), 1);
 
   const sodium = (await manager.list()).find((mod) => mod.modId === 'sodium');
-  assert.deepEqual([sodium.source, sodium.enabled, sodium.performance], ['performance', true, { modId: 'sodium', does: MODS.sodium.does, clash: null, needs: null }]);
+  assert.deepEqual([sodium.source, sodium.enabled, sodium.performance], ['performance', true, { modId: 'sodium', does: MODS.sodium.does, clash: null, needs: null, requiredBy: null }]);
   assert.ok((await manager.installedProjects('modrinth')).has(MODS.sodium.projectId), '모드 찾기에서 설치된 것으로 보인다');
 
   downloads.length = 0;
@@ -126,6 +126,24 @@ test('새 판을 받지 못하면 예전 판을 그대로 쓰고, 나머지는 �
   broken.clear();
   assert.deepEqual(await ensure(), { ...NOTHING, added: ['Lithium'] });
   assert.deepEqual(names(), pinned());
+});
+
+test('새 판의 파일을 놓지 못하면 예전 판이 켜고 꺼 둔 그대로 남는다', async (t) => {
+  for (const old of ['sodium-old.jar', 'sodium-old.jar.disabled']) {
+    const { manager, put, names, ensure } = setup(t);
+    put(old, { id: 'sodium', name: 'Sodium' });
+    await manager.record(old, { source: 'performance', modId: 'sodium' });
+    // 백신이나 켜져 있는 게임이 파일을 잡고 있을 때처럼 이름을 바꿀 수 없게, 그 자리에 폴더를 둔다.
+    const blocked = path.join(manager.modsDir, old.replace('sodium-old.jar', PINS.sodium.fileName));
+    fs.mkdirSync(path.join(blocked, '안'), { recursive: true });
+    assert.deepEqual((await ensure()).failed, ['Sodium']);
+    assert.ok(names().includes(old), old);
+    assert.equal(names().some((name) => name.endsWith('.new')), false);
+
+    fs.rmSync(blocked, { recursive: true });
+    assert.deepEqual(await ensure(), NOTHING);
+    assert.deepEqual(names(), old.endsWith('.disabled') ? pinned('sodium') : pinned());
+  }
 });
 
 test('직접 넣은 같은 모드가 있으면 꺼 두었어도 그것을 쓰고, 그것은 삭제할 수 있다', async (t) => {
@@ -304,6 +322,45 @@ test('직접 넣은 Sodium 이 Indium 이 받는 판이 아니면 Indium 을 꺼
   assert.deepEqual((await find('indium')).map((mod) => mod.enabled), [true]);
 });
 
+test('사용자의 Fabric API 가 Indium 이 받는 것보다 옛 판이면 Indium 을 꺼 두고, 새 판이 되면 켠다', async (t) => {
+  const { put, ensure, find } = setup(t, '1.20.1');
+  put('fabric-api.jar', { id: 'fabric-api', name: 'Fabric API', version: '0.88.1+1.20.1' });
+  assert.deepEqual((await ensure()).off, [{ title: 'Indium', other: 'Fabric API' }]);
+  assert.deepEqual((await find('indium')).map((mod) => mod.enabled), [false]);
+  put('fabric-api.jar', { id: 'fabric-api', name: 'Fabric API', version: '0.89.0+1.20.1' });
+  assert.deepEqual(await ensure(), { ...NOTHING, on: ['Indium'] });
+});
+
+test('Sodium 이 다시 켜져서 따라 켜진 Indium 도 함께 켤 수 없는 모드가 있으면 바로 끈다', async (t) => {
+  const { manager, put, ensure, find } = setup(t, '1.20.1');
+  put('embeddium.jar', { id: 'embeddium', name: 'Embeddium', version: '1' });
+  assert.deepEqual((await ensure()).off, [{ title: 'Sodium', other: 'Embeddium' }]);
+  await manager.remove('embeddium.jar');
+  put('no-indium.jar', { id: 'no-indium', name: 'No Indium', version: '1', breaks: { indium: '*' } });
+  assert.deepEqual(await ensure(), { ...NOTHING, on: ['Sodium'], off: [{ title: 'Indium', other: 'No Indium' }] });
+  assert.deepEqual((await find('indium')).map((mod) => mod.enabled), [false]);
+});
+
+test('목록은 켜 둔 다른 모드에 꼭 필요한 성능 모드가 무엇인지 알려 준다', async (t) => {
+  const { manager, put, ensure } = setup(t, '1.20.1');
+  await ensure();
+  const required = async () => Object.fromEntries((await manager.list()).flatMap(({ performance }) => (performance && performance.requiredBy ? [[performance.modId, performance.requiredBy]] : [])));
+  assert.deepEqual(await required(), {}, 'Indium 이 Sodium 을 필요로 하는 것은 치지 않는다');
+  put('iris.jar.disabled', { id: 'iris', name: 'Iris', version: '1.7.6', depends: { sodium: ['0.5.x'], minecraft: '1.20.1' } });
+  assert.deepEqual(await required(), {}, '꺼 둔 모드는 보지 않는다');
+  await manager.setEnabled('iris.jar.disabled', true);
+  assert.deepEqual(await required(), { sodium: 'Iris' });
+  await manager.remove('iris.jar');
+  put('glass.jar', { id: 'glass', name: '유리', version: '1', depends: { indium: '*' } });
+  assert.deepEqual(await required(), { sodium: '유리', indium: '유리' }, 'Indium 이 필요하면 Sodium 도 필요하다');
+
+  // Sodium 0.6 부터는 Sodium 이 Indium 을 대신한다.
+  const newer = setup(t);
+  await newer.ensure();
+  newer.put('glass.jar', { id: 'glass', name: '유리', version: '1', depends: { indium: '*' } });
+  assert.deepEqual((await newer.manager.list()).filter(({ performance }) => performance && performance.requiredBy).map((mod) => mod.modId), ['sodium']);
+});
+
 test('성능 모드를 대신한다고 적은 모드(provides)를 직접 넣었으면 그것을 쓴다', async (t) => {
   const { put, ensure, find } = setup(t);
   put('fork.jar', { id: 'sodium-fork', name: 'Sodium 갈래', version: '1', provides: ['sodium'] });
@@ -312,24 +369,26 @@ test('성능 모드를 대신한다고 적은 모드(provides)를 직접 넣었�
 });
 
 /** Modrinth 의 버전 목록에 있는 Sodium 의 한 판. */
-function sodiumRelease(modVersion, type = 'release') {
-  const filename = `sodium-fabric-${modVersion}.jar`;
+function sodiumRelease(modVersion, type = 'release', filename = `sodium-fabric-${modVersion}.jar`) {
   return { id: `v-${modVersion}`, version_type: type, files: [{ filename, url: `https://cdn.modrinth.com/${filename}`, size: 100, hashes: { sha1: 'a', sha512: 'b' } }] };
 }
 
 /** 고정하지 않은 판도 받을 수 있는 환경. asked 는 버전 목록을 물은 것, fetched 는 받은 파일이다. */
-function setupReleases(t, versions) {
-  const env = setup(t);
+function setupReleases(t, versions, minecraft = MINECRAFT) {
+  const env = setup(t, minecraft);
   const asked = [];
   const fetched = [];
   const download = async (url, destination) => {
     const fileName = path.basename(destination, '.new');
-    const [modId, pin] = Object.entries(PINS).find(([, candidate]) => candidate.url === url) || ['sodium', { modVersion: /\d.*(?=\.jar$)/.exec(fileName)[0] }];
+    const [modId, pin] = Object.entries(FILES[minecraft]).find(([, candidate]) => candidate.url === url) || [
+      'sodium',
+      { modVersion: versions.find(({ files }) => files[0].filename === fileName).id.slice(2) },
+    ];
     fetched.push(fileName);
-    makeJar(destination, { id: modId, name: MODS[modId].title, version: pin.modVersion });
+    makeJar(destination, { id: modId, name: MODS[modId].title, ...METADATA[minecraft][modId], version: pin.modVersion });
   };
-  const listVersions = async (projectId, { minecraft }) => {
-    asked.push([projectId, minecraft]);
+  const listVersions = async (projectId, { minecraft: game }) => {
+    asked.push([projectId, game]);
     return versions;
   };
   return { ...env, asked, fetched, ensure: () => env.ensure({ download, listVersions }) };
@@ -359,6 +418,24 @@ test('켜 둔 다른 모드가 다른 판을 필요로 하면 그 판을 쓰고,
   put('extra.jar', { id: 'extra', name: 'Extra', version: '2', depends: { sodium: ['>=0.6.13'] } });
   assert.deepEqual(await ensure(), NOTHING);
   assert.deepEqual(names(), [...pinned(), 'extra.jar'].sort());
+});
+
+test('1.20.1: 켜져 있는 Indium 이 받지 않는 판이어도, 다른 모드가 필요로 하는 Sodium 으로 바꾸고 Indium 은 꺼 둔다', async (t) => {
+  // 진짜 이름과 조건: Iris 1.7.0 과 Nvidium 0.2.6 은 0.5.8, Iris 1.6.11 은 0.5.3 만 받는다. 0.5.3 까지는 파일 이름의 차례가 다르다.
+  const versions = [sodiumRelease('0.5.13+mc1.20.1'), sodiumRelease('0.5.8+mc1.20.1'), sodiumRelease('0.5.3', 'release', 'sodium-fabric-mc1.20.1-0.5.3.jar')];
+
+  for (const [condition, expected] of [['0.5.8', '0.5.8+mc1.20.1'], [['=0.5.7', '=0.5.8'], '0.5.8+mc1.20.1'], ['0.5.3', '0.5.3']]) {
+    const { manager, put, ensure, find } = setupReleases(t, versions, '1.20.1');
+    const state = async (id) => (await find(id)).map(({ version, enabled }) => [version, enabled]);
+    await ensure();
+    put('shaders.jar', { id: 'shaders', name: '셰이더', version: '1', depends: { sodium: condition } });
+    assert.deepEqual(await ensure(), NOTHING);
+    assert.deepEqual([await state('sodium'), await state('indium')], [[[expected, true]], [['1.0.36+mc1.20.1', false]]]);
+
+    await manager.remove('shaders.jar');
+    await ensure();
+    assert.deepEqual([await state('sodium'), await state('indium')], [[['0.5.13+mc1.20.1', true]], [['1.0.36+mc1.20.1', true]]]);
+  }
 });
 
 test('런처가 고정한 판을 올려도, 켜 둔 다른 모드가 예전 판만 받으면 예전 판을 그대로 둔다', async (t) => {

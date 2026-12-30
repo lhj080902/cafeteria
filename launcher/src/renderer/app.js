@@ -2385,14 +2385,20 @@ function renderMods() {
   }
 }
 
-/** 게임이 오류로 꺼졌을 때, 런처가 설치한 성능 모드가 까닭인지 가려 보게 한꺼번에 끈다. */
+/** 게임이 오류로 꺼졌을 때, 런처가 설치한 성능 모드가 까닭인지 가려 보게 한꺼번에 끈다. 켜 둔 다른 모드에 꼭 필요한 것은 끄면 게임이 켜지지 않으므로 남기고 알린다. */
 async function turnOffPerformanceMods() {
   try {
     const mods = (await unwrap(api.listMods())).filter((mod) => mod.performance && mod.enabled);
+    const needed = mods.filter((mod) => mod.performance.requiredBy);
+    const others = mods.filter((mod) => !mod.performance.requiredBy);
 
-    if (mods.length > 0) {
-      await setModsEnabled(mods.map((mod) => mod.fileName), false, { undoable: true });
-    } else {
+    if (others.length > 0) {
+      await setModsEnabled(others.map((mod) => mod.fileName), false, { undoable: true });
+    }
+
+    if (needed.length > 0) {
+      toast(`끄지 않은 성능 모드: ${needed.map((mod) => `${mod.name} (‘${mod.performance.requiredBy}’ 모드에 필요)`).join(', ')}`);
+    } else if (others.length === 0) {
       toast('켜져 있는 성능 모드가 없습니다.');
     }
   } catch (error) {

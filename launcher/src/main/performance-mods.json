@@ -4,10 +4,10 @@
       "title": "Sodium",
       "projectId": "AANobbMI",
       "does": "지형을 훨씬 빨리 그립니다",
-      "clashes": [
-        "vulkanmod",
-        "embeddium"
-      ]
+      "clashes": {
+        "vulkanmod": "*",
+        "embeddium": "*"
+      }
     },
     "lithium": {
       "title": "Lithium",
@@ -23,9 +23,9 @@
       "title": "ImmediatelyFast",
       "projectId": "5ZwdcRci",
       "does": "화면의 글자와 그림, 엔티티를 빨리 그립니다",
-      "clashes": [
-        "vulkanmod"
-      ]
+      "clashes": {
+        "vulkanmod": "*"
+      }
     },
     "entityculling": {
       "title": "Entity Culling",
@@ -38,7 +38,10 @@
       "does": "연결 텍스처 같은 모드가 Sodium 과 함께 제대로 보이게 합니다",
       "minecraft": [
         "1.20.1"
-      ]
+      ],
+      "clashes": {
+        "fabric-api": "<0.89.0"
+      }
     }
   },
   "files": {

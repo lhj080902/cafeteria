@@ -8,7 +8,7 @@ const { BUILTIN_MOD_IDS, CAFETERIA_MOD_FILE_PREFIX, CAFETERIA_MOD_ID, SUPERSEDED
 const { IN_USE_CODES, LauncherError, withoutPaths } = require('./errors');
 const { exists, readJson, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
-const { ModMetadataCache, gameLabel, wrongGame } = require('./mod-metadata');
+const { ModMetadataCache, gameLabel, namesOf, wrongGame } = require('./mod-metadata');
 const { mods: PERFORMANCE_MODS } = require('./performance-mods.json');
 
 const MODRINTH_API = 'https://api.modrinth.com/v2';
@@ -16,6 +16,8 @@ const MODRINTH_API = 'https://api.modrinth.com/v2';
 const ENABLED_SUFFIX = '.jar';
 const DISABLED_SUFFIX = '.jar.disabled';
 const FILE_NAME_PATTERN = /^[^\\/:*?"<>|\u0000-\u001f]+\.jar(\.disabled)?$/i;
+/** 앞서 시작한 출처 기록 고치기가 끝나는 때 (changeIndex) */
+let indexTurn = Promise.resolve();
 
 /**
  * 게임 폴더의 mods 폴더를 관리한다.
@@ -58,18 +60,30 @@ class ModManager {
 
   /** 다운로드한 파일의 출처를 기록한다. */
   async record(fileName, info) {
-    const index = await this.readIndex();
-    index.files[baseName(fileName)] = info;
-    await writeFileAtomic(this.indexFile, JSON.stringify(index, null, 2));
+    await this.changeIndex((files) => {
+      files[baseName(fileName)] = info;
+    });
   }
 
   async forget(fileName) {
-    const index = await this.readIndex();
+    await this.changeIndex((files) => {
+      delete files[baseName(fileName)];
+    });
+  }
 
-    if (index.files[baseName(fileName)]) {
-      delete index.files[baseName(fileName)];
-      await writeFileAtomic(this.indexFile, JSON.stringify(index, null, 2));
-    }
+  /** 출처 기록을 고친다. 한 번에 하나씩, 그때의 기록을 읽어서 고친다 (먼저 읽어 둔 것을 쓰면 그사이 다른 요청이 적은 것이 지워진다). */
+  async changeIndex(change) {
+    const turn = indexTurn.then(async () => {
+      const index = await this.readIndex();
+      const before = JSON.stringify(index);
+      change(index.files);
+
+      if (JSON.stringify(index) !== before) {
+        await writeFileAtomic(this.indexFile, JSON.stringify(index, null, 2));
+      }
+    });
+    indexTurn = turn.catch(() => {});
+    await turn;
   }
 
   /** 지금 mods 폴더에 있는 파일 중 주어진 출처에서 받은 프로젝트 ID 목록. */
@@ -131,6 +145,7 @@ class ModManager {
     const cafeteriaActive = await this.cafeteriaActive();
     const files = new Set();
     const mods = [];
+    const metadatas = new Map();
 
     for (const fileName of await this.fileNames()) {
       const file = path.join(this.modsDir, fileName);
@@ -146,7 +161,7 @@ class ModManager {
       const info = index.files[baseName(fileName)] || {};
       const otherGame = Boolean(this.minecraft) && wrongGame(metadata.minecraft, this.minecraft);
 
-      mods.push({
+      const mod = {
         fileName,
         enabled: isEnabledName(fileName),
         size: stat.size,
@@ -166,7 +181,13 @@ class ModManager {
         // Cafeteria 모드에 같은 기능이 들어 있어서 따로 켤 수 없는 모드 (Cafeteria 를 꺼 두었으면 겹치지 않는다)
         superseded: cafeteriaActive && SUPERSEDED_MOD_IDS.includes(metadata.id),
         performance: performanceOf(info),
-      });
+      };
+      mods.push(mod);
+      metadatas.set(mod, metadata);
+    }
+
+    for (const mod of mods.filter(({ performance }) => performance)) {
+      mod.performance.requiredBy = requiredBy(mod, metadatas);
     }
 
     this.metadata.keep(files, this.modsDir);
@@ -220,28 +241,33 @@ class ModManager {
     const projectById = new Map((Array.isArray(projects) ? projects : []).map((project) => [project.id, project]));
     let found = false;
 
-    for (const { name, hash } of unknown) {
-      const version = versions && versions[hash];
-      const project = version && projectById.get(version.project_id);
-      const previous = index.files[name] || { source: 'local' };
+    await this.changeIndex((files) => {
+      for (const { name, hash } of unknown) {
+        const version = versions && versions[hash];
+        const project = version && projectById.get(version.project_id);
+        const previous = files[name] || { source: 'local' };
 
-      if (project) {
-        found = true;
-        index.files[name] = {
-          ...previous,
-          lookedUp: true,
-          origin: 'modrinth',
-          projectId: project.id,
-          versionId: version.id,
-          title: project.title,
-          iconUrl: typeof project.icon_url === 'string' && project.icon_url.startsWith('https://cdn.modrinth.com/') ? project.icon_url : undefined,
-        };
-      } else {
-        index.files[name] = { ...previous, lookedUp: true };
+        // 답을 기다리는 사이에 런처가 받은 파일로 바뀌었다.
+        if (previous.source !== 'local') {
+          continue;
+        }
+
+        if (project) {
+          found = true;
+          files[name] = {
+            ...previous,
+            lookedUp: true,
+            origin: 'modrinth',
+            projectId: project.id,
+            versionId: version.id,
+            title: project.title,
+            iconUrl: typeof project.icon_url === 'string' && project.icon_url.startsWith('https://cdn.modrinth.com/') ? project.icon_url : undefined,
+          };
+        } else {
+          files[name] = { ...previous, lookedUp: true };
+        }
       }
-    }
-
-    await writeFileAtomic(this.indexFile, JSON.stringify(index, null, 2));
+    });
     return found;
   }
 
@@ -456,11 +482,11 @@ class ModManager {
 
   /** 런처가 꺼 두었다는 표시(clash, needs)를 지운다. 켜거나 끄면 그때부터는 사용자가 정한 것이다. */
   async forgetTurnedOff(fileName) {
-    const { clash, needs, ...info } = (await this.readIndex()).files[baseName(fileName)] || {};
-
-    if (clash || needs) {
-      await this.record(fileName, info);
-    }
+    await this.changeIndex((files) => {
+      const info = files[baseName(fileName)] || {};
+      delete info.clash;
+      delete info.needs;
+    });
   }
 
   /** 런처가 넣은 모드 파일을 휴지통을 거치지 않고 지운다. 켜진 것과 꺼진 것 가운데 다른 하나가 남으면 출처 기록은 둔다. */
@@ -535,12 +561,35 @@ function baseName(fileName) {
  * 출처 기록이 런처가 넣은 성능 모드(performance-mods.js)의 것이면 그 정보. 사용자가 직접 넣은 같은 모드는 아니다.
  *
  * @returns {{modId: string, does: string, clash: string | null, needs: string | null} | null} does: 하는 일. 런처가 꺼 둔 것이면 그 까닭이
- *   clash: 함께 켤 수 없는 모드의 이름, needs: 있어야 하는데 켜져 있지 않은 성능 모드의 이름
+ *   clash: 함께 켤 수 없는 모드의 이름, needs: 있어야 하는데 켜져 있지 않은 성능 모드의 이름. 목록은 requiredBy(아래)도 준다
  */
 function performanceOf(info) {
   return info && info.source === 'performance' && Object.hasOwn(PERFORMANCE_MODS, info.modId)
     ? { modId: info.modId, does: PERFORMANCE_MODS[info.modId].does, clash: info.clash || null, needs: info.needs || null }
     : null;
+}
+
+/**
+ * 켜 둔 다른 모드 가운데 이 성능 모드가 꼭 있어야 하는(depends) 것의 이름. 끄면 Fabric 이 게임을 켜 주지 않는다. 없으면 null.
+ * 다른 성능 모드에만 필요하면(Sodium 이 Indium 에) 그 모드가 남에게 필요할 때만 친다.
+ *
+ * @param {object} mod list() 의 한 줄
+ * @param {Map<object, import('./mod-metadata').Metadata>} metadatas list() 의 줄마다 jar 에서 읽은 정보
+ */
+function requiredBy(mod, metadatas) {
+  const names = namesOf(metadatas.get(mod));
+
+  for (const [other, { depends = {} }] of metadatas) {
+    if (other.enabled && names.some((id) => Object.hasOwn(depends, id))) {
+      const name = other.performance ? requiredBy(other, metadatas) : other.name;
+
+      if (name) {
+        return name;
+      }
+    }
+  }
+
+  return null;
 }
 
 /** 켜진 모드의 파일 이름인지 (꺼 둔 모드는 "이름.jar.disabled"). */

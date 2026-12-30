@@ -342,6 +342,35 @@ test('직접 넣은 모드를 Modrinth 에서 찾아 이름과 아이콘을 채�
   assert.equal(fetch.calls.length, callsBefore);
 });
 
+test('Modrinth 의 답을 기다리는 사이에 적힌 출처를 지우지 않는다', async (t) => {
+  const http = require('../../src/main/http');
+  t.after(() => http.setFetch((...args) => globalThis.fetch(...args)));
+  const { manager, modsDir } = setup(t);
+  makeJar(path.join(modsDir, 'mine.jar'), null);
+  makeJar(path.join(modsDir, 'later.jar'), null);
+
+  // 답을 기다리는 동안 다른 요청(플레이)이 성능 모드를 넣고, 찾던 파일 하나를 사이트에서 받은 것으로 바꿨다.
+  http.setFetch(async () => {
+    const other = new ModManager(path.dirname(modsDir));
+    await other.record('sodium.jar', { source: 'performance', modId: 'sodium' });
+    await other.record('later.jar', { source: 'modrinth', projectId: 'P' });
+    return Response.json({});
+  });
+  assert.equal(await manager.identifyLocalMods(), false);
+  assert.deepEqual((await manager.readIndex()).files, {
+    'mine.jar': { source: 'local', lookedUp: true },
+    'sodium.jar': { source: 'performance', modId: 'sodium' },
+    'later.jar': { source: 'modrinth', projectId: 'P' },
+  });
+});
+
+test('출처를 한꺼번에 여러 개 적어도 하나도 잃지 않는다', async (t) => {
+  const { manager, modsDir } = setup(t);
+  const names = Array.from({ length: 20 }, (_, i) => `mod-${i}.jar`);
+  await Promise.all(names.map((name) => new ModManager(path.dirname(modsDir)).record(name, { source: 'local' })));
+  assert.deepEqual(Object.keys((await manager.readIndex()).files).sort(), [...names].sort());
+});
+
 test('Modrinth 에 연결하지 못하면 기록하지 않고 다음에 다시 찾는다', async (t) => {
   const http = require('../../src/main/http');
   const { fakeFetch } = require('./helpers');
