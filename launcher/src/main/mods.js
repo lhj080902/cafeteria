@@ -578,10 +578,12 @@ function performanceOf(info) {
  */
 function requiredBy(mod, metadatas) {
   const names = namesOf(metadatas.get(mod));
+  // 본 모드를 빼고 되묻는다. 자기 자신이나 서로를 적은 모드가 있어도 끝난다.
+  const others = new Map([...metadatas].filter(([other]) => other !== mod));
 
-  for (const [other, { depends = {} }] of metadatas) {
+  for (const [other, { depends = {} }] of others) {
     if (other.enabled && names.some((id) => Object.hasOwn(depends, id))) {
-      const name = other.performance ? requiredBy(other, metadatas) : other.name;
+      const name = other.performance ? requiredBy(other, others) : other.name;
 
       if (name) {
         return name;

@@ -228,7 +228,8 @@ test('받는 도중에 런처가 꺼져도, 다 받은 파일이 사용자의 �
   const written = new Set();
   // 파일은 다 받았지만 끝났다는 답이 오기 전에 런처가 꺼진 것과 같다.
   ensure({
-    stallMs: 60_000,
+    // 아래의 받기는 끊으라는 신호를 듣지 않는다. 길게 두면 끝나지 않은 타이머가 테스트를 그만큼 붙잡는다.
+    stallMs: 0,
     download: async (url, destination) => {
       const [modId] = Object.entries(PINS).find(([, candidate]) => candidate.url === url);
       written.add(makeJar(destination, { id: modId, name: MODS[modId].title }));
@@ -359,6 +360,18 @@ test('목록은 켜 둔 다른 모드에 꼭 필요한 성능 모드가 무엇�
   await newer.ensure();
   newer.put('glass.jar', { id: 'glass', name: '유리', version: '1', depends: { indium: '*' } });
   assert.deepEqual((await newer.manager.list()).filter(({ performance }) => performance && performance.requiredBy).map((mod) => mod.modId), ['sodium']);
+});
+
+test('자기 자신이나 서로를 필요로 한다고 적은 성능 모드가 있어도 목록을 준다', async (t) => {
+  const { manager, put, ensure } = setup(t, '1.20.1');
+  await ensure();
+  const { sodium, indium } = FILES['1.20.1'];
+  const required = async () => (await manager.list()).map(({ performance }) => performance && performance.requiredBy).filter(Boolean);
+  put(sodium.fileName, { id: 'sodium', name: 'Sodium', version: sodium.modVersion, depends: { sodium: '*' } });
+  assert.deepEqual(await required(), []);
+  put(sodium.fileName, { id: 'sodium', name: 'Sodium 과 Indium', version: sodium.modVersion, depends: { indium: '*' } });
+  put(indium.fileName, { id: 'indium', name: 'Indium 과 Sodium', version: indium.modVersion, depends: { sodium: '*' } });
+  assert.deepEqual(await required(), []);
 });
 
 test('성능 모드를 대신한다고 적은 모드(provides)를 직접 넣었으면 그것을 쓴다', async (t) => {
