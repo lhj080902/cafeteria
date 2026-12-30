@@ -3,6 +3,7 @@
 // 런처의 움직임 규칙 (docs/superpowers/specs/2026-12-18-launcher-tidy-design.md 의 "애니메이션").
 // transform·opacity·색만 움직이고 자리·크기는 움직이지 않는다 (지금 있는 진행 막대의 폭만 예외).
 // 길이는 두 변수(--motion-in, --motion-out)로만 적고(움직이지 않는 0 은 된다), 두 변수는 200ms 이하이며, 움직임을 끈 사람(prefers-reduced-motion: reduce)에게는 둘 다 0ms 다.
+// 하나만 예외다: 시간이 지난 알림이 서서히 흐려지는 것(--motion-fade, 1초 이하). 누른 것에 대한 대답이 아니라서 기다리게 하지 않는다.
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -17,6 +18,8 @@ const LAYOUT = /^(?:width|height|(?:min|max)-(?:width|height)|top|left|right|bot
 const ALLOWED = [{ selector: '.progress-fill', property: 'width' }];
 const MOTION_VARIABLES = ['var(--motion-in)', 'var(--motion-out)'];
 const LONGEST_MS = 200;
+const SLOW_FADE = { selector: '.toast.leaving.expired', time: 'var(--motion-fade)' };
+const LONGEST_FADE_MS = 1000;
 
 const TIME = /^(?:\d+\.?\d*|\.\d+)(?:ms|s)$/;
 const EASING = /^(?:ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end|(?:cubic-bezier|steps|linear)\(.*\))$/;
@@ -142,7 +145,9 @@ function motionProblems(source) {
 
       // 길이는 두 변수로만 적는다. 숫자로 적은 길이는 움직이지 않는 0 만 된다.
       for (const time of times) {
-        if (time.startsWith('var(') ? !MOTION_VARIABLES.includes(time) : milliseconds(time) !== 0) {
+        const slowFade = block.selector === SLOW_FADE.selector && time === SLOW_FADE.time;
+
+        if (time.startsWith('var(') ? !MOTION_VARIABLES.includes(time) && !slowFade : milliseconds(time) !== 0) {
           problems.push(`${where}: 길이 ${time}`);
         }
       }
@@ -182,6 +187,8 @@ test('검사는 자리·크기를 움직이는 것과, 두 변수가 아닌 길�
     .j { animation-duration: 0.2s; }
     .k { transition: transform 150ms ease-out; }
     .m { transition: opacity 0s; animation-duration: 0ms; }
+    .n { transition: opacity var(--motion-fade); }
+    .toast.leaving.expired { transition-duration: var(--motion-fade); }
   `;
 
   // 200ms 이하여도 숫자로 적은 길이는 규칙 밖이다 (값은 두 변수에만 둔다). 0 은 움직이지 않으므로 된다 (.m).
@@ -201,6 +208,7 @@ test('검사는 자리·크기를 움직이는 것과, 두 변수가 아닌 길�
     '.i: 길이 0.1s',
     '.j: 길이 0.2s',
     '.k: 길이 150ms',
+    '.n: 길이 var(--motion-fade)',
   ]);
   assert.deepEqual(motionVariables(':root { --motion-in: 160ms; --bg: #000; } @media (prefers-reduced-motion: reduce) { :root { --motion-in: 0ms; } }'), {
     normal: { '--motion-in': '160ms' },
@@ -218,13 +226,13 @@ test('styles.css 는 자리·크기를 움직이지 않고, 움직임 길이는 
   assert.deepEqual(problems, [], `움직임 규칙을 어긴 곳이 ${problems.length}곳 있습니다:\n${problems.join('\n')}`);
 });
 
-test('움직임 길이는 :root 의 --motion-in·--motion-out 이고, 움직임을 끈 사람에게는 둘 다 0ms 다', () => {
+test('움직임 길이는 :root 의 --motion-in·--motion-out 이고, 움직임을 끈 사람에게는 (--motion-fade 까지) 0ms 다', () => {
   const { normal, reduced } = motionVariables(fs.readFileSync(STYLES, 'utf8'));
 
-  for (const name of ['--motion-in', '--motion-out']) {
+  for (const [name, longest] of [['--motion-in', LONGEST_MS], ['--motion-out', LONGEST_MS], ['--motion-fade', LONGEST_FADE_MS]]) {
     assert.match(normal[name] || '', TIME, `:root 에 ${name} 가 없습니다`);
     const length = milliseconds(normal[name]);
-    assert.ok(length > 0 && length <= LONGEST_MS, `${name}: ${normal[name]}`);
+    assert.ok(length > 0 && length <= longest, `${name}: ${normal[name]}`);
     assert.match(reduced[name] || '', /^0m?s$/, `움직임을 끈 사람의 ${name} 가 0ms 가 아닙니다`);
   }
 });
