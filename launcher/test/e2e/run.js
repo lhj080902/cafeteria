@@ -70,6 +70,10 @@ const macroNoticeText = '매크로 문구도 함께 저장됩니다. 비밀번�
 const bundledMod = fs.readdirSync(path.join(launcherDir, 'resources', 'mods')).find((name) => /^cafeteria-client-.*\+1\.21\.4\.jar$/.test(name));
 /** 직접 넣은 모드 검사에 쓸 실제 모드 파일 (없으면 그 검사는 건너뛴다) */
 const realModJar = process.env.CAFETERIA_E2E_REAL_MOD;
+/** 1.21.4 Fabric 프로필을 처음 플레이하면 런처가 넣는 성능 모드의 파일: 모드 id → 파일 이름 */
+const performanceFiles = Object.fromEntries(
+  Object.entries(require(path.join(launcherDir, 'src', 'main', 'performance-mods.json')).files['1.21.4']).map(([modId, { fileName }]) => [modId, fileName]),
+);
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const cafeteriaProfile = () => readJson(profilesFile).profiles['cafeteria-client'];
@@ -412,8 +416,8 @@ async function main() {
     });
   const takeTexts = () => page.evaluate(() => globalThis.e2eTexts.splice(0));
   /**
-   * 메인이 인터넷에 묻는 것을 바꿔치기한다. 'offline' 은 모두 끊기고, 'forbidden' 은 모두 403 이고, 'lithium-needs-krypton' 은 진짜 답에서
-   * Lithium 의 버전마다 필수 모드로 Krypton 을 넣는다. null 이면 진짜 서버로 되돌린다.
+   * 메인이 인터넷에 묻는 것을 바꿔치기한다. 'offline' 은 모두 끊기고, 'forbidden' 은 모두 403 이고, 'chat-heads-needs-krypton' 은 진짜 답에서
+   * Chat Heads 의 버전마다 필수 모드로 Krypton 을 넣는다. null 이면 진짜 서버로 되돌린다.
    */
   const fakeServers = (kind) =>
     app.evaluate(
@@ -422,10 +426,10 @@ async function main() {
         const fakes = {
           offline: () => Promise.reject(new Error('끊김')),
           forbidden: async () => new Response('', { status: 403 }),
-          'lithium-needs-krypton': async (url, options) => {
+          'chat-heads-needs-krypton': async (url, options) => {
             const response = await real(url, options);
 
-            if (!String(url).includes('/project/gvQqBUqZ/version')) {
+            if (!String(url).includes('/project/Wb5oqrBJ/version')) {
               return response;
             }
 
@@ -1992,7 +1996,16 @@ async function main() {
     assert.match(profile.javaArgs, /^-Xmx4G /);
     assert.ok(readJson(profilesFile).profiles.vanilla, '기존 프로필은 남아 있어야 한다');
     assert.ok(fs.existsSync(path.join(minecraftDir, 'versions', 'fabric-loader-0.20.1-1.21.4', 'fabric-loader-0.20.1-1.21.4.json')));
-    assert.deepEqual(fs.readdirSync(modsDir).sort(), [bundledMod, 'fabric-api-0.119.4+1.21.4.jar']);
+    /** 런처가 넣는 파일들. off 에 적은 파일은 꺼진 이름이다. */
+    const managedMods = (...off) =>
+      [bundledMod, 'fabric-api-0.119.4+1.21.4.jar', ...Object.values(performanceFiles)].map((name) => (off.includes(name) ? `${name}.disabled` : name)).sort();
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), managedMods());
+    await waitForText('.toast', '성능 모드를 설치했습니다: Sodium, Lithium, FerriteCore, ImmediatelyFast, Entity Culling. ‘내 모드’에서 켜고 끌 수 있습니다.');
+    await shot('home-performance-mods');
+    await page.locator('.toast .button', { hasText: '내 모드 보기' }).click();
+    await page.locator('#view-mods.active').waitFor();
+    await nav('home');
+    await toastGone();
 
     for (let i = 0; i < 100 && !fs.existsSync(launchedMarker); i++) {
       await page.waitForTimeout(50);
@@ -2053,12 +2066,49 @@ async function main() {
     await nav('mods');
     await waitForText('#mods-list .row-title', 'Cafeteria Client');
     await waitForText('#mods-list .row-title', 'Fabric API');
-    assert.equal(await page.locator('#mods-list .row').count(), 2);
+    assert.equal(await page.locator('#mods-list .row').count(), 7);
     assert.equal(await page.locator('#mods-list .chip', { hasText: '기본 모드' }).count(), 2);
-    assert.equal(await page.locator('#mods-list .button.danger').count(), 0, '기본 모드에는 삭제 버튼이 없다');
+    assert.equal(await page.locator('#mods-list .button.danger').count(), 0, '기본 모드와 성능 모드에는 삭제 버튼이 없다');
     assert.equal(await modRow(bundledMod).locator('.switch').count(), 1, 'Cafeteria 모드는 켜고 끌 수 있다');
     assert.equal(await modRow('fabric-api-').locator('.switch').count(), 0, 'Fabric API 는 잠겨 있다');
+    // 성능 모드: 표시가 있고(하는 일은 마우스를 올리면 보인다), 기본 모드 다음에 오고, 켜고 끌 수 있다. 꺼 두면 다시 플레이해도 꺼진 채다.
+    const performanceRows = page.locator('#mods-list .row').filter({ has: page.locator('.chip', { hasText: '성능 모드' }) });
+    assert.deepEqual((await shownMods()).slice(2).sort(), Object.values(performanceFiles).sort());
+    assert.equal(await performanceRows.count(), 5);
+    assert.equal(await performanceRows.locator('.switch').count(), 5);
+    const sodiumRow = modRow(performanceFiles.sodium);
+    assert.match(await sodiumRow.locator('.row-meta').innerText(), /^자동 설치 · /);
+    assert.match(await sodiumRow.locator('.chip').getAttribute('title'), /지형을 훨씬 빨리 그립니다/);
     await shot('mods-builtin');
+    await sodiumRow.locator('.switch').click();
+    await page.locator('#mods-list .row.disabled', { hasText: performanceFiles.sodium }).waitFor();
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), managedMods(performanceFiles.sodium));
+
+    // 함께 켤 수 없다고 적힌 모드(breaks)를 켜 두고 플레이하면 성능 모드 쪽을 끄고 알린다. 그 모드를 치우면 다시 켠다. 직접 끈 Sodium 은 그대로다.
+    putModJar('e2e-clash-1.0.jar', { id: 'e2e-clash', name: '함께 켤 수 없는 모드', version: '1.0', breaks: { lithium: '*' } });
+    await nav('home');
+    await page.locator('#play-button').click();
+    await waitForText('#home-notice', '공식 런처에서 "Cafeteria" 항목이 선택돼 있는지');
+    await waitForText('.toast', '성능 모드를 꺼 두었습니다: Lithium (‘함께 켤 수 없는 모드’ 모드와 함께 켤 수 없음)');
+    await shot('home-performance-clash');
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), [...managedMods(performanceFiles.sodium, performanceFiles.lithium), 'e2e-clash-1.0.jar'].sort());
+    await nav('mods');
+    const lithiumRow = modRow(performanceFiles.lithium);
+    await lithiumRow.locator('.chip.warn', { hasText: '충돌로 꺼짐' }).waitFor();
+    assert.match(await lithiumRow.locator('.chip.warn').getAttribute('title'), /함께 켤 수 없는 모드/);
+    assert.equal(await sodiumRow.locator('.chip.warn').count(), 0, '직접 끈 모드에는 충돌 표시가 없다');
+    await shot('mods-performance-clash');
+    fs.rmSync(path.join(modsDir, 'e2e-clash-1.0.jar'));
+    await nav('home');
+    await page.locator('#play-button').click();
+    await waitForText('.toast', '충돌하던 모드가 없어져서 성능 모드를 다시 켰습니다: Lithium');
+    await page.locator('.toast', { hasText: '성능 모드를 꺼 두었습니다' }).waitFor({ state: 'detached' });
+    await waitForText('#play-message', '공식 Minecraft 런처를 열었습니다.');
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), managedMods(performanceFiles.sodium));
+    await toastGone();
+    await nav('mods');
+    await page.locator('#mods-list .row.disabled', { hasText: performanceFiles.sodium }).locator('.switch').click();
+    await page.locator('#mods-list .row.disabled').waitFor({ state: 'detached' });
 
     // ── Cafeteria 모드 끄기: 줄이 흐려지고 홈이 알려 준다. 꺼 둔 채 플레이해도 꺼진 채로 남고, 홈에서 다시 켠다 ──
     await modRow(bundledMod).locator('.switch').click();
@@ -2071,17 +2121,18 @@ async function main() {
     await page.locator('#play-button').click();
     await waitForText('#home-notice', '공식 런처에서 "Cafeteria" 항목이 선택돼 있는지');
     assert.doesNotMatch(await text('#home-notice'), /오른쪽 Shift/, 'Cafeteria 모드가 꺼져 있으면 게임 안에 그 메뉴가 없다');
-    assert.deepEqual(fs.readdirSync(modsDir).sort(), [`${bundledMod}.disabled`, 'fabric-api-0.119.4+1.21.4.jar']);
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), managedMods(bundledMod));
     await shot('home-cafeteria-off');
     await page.locator('#home-cafeteria-on').click();
     await page.locator('#home-cafeteria-off').waitFor({ state: 'hidden' });
-    assert.deepEqual(fs.readdirSync(modsDir).sort(), [bundledMod, 'fabric-api-0.119.4+1.21.4.jar']);
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), managedMods());
 
     // ── 게임이 오류로 꺼지면 홈에서 바로 로그 폴더를 열고 설치를 복구한다 (바로 실행한 게임이 꺼졌다는 메인의 알림을 흉내 낸다) ──
     const gameEnded = (profileId) =>
       app.evaluate(({ BrowserWindow }, id) => BrowserWindow.getAllWindows()[0].webContents.send('game', { running: false, exitCode: 1, profileId: id }), profileId);
     await gameEnded(firstProfile.id);
     await waitForText('#home-notice', '게임이 오류로 종료됐습니다 (코드 1). 로그 폴더에서 latest.log 와 launcher-stderr.log 를 확인해 주세요.');
+    await waitForText('#home-notice', '모드끼리 충돌했을 수 있습니다. ‘내 모드’에서 모드를 꺼 보세요.');
     await shot('home-game-error');
     await page.locator('#home-notice .button', { hasText: '로그 폴더 열기' }).click();
     assert.deepEqual(await takeOpened(), [path.join(profileDir, 'logs')]);
@@ -2537,34 +2588,37 @@ async function main() {
     await fakeServers(null);
     await retry.click();
     await waitForText('#browse-results .row-title', 'Sodium');
-    const sodiumRow = foundRow('Sodium');
-    const installButton = sodiumRow.locator('.button.primary');
+    // 런처가 넣은 성능 모드(Sodium)는 이미 있는 것으로 보인다. Sodium 이 필요한 모드를 받아도 Sodium 은 따로 받지 않는다.
+    assert.deepEqual([await foundRow('Sodium').locator('.button.primary').innerText(), await foundRow('Sodium').locator('.button.primary').isDisabled()], ['설치됨', true]);
+    const extraRow = foundRow('Sodium Extra');
+    const installButton = extraRow.locator('.button.primary');
     assert.equal(await installButton.innerText(), '설치');
     await installButton.click();
-    await sodiumRow.locator('.button.primary', { hasText: '설치됨' }).waitFor({ timeout: 120_000 });
-    await waitForText('.toast.success', 'Sodium 설치 완료');
+    await extraRow.locator('.button.primary', { hasText: '설치됨' }).waitFor({ timeout: 120_000 });
+    await waitForText('.toast.success', 'Sodium Extra 설치 완료');
     assert.equal(
-      await page.locator('.toast.success .toast-text', { hasText: 'Sodium 설치 완료' }).first().innerText(),
-      'Sodium 설치 완료',
+      await page.locator('.toast.success .toast-text', { hasText: 'Sodium Extra 설치 완료' }).first().innerText(),
+      'Sodium Extra 설치 완료',
       '고른 프로필에 그대로 넣었으면 프로필 이름을 적지 않는다',
     );
-    const sodiumFile = fs.readdirSync(modsDir).find((name) => name.startsWith('sodium-fabric-'));
-    assert.ok(sodiumFile, 'Sodium jar 가 mods 폴더에 있어야 한다');
+    const extraFile = fs.readdirSync(modsDir).find((name) => name.startsWith('sodium-extra-'));
+    assert.ok(extraFile, 'Sodium Extra jar 가 mods 폴더에 있어야 한다');
+    assert.deepEqual(fs.readdirSync(modsDir).filter((name) => name.startsWith('sodium-fabric-')), [performanceFiles.sodium]);
     await page.waitForFunction(() => document.querySelectorAll('#browse-results .row-icon:not(.placeholder)').length > 0);
     await page.waitForTimeout(800);
     await shot('browse-search-installed');
 
     // 다시 검색하면 처음부터 "설치됨" 으로 나온다
     await page.locator('#browse-form button[type="submit"]').click();
-    await sodiumRow.locator('.button.primary', { hasText: '설치됨' }).waitFor({ timeout: 60_000 });
-    assert.equal(await sodiumRow.locator('.button.primary').isDisabled(), true);
+    await extraRow.locator('.button.primary', { hasText: '설치됨' }).waitFor({ timeout: 60_000 });
+    assert.equal(await extraRow.locator('.button.primary').isDisabled(), true);
 
     // ── 내 모드: 끄기 / 켜기 / 삭제 ──
     await nav('mods');
-    const sodiumMod = page.locator('#mods-list .row').filter({ hasText: 'Sodium' });
-    await sodiumMod.waitFor();
-    assert.match(await sodiumMod.locator('.row-meta').innerText(), /^Modrinth · sodium-fabric-/);
-    await shot('mods-with-sodium');
+    const extraMod = page.locator('#mods-list .row').filter({ hasText: 'sodium-extra-' });
+    await extraMod.waitFor();
+    assert.match(await extraMod.locator('.row-meta').innerText(), /^Modrinth · sodium-extra-/);
+    await shot('mods-with-sodium-extra');
     await page.evaluate(() => {
       window.e2eModUpdates = 0;
       window.cafeteria.onModUpdates(() => {
@@ -2572,27 +2626,27 @@ async function main() {
       });
     });
 
-    await sodiumMod.locator('.switch').click();
+    await extraMod.locator('.switch').click();
     await page.locator('#mods-list .row.disabled').waitFor();
-    assert.ok(fs.existsSync(path.join(modsDir, `${sodiumFile}.disabled`)), '끄면 .disabled 로 바뀐다');
+    assert.ok(fs.existsSync(path.join(modsDir, `${extraFile}.disabled`)), '끄면 .disabled 로 바뀐다');
     await page.locator('#mods-list .row.disabled .switch').click();
     await page.locator('#mods-list .row.disabled').waitFor({ state: 'detached' });
-    assert.ok(fs.existsSync(path.join(modsDir, sodiumFile)), '켜면 .jar 로 돌아온다');
+    assert.ok(fs.existsSync(path.join(modsDir, extraFile)), '켜면 .jar 로 돌아온다');
     assert.equal(await page.evaluate(() => window.e2eModUpdates), 0, '새 버전 목록에 없는 모드를 끄고 켜면 새 버전 알림이 오지 않는다');
 
     // 삭제하면 파일은 휴지통으로 간다.
     const modRemoveAsked = page.waitForEvent('dialog');
-    await sodiumMod.locator('.button.danger').click();
-    assert.equal((await modRemoveAsked).message(), '‘Sodium’ 모드를 삭제할까요?\n파일은 휴지통으로 이동합니다.');
-    await waitForText('.toast.success', 'Sodium 모드를 삭제했습니다');
-    await sodiumMod.waitFor({ state: 'detached' });
-    assert.deepEqual(await takeTrashed(), [path.join(modsDir, sodiumFile)]);
-    assert.equal(fs.existsSync(path.join(modsDir, sodiumFile)), false, '삭제하면 파일이 없어진다');
+    await extraMod.locator('.button.danger').click();
+    assert.equal((await modRemoveAsked).message(), '‘Sodium Extra’ 모드를 삭제할까요?\n파일은 휴지통으로 이동합니다.');
+    await waitForText('.toast.success', 'Sodium Extra 모드를 삭제했습니다');
+    await extraMod.waitFor({ state: 'detached' });
+    assert.deepEqual(await takeTrashed(), [path.join(modsDir, extraFile)]);
+    assert.equal(fs.existsSync(path.join(modsDir, extraFile)), false, '삭제하면 파일이 없어진다');
     await toastGone();
     // 모드 찾기로 돌아가면 지운 모드는 다시 [설치] 다 (찾은 목록은 그대로).
     await nav('browse');
-    await sodiumRow.locator('.button.primary', { hasText: /^설치$/ }).waitFor();
-    assert.equal(await sodiumRow.locator('.button.primary').isDisabled(), false);
+    await extraRow.locator('.button.primary', { hasText: /^설치$/ }).waitFor();
+    assert.equal(await extraRow.locator('.button.primary').isDisabled(), false);
     await nav('mods');
 
     // ── 내 모드: 밖에서 넣고 지운 jar 는 런처로 돌아오면 목록에 맞춰진다 ──
@@ -2701,13 +2755,13 @@ async function main() {
     }
 
     // ── 내 모드: 새 버전 확인 → 업데이트 ──
-    // Modrinth 에 올라와 있는 모드 두 개(Sodium, Lithium)의 예전 버전을 "직접 넣은 모드"처럼 넣어 두고,
+    // Modrinth 에 올라와 있는 모드 두 개(Reese's Sodium Options, Chat Heads)의 예전 버전을 "직접 넣은 모드"처럼 넣어 두고,
     // 어느 사이트에도 없는 직접 만든 모드도 하나 둔다.
     const modrinthApi = require(path.join(launcherDir, 'src', 'main', 'sources', 'modrinth'));
     const launcherHttp = require(path.join(launcherDir, 'src', 'main', 'http'));
     const outdated = [];
 
-    for (const [projectId, title] of [['AANobbMI', 'Sodium'], ['gvQqBUqZ', 'Lithium']]) {
+    for (const [projectId, title] of [['Bh37bMuy', "Reese's Sodium Options"], ['Wb5oqrBJ', 'Chat Heads']]) {
       const releases = (await modrinthApi.listVersions(projectId, { minecraft: '1.21.4' })).filter((candidate) => candidate.version_type === 'release');
       assert.ok(releases.length >= 2, `${title} 의 1.21.4 용 정식 버전이 둘 이상 있어야 한다`);
       const old = await modrinthApi.describeVersion(releases[releases.length - 1], title);
@@ -2718,7 +2772,7 @@ async function main() {
     localZip.writeZip(path.join(modsDir, 'my-local-mod.jar'));
     await nav('mods');
     assert.equal(await page.locator('#mods-update-badge').isHidden(), true, '확인하기 전에는 숫자 표시가 없다');
-    await fakeServers('lithium-needs-krypton');
+    await fakeServers('chat-heads-needs-krypton');
     await page.locator('#mods-check-updates').click();
     await waitForText('.toast', '업데이트할 모드가 2개 있습니다.');
     assert.equal(await text('#mods-update-badge'), '2');
@@ -2730,12 +2784,12 @@ async function main() {
     assert.ok(foundHeight > 0 && foundHeight <= 24, `업데이트 줄은 한 줄이다 (${foundHeight}px)`);
     assert.equal(await page.locator('#mods-update-all').isVisible(), true);
     assert.match(await page.locator('#mods-update-bar .update-bar-text').getAttribute('title'), /직접 추가한 모드 1개는 확인할 수 없습니다: 내가 만든 모드/, '이름은 마우스를 올리면 보인다');
-    const [sodiumOld, lithiumOld] = outdated;
-    const outdatedRow = page.locator('#mods-list .row').filter({ hasText: sodiumOld.oldFile });
-    assert.equal(await outdatedRow.locator('.chip.update').innerText(), `새 버전 ${sodiumOld.newest}`);
+    const [optionsOld, headsOld] = outdated;
+    const outdatedRow = page.locator('#mods-list .row').filter({ hasText: optionsOld.oldFile });
+    assert.equal(await outdatedRow.locator('.chip.update').innerText(), `새 버전 ${optionsOld.newest}`);
     assert.equal(await page.locator('#mods-list .chip.update').count(), 2);
     await filterMods('업데이트');
-    assert.deepEqual((await shownMods()).sort(), [sodiumOld.oldFile, lithiumOld.oldFile].sort());
+    assert.deepEqual((await shownMods()).sort(), [optionsOld.oldFile, headsOld.oldFile].sort());
     await filterMods('전체');
     await toastGone();
     await shot('mods-updates-found');
@@ -2747,18 +2801,18 @@ async function main() {
     await waitForText('.toast.error', '업데이트하지 못한 모드');
     await page.locator('#mods-update-all', { hasText: '모두 업데이트' }).waitFor();
     assert.deepEqual(await takeTexts(), ['1/2 업데이트 중', '2/2 업데이트 중', '모두 업데이트']);
-    assert.ok([sodiumOld, lithiumOld].every(({ oldFile }) => fs.existsSync(path.join(modsDir, oldFile))), '실패하면 예전 파일이 남는다');
+    assert.ok([optionsOld, headsOld].every(({ oldFile }) => fs.existsSync(path.join(modsDir, oldFile))), '실패하면 예전 파일이 남는다');
     assert.equal(await text('#mods-update-badge'), '2');
-    await fakeServers('lithium-needs-krypton');
+    await fakeServers('chat-heads-needs-krypton');
     await toastGone();
 
     // 한 개만 업데이트: 새 파일로 바뀌고 예전 파일은 사라진다
     await outdatedRow.locator('.button.primary', { hasText: '업데이트' }).click();
-    await waitForText('.toast.success', `Sodium ${sodiumOld.newest} 업데이트 완료`);
+    await waitForText('.toast.success', `Reese's Sodium Options ${optionsOld.newest} 업데이트 완료`);
     await waitForText('#mods-update-badge', '1');
-    assert.equal(fs.existsSync(path.join(modsDir, sodiumOld.oldFile)), false, '예전 Sodium 파일은 지워진다');
-    assert.ok(fs.existsSync(path.join(modsDir, sodiumOld.newestFile)), '새 Sodium 파일이 있어야 한다');
-    assert.equal(readJson(path.join(profileDir, 'cafeteria-mods.json')).files[sodiumOld.newestFile].source, 'modrinth');
+    assert.equal(fs.existsSync(path.join(modsDir, optionsOld.oldFile)), false, '예전 파일은 지워진다');
+    assert.ok(fs.existsSync(path.join(modsDir, optionsOld.newestFile)), '새 파일이 있어야 한다');
+    assert.equal(readJson(path.join(profileDir, 'cafeteria-mods.json')).files[optionsOld.newestFile].source, 'modrinth');
     await toastGone();
 
     // 나머지는 "모두 업데이트"
@@ -2770,8 +2824,8 @@ async function main() {
     const krypton = fs.readdirSync(modsDir).find((name) => name.startsWith('krypton-'));
     assert.ok(krypton, 'Krypton 도 mods 폴더에 있어야 한다');
     await page.locator('#mods-update-badge').waitFor({ state: 'hidden' });
-    assert.equal(fs.existsSync(path.join(modsDir, lithiumOld.oldFile)), false, '예전 Lithium 파일은 지워진다');
-    assert.ok(fs.existsSync(path.join(modsDir, lithiumOld.newestFile)), '새 Lithium 파일이 있어야 한다');
+    assert.equal(fs.existsSync(path.join(modsDir, headsOld.oldFile)), false, '예전 Chat Heads 파일은 지워진다');
+    assert.ok(fs.existsSync(path.join(modsDir, headsOld.newestFile)), '새 Chat Heads 파일이 있어야 한다');
     // 직접 추가한 모드는 확인하지 못했으므로 "모두 최신 버전입니다" 라고만 하지 않는다.
     assert.equal((await updateBar())[0], '확인한 모드는 모두 최신 버전입니다 · 직접 추가한 모드 1개는 확인할 수 없습니다');
     assert.equal(await page.locator('#mods-list .chip.update').count(), 0);
@@ -2864,7 +2918,7 @@ async function main() {
     await modsQuery.fill('없는 모드');
     assert.equal(await text('#mods-list'), '조건에 맞는 모드가 없습니다');
     await shot('mods-search-empty');
-    /** 찾기 줄의 한꺼번에 끄고 켜는 두 버튼: [글, 막혔는지]. 검색하거나 걸러 보는 동안에는 몇 개가 바뀌는지 적는다 (기본 모드는 세지 않는다). */
+    /** 찾기 줄의 한꺼번에 끄고 켜는 두 버튼: [글, 막혔는지]. 검색하거나 걸러 보는 동안에는 몇 개가 바뀌는지 적는다 (기본 모드는 세지 않고, 성능 모드는 센다). */
     const bulkButtons = () =>
       page.evaluate(() => ['#mods-disable-visible', '#mods-enable-visible'].map((id) => [document.querySelector(id).textContent, document.querySelector(id).disabled]));
     await modsQuery.fill('bulk');
@@ -3018,11 +3072,11 @@ async function main() {
 
     // ── 내 모드: 가장 작은 창(920×600)에서 이름이 32자인 프로필이고 찾기 줄이 `12개 모두 끄기` 여도 머리와 찾기 줄이 잘리지 않는다 ──
     await toastGone();
-    // 켜 둔 모드를 12개로 채운다 (지금 켜 둔 직접 추가한 모드는 Sodium, Lithium, 내가 만든 모드 셋이다).
-    const fillers = Array.from({ length: 9 }, (_, index) => `filler-${index + 1}-1.0.jar`);
+    // 켜 둔 모드를 12개로 채운다 (지금 켜 둔 것은 성능 모드 다섯과 직접 추가한 모드 셋(Reese's Sodium Options, Chat Heads, 내가 만든 모드)이다).
+    const fillers = Array.from({ length: 4 }, (_, index) => `filler-${index + 1}-1.0.jar`);
     fillers.forEach((fileName, index) => putModJar(fileName, { id: `filler-${index + 1}`, name: `채우기 모드 ${index + 1}`, version: '1.0' }));
     await comeBack();
-    await modRow(fillers[8]).waitFor();
+    await modRow(fillers.at(-1)).waitFor();
     await renameFirst(longName);
     await filterMods('켜짐');
     assert.deepEqual(await bulkButtons(), [['12개 모두 끄기', false], ['모두 켜기', true]], '기본 모드(Cafeteria, Fabric API)는 세지 않는다');
@@ -3102,11 +3156,11 @@ async function main() {
     }
 
     await comeBack();
-    await modRow(fillers[8]).waitFor({ state: 'detached' });
+    await modRow(fillers.at(-1)).waitFor({ state: 'detached' });
     await renameFirst('1.21.4 Fabric');
 
     // ── 내 모드: 프로필 내보내기 ──
-    // 지금 켜 둔 모드는 Modrinth 에 있는 것 둘(Sodium, Lithium)과 어느 사이트에도 없는 직접 만든 모드 하나다.
+    // 지금 켜 둔 모드는 Modrinth 에 있는 것 둘(Reese's Sodium Options, Chat Heads)과 어느 사이트에도 없는 직접 만든 모드 하나다.
     const profileName = 'E2E 프로필: 테스트';
     const profileFile = path.join(shareDir, 'e2e.cafeteria-profile');
     const exportDialog = page.locator('#profile-export-dialog');
@@ -3176,8 +3230,8 @@ async function main() {
     assert.equal(manifest.hasSettings, true);
     assert.equal(manifest.mods.length, 3);
     assert.deepEqual(Object.fromEntries(manifest.mods.map((mod) => [mod.fileName, mod.kind])), {
-      [sodiumOld.newestFile]: 'modrinth',
-      [lithiumOld.newestFile]: 'modrinth',
+      [optionsOld.newestFile]: 'modrinth',
+      [headsOld.newestFile]: 'modrinth',
       'my-local-mod-0.2.jar': 'file',
     });
     assert.deepEqual(exported.getEntries().map((entry) => entry.entryName).sort(), ['config/cafeteria.json', 'mods/my-local-mod-0.2.jar', 'profile.json']);
@@ -3206,7 +3260,7 @@ async function main() {
     // 파일째 든 모드는 예전 버전이 켜져 있고, 프로필에 없는 모드가 하나 켜져 있고, Cafeteria 설정이 다르다.
     const wantedMods = gameFilesNow().mods;
 
-    for (const fileName of [sodiumOld.newestFile, 'my-local-mod-0.2.jar']) {
+    for (const fileName of [optionsOld.newestFile, 'my-local-mod-0.2.jar']) {
       await modRow(fileName).locator('.button.danger').click();
       await modRow(fileName).waitFor({ state: 'detached' });
       assert.equal(fs.existsSync(path.join(modsDir, fileName)), false);
@@ -3252,9 +3306,9 @@ async function main() {
     await openImportDialog();
     assert.equal(await text('#profile-import-name'), profileName);
     assert.equal(await summaryRows.count(), 3);
-    assert.equal(await summaryRow(sodiumOld.newestFile).locator('.chip').innerText(), 'Modrinth 에서 받음');
+    assert.equal(await summaryRow(optionsOld.newestFile).locator('.chip').innerText(), 'Modrinth 에서 받음');
     assert.equal(await summaryRow('my-local-mod-0.2.jar').locator('.chip').innerText(), '파일 포함');
-    assert.equal(await summaryRow(lithiumOld.newestFile).locator('.chip').innerText(), '이미 있음');
+    assert.equal(await summaryRow(headsOld.newestFile).locator('.chip').innerText(), '이미 있음');
     assert.match(await summaryRow('my-local-mod-0.2.jar').locator('.row-title').innerText(), /^내가 만든 모드\s+0\.2$/);
     assert.equal(await page.locator('#profile-import-disable-others').isChecked(), true);
     assert.equal(await page.locator('#profile-import-settings-row').isVisible(), true);
@@ -3300,13 +3354,13 @@ async function main() {
     assert.deepEqual(readJson(clientSettingsFile), clientSettings);
     assert.deepEqual(latestBackedUpSettings(), otherClientSettings, '바꾸기 전의 설정은 백업으로 남는다');
     assert.equal(fs.existsSync(`${clientSettingsFile}.bak`), false);
-    await modRow(sodiumOld.newestFile).waitFor();
+    await modRow(optionsOld.newestFile).waitFor();
     await modRow('my-local-mod-0.2.jar').waitFor();
     await page.locator('#mods-list .row.disabled').filter({ hasText: 'extra-mod.jar.disabled' }).waitFor();
     assert.equal(await page.locator('#mods-list .row.disabled').count(), 1);
     const restored = readJson(path.join(profileDir, 'cafeteria-mods.json')).files;
-    assert.equal(restored[sodiumOld.newestFile].source, 'modrinth');
-    assert.equal(restored[sodiumOld.newestFile].projectId, 'AANobbMI');
+    assert.equal(restored[optionsOld.newestFile].source, 'modrinth');
+    assert.equal(restored[optionsOld.newestFile].projectId, 'Bh37bMuy');
     assert.equal(restored['my-local-mod-0.2.jar'].source, 'local');
     await toastGone();
 
@@ -3349,7 +3403,7 @@ async function main() {
     }
     fs.rmSync(backupsDir, { recursive: true });
 
-    for (const name of [sodiumOld.newestFile, lithiumOld.newestFile, 'my-local-mod-0.2.jar']) {
+    for (const name of [optionsOld.newestFile, headsOld.newestFile, 'my-local-mod-0.2.jar']) {
       fs.rmSync(path.join(modsDir, name));
     }
 

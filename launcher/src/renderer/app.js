@@ -315,6 +315,7 @@ function toast(message, kind = 'info', { action } = {}) {
   }
 
   showToast(node, kind === 'error' ? null : action ? 9000 : 5000);
+  return node;
 }
 
 /**
@@ -325,6 +326,7 @@ function notice(lines) {
   const node = el('div', { className: 'toast warn', attrs: { title: '눌러서 닫기' } }, [text]);
   node.addEventListener('click', () => dismissToast(node));
   showToast(node);
+  return node;
 }
 
 /** 알림이 떠 있는 동안 본문을 알림 더미만큼 더 내릴 수 있게 한다 (styles.css 의 --toasts-space). 맨 아래 줄의 버튼이 알림에 가려지지 않는다. */
@@ -2312,8 +2314,8 @@ function renderMods() {
   renderModsTools();
 
   if (state.mods.list.length === 0) {
-    // Cafeteria 모드는 그 버전에 Cafeteria 가 있는 프로필에만 들어간다. Fabric API 는 모든 Fabric 프로필에 들어간다.
-    const builtin = state.info.profile && state.info.profile.cafeteria ? 'Cafeteria 모드는' : 'Fabric API 는';
+    // Cafeteria 모드는 그 버전에 Cafeteria 가 있는 프로필에만 들어간다. Fabric API 와 성능 모드는 모든 Fabric 프로필에 들어간다.
+    const builtin = state.info.profile && state.info.profile.cafeteria ? 'Cafeteria 모드와 성능 모드는' : 'Fabric API 와 성능 모드는';
     list.append(
       el('div', {
         className: 'empty',
@@ -2497,6 +2499,9 @@ function showWarnings(warnings) {
   }
 }
 
+/** 성능 모드의 마지막 알림. 닫을 때까지 남는 것이 있어서, 새 알림이 오면 치운다 ("꺼 두었습니다" 가 다시 켠 뒤에도 남지 않게). */
+let performanceNotice = null;
+
 /** 플레이나 설치 복구가 성능 모드를 넣거나, 끄고 켰거나, 받지 못한 것을 알림 하나로 알린다 (performance-mods.js 의 결과). */
 function showPerformanceMods({ added, failed, off, on }) {
   const lines = [
@@ -2506,11 +2511,14 @@ function showPerformanceMods({ added, failed, off, on }) {
     on.length > 0 && `충돌하던 모드가 없어져서 성능 모드를 다시 켰습니다: ${on.join(', ')}`,
   ].filter(Boolean);
 
-  if (off.length > 0 || failed.length > 0) {
-    notice(lines);
-  } else {
-    toast(lines.join('\n'), 'info', { action: { label: '내 모드 보기', run: () => showView('mods') } });
+  if (performanceNotice) {
+    dismissToast(performanceNotice);
   }
+
+  performanceNotice =
+    off.length > 0 || failed.length > 0
+      ? notice(lines)
+      : toast(lines.join('\n'), 'info', { action: { label: '내 모드 보기', run: () => showView('mods') } });
 }
 
 function reportModUpdate(result) {
