@@ -74,6 +74,14 @@ test('Fabric API 는 런처가 넣어 주므로 의존성으로 받지 않는다
   assert.deepEqual(site.resolved, ['A']);
 });
 
+test('성능 모드도 런처가 넣어 주므로 의존성으로는 받지 않지만, 직접 고르면 받는다', async (t) => {
+  const site = fakeSite({ A: { dependencies: ['AANobbMI'] }, AANobbMI: {} });
+  assert.deepEqual((await install(t, site, 'A')).installed, ['모드 A']);
+  const { installed, manager } = await install(t, site, 'AANobbMI');
+  assert.deepEqual(installed, ['모드 AANobbMI']);
+  assert.equal((await manager.list())[0].performance, null, '직접 고른 것은 사용자의 모드다');
+});
+
 test('이미 설치된 모드는 다시 받지 않는다: 직접 고른 경우는 알려 주고, 의존성이면 건너뛴다', async (t) => {
   const site = fakeSite({ A: { dependencies: ['B'] }, B: {} });
   const { manager } = await install(t, site, 'B');

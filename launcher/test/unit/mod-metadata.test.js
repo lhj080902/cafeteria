@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const { ModMetadataCache, gameLabel, wrongGame } = require('../../src/main/mod-metadata');
+const { ModMetadataCache, gameLabel, wrongGame, versionMeets } = require('../../src/main/mod-metadata');
 const { ModManager } = require('../../src/main/mods');
 const { makeJar, tempDir } = require('./helpers');
 
@@ -115,6 +115,20 @@ test('스냅샷 표시(-)가 붙은 버전도 정식판 기준으로 맞게 본�
 
   for (const depends of ['<1.21.4-', '<=1.21.4-rc.1', '>=1.20- <1.21-', '1.21.4-rc.1']) {
     assert.equal(wrongGame(depends, '1.21.4'), true, JSON.stringify(depends));
+  }
+});
+
+test('모드 버전의 조건: 맞으면 true, 안 맞으면 false, 모르는 꼴이면 null', () => {
+  for (const [condition, version, expected] of [
+    ['*', '아무거나', true],
+    ['<1.8.7', '1.8.6-beta.1+mc1.21.4', true],
+    ['<1.8.7', '1.8.8+mc1.21.4', false],
+    ['>=0.6.0 <0.6.6', '0.6.5', true],
+    [['<1.0', '>=2.0'], '1.5.0', false],
+    ['<=0.5.0-beta.3', '0.5.0-beta.12', false],
+    ['아무 글', '1.0.0', null],
+  ]) {
+    assert.equal(versionMeets(condition, version), expected, `${JSON.stringify(condition)} ${version}`);
   }
 });
 

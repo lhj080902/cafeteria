@@ -141,6 +141,16 @@ test('Cafeteria 에 내장된 기능과 겹치는 모드는 새 버전을 확인
   }
 });
 
+test('런처가 넣은 성능 모드는 새 버전을 확인하지 않는다 (판은 런처가 정한다)', async (t) => {
+  const { manager, fetch } = await setup(t);
+  const jar = makeJar(path.join(manager.modsDir, 'sodium.jar'), { id: 'sodium', name: 'Sodium', version: '0.6' });
+  await manager.record('sodium.jar', { source: 'performance', modId: 'sodium', origin: 'modrinth', projectId: 'AANobbMI', versionId: 'v1', title: 'Sodium' });
+  const result = await checkModUpdates({ minecraft: '1.21.4', modManager: manager, curseforgeKey: 'test-key' });
+  assert.deepEqual([result.checked, result.unknown], [3, ['내가 만든 모드']]);
+  const asked = fetch.calls.filter((call) => call.url === `${MODRINTH}/version_files`).flatMap((call) => JSON.parse(call.body).hashes);
+  assert.equal(asked.includes(sha1OfFile(jar)), false);
+});
+
 test('CurseForge 키가 없으면 CurseForge 에서 받은 모드는 확인하지 못했다고 알려 준다', async (t) => {
   const { manager, fetch } = await setup(t);
   const result = await checkModUpdates({ minecraft: '1.21.4', modManager: manager });

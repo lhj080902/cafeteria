@@ -12,6 +12,9 @@ const { fakeFetch, live, tempDir } = require('./helpers');
 
 const SODIUM = 'AANobbMI';
 const SODIUM_EXTRA = 'PtjYWJkn';
+const MOD_MENU = 'mOgUt4GM';
+/** Mod Menu 가 필수로 요구하는 Text Placeholder API */
+const PLACEHOLDER_API = 'eXts2L7r';
 
 const resolve1214 = (id) => modrinth.resolveFile(id, { minecraft: '1.21.4' });
 
@@ -54,24 +57,31 @@ test('[실제 서버] 필수 의존성까지 함께 내려받고, 다시 설치�
   const progress = [];
   const result = await installMod({
     source: 'modrinth',
-    projectId: SODIUM_EXTRA,
+    projectId: MOD_MENU,
     resolveFile: resolve1214,
     modManager: manager,
     onProgress: (update) => progress.push(update),
   });
 
-  assert.deepEqual(result.installed, ['Sodium Extra', 'Sodium']);
+  assert.equal(result.installed.length, 2);
+  assert.equal(result.installed[0], 'Mod Menu');
   assert.deepEqual(result.warnings, []);
   const mods = await manager.list();
-  assert.deepEqual(mods.map((mod) => mod.modId).sort(), ['sodium', 'sodium-extra']);
+  assert.deepEqual(mods.map((mod) => mod.modId).sort(), ['modmenu', 'placeholder-api']);
   assert.ok(mods.every((mod) => mod.source === 'modrinth' && mod.enabled && mod.size > 10_000));
-  assert.deepEqual([...(await manager.installedProjects('modrinth'))].sort(), [SODIUM, SODIUM_EXTRA].sort());
+  assert.deepEqual([...(await manager.installedProjects('modrinth'))].sort(), [MOD_MENU, PLACEHOLDER_API].sort());
   assert.ok(progress.some((update) => update.fraction === 1));
   assert.deepEqual(fs.readdirSync(manager.modsDir).filter((name) => name.endsWith('.part')), []);
 
-  await assert.rejects(installMod({ source: 'modrinth', projectId: SODIUM_EXTRA, resolveFile: resolve1214, modManager: manager }), {
+  await assert.rejects(installMod({ source: 'modrinth', projectId: MOD_MENU, resolveFile: resolve1214, modManager: manager }), {
     code: 'ALREADY_INSTALLED',
   });
+});
+
+test('[실제 서버] Sodium 을 요구하는 모드를 받아도 Sodium 은 받지 않는다 (런처가 성능 모드로 넣어 준다)', live, async (t) => {
+  assert.ok((await resolve1214(SODIUM_EXTRA)).dependencies.includes(SODIUM), 'Sodium Extra 는 Sodium 을 필수로 요구한다');
+  const result = await installMod({ source: 'modrinth', projectId: SODIUM_EXTRA, resolveFile: resolve1214, modManager: new ModManager(tempDir(t)) });
+  assert.deepEqual([result.installed, result.warnings], [['Sodium Extra'], []]);
 });
 
 test('[실제 서버] Fabric API 를 요구하는 모드를 받아도 Fabric API 는 받지 않는다 (런처가 넣어 준다)', live, async (t) => {

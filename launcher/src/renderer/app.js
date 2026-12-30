@@ -9,7 +9,7 @@ const $ = (selector) => document.querySelector(selector);
 const PAGE_WINDOW = ['screenshots', 'patchnotes', 'settings'].find((name) => name === new URLSearchParams(location.search).get('page')) || null;
 const compactNumber = new Intl.NumberFormat('ko-KR', { notation: 'compact', maximumFractionDigits: 1 });
 
-const SOURCE_LABELS = { modrinth: 'Modrinth', curseforge: 'CurseForge', local: '직접 추가', builtin: '기본 설치' };
+const SOURCE_LABELS = { modrinth: 'Modrinth', curseforge: 'CurseForge', local: '직접 추가', builtin: '기본 설치', performance: '자동 설치' };
 
 const state = {
   /** 메인 프로세스가 알려 준 현재 상태 (버전, 설치 여부, 설정) */
@@ -162,10 +162,10 @@ const fading = new Map();
 /**
  * 요소에 className 을 붙여 흐려지게 하고(styles.css 가 투명도를 0 으로 옮긴다), 다 흐려지면 className 을 떼고 done 을 부른다.
  * 흐려지는 동안에는 누를 수도 키보드 포커스를 받을 수도 없다 (inert). 움직임을 끈 사람에게는 바로 끝난다.
- * transitionend 가 오지 않아도(나타나는 움직임이 아직 돌고 있었을 때 등) --motion-out 이 지나면 끝낸다.
+ * transitionend 가 오지 않아도(나타나는 움직임이 아직 돌고 있었을 때 등) 흐려지는 시간(motion)이 지나면 끝낸다.
  */
-function fadeOut(node, className, done) {
-  const length = motionMs('--motion-out');
+function fadeOut(node, className, done, motion = '--motion-out') {
+  const length = motionMs(motion);
   let timer = null;
   const ended = (event) => {
     if (event.target === node && event.propertyName === 'opacity') {
@@ -237,19 +237,57 @@ function afterDialogClosed(dialog, run) {
 /** 알림은 많아야 이만큼 쌓아 둔다. 사라지는 중인 알림(.leaving)은 세지 않는다. */
 const MAX_TOASTS = 3;
 
-/** 알림을 흐려지게 한 뒤 지운다. 흐려지는 동안은 셀 때 빠지고 누를 수 없다. */
-function dismissToast(node) {
+/** 알림이 떠 있는 시간(ms). 버튼이 달린 것은 누를 틈을, 오류와 경고는 읽을 틈을 더 준다 (글이 길면 더 오래, 많아야 15초). */
+const TOAST_MS = 5000;
+const TOAST_ACTION_MS = 9000;
+const readingMs = (text) => Math.min(15_000, Math.max(8000, text.length * 80));
+
+/** 알림이 떠 있는 시간을 이만큼씩 센다 (ms). */
+const TOAST_TICK_MS = 250;
+
+/** 알림을 흐려지게 한 뒤 지운다. 흐려지는 동안은 셀 때 빠지고 누를 수 없다. 눌러서 닫으면 바로, 시간이 지나서 사라지는 것(expired)은 서서히 흐려진다. */
+function dismissToast(node, { expired = false } = {}) {
   if (node.isConnected && !node.classList.contains('leaving')) {
-    fadeOut(node, 'leaving', () => node.remove());
+    node.classList.toggle('expired', expired);
+    fadeOut(node, 'leaving', () => node.remove(), expired ? '--motion-fade' : '--motion-out');
   }
 }
 
 /**
- * 알림을 맨 아래에 쌓는다. 같은 글은 하나만 두고(버튼으로 다른 일을 하는 것은 빼고), MAX_TOASTS 를 넘으면 저절로 사라지는 것부터,
- * 그다음은 오래된 것부터 지운다. 되돌리기 같은 버튼이 있는 것은 맨 나중이다.
- * lifetime(ms) 뒤에 사라지되 마우스를 올린 동안은 남는다. lifetime 이 없으면 닫을 때까지 남는다.
+ * lifetime(ms) 이 지나면 알림을 서서히 지운다. 마우스를 올렸거나 키보드로 그 안의 버튼에 가 있거나 창이 보이지 않는 동안에는(최소화 등)
+ * 세지 않고, 그 뒤에 처음부터 다시 센다. 가만히 있는 마우스 밑에 나타나거나 밀려 내려온 것(:hover 는 참이다)과, 마우스로 누른 버튼에
+ * 남은 포커스는 치지 않는다. 치면 아래 알림을 닫거나 [복사] 를 누른 뒤에 마우스를 치울 때까지 사라지지 않는다.
  */
-function showToast(node, lifetime = null) {
+function expireToast(node, lifetime) {
+  let left = lifetime;
+  let pointed = false;
+  node.addEventListener('mousemove', () => {
+    pointed = true;
+  });
+  node.addEventListener('mouseleave', () => {
+    pointed = false;
+  });
+  const timer = setInterval(() => {
+    if (!node.isConnected) {
+      clearInterval(timer);
+    } else if (document.hidden || pointed || node.matches(':has(:focus-visible)')) {
+      left = lifetime;
+    } else {
+      left -= TOAST_TICK_MS;
+
+      if (left <= 0) {
+        clearInterval(timer);
+        dismissToast(node, { expired: true });
+      }
+    }
+  }, TOAST_TICK_MS);
+}
+
+/**
+ * 알림을 맨 아래에 쌓고 lifetime(ms) 뒤에 지운다. 같은 글은 하나만 두고(버튼으로 다른 일을 하는 것은 빼고), MAX_TOASTS 를 넘으면
+ * 오류와 경고가 아닌 것부터, 그다음은 오래된 것부터 지운다. 되돌리기 같은 버튼이 있는 것은 맨 나중이다.
+ */
+function showToast(node, lifetime) {
   const stack = $('#toasts');
   const textOf = (other) => other.querySelector('.toast-text').textContent;
   const shown = () => [...stack.children].filter((other) => !other.classList.contains('leaving'));
@@ -268,18 +306,11 @@ function showToast(node, lifetime = null) {
   }
 
   stack.append(node);
-
-  if (lifetime) {
-    let timer = setTimeout(() => dismissToast(node), lifetime);
-    node.addEventListener('mouseenter', () => clearTimeout(timer));
-    node.addEventListener('mouseleave', () => {
-      timer = setTimeout(() => dismissToast(node), lifetime);
-    });
-  }
+  expireToast(node, lifetime);
 }
 
 /**
- * 알림을 띄운다. 오류는 [닫기] 를 누를 때까지 남고 [복사] 로 글을 복사한다. 나머지는 저절로 사라진다.
+ * 알림을 띄운다. 몇 초 뒤에 저절로 사라진다. 오류는 더 오래 떠 있고 [복사] 로 글을 복사하거나 [닫기] 로 바로 닫을 수 있다.
  * action({ label, run })을 주면 버튼을 단다. 누르면 알림을 닫고 그 일을 한다.
  */
 function toast(message, kind = 'info', { action } = {}) {
@@ -314,17 +345,19 @@ function toast(message, kind = 'info', { action } = {}) {
     node.append(el('div', { className: 'toast-actions' }, buttons));
   }
 
-  showToast(node, kind === 'error' ? null : action ? 9000 : 5000);
+  showToast(node, kind === 'error' ? readingMs(message) : action ? TOAST_ACTION_MS : TOAST_MS);
+  return node;
 }
 
 /**
- * 사용자가 눌러서 닫을 때까지 남는 알림 (경고 색). 줄마다 요소 하나, 글자는 textContent 로만 넣는다 (모드 이름은 남이 쓴 글자다).
+ * 놓치면 안 되는 안내 (경고 색). 오류만큼 떠 있고 누르면 바로 닫힌다. 줄마다 요소 하나, 글자는 textContent 로만 넣는다 (모드 이름은 남이 쓴 글자다).
  */
 function notice(lines) {
   const text = el('div', { className: 'toast-text' }, lines.map((line) => el('div', { text: line })));
   const node = el('div', { className: 'toast warn', attrs: { title: '눌러서 닫기' } }, [text]);
   node.addEventListener('click', () => dismissToast(node));
-  showToast(node);
+  showToast(node, readingMs(lines.join('\n')));
+  return node;
 }
 
 /** 알림이 떠 있는 동안 본문을 알림 더미만큼 더 내릴 수 있게 한다 (styles.css 의 --toasts-space). 맨 아래 줄의 버튼이 알림에 가려지지 않는다. */
@@ -2312,8 +2345,8 @@ function renderMods() {
   renderModsTools();
 
   if (state.mods.list.length === 0) {
-    // Cafeteria 모드는 그 버전에 Cafeteria 가 있는 프로필에만 들어간다. Fabric API 는 모든 Fabric 프로필에 들어간다.
-    const builtin = state.info.profile && state.info.profile.cafeteria ? 'Cafeteria 모드는' : 'Fabric API 는';
+    // Cafeteria 모드는 그 버전에 Cafeteria 가 있는 프로필에만 들어간다. Fabric API 와 성능 모드는 모든 Fabric 프로필에 들어간다.
+    const builtin = state.info.profile && state.info.profile.cafeteria ? 'Cafeteria 모드와 성능 모드는' : 'Fabric API 와 성능 모드는';
     list.append(
       el('div', {
         className: 'empty',
@@ -2497,6 +2530,28 @@ function showWarnings(warnings) {
   }
 }
 
+/** 성능 모드의 마지막 알림. 새 알림이 오면 치운다 ("꺼 두었습니다" 가 다시 켠 뒤에도 남지 않게). */
+let performanceNotice = null;
+
+/** 플레이나 설치 복구가 성능 모드를 넣거나, 끄고 켰거나, 받지 못한 것을 알림 하나로 알린다 (performance-mods.js 의 결과). */
+function showPerformanceMods({ added, failed, off, on }) {
+  const lines = [
+    off.length > 0 && `성능 모드를 꺼 두었습니다: ${off.map(({ title, other }) => `${title} (‘${other}’ 모드와 함께 켤 수 없음)`).join(', ')}`,
+    failed.length > 0 && `성능 모드를 받지 못했습니다: ${failed.join(', ')}. 다음에 플레이할 때 다시 받습니다.`,
+    added.length > 0 && `성능 모드를 설치했습니다: ${added.join(', ')}. ‘내 모드’에서 켜고 끌 수 있습니다.`,
+    on.length > 0 && `충돌하던 모드가 없어져서 성능 모드를 다시 켰습니다: ${on.join(', ')}`,
+  ].filter(Boolean);
+
+  if (performanceNotice) {
+    dismissToast(performanceNotice);
+  }
+
+  performanceNotice =
+    off.length > 0 || failed.length > 0
+      ? notice(lines)
+      : toast(lines.join('\n'), 'info', { action: { label: '내 모드 보기', run: () => showView('mods') } });
+}
+
 function reportModUpdate(result) {
   showWarnings(result.warnings || []);
 
@@ -2537,6 +2592,17 @@ function problemChip(mod) {
   }
 
   return el('span', { className: 'chip warn', text: 'Fabric 모드가 아님', attrs: { title: 'Fabric 이 읽지 않는 파일입니다' } });
+}
+
+/** 런처가 넣은 성능 모드의 표시. 다른 모드와 함께 켤 수 없어서 런처가 껐으면 그렇게 적는다. */
+function performanceChips({ does, clash }) {
+  const chips = [el('span', { className: 'chip ok', text: '성능 모드', attrs: { title: `${does}. 런처가 설치하고 업데이트합니다. 문제가 생기면 꺼 두세요.` } })];
+
+  if (clash) {
+    chips.unshift(el('span', { className: 'chip warn', text: '충돌로 꺼짐', attrs: { title: `‘${clash}’ 모드와 함께 켤 수 없습니다. 그 모드를 끄거나 삭제하면 다음에 플레이할 때 다시 켜집니다.` } }));
+  }
+
+  return chips;
 }
 
 /** 모드를 켜고 끄는 스위치. */
@@ -2595,6 +2661,8 @@ function modRow(mod, update) {
     if (mod.cafeteria) {
       actions.append(modSwitch(mod));
     }
+  } else if (mod.performance) {
+    actions.append(...performanceChips(mod.performance), modSwitch(mod));
   } else {
     if (mod.superseded) {
       actions.append(el('span', { className: 'chip warn', text: 'Cafeteria 에 포함됨' }));
@@ -4861,8 +4929,9 @@ function bindEvents() {
         { label: '로그 폴더 열기', run: () => unwrap(api.openLogsFolder()).catch(showError) },
         { label: '설치 복구', run: repairInstall },
       ];
+      const modsHint = owner && owner.loader === 'fabric' ? '\n모드끼리 충돌했을 수 있습니다. ‘내 모드’에서 모드를 꺼 보세요.' : '';
       setNotice(
-        `${selected || !owner ? '' : `‘${owner.name}’ 프로필의 `}게임이 오류로 종료됐습니다 (코드 ${game.exitCode}). 로그 폴더에서 latest.log 와 launcher-stderr.log 를 확인해 주세요.`,
+        `${selected || !owner ? '' : `‘${owner.name}’ 프로필의 `}게임이 오류로 종료됐습니다 (코드 ${game.exitCode}). 로그 폴더에서 latest.log 와 launcher-stderr.log 를 확인해 주세요.${modsHint}`,
         'error',
         selected ? actions : [],
       );
@@ -4878,6 +4947,7 @@ function bindEvents() {
       renderState();
     }
   });
+  api.onPerformanceMods(showPerformanceMods);
   api.onModsUpdated(() => {
     if ($('#view-mods').classList.contains('active')) {
       refreshMods();

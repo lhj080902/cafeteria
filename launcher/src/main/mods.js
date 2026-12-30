@@ -9,6 +9,7 @@ const { IN_USE_CODES, LauncherError, withoutPaths } = require('./errors');
 const { exists, readJson, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
 const { ModMetadataCache, gameLabel, wrongGame } = require('./mod-metadata');
+const { mods: PERFORMANCE_MODS } = require('./performance-mods.json');
 
 const MODRINTH_API = 'https://api.modrinth.com/v2';
 
@@ -164,12 +165,14 @@ class ModManager {
         gameLabel: otherGame ? gameLabel(metadata.minecraft) : null,
         // Cafeteria 모드에 같은 기능이 들어 있어서 따로 켤 수 없는 모드 (Cafeteria 를 꺼 두었으면 겹치지 않는다)
         superseded: cafeteriaActive && SUPERSEDED_MOD_IDS.includes(metadata.id),
+        performance: performanceOf(info),
       });
     }
 
     this.metadata.keep(files, this.modsDir);
-    // 기본 모드를 맨 위에, 나머지는 이름순으로
-    return mods.sort((a, b) => Number(b.builtin) - Number(a.builtin) || a.name.localeCompare(b.name, 'ko'));
+    // 기본 모드, 성능 모드, 나머지 차례. 그 안에서는 이름순으로
+    const rank = (mod) => (mod.builtin ? 0 : mod.performance ? 1 : 2);
+    return mods.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'ko'));
   }
 
   /** jar 안의 fabric.mod.json 에서 이름과 버전을 읽는다. 읽을 수 없는 파일은 빈 정보로 취급한다. */
@@ -365,6 +368,7 @@ class ModManager {
         await fsp.rm(target, { force: true });
         await fsp.rename(current, target);
       });
+      await this.forgetClash(fileName);
     }
 
     return path.basename(target);
@@ -444,9 +448,38 @@ class ModManager {
     return (await this.readMetadata(file, await fsp.stat(file))).id;
   }
 
+  /** mods 폴더의 파일 하나에서 읽은 정보. */
+  async metadataOf(fileName) {
+    const file = this.resolve(fileName);
+    return this.readMetadata(file, await fsp.stat(file));
+  }
+
+  /** 다른 모드와 함께 켤 수 없어서 런처가 꺼 두었다는 표시를 지운다. 켜거나 끄면 그때부터는 사용자가 정한 것이다. */
+  async forgetClash(fileName) {
+    const { clash, ...info } = (await this.readIndex()).files[baseName(fileName)] || {};
+
+    if (clash) {
+      await this.record(fileName, info);
+    }
+  }
+
+  /** 런처가 넣은 모드 파일을 휴지통을 거치지 않고 지운다. 켜진 것과 꺼진 것 가운데 다른 하나가 남으면 출처 기록은 둔다. */
+  async discard(fileName) {
+    await changeModFile(() => fsp.rm(this.resolve(fileName), { force: true }));
+
+    if (!(await this.fileNames()).some((name) => baseName(name) === baseName(fileName))) {
+      await this.forget(fileName);
+    }
+  }
+
   /** 모드 파일을 휴지통으로 보낸다. */
   async remove(fileName) {
     await this.assertNotBuiltin(this.resolve(fileName));
+
+    if (performanceOf((await this.readIndex()).files[baseName(fileName)])) {
+      throw new LauncherError('PERFORMANCE_MOD', '성능 모드는 삭제할 수 없습니다. 쓰지 않으려면 꺼 두세요.');
+    }
+
     await this.moveToTrash(fileName);
   }
 
@@ -498,9 +531,20 @@ function baseName(fileName) {
   return isEnabledName(fileName) ? fileName : fileName.slice(0, -'.disabled'.length);
 }
 
+/**
+ * 출처 기록이 런처가 넣은 성능 모드(performance-mods.js)의 것이면 그 정보. 사용자가 직접 넣은 같은 모드는 아니다.
+ *
+ * @returns {{modId: string, does: string, clash: string | null} | null} does: 하는 일, clash: 함께 켤 수 없어서 런처가 이것을 끄게 한 모드의 이름
+ */
+function performanceOf(info) {
+  return info && info.source === 'performance' && Object.hasOwn(PERFORMANCE_MODS, info.modId)
+    ? { modId: info.modId, does: PERFORMANCE_MODS[info.modId].does, clash: info.clash || null }
+    : null;
+}
+
 /** 켜진 모드의 파일 이름인지 (꺼 둔 모드는 "이름.jar.disabled"). */
 function isEnabledName(fileName) {
   return !fileName.toLowerCase().endsWith(DISABLED_SUFFIX);
 }
 
-module.exports = { ModManager, baseName, sha1OfFile };
+module.exports = { ModManager, baseName, performanceOf, sha1OfFile };

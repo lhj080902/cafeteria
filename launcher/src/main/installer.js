@@ -16,18 +16,30 @@ const http = require('./http');
 const { ModManager } = require('./mods');
 const optiFine = require('./optifine');
 const { keepBeforeVanilla, restoreBeforeFabric } = require('./options-file');
-const { fabricProfileUrl, hasCafeteria, pinsFor, versionId } = require('./versions');
+const { ensurePerformanceMods } = require('./performance-mods');
+const { fabricProfileUrl, hasCafeteria, javaMajor, pinsFor, versionId } = require('./versions');
 
 /** 공식 런처 종류별 프로필 파일. Fabric 공식 설치기와 같은 두 파일을 다룬다. */
 const PROFILE_FILES = ['launcher_profiles.json', 'launcher_profiles_microsoft_store.json'];
 
-/** 테스트에서 바꿔 끼우는 것: 옵티파인 프로필의 게임 파일 받기, 옵티파인 준비, 받아 둔 옵티파인 파일 확인 (그 버전 하나). */
-const DEFAULT_DEPS = { ensureGameFiles, ensureOptiFine: optiFine.ensureOptiFine, optiFineReceived: optiFine.isReceived };
+/** 테스트에서 바꿔 끼우는 것: 성능 모드 넣기, 옵티파인 프로필의 게임 파일 받기, 옵티파인 준비, 받아 둔 옵티파인 파일 확인 (그 버전 하나). */
+const DEFAULT_DEPS = { ensurePerformanceMods, ensureGameFiles, ensureOptiFine: optiFine.ensureOptiFine, optiFineReceived: optiFine.isReceived };
 
-/** 공식 런처의 기본 JVM 옵션에서 최대 메모리만 설정값으로 바꾸고, 사용자가 적은 추가 인수를 뒤에 붙인다. */
-function javaArgs(memoryGb, extraArgs = '') {
-  const base = `-Xmx${memoryGb}G -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M`;
+/**
+ * 공식 런처의 기본 JVM 옵션에서 최대 메모리만 설정값으로 바꾸고, 사용자가 적은 추가 인수를 뒤에 붙인다.
+ * compactHeaders: 객체마다 붙는 머리를 12바이트에서 8바이트로 줄여 메모리를 덜 쓴다 (usesCompactHeaders).
+ */
+function javaArgs(memoryGb, extraArgs = '', { compactHeaders = false } = {}) {
+  const base = `-Xmx${memoryGb}G -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M${compactHeaders ? ' -XX:+UseCompactObjectHeaders' : ''}`;
   return extraArgs ? `${base} ${extraArgs}` : base;
+}
+
+/**
+ * -XX:+UseCompactObjectHeaders 를 넣을지. 이 옵션은 Java 25 부터 정식이고, 모르는 Java 에 주면 게임이 켜지지 않는다.
+ * 그래서 Java 25 를 쓰는 Minecraft(26.x)에서, 게임에 딸린 Java 로 켤 때만 넣는다 (프로필에 적은 Java 는 어떤 것인지 모른다).
+ */
+function usesCompactHeaders({ minecraft, javaPath }) {
+  return javaMajor(minecraft) >= 25 && !cleanJavaPath(javaPath);
 }
 
 async function findProfileFiles(minecraftDir) {
@@ -123,10 +135,11 @@ async function checkStatus({ minecraftDir, dataDir, profile, resourcesDir, deps 
  * @param {{memoryGb: number, jvmArgs?: string, resolution?: {width: number, height: number} | null}} options.launchOptions
  *   공식 런처 프로필에 넣을 실행 옵션 (Java 경로는 프로필의 것을 쓴다)
  * @param {import('./mods').ModManager} options.modManager
- * @param {boolean} [options.repair] true 면 이미 있는 Fabric 버전 정보도 새로 받아서 덮어쓴다 (설치 복구. 옵티파인은 게임 파일을 해시까지 확인한다)
+ * @param {boolean} [options.repair] true 면 이미 있는 Fabric 버전 정보도 새로 받아서 덮어쓴다 (설치 복구. 성능 모드와 옵티파인의 게임 파일은 해시까지 확인한다)
+ * @param {(result: import('./performance-mods').PerformanceResult) => void} [options.onPerformanceMods] (Fabric) 성능 모드를 준비한 결과
  * @param {(progress: {message: string, fraction: number}) => void} [options.onProgress]
  */
-async function ensureInstalled({ minecraftDir, dataDir, profile, resourcesDir, launchOptions, modManager, repair = false, onProgress = () => {}, deps = {} }) {
+async function ensureInstalled({ minecraftDir, dataDir, profile, resourcesDir, launchOptions, modManager, repair = false, onProgress = () => {}, onPerformanceMods, deps = {} }) {
   const id = versionId(profile.minecraft, profile.loader);
   const javaPath = cleanJavaPath(profile.javaPath);
   const fabric = profile.loader === 'fabric';
@@ -150,7 +163,10 @@ async function ensureInstalled({ minecraftDir, dataDir, profile, resourcesDir, l
       resourcesDir,
       modManager,
       minecraft: profile.minecraft,
+      repair,
       onProgress: (progress) => onProgress({ message: progress.message, fraction: 0.25 + progress.fraction * 0.6 }),
+      onPerformanceMods,
+      deps,
     });
   } else if (profile.loader === 'optifine') {
     await installOptiFine({ minecraftDir, dataDir, profile, id, repair, onProgress, deps: { ...DEFAULT_DEPS, ...deps } });
@@ -160,7 +176,7 @@ async function ensureInstalled({ minecraftDir, dataDir, profile, resourcesDir, l
   const icon = await profileIcon(resourcesDir);
 
   for (const file of profileFiles) {
-    await writeProfile(file, { gameDir: profile.dir, icon, versionId: id, ...launchOptions, javaPath });
+    await writeProfile(file, { gameDir: profile.dir, icon, versionId: id, ...launchOptions, javaPath, compactHeaders: usesCompactHeaders(profile) });
   }
 
   // 공식 런처가 이제 게임을 켠다. 바로 실행과 같이 실행 직전에 조작키를 맞춘다.
@@ -243,17 +259,19 @@ async function prepareLoaderSwitch({ gameDir, loader }) {
 /**
  * 프로필 폴더의 mods 를 로더와 버전에 맞게 준비한다. 공식 런처가 없어도 된다 (바로 실행용).
  * Cafeteria 가 있는 버전이면 그 버전의 모드 jar 를 넣고, 없으면 남아 있는 cafeteria-client 파일만 지운다.
- * Fabric API 는 그 Minecraft 버전의 고정 파일이다.
+ * Fabric API 는 그 Minecraft 버전의 고정 파일이고, 성능 모드(performance-mods.js)는 받지 못해도 멈추지 않는다.
  *
  * @param {object} options
  * @param {string} options.gameDir 프로필 폴더
  * @param {string} options.resourcesDir 런처 리소스 폴더 (mods/*.jar)
  * @param {import('./mods').ModManager} options.modManager
  * @param {string} options.minecraft Minecraft 버전
+ * @param {boolean} [options.repair] true 면 성능 모드의 파일을 해시까지 확인한다
  * @param {(progress: {message: string, fraction: number}) => void} [options.onProgress] fraction 은 0~1
+ * @param {(result: import('./performance-mods').PerformanceResult) => void} [options.onPerformanceMods]
  */
-async function ensureMods({ gameDir, resourcesDir, modManager, minecraft, onProgress = () => {} }) {
-  await installMods({ gameDir, resourcesDir, modManager, minecraft, onProgress });
+async function ensureMods({ gameDir, resourcesDir, modManager, minecraft, repair = false, onProgress = () => {}, onPerformanceMods, deps = {} }) {
+  await installMods({ gameDir, resourcesDir, modManager, minecraft, repair, onProgress, onPerformanceMods, deps });
   onProgress({ message: 'Fabric API를 확인하는 중...', fraction: 1 });
 }
 
@@ -261,7 +279,7 @@ async function ensureMods({ gameDir, resourcesDir, modManager, minecraft, onProg
  * ensureMods 의 본문. 끝났다는 알림(fraction 1)은 보내지 않아서,
  * ensureInstalled 가 화면에 알리는 문구와 구간이 모드 설치를 떼어 내기 전과 같게 유지된다.
  */
-async function installMods({ gameDir, resourcesDir, modManager, minecraft, onProgress }) {
+async function installMods({ gameDir, resourcesDir, modManager, minecraft, repair, onProgress, onPerformanceMods = () => {}, deps }) {
   // Cafeteria 가 없는 버전은 Cafeteria 모드를 넣지 않는다 (남은 cafeteria-client 파일만 지운다).
   onProgress({ message: hasCafeteria(minecraft) ? 'Cafeteria 모드를 설치하는 중...' : '모드를 준비하는 중...', fraction: 0 });
   await installBundledMod({ gameDir, resourcesDir, minecraft });
@@ -272,9 +290,17 @@ async function installMods({ gameDir, resourcesDir, modManager, minecraft, onPro
     fabricApi: VERSIONS[minecraft].fabricApi,
     onProgress: (received, total) => {
       const ratio = total > 0 ? received / total : 0;
-      onProgress({ message: 'Fabric API를 내려받는 중...', fraction: 0.25 + ratio * 0.75 });
+      onProgress({ message: 'Fabric API를 내려받는 중...', fraction: 0.25 + ratio * 0.35 });
     },
   });
+
+  const performance = await { ...DEFAULT_DEPS, ...deps }.ensurePerformanceMods({
+    modManager,
+    minecraft,
+    repair,
+    onProgress: (ratio) => onProgress({ message: '성능 모드를 내려받는 중...', fraction: 0.6 + ratio * 0.4 }),
+  });
+  onPerformanceMods(performance);
 }
 
 async function installVersionJson(minecraftDir, minecraft, overwrite) {
@@ -341,7 +367,7 @@ async function profileIcon(resourcesDir) {
  * launcher_profiles.json 에 Cafeteria 프로필을 넣거나 갱신한다. 다른 프로필과 설정은 건드리지 않는다.
  * lastUsed 를 지금으로 맞춰서 공식 런처를 열었을 때 Cafeteria 가 선택돼 있게 한다.
  */
-async function writeProfile(file, { gameDir, icon, versionId: lastVersionId, memoryGb, jvmArgs = '', javaPath = '', resolution = null }) {
+async function writeProfile(file, { gameDir, icon, versionId: lastVersionId, memoryGb, jvmArgs = '', javaPath = '', resolution = null, compactHeaders }) {
   const { json, text } = await readProfiles(file);
   // 처음 손대기 전의 원본을 한 번만 백업해 둔다.
   const backup = `${file}.cafeteria-backup`;
@@ -362,7 +388,7 @@ async function writeProfile(file, { gameDir, icon, versionId: lastVersionId, mem
     icon,
     lastVersionId,
     gameDir,
-    javaArgs: javaArgs(memoryGb, jvmArgs),
+    javaArgs: javaArgs(memoryGb, jvmArgs, { compactHeaders }),
   };
 
   // 선택 항목은 설정했을 때만 넣고, 끄면 지워서 공식 런처의 기본 동작으로 돌아가게 한다.
@@ -461,4 +487,4 @@ async function repointProfile(minecraftDir, from, to, log = console) {
   return changed;
 }
 
-module.exports = { ensureInstalled, ensureMods, findBundledMod, prepareLoaderSwitch, checkStatus, writeProfile, removeProfile, repointProfile, javaArgs, findProfileFiles, versionJsonPath, PROFILE_FILES };
+module.exports = { ensureInstalled, ensureMods, findBundledMod, prepareLoaderSwitch, checkStatus, writeProfile, removeProfile, repointProfile, javaArgs, usesCompactHeaders, findProfileFiles, versionJsonPath, PROFILE_FILES };

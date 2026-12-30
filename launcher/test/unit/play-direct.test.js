@@ -112,6 +112,24 @@ test('로그인이 안 돼 있으면 아무것도 받지 않고 멈춘다', asyn
   assert.deepEqual(calls, []);
 });
 
+test('객체 머리를 줄이는 옵션은 Java 25 를 쓰는 버전에서, Java 를 직접 고르지 않았을 때만 켠다', async () => {
+  for (const [minecraft, javaPath, expected] of [['26.4.1', '', true], ['26.4.1', 'D:\\jdk-21\\bin\\javaw.exe', false], ['1.21.4', '', false]]) {
+    const { calls, base } = setup();
+    await playDirect({ ...base, profile: { ...base.profile, minecraft, javaPath } });
+    assert.equal(calls.find(([name]) => name === 'args')[1].compactHeaders, expected, `${minecraft} ${javaPath}`);
+  }
+});
+
+test('성능 모드의 결과를 받을 함수를 모드 넣기에 넘기고, 설치 복구만 파일을 다시 확인하게 한다', async () => {
+  const onPerformanceMods = () => {};
+  const played = setup();
+  await playDirect({ ...played.base, onPerformanceMods });
+  const { account, launcherVersion, options, ...repairOptions } = played.base;
+  await repairDirect({ ...repairOptions, onPerformanceMods });
+  const mods = played.calls.filter(([name]) => name === 'mods').map(([, call]) => [call.onPerformanceMods, Boolean(call.repair)]);
+  assert.deepEqual(mods, [[onPerformanceMods, false], [onPerformanceMods, true]]);
+});
+
 test('프로필 Java 경로가 있으면 그것으로 띄운다', async () => {
   const { calls, base } = setup();
   await playDirect({ ...base, profile: { ...base.profile, javaPath: 'D:\\jdk-21\\bin\\javaw.exe' }, options: { ...base.options, javaPath: 'E:\\other\\javaw.exe' } });

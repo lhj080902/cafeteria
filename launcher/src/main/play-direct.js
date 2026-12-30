@@ -41,10 +41,11 @@ function stage(onProgress, start, end) {
  * @param {{memoryGb: number, jvmArgs: string, javaPath: string, resolution: {width: number, height: number} | null}} params.options
  *   settings.profileOptions() 의 결과 (javaPath 는 쓰지 않고 프로필의 것을 쓴다)
  * @param {(progress: {message: string, fraction: number}) => void} [params.onProgress]
+ * @param {(result: import('./performance-mods').PerformanceResult) => void} [params.onPerformanceMods] (Fabric) 성능 모드를 준비한 결과
  * @param {object} [params.deps] 테스트에서 바꿔 끼우는 모듈 함수
  * @returns {Promise<import('node:child_process').ChildProcess>}
  */
-async function playDirect({ account, profile, dataDir, seedDir, resourcesDir, modManager, launcherVersion, options, onProgress = () => {}, deps = {} }) {
+async function playDirect({ account, profile, dataDir, seedDir, resourcesDir, modManager, launcherVersion, options, onProgress = () => {}, onPerformanceMods, deps = {} }) {
   const { ensureMods, prepareLoaderSwitch, ensureGameFiles, ensureOptiFine, launchLibraries, buildArgs, launchGame } = { ...DEFAULT_DEPS, ...deps };
   const gameDir = profile.dir;
   const pins = pinsFor(profile.minecraft, profile.loader);
@@ -57,7 +58,7 @@ async function playDirect({ account, profile, dataDir, seedDir, resourcesDir, mo
   onProgress({ message: '로그인을 확인하는 중...', fraction: 0.03 });
 
   if (profile.loader === 'fabric') {
-    await ensureMods({ gameDir, resourcesDir, modManager, minecraft: profile.minecraft, onProgress: stage(onProgress, 0.03, 0.1) });
+    await ensureMods({ gameDir, resourcesDir, modManager, minecraft: profile.minecraft, onProgress: stage(onProgress, 0.03, 0.1), onPerformanceMods });
   }
 
   const { versionJson, layout } = await ensureGameFiles({ dataDir, seedDir, pins, repair: false, onProgress: stage(onProgress, 0.1, filesEnd) });
@@ -77,6 +78,7 @@ async function playDirect({ account, profile, dataDir, seedDir, resourcesDir, mo
     launcherVersion,
     memoryGb: options.memoryGb,
     jvmArgs: options.jvmArgs,
+    compactHeaders: installer.usesCompactHeaders(profile),
     resolution: options.resolution,
     fabric,
     optifine,
@@ -97,13 +99,13 @@ async function playDirect({ account, profile, dataDir, seedDir, resourcesDir, mo
  * @param {object} params playDirect 와 같은 이름의 값 (account, launcherVersion, options 는 쓰지 않는다)
  * @returns {Promise<void>}
  */
-async function repairDirect({ profile, dataDir, seedDir, resourcesDir, modManager, onProgress = () => {}, deps = {} }) {
+async function repairDirect({ profile, dataDir, seedDir, resourcesDir, modManager, onProgress = () => {}, onPerformanceMods, deps = {} }) {
   const { ensureMods, ensureGameFiles, ensureOptiFine } = { ...DEFAULT_DEPS, ...deps };
   const pins = pinsFor(profile.minecraft, profile.loader);
   const filesEnd = pins.optifine ? 0.9 : 1;
 
   if (profile.loader === 'fabric') {
-    await ensureMods({ gameDir: profile.dir, resourcesDir, modManager, minecraft: profile.minecraft, onProgress: stage(onProgress, 0, 0.1) });
+    await ensureMods({ gameDir: profile.dir, resourcesDir, modManager, minecraft: profile.minecraft, repair: true, onProgress: stage(onProgress, 0, 0.1), onPerformanceMods });
   }
 
   const { layout } = await ensureGameFiles({ dataDir, seedDir, pins, repair: true, onProgress: stage(onProgress, 0.1, filesEnd) });

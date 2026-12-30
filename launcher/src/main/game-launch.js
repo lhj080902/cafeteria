@@ -98,7 +98,7 @@ function substituteGame(tokens, values) {
  * java 실행 파일 뒤에 올 인수 전체를 만든다.
  * 메인 클래스는 Fabric 이면 Knot, 옵티파인이면 launchwrapper(게임 인수 끝에 --tweakClass), 아니면 버전 정보의 것이다.
  */
-function buildArgs({ versionJson, layout, libraries, session, gameDir, launcherVersion, memoryGb, jvmArgs = '', resolution = null, fabric, optifine = null, versionName }) {
+function buildArgs({ versionJson, layout, libraries, session, gameDir, launcherVersion, memoryGb, jvmArgs = '', compactHeaders = false, resolution = null, fabric, optifine = null, versionName }) {
   const features = { has_custom_resolution: Boolean(resolution) };
   const classpath = [
     ...libraries.map((library) => path.join(layout.librariesDir, ...library.path.split('/'))),
@@ -129,7 +129,7 @@ function buildArgs({ versionJson, layout, libraries, session, gameDir, launcherV
   const vanillaJvm = expand(versionJson.arguments.jvm, features).map((arg) => substitute(arg, values) ?? arg);
 
   return [
-    ...splitArgs(javaArgs(memoryGb, jvmArgs)),
+    ...splitArgs(javaArgs(memoryGb, jvmArgs, { compactHeaders })),
     ...vanillaJvm,
     ...(fabric ? fabric.jvmArgs : []),
     (fabric || optifine || versionJson).mainClass,

@@ -16,10 +16,10 @@ const { TEMPORARY_PREFIX } = require('./profile');
  * applyModsImport 가 그것을 journal 을 거쳐 mods 폴더에 놓는다. 보내는 쪽 프로필과 받는 쪽의 기존 파일은 바꾸지 않는다.
  */
 
-/** 옮길 수 있는 보내는 쪽 모드. 기본 모드, 로더 id, (받는 쪽에 Cafeteria 가 있으면) 대신하는 모드는 뺀다. */
+/** 옮길 수 있는 보내는 쪽 모드. 기본 모드, 성능 모드(받는 쪽에도 런처가 넣는다), 로더 id, (받는 쪽에 Cafeteria 가 있으면) 대신하는 모드는 뺀다. */
 async function movableMods(modManager, { targetHasCafeteria }) {
   const excluded = [...BUILTIN_MOD_IDS, ...RESERVED_MOD_IDS, ...(targetHasCafeteria ? SUPERSEDED_MOD_IDS : [])];
-  return (await modManager.list()).filter((mod) => !mod.builtin && !excluded.includes(mod.modId));
+  return (await modManager.list()).filter((mod) => !mod.builtin && !mod.performance && !excluded.includes(mod.modId));
 }
 
 /** 옮길 수 있는 모드가 있는지. jar 를 해시하지 않아서 창을 열 때 모든 프로필에 물어도 빠르다. */

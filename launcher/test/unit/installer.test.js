@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { afterEach, test } = require('node:test');
-const { DEFAULT_MINECRAFT, VERSIONS } = require('../../src/main/constants');
+const { DEFAULT_MINECRAFT, SUPPORTED_MINECRAFT, VERSIONS } = require('../../src/main/constants');
 const http = require('../../src/main/http');
 const { fabricProfileUrl, versionId } = require('../../src/main/versions');
 const installer = require('../../src/main/installer');
@@ -16,6 +16,8 @@ const FABRIC_PROFILE_URL = fabricProfileUrl(DEFAULT_MINECRAFT);
 const VERSION_ID = versionId(DEFAULT_MINECRAFT, 'fabric');
 const FABRIC_JSON = { id: VERSION_ID, inheritsFrom: '1.21.4', mainClass: 'net.fabricmc.loader.impl.launch.knot.KnotClient', libraries: [] };
 const LAUNCH = { memoryGb: 4 };
+/** 성능 모드 넣기는 따로 본다 (performance-mods.test.js). 여기서는 받지 않게 한다. */
+const DEPS = { ensurePerformanceMods: async () => ({ added: [], failed: [], off: [], on: [] }) };
 
 afterEach(() => http.setFetch((...args) => globalThis.fetch(...args)));
 
@@ -44,7 +46,7 @@ function setup(t, { profileFiles = ['launcher_profiles.json'], withFabricApi = t
   const fetch = fakeFetch({ [FABRIC_PROFILE_URL]: { json: FABRIC_JSON } });
   http.setFetch(fetch);
   const profile = { dir: gameDir, minecraft: DEFAULT_MINECRAFT, loader: 'fabric', javaPath: '' };
-  const options = { minecraftDir, profile, resourcesDir, launchOptions: LAUNCH, modManager: new ModManager(gameDir) };
+  const options = { minecraftDir, profile, resourcesDir, launchOptions: LAUNCH, modManager: new ModManager(gameDir), deps: DEPS };
   return { minecraftDir, gameDir, resourcesDir, fetch, options, profile };
 }
 
@@ -92,6 +94,37 @@ test('처음 설치: Fabric 버전 정보, 모드, 프로필이 모두 준비된
       ['준비 완료', 1],
     ],
   );
+});
+
+test('Java 25 를 쓰는 버전은 객체 머리를 줄이는 옵션을 켜고, 직접 고른 Java 와 Java 21 이하에서는 켜지 않는다', async (t) => {
+  assert.equal(installer.javaArgs(4, '-Da=b', { compactHeaders: true }), `${installer.javaArgs(4)} -XX:+UseCompactObjectHeaders -Da=b`, '사용자의 인수가 뒤에 와서 끌 수 있다');
+  const uses = Object.fromEntries(SUPPORTED_MINECRAFT.map((minecraft) => [minecraft, installer.usesCompactHeaders({ minecraft, javaPath: '' })]));
+  assert.deepEqual(uses, { '1.20.1': false, '1.21.4': false, 26.3: true, 26.4: true, '26.4.1': true });
+  assert.equal(installer.usesCompactHeaders({ minecraft: '26.3', javaPath: 'D:\\jdk\\bin\\javaw.exe' }), false);
+
+  const { minecraftDir, options } = setup(t);
+  await installer.ensureInstalled(options);
+  assert.doesNotMatch(readProfiles(minecraftDir).profiles['cafeteria-client'].javaArgs, /CompactObjectHeaders/);
+});
+
+test('성능 모드 넣기에 프로필의 버전과 복구 여부를 넘기고, 받는 동안의 진행과 결과를 알린다', async (t) => {
+  const { options } = setup(t);
+  const asked = [];
+  const results = [];
+  const progress = [];
+  const done = { added: ['Sodium'], failed: [], off: [], on: [] };
+  const deps = {
+    ensurePerformanceMods: async ({ modManager, minecraft, repair, onProgress }) => {
+      asked.push([modManager === options.modManager, minecraft, repair]);
+      onProgress(0.5);
+      return done;
+    },
+  };
+  await installer.ensureInstalled({ ...options, repair: true, deps, onProgress: (update) => progress.push(update), onPerformanceMods: (result) => results.push(result) });
+  assert.deepEqual(asked, [[true, '1.21.4', true]]);
+  assert.deepEqual(results, [done]);
+  assert.ok(progress.some((update) => update.message === '성능 모드를 내려받는 중...'));
+  assert.deepEqual(progress.map((update) => update.fraction).filter((fraction) => fraction !== null && fraction !== undefined).every((fraction, index, all) => index === 0 || fraction >= all[index - 1]), true, JSON.stringify(progress));
 });
 
 test('다시 실행해도 안전하다: 만든 날짜는 유지하고 바뀐 설정만 반영한다', async (t) => {
@@ -294,7 +327,7 @@ test('Fabric API 가 꺼져 있거나 없으면 검증된 버전을 실제 서�
 });
 
 // Fabric API 는 고정된 해시로 검증하므로 가짜 응답으로는 받을 수 없다. 위 테스트처럼 실제 서버에서 받는다.
-test('ensureMods 는 공식 런처가 없어도 Cafeteria 모드와 Fabric API 를 설치한다', live, async (t) => {
+test('ensureMods 는 공식 런처가 없어도 Cafeteria 모드와 Fabric API, 성능 모드를 설치한다', live, async (t) => {
   const root = tempDir(t);
   // .minecraft 폴더와 launcher_profiles.json 은 만들지 않는다.
   const minecraftDir = path.join(root, '.minecraft');
@@ -309,7 +342,8 @@ test('ensureMods 는 공식 런처가 없어도 Cafeteria 모드와 Fabric API �
   const fractions = [];
   await installer.ensureMods({ gameDir, resourcesDir, modManager, minecraft: DEFAULT_MINECRAFT, onProgress: (progress) => fractions.push(progress.fraction) });
 
-  assert.deepEqual(fs.readdirSync(path.join(gameDir, 'mods')).sort(), [bundledModFileName, FABRIC_API.fileName].sort());
+  const performance = Object.values(require('../../src/main/performance-mods.json').files[DEFAULT_MINECRAFT]).map((pin) => pin.fileName);
+  assert.deepEqual(fs.readdirSync(path.join(gameDir, 'mods')).sort(), [bundledModFileName, FABRIC_API.fileName, ...performance].sort());
   assert.equal(fs.statSync(path.join(gameDir, 'mods', FABRIC_API.fileName)).size, 2149128);
   assert.ok((await modManager.list()).some((mod) => mod.modId === 'fabric-api' && mod.enabled && mod.builtin));
   assert.equal(fractions[fractions.length - 1], 1);
@@ -352,7 +386,7 @@ test('Cafeteria 가 없는 버전이면 mods 의 cafeteria-client 파일을 지�
   makeJar(path.join(gameDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar'), { id: 'cafeteria' });
   makeJar(path.join(gameDir, 'mods', 'cafeteria-client-1.0.0+1.21.4.jar.disabled'), { id: 'cafeteria' });
   makeJar(path.join(gameDir, 'mods', 'sodium.jar'), { id: 'sodium' });
-  await installer.ensureMods({ gameDir, resourcesDir, modManager: new ModManager(gameDir, { cafeteria: false }), minecraft: '1.20.1' });
+  await installer.ensureMods({ gameDir, resourcesDir, modManager: new ModManager(gameDir, { cafeteria: false }), minecraft: '1.20.1', deps: DEPS });
   assert.deepEqual(fs.readdirSync(path.join(gameDir, 'mods')).sort(), ['sodium.jar', api.fileName].sort());
 });
 
@@ -368,7 +402,7 @@ test('resources 에 다섯 jar 가 있으면 프로필에는 그 버전 jar 만 
     withJar(resourcesDir, 'cafeteria-client-2.0.0+1.20.1.jar');
     makeJar(path.join(gameDir, 'mods', `cafeteria-client-2.0.0+${other}.jar`), { id: 'cafeteria' });
     makeJar(path.join(gameDir, 'mods', 'sodium.jar'), { id: 'sodium' });
-    await installer.ensureMods({ gameDir, resourcesDir, modManager: new ModManager(gameDir), minecraft });
+    await installer.ensureMods({ gameDir, resourcesDir, modManager: new ModManager(gameDir), minecraft, deps: DEPS });
     const names = fs.readdirSync(path.join(gameDir, 'mods'));
     assert.ok(names.includes(`cafeteria-client-2.0.0+${minecraft}.jar`));
     assert.equal(names.some((name) => name.endsWith(`+${other}.jar`)), false, '다른 버전 jar 는 지워진다');
@@ -385,7 +419,7 @@ test('공식 런처 프로필의 lastVersionId 와 gameDir 이 프로필을 따�
     withJar(resourcesDir, 'cafeteria-client-2.0.0+26.3.jar');
     makeJar(path.join(dir, 'mods', 'fabric-api-x.jar'), { id: 'fabric-api' });
     const profile = { dir, minecraft, loader, javaPath: '' };
-    await installer.ensureInstalled({ minecraftDir, profile, resourcesDir, launchOptions: LAUNCH, modManager: new ModManager(dir, { cafeteria: false }) });
+    await installer.ensureInstalled({ minecraftDir, profile, resourcesDir, launchOptions: LAUNCH, modManager: new ModManager(dir, { cafeteria: false }), deps: DEPS });
     const written = readProfiles(minecraftDir).profiles['cafeteria-client'];
     assert.equal(written.lastVersionId, expected);
     assert.equal(written.gameDir, dir);
@@ -398,7 +432,7 @@ test('바닐라 프로필은 versions 에 Fabric 정보를 쓰지 않는다', as
   const fetch = fakeFetch({});
   http.setFetch(fetch);
   const profile = { dir, minecraft: '1.20.1', loader: 'vanilla', javaPath: '' };
-  await installer.ensureInstalled({ minecraftDir, profile, resourcesDir, launchOptions: LAUNCH, modManager: new ModManager(dir, { cafeteria: false }) });
+  await installer.ensureInstalled({ minecraftDir, profile, resourcesDir, launchOptions: LAUNCH, modManager: new ModManager(dir, { cafeteria: false }), deps: DEPS });
   assert.equal(fs.existsSync(path.join(minecraftDir, 'versions')), false);
   assert.equal(fetch.calls.length, 0);
   assert.equal(fs.existsSync(path.join(dir, 'mods')), false);
@@ -601,7 +635,7 @@ test('Cafeteria 가 없는 버전의 Fabric 프로필은 모드를 준비할 때
     makeJar(path.join(dir, 'mods', 'fabric-api-x.jar'), { id: 'fabric-api' });
     const messages = [];
 
-    await installer.ensureMods({ gameDir: dir, resourcesDir, modManager: new ModManager(dir), minecraft, onProgress: ({ message }) => messages.push(message) });
+    await installer.ensureMods({ gameDir: dir, resourcesDir, modManager: new ModManager(dir), minecraft, onProgress: ({ message }) => messages.push(message), deps: DEPS });
 
     assert.equal(messages[0], expected, minecraft);
 

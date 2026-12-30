@@ -1,10 +1,10 @@
 # 모드 게임 테스트: 실제 게임을 가상 화면(xvfb)에 띄워서 모듈 동작을 검사한다.
 # 개발 환경(runClientGameTest)과 배포용 jar(runProductionClientGameTest)를 따로 돌리고,
-# 배포용 jar 는 미니맵 모드(Xaero's Minimap, World Map), 렌더링 모드(Sodium)와 함께도 한 번씩 더 돌린다.
+# 배포용 jar 는 미니맵 모드(Xaero's Minimap, World Map), 렌더링 모드(Sodium), 런처가 넣어 주는 성능 모드 전부와 함께도 한 번씩 더 돌린다.
 # 배포용 jar 를 id 가 fastpack 인 빈 모드와 함께도 한 번 돌려서, 독립 FastPack 모드가 있을 때 내장 FastPack 이 잠기는지 본다.
 # 서버 리소스팩 작업(serverpack)은 리소스팩을 요구하는 서버에 드나들며 내장 FastPack 이 팩을 남겨 두는지, 게임을 다시 켠 뒤에도 남는지, 잠겼을 때는 손대지 않는지,
 # 서버 팩을 내 팩 아래로 옮길 수 있고 그 자리가 기억되는지, 적용에 오래 걸리는 팩은 게임을 켤 때 미리 불러오지 않는지를 게임을 일곱 번 켜서 본다.
-# 게임 테스트 작업(여섯)은 먼저 Gradle 캐시 채우기 작업(dependencies)을 기다린다. 빈 캐시로 한꺼번에 시작하면 Maven Central 이 429 로 막는다.
+# 게임 테스트 작업(일곱)은 먼저 Gradle 캐시 채우기 작업(dependencies)을 기다린다. 빈 캐시로 한꺼번에 시작하면 Maven Central 이 429 로 막는다.
 # 게임이 꺼질 때마다(모든 작업, 서버 리소스팩 작업은 일곱 번 모두) 모드가 실행 표지 파일(config/cafeteria.running)을 지웠는지도 본다.
 # Linux 에서 소프트웨어 렌더링으로 돌리므로 Windows 전용 동작은 여기서 확인되지 않는다.
 name: 모드 게임 테스트
@@ -16,6 +16,8 @@ on:
       - "shared/**"
       - "shared-1x/**"
       - ".github/workflows/gametest.yml"
+      # 런처가 넣어 주는 성능 모드의 고정 목록. 바뀌면 그 파일들과 함께 다시 돌려 본다.
+      - "launcher/src/main/performance-mods.json"
   workflow_dispatch:
 
 permissions:
@@ -26,7 +28,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Gradle 캐시 채우기. 게임 테스트 작업 여섯이 빈 캐시로 한꺼번에 시작하면 Maven Central 이 요청을 막아서(429 Too Many Requests) 의존성을 받지 못하는 작업이 생긴다
+  # Gradle 캐시 채우기. 게임 테스트 작업 일곱이 빈 캐시로 한꺼번에 시작하면 Maven Central 이 요청을 막아서(429 Too Many Requests) 의존성을 받지 못하는 작업이 생긴다
   # (2.0.0 릴리스 커밋의 main 실행에서 여섯 중 셋이 그렇게 실패했다).
   # 그래서 이 작업 하나가 먼저 의존성을 받아 컴파일까지 하고 캐시를 저장하며, 게임 테스트 작업들은 그 캐시로 시작한다.
   # setup-java 는 작업이 성공했을 때만 캐시를 저장하므로, 게임 테스트가 실패하더라도 캐시가 남게 하려면 게임을 띄우지 않는 이 작업에서 저장해야 한다.
@@ -87,6 +89,12 @@ jobs:
             run_dir: productionClientGameTest
             extra_mods: sodium
             loaded_mod: "- sodium 0.6.13"
+          # 런처가 플레이할 때 넣어 주는 성능 모드 전부(launcher/src/main/performance-mods.json 의 그 파일들)와 함께. 사용자가 실제로 켜는 조합이다.
+          - name: productionClientGameTest-performance
+            task: runProductionClientGameTest
+            run_dir: productionClientGameTest
+            extra_mods: performance
+            loaded_mod: "- sodium "
           # 독립 FastPack 모드가 있으면 내장 FastPack 은 잠긴다. 그 모드와 id 만 같은 빈 모드를 만들어 함께 올리고 잠금 상태의 검사를 돈다.
           - name: productionClientGameTest-fastpack-stub
             task: runProductionClientGameTest
@@ -145,6 +153,13 @@ jobs:
           SUMS
           echo "EXTRA_MODS=-PextraMods=$PWD/sodium-fabric-0.6.13+mc1.21.4.jar" >> "$GITHUB_ENV"
 
+      # 주소와 해시는 런처의 고정 목록에 있는 것을 쓴다.
+      - name: 함께 돌릴 모드 받기 (런처가 넣는 성능 모드 전부)
+        if: matrix.extra_mods == 'performance'
+        run: |
+          mods=$(node ../launcher/scripts/fetch-performance-mods.js "1.21.4" "$RUNNER_TEMP/extra-mods")
+          echo "EXTRA_MODS=-PextraMods=$mods" >> "$GITHUB_ENV"
+
       - name: 함께 돌릴 모드 만들기 (id 가 fastpack 인 빈 모드)
         if: matrix.extra_mods == 'fastpack-stub'
         run: |
@@ -168,6 +183,13 @@ jobs:
         if: matrix.extra_mods
         run: |
           grep -qF -- "${{ matrix.loaded_mod }}" gametest-output.log
+
+      - name: 성능 모드가 모두 올라갔는지 확인
+        if: matrix.extra_mods == 'performance'
+        run: |
+          for id in $(node -p 'Object.keys(require("../launcher/src/main/performance-mods.json").mods).join(" ")'); do
+            grep -E -- "- $id [0-9]" gametest-output.log
+          done
 
       # 빈 모드가 올라갔는데도 잠기지 않아서 평소 검사가 돌고 통과로 끝나는 일을 막는다.
       - name: FastPack 잠금 상태로 검사했는지 확인

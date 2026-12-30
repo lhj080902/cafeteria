@@ -172,6 +172,8 @@ contextBridge.exposeInMainWorld('cafeteria', {
   onUpdateState: (callback) => subscribe('update', callback),
   /** 런처가 스스로 모드 목록을 바꿨을 때 받는다 (이름·아이콘이 새로 채워짐, 플레이 전에 겹치는 모드를 끔). */
   onModsUpdated: (callback) => subscribe('mods-updated', callback),
+  /** 플레이나 설치 복구가 성능 모드를 넣거나, 끄고 켰거나, 받지 못했을 때 받는다 ({ added, failed, off: [{ title, other }], on }). 런처 창만 받는다. */
+  onPerformanceMods: (callback) => subscribe('performance-mods', callback),
   /** 모드 업데이트 목록이 바뀔 때마다 받는다. */
   onModUpdates: (callback) => subscribe('mod-updates', callback),
   /** 런처를 켤 때 미리 갱신하다가 로그인이 만료된 것을 알았을 때 받는다 ({ loggedIn, id, name, expired, accounts }). 런처 창만 받는다. */
