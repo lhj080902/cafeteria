@@ -2356,6 +2356,11 @@ function renderMods() {
     return;
   }
 
+  // 이 런처로 아직 플레이하지 않은 프로필 (예전부터 쓰던 프로필도 런처를 업데이트한 뒤 처음에는 그렇다)
+  if (!state.mods.list.some((mod) => mod.performance)) {
+    list.append(el('p', { className: 'muted mods-hint', text: '성능 모드(Sodium 등)는 플레이할 때 자동으로 설치됩니다. 이미 있는 같은 모드는 런처의 것으로 교체됩니다.' }));
+  }
+
   const updates = new Map(state.modUpdates.updates.map((update) => [update.fileName, update]));
   const visible = visibleMods();
 
@@ -2554,12 +2559,14 @@ function showWarnings(warnings) {
 /** 성능 모드의 마지막 알림. 새 알림이 오면 치운다 ("꺼 두었습니다" 가 다시 켠 뒤에도 남지 않게). */
 let performanceNotice = null;
 
-/** 플레이나 설치 복구가 성능 모드를 넣거나, 끄고 켰거나, 받지 못한 것을 알림 하나로 알린다 (performance-mods.js 의 결과). */
-function showPerformanceMods({ added, failed, off, on }) {
+/** 플레이나 설치 복구가 성능 모드를 넣거나, 사용자의 것을 바꾸거나, 끄고 켰거나, 받지 못한 것을 알림 하나로 알린다 (performance-mods.js 의 결과). */
+function showPerformanceMods({ added, replaced, failed, off, on }) {
   const lines = [
     off.length > 0 && `성능 모드를 꺼 두었습니다: ${off.map(({ title, other }) => `${title} (‘${other}’ 모드와 함께 켤 수 없음)`).join(', ')}`,
     failed.length > 0 && `성능 모드를 받지 못했습니다: ${failed.join(', ')}. 다음에 플레이할 때 다시 받습니다.`,
     added.length > 0 && `성능 모드를 설치했습니다: ${added.join(', ')}. ‘내 모드’에서 켜고 끌 수 있습니다.`,
+    replaced.length > 0 &&
+      `이미 있던 모드를 런처의 성능 모드로 교체했습니다: ${[...new Set(replaced.map(({ title }) => title))].join(', ')}.${replaced.some(({ trashed }) => trashed) ? ' 원래 파일은 휴지통에 있습니다.' : ''}`,
     on.length > 0 && `충돌하던 모드가 없어져서 성능 모드를 다시 켰습니다: ${on.join(', ')}`,
   ].filter(Boolean);
 

@@ -2130,6 +2130,22 @@ async function main() {
     await page.locator('#mods-list .row.disabled', { hasText: performanceFiles.sodium }).locator('.switch').click();
     await page.locator('#mods-list .row.disabled').waitFor({ state: 'detached' });
 
+    // 예전부터 쓰던 프로필처럼 같은 모드가 이미 들어 있으면, 플레이할 때 휴지통으로 보내고 런처의 것으로 바꾼다.
+    fs.rmSync(path.join(modsDir, performanceFiles.sodium));
+    putModJar('my-sodium-0.6.0.jar', { id: 'sodium', name: '쓰던 Sodium', version: '0.6.0+mc1.21.4' });
+    await takeTrashed();
+    await nav('home');
+    await page.locator('#play-button').click();
+    await waitForText('.toast', '이미 있던 모드를 런처의 성능 모드로 교체했습니다: Sodium. 원래 파일은 휴지통에 있습니다.');
+    await shot('home-performance-replaced');
+    await waitForText('#play-message', '공식 Minecraft 런처를 열었습니다.');
+    assert.deepEqual(await takeTrashed(), [path.join(modsDir, 'my-sodium-0.6.0.jar')]);
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), managedMods());
+    await toastGone();
+    await nav('mods');
+    await sodiumRow.locator('.chip.ok', { hasText: '성능 모드' }).waitFor();
+    assert.equal(await page.locator('.mods-hint').count(), 0, '성능 모드가 들어간 프로필에는 안내가 없다');
+
     // ── Cafeteria 모드 끄기: 줄이 흐려지고 홈이 알려 준다. 꺼 둔 채 플레이해도 꺼진 채로 남고, 홈에서 다시 켠다 ──
     await modRow(bundledMod).locator('.switch').click();
     await page.locator('#mods-list .row.disabled', { hasText: bundledMod }).waitFor();
@@ -3535,6 +3551,7 @@ async function main() {
     assert.equal(await modsPicker.locator('.profile-menu').isHidden(), true);
     assert.equal(await page.locator('#view-mods.active').count(), 1, '내 모드를 떠나지 않는다');
     assert.deepEqual(await shownMods(), [pickerModFile], '선택한 프로필의 모드만 보인다');
+    assert.match(await text('#mods-list .mods-hint'), /플레이할 때 자동으로 설치됩니다/, '아직 플레이하지 않은 프로필에는 성능 모드가 언제 들어오는지 적는다');
     assert.equal(readJson(profilesIndex).selected, pickerFabric.id);
     await versionLabel('26.3 · Fabric');
     assert.deepEqual(await pickerShows('#profile-picker-wrap'), ['26.3 Fabric', '26.3 · Fabric'], '홈의 선택도 같다');

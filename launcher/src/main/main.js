@@ -793,8 +793,10 @@ function install(profile, scope, repair) {
   });
 }
 
-/** 성능 모드(performance-mods.js)를 넣거나 끄고 켰으면, 또는 받지 못했으면 화면에 알린다. */
+/** 성능 모드(performance-mods.js)를 넣거나 끄고 켰으면, 또는 받지 못했으면 화면에 알린다. 런처의 것이 된 모드는 보관해 둔 업데이트 정보에서 뺀다. */
 function reportPerformanceMods(result) {
+  forgetModUpdates(result.replaced.map(({ fileName }) => ({ from: fileName })));
+
   if (Object.values(result).some((names) => names.length > 0)) {
     send('performance-mods', result);
     send('mods-updated');
