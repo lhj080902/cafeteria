@@ -799,8 +799,10 @@ function reportPerformanceMods(result) {
 
   if (Object.values(result).some((names) => names.length > 0)) {
     send('performance-mods', result);
-    send('mods-updated');
   }
+
+  // 새 판으로 바꾼 것처럼 알리지 않는 일로도 내 모드의 파일 이름이 바뀐다.
+  send('mods-updated');
 }
 
 /** 바로 실행에 쓰는 값. 플레이와 설치 복구가 같이 쓴다. */

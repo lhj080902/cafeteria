@@ -53,8 +53,8 @@ class ModManager {
     return path.join(this.modsDir, fileName);
   }
 
-  async readIndex() {
-    const index = await readJson(this.indexFile, {});
+  async readIndex(options) {
+    const index = await readJson(this.indexFile, {}, options);
     return index && typeof index.files === 'object' && index.files !== null ? index : { files: {} };
   }
 
@@ -74,7 +74,8 @@ class ModManager {
   /** 출처 기록을 고친다. 한 번에 하나씩, 그때의 기록을 읽어서 고친다 (먼저 읽어 둔 것을 쓰면 그사이 다른 요청이 적은 것이 지워진다). */
   async changeIndex(change) {
     const turn = indexTurn.then(async () => {
-      const index = await this.readIndex();
+      // 읽지 못한 것을 비었다고 보고 쓰면 있던 기록이 모두 지워진다.
+      const index = await this.readIndex({ throwIfLocked: true });
       const before = JSON.stringify(index);
       change(index.files);
 
@@ -180,7 +181,7 @@ class ModManager {
         gameLabel: otherGame ? gameLabel(metadata.minecraft) : null,
         // Cafeteria 모드에 같은 기능이 들어 있어서 따로 켤 수 없는 모드 (Cafeteria 를 꺼 두었으면 겹치지 않는다)
         superseded: cafeteriaActive && SUPERSEDED_MOD_IDS.includes(metadata.id),
-        performance: performanceOf(info),
+        performance: performanceOf(info, isEnabledName(fileName)),
       };
       mods.push(mod);
       metadatas.set(mod, metadata);
@@ -386,18 +387,28 @@ class ModManager {
       throw new LauncherError('SUPERSEDED_MOD', '이 모드의 기능은 Cafeteria 에 들어 있어서 따로 켤 수 없습니다. 게임 안에서 Cafeteria 의 것을 사용하세요.');
     }
 
-    const base = baseName(fileName);
-    const target = path.join(this.modsDir, enabled ? base : `${base}.disabled`);
+    const renamed = await this.switchFile(fileName, enabled);
 
-    if (current !== target) {
-      await changeModFile(async () => {
-        await fsp.rm(target, { force: true });
-        await fsp.rename(current, target);
-      });
+    if (renamed !== fileName) {
       await this.forgetTurnedOff(fileName);
     }
 
-    return path.basename(target);
+    return renamed;
+  }
+
+  /** 모드 파일을 켜진 이름이나 꺼진 이름으로 바꾼다. 그 자리에 이름이 같은 다른 파일이 있으면 휴지통으로 보낸다. 바꾼 뒤의 파일 이름을 돌려준다. */
+  async switchFile(fileName, enabled) {
+    const target = enabled ? baseName(fileName) : `${baseName(fileName)}.disabled`;
+
+    if (target !== fileName) {
+      for (const name of (await this.fileNames()).filter((other) => other !== fileName && other.toLowerCase() === target.toLowerCase())) {
+        await this.trashFile(name);
+      }
+
+      await changeModFile(() => fsp.rename(this.resolve(fileName), path.join(this.modsDir, target)));
+    }
+
+    return target;
   }
 
   /**
@@ -518,8 +529,12 @@ class ModManager {
 
   /** mods 폴더의 파일을 휴지통으로 보내고 출처 기록을 지운다. 보내지 못하면(휴지통이 없는 드라이브 등) 파일과 기록을 그대로 두고 던진다. */
   async moveToTrash(fileName) {
-    await withoutPaths('MOD_TRASH_FAILED', `"${fileName}" 파일을 휴지통으로 보내지 못했습니다. 파일은 그대로 있습니다.`, () => this.trash(path.join(this.modsDir, fileName)));
+    await this.trashFile(fileName);
     await this.forget(fileName);
+  }
+
+  async trashFile(fileName) {
+    await withoutPaths('MOD_TRASH_FAILED', `"${fileName}" 파일을 휴지통으로 보내지 못했습니다. 파일은 그대로 있습니다.`, () => this.trash(path.join(this.modsDir, fileName)));
   }
 
   /** 기본 모드면 던진다. allowCafeteria 면 Cafeteria 모드는 지나간다 (켜고 끄기만 그렇게 부른다). */
@@ -568,11 +583,12 @@ function baseName(fileName) {
  * 출처 기록이 런처가 넣은 성능 모드(performance-mods.js)의 것이면 그 정보. 사용자가 직접 넣은 같은 모드는 아니다.
  *
  * @returns {{modId: string, does: string, clash: string | null, needs: string | null} | null} does: 하는 일. 런처가 꺼 둔 것이면 그 까닭이
- *   clash: 함께 켤 수 없는 모드의 이름, needs: 있어야 하는데 켜져 있지 않은 성능 모드의 이름. 목록은 requiredBy(아래)도 준다
+ *   clash: 함께 켤 수 없는 모드의 이름, needs: 있어야 하는데 켜져 있지 않은 성능 모드의 이름. 목록은 requiredBy(아래)도 준다.
+ *   까닭을 적고 끄기 전에 런처가 꺼졌을 수 있으므로, 켜져 있는(enabled) 것의 까닭은 주지 않는다
  */
-function performanceOf(info) {
+function performanceOf(info, enabled = false) {
   return info && info.source === 'performance' && Object.hasOwn(PERFORMANCE_MODS, info.modId)
-    ? { modId: info.modId, does: PERFORMANCE_MODS[info.modId].does, clash: info.clash || null, needs: info.needs || null }
+    ? { modId: info.modId, does: PERFORMANCE_MODS[info.modId].does, clash: (!enabled && info.clash) || null, needs: (!enabled && info.needs) || null }
     : null;
 }
 

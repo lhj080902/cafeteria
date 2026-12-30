@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { afterEach, test } = require('node:test');
 const { DOWNLOAD_HOSTS, LOADER_VERSION, SUPPORTED_MINECRAFT, VERSIONS } = require('../../src/main/constants');
@@ -322,6 +323,30 @@ test('다른 모드를 두 판 켜 두었으면 하나만 맞아도 바꾼다 (F
   assert.deepEqual((await otherGame.ensure()).replaced, []);
 });
 
+test('다른 모드의 지우지 않은 옛 판이 함께 켜져 있어도, 새 판과 맞으면 성능 모드를 끄지 않는다', async (t) => {
+  for (const own of [true, false]) {
+    const { manager, put, ensure, find } = setup(t);
+    const state = async () => (await find('sodium')).map((mod) => [mod.fileName, mod.enabled]);
+    put('culling-1.2.3.jar', { id: 'moreculling', name: 'More Culling', version: '1.2.3', breaks: { sodium: '>=0.6.10' } });
+    put('culling-1.2.10.jar', { id: 'moreculling', name: 'More Culling', version: '1.2.10' });
+
+    if (own) {
+      put('my-sodium.jar', { id: 'sodium', name: 'Sodium', version: '0.6.9' });
+    }
+
+    const { off, replaced: swapped } = await ensure();
+    assert.deepEqual([off, swapped, await state()], [[], own ? [replaced('Sodium', 'my-sodium.jar')] : [], [[PINS.sodium.fileName, true]]]);
+
+    // 새 판을 끄거나 새 판이 다른 Minecraft 버전용이면 옛 판이 쓰인다.
+    await manager.setEnabled('culling-1.2.10.jar', false);
+    assert.deepEqual((await ensure()).off, [{ title: 'Sodium', other: 'More Culling' }]);
+    await manager.setEnabled('culling-1.2.10.jar.disabled', true);
+    assert.deepEqual((await ensure()).on, ['Sodium']);
+    put('culling-1.2.10.jar', { id: 'moreculling', name: 'More Culling', version: '1.2.10', depends: { minecraft: '1.21.5' } });
+    assert.deepEqual((await ensure()).off, [{ title: 'Sodium', other: 'More Culling' }]);
+  }
+});
+
 test('런처가 넣은 뒤에 같은 모드를 직접 넣어도 다음 플레이에 런처의 것으로 돌아온다', async (t) => {
   const { manager, downloads, trashed, put, names, ensure } = setup(t);
   await ensure();
@@ -340,12 +365,51 @@ test('런처가 넣은 뒤에 같은 모드를 직접 넣어도 다음 플레이
   assert.deepEqual(names(), pinned());
   assert.deepEqual(trashed, ['my-sodium.jar.disabled', PINS.lithium.fileName.replace('.jar', ' (1).jar.disabled')]);
 
-  // 런처의 것과 같은 이름으로 켜진 것과 꺼진 것이 함께 있으면 어느 쪽이 사용자의 것인지 모르므로, 지우지 않고 휴지통으로 보낸다.
-  put(`${PINS.ferritecore.fileName}.disabled`, { id: 'ferritecore', name: 'FerriteCore', version: '9' });
+  // 런처의 것과 똑같은 파일이 꺼진 채 또 있으면 하나만 남긴다.
+  downloads.length = 0;
+  fs.copyFileSync(path.join(manager.modsDir, PINS.ferritecore.fileName), path.join(manager.modsDir, `${PINS.ferritecore.fileName}.disabled`));
   assert.deepEqual(await ensure(), NOTHING);
-  assert.deepEqual(names(), pinned());
-  assert.equal(trashed.at(-1), `${PINS.ferritecore.fileName}.disabled`);
+  assert.deepEqual([names(), downloads], [pinned(), []]);
   assert.ok((await manager.list()).every((mod) => mod.performance), '남은 것의 출처 기록은 그대로다');
+});
+
+test('런처의 것과 이름이 같은 켜진 것과 꺼진 것이 내용이 다르면, 어느 쪽이 사용자의 것인지 모르므로 둘 다 지우지 않는다', async (t) => {
+  const own = { id: 'sodium', name: 'Sodium', version: '0.6.13+mc1.21.4', description: '직접 만든 것' };
+
+  for (const repair of [false, true]) {
+    for (const [fileName, ownOff] of [[PINS.sodium.fileName, true], [PINS.sodium.fileName, false], ['sodium-old.jar', true], ['sodium-old.jar', false]]) {
+      const { manager, trashed, put, names, ensure } = setup(t);
+      const [ours, theirs] = ownOff ? [fileName, `${fileName}.disabled`] : [`${fileName}.disabled`, fileName];
+      put(ours, { id: 'sodium', name: 'Sodium', version: '0.6.13+mc1.21.4' });
+      await manager.record(fileName, { source: 'performance', modId: 'sodium' });
+      put(theirs, own);
+
+      // 바꿀 수 없는 동안에는 건드리지 않는다. 함께 켤 수 있는 my-sodium 이 쓰인다.
+      put('my-sodium.jar', { id: 'sodium', name: 'Sodium', version: '0.6.5' });
+      put('iris.jar', { id: 'iris', name: 'Iris', version: '1.8.2+mc1.21.4', depends: { sodium: '0.6.x' } });
+      const before = names();
+      await ensure({ repair });
+      assert.deepEqual([trashed, names().filter((name) => /sodium|iris/.test(name))], [[], before]);
+
+      await manager.setEnabled('iris.jar', false);
+      assert.equal((await ensure({ repair })).replaced.length, 3);
+      assert.deepEqual([names(), trashed.length], [[...pinned(), 'iris.jar.disabled'].sort(), 3], `${theirs} ${repair}`);
+      assert.deepEqual(await ensure(), NOTHING);
+    }
+  }
+});
+
+test('받는 동안 런처의 옛 파일과 같은 이름으로 직접 넣은 것도 지우지 않고 휴지통으로 보낸다', async (t) => {
+  const { manager, trashed, put, names, ensure } = setup(t);
+  put('sodium-old.jar.disabled', { id: 'sodium', name: 'Sodium', version: '0.6.12+mc1.21.4' });
+  await manager.record('sodium-old.jar', { source: 'performance', modId: 'sodium' });
+  const download = async (url, destination) => {
+    const [modId] = Object.entries(PINS).find(([, pin]) => pin.url === url);
+    makeJar(destination, { id: modId, name: MODS[modId].title, version: '1.0.0' });
+    put('sodium-old.jar', { id: 'sodium', name: 'Sodium', version: '0.6.12+mc1.21.4', description: '직접 만든 것' });
+  };
+  await ensure({ download });
+  assert.deepEqual([names(), trashed.length], [pinned(), 2]);
 });
 
 test('바꿀 것을 하나라도 받지 못하면 이미 있는 것은 모두 그대로 두고, 없던 것만 넣는다', async (t) => {
@@ -402,6 +466,27 @@ test('바꾸다가 막히면 직접 넣은 것이 모두 켜고 꺼 둔 그대�
   }
 });
 
+test('되돌리는 순간에 파일이 잡혀 있어도 조금 뒤에 다시 해 봐서, 직접 넣은 것이 꺼진 채 남지 않는다', async (t) => {
+  const { manager, put, names, ensure } = setup(t);
+  put('my-sodium.jar', { id: 'sodium', name: 'Sodium', version: '0.6.0' });
+  put('my-lithium.jar', { id: 'lithium', name: 'Lithium', version: '0.1' });
+  const { rename } = fsp;
+  let until;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    const target = path.basename(to);
+
+    // Lithium 은 끝내 끌 수 없고, 그래서 Sodium 을 되돌리려는데 백신이 0.8초쯤 그 파일을 잡고 있다.
+    if (target === 'my-lithium.jar.disabled' || (target === 'my-sodium.jar' && Date.now() < (until ||= Date.now() + 800))) {
+      throw Object.assign(new Error('rename'), { code: 'EPERM' });
+    }
+
+    return rename(from, to);
+  });
+  assert.deepEqual((await ensure()).kept, ['Sodium', 'Lithium']);
+  assert.deepEqual(names().filter((name) => /sodium|lithium/.test(name)), ['my-lithium.jar', 'my-sodium.jar']);
+  assert.deepEqual((await manager.list()).filter((mod) => mod.fileName.startsWith('my-')).map((mod) => mod.performance), [null, null]);
+});
+
 test('출처를 적을 수 없으면 직접 넣은 것을 그대로 쓴다', async (t) => {
   const { manager, trashed, put, names, ensure } = setup(t);
   put('my-sodium.jar', { id: 'sodium', name: 'Sodium', version: '0.6.0' });
@@ -452,32 +537,66 @@ test('받는 동안 함께 켤 수 없는 모드를 켜면 바꾸지 않는다',
   assert.deepEqual([trashed, names().filter((name) => /sodium|iris|\.new$/.test(name))], [[], ['iris.jar', 'my-sodium.jar']]);
 });
 
-test('켜 둔 모드 가운데 잠겨서 읽지 못한 것이 있으면 이번에는 바꾸지 않는다', async (t) => {
-  const { manager, asked, trashed, put, names, ensure } = setup(t);
+/** 다른 프로그램이 읽기까지 막아서 무슨 모드인지 알 수 없게 된 파일. 돌려준 것의 restore() 를 부르면 다시 읽힌다. */
+function lock(t, manager, fileName) {
+  const { read } = manager.metadata;
+  return t.mock.method(manager.metadata, 'read', function (file, stat) {
+    return file.includes(fileName) ? Promise.resolve({ unreadable: true }) : read.call(this, file, stat);
+  }).mock;
+}
+
+test('잠겨서 읽지 못한 모드가 있으면 이번에는 넣지도 바꾸지도 않는다', async (t) => {
+  const env = setup(t);
+  const { manager, downloads, trashed, put, names, ensure } = env;
+  await putPinned(env, 'lithium');
   put('my-sodium.jar', { id: 'sodium', name: 'Sodium', version: '0.6.5' });
   put('iris.jar', { id: 'iris', name: 'Iris', version: '1.8.2+mc1.21.4', depends: { sodium: '0.6.x' } });
-  // 다른 프로그램이 읽기까지 막은 파일은 무슨 모드인지 모르므로, 고정한 판과 함께 켤 수 있는지도 모른다.
-  const { read } = manager.metadata;
-  const locked = t.mock.method(manager.metadata, 'read', function (file, stat) {
-    return file.includes('iris.jar') ? Promise.resolve({ unreadable: true }) : read.call(this, file, stat);
-  });
-  assert.deepEqual(await ensure(), { ...NOTHING, added: TITLES.filter((title) => title !== 'Sodium') });
-  assert.deepEqual([trashed, asked, names().filter((name) => /sodium/.test(name))], [[], [], ['my-sodium.jar']]);
+  const before = names();
+  const locked = lock(t, manager, 'iris.jar');
+  assert.deepEqual(await ensure(), NOTHING);
+  assert.deepEqual([downloads, trashed, names()], [[], [], before]);
+  locked.restore();
 
-  // 꺼 둔 것이면 상관없다.
+  // 잠긴 것이 꺼 둔 같은 모드일 수도 있다. 모르고 넣으면 사용자가 꺼 둔 것이 켜진 채 들어간다.
   await manager.setEnabled('iris.jar', false);
-  assert.deepEqual((await ensure()).replaced, [replaced('Sodium', 'my-sodium.jar')]);
+  await manager.setEnabled('my-sodium.jar', false);
+  const lockedOff = lock(t, manager, 'my-sodium.jar');
+  assert.deepEqual(await ensure(), NOTHING);
+  lockedOff.restore();
+  const { added, replaced: swapped } = await ensure();
+  assert.deepEqual([added, swapped], [TITLES.filter((title) => !/Sodium|Lithium/.test(title)), [replaced('Lithium', PINS.lithium.fileName, null), replaced('Sodium', 'my-sodium.jar.disabled')]]);
+  assert.deepEqual(names(), [...pinned('sodium'), 'iris.jar.disabled'].sort());
 
   // 런처의 것이 이미 있으면 그것도 치우지 않는다. 읽지 못한 모드와 맞는 쪽이 런처의 것일 수 있다 (Fabric 은 맞는 쪽을 쓴다).
+  await manager.setEnabled(`${PINS.sodium.fileName}.disabled`, true);
   await manager.setEnabled('iris.jar.disabled', true);
   put('my-sodium.jar', { id: 'sodium', name: 'Sodium', version: '0.6.5' });
+  const lockedAgain = lock(t, manager, 'iris.jar');
   assert.deepEqual(await ensure(), NOTHING);
   assert.deepEqual(names(), [...pinned(), 'iris.jar', 'my-sodium.jar'].sort());
 
   // 읽을 수 있게 되면 그 모드에 맞춰 정한다. 이 Iris 는 고정한 판과 함께 켤 수 없으므로 직접 넣은 것만 남는다.
-  locked.mock.restore();
+  lockedAgain.restore();
   assert.deepEqual(await ensure(), NOTHING);
   assert.deepEqual(names(), [...pinned().filter((name) => !name.startsWith('sodium-')), 'iris.jar', 'my-sodium.jar'].sort());
+});
+
+test('받는 동안 잠긴 모드가 생기면 받은 것을 놓지 않는다', async (t) => {
+  const { manager, put, names, ensure } = setup(t);
+  put('sodium-old.jar', { id: 'sodium', name: 'Sodium', version: '0.6.12+mc1.21.4' });
+  await manager.record('sodium-old.jar', { source: 'performance', modId: 'sodium' });
+  let locked;
+  const download = async (url, destination) => {
+    // 탐색기가 mods 폴더로 복사하고 있는 jar
+    if (!locked) {
+      put('copying.jar', { id: 'vulkanmod', name: 'VulkanMod', version: '0.5.5' });
+      locked = lock(t, manager, 'copying.jar');
+    }
+
+    makeJar(destination, { id: 'x' });
+  };
+  assert.deepEqual(await ensure({ download }), NOTHING);
+  assert.deepEqual(names(), ['copying.jar', 'sodium-old.jar']);
 });
 
 test('받는 동안 직접 넣은 것도 바꿀 수 없으면 건드리지 않는다', async (t) => {
@@ -613,6 +732,48 @@ test('함께 켤 수 없는 모드가 켜져 있으면 성능 모드를 끄고, 
   assert.equal((await find('lithium'))[0].performance.clash, null);
 });
 
+test('끈 까닭을 적지 못하면 끄지 않고, 끄지 못하면 까닭을 남기지 않는다', async (t) => {
+  const { manager, put, ensure, find } = setup(t);
+  await ensure();
+  put('canvas.jar', { id: 'canvas', name: 'Canvas', version: '0.5' });
+  const state = async () => (await find('sodium')).map(({ enabled, performance: { clash } }) => [enabled, clash]);
+
+  // 까닭 없이 꺼지면 사용자가 끈 것으로 보여서, Canvas 를 지워도 다시 켜지지 않는다.
+  const unwritable = t.mock.method(manager, 'changeIndex', async () => {
+    throw new Error('적을 수 없음');
+  });
+  assert.deepEqual(await ensure(), NOTHING);
+  assert.deepEqual(await state(), [[true, null]]);
+  unwritable.mock.restore();
+
+  // 끄는 이름의 자리에 폴더가 있어서 이름을 바꿀 수 없다.
+  const blocked = path.join(manager.modsDir, `${PINS.sodium.fileName}.disabled`);
+  fs.mkdirSync(path.join(blocked, '안'), { recursive: true });
+  assert.deepEqual(await ensure(), NOTHING);
+  assert.deepEqual([await state(), (await manager.readIndex()).files[PINS.sodium.fileName].clash], [[[true, null]], undefined]);
+  fs.rmSync(blocked, { recursive: true });
+
+  // 까닭을 적고 끄기 전에 런처가 꺼졌으면, 켜져 있는 동안에는 충돌로 꺼졌다고 하지 않는다.
+  await manager.changeIndex((files) => (files[PINS.sodium.fileName].clash = 'Canvas'));
+  assert.deepEqual(await state(), [[true, null]]);
+  assert.deepEqual((await ensure()).off, [{ title: 'Sodium', other: 'Canvas' }]);
+  assert.deepEqual(await state(), [[false, 'Canvas']]);
+  await manager.remove('canvas.jar');
+  assert.deepEqual((await ensure()).on, ['Sodium']);
+});
+
+test('충돌하던 모드가 잠겨서 읽히지 않는 동안에는 없어졌다고 보고 다시 켜지 않는다', async (t) => {
+  const { manager, put, ensure, find } = setup(t);
+  put('renderer.jar', { id: 'renderer', name: '렌더러', version: '1', breaks: { sodium: '*' } });
+  assert.deepEqual((await ensure()).off, [{ title: 'Sodium', other: '렌더러' }]);
+  const locked = lock(t, manager, 'renderer.jar');
+  assert.deepEqual(await ensure(), NOTHING);
+  assert.deepEqual((await find('sodium')).map(({ enabled, performance: { clash } }) => [enabled, clash]), [[false, '렌더러']]);
+  locked.restore();
+  await manager.remove('renderer.jar');
+  assert.deepEqual(await ensure(), { ...NOTHING, on: ['Sodium'] });
+});
+
 test('버전 조건에 맞을 때만, 대신한다고 적은 이름(provides)까지 보고 함께 켤 수 없다고 본다', async (t) => {
   const { manager, put, ensure } = setup(t);
   put('iris.jar', { id: 'iris', name: 'Iris', version: '1.8.8+mc1.21.4' });
@@ -711,6 +872,20 @@ test('함께 켤 수 없다고 적어 두지 않았어도 아는 모드(VulkanMo
       assert.deepEqual((await find(id)).map((mod) => mod.enabled), [!off.includes(id)], `${minecraft} ${modId}: ${id}`);
     }
   }
+
+  // Iris 는 Sodium 이 있어야 한다. Embeddium 은 Sodium 을 대신할 것을 jar 안에 갖고 있으므로 꺼도 되고, VulkanMod 는 없으므로 끄지 않는다.
+  for (const [modId, off] of [['embeddium', ['sodium', 'indium']], ['vulkanmod', ['immediatelyfast']]]) {
+    const { put, ensure, find } = setup(t, '1.20.1');
+    put('renderer.jar', { id: modId, name: '다른 렌더러', version: '1' });
+    await ensure();
+    assert.deepEqual((await find('sodium')).map((mod) => mod.enabled), [false]);
+    put('iris.jar', { id: 'iris', name: 'Iris', version: '1.7.6+mc1.20.1', depends: { sodium: ['0.5.x'] } });
+    await ensure();
+
+    for (const id of Object.keys(FILES['1.20.1'])) {
+      assert.deepEqual((await find(id)).map((mod) => mod.enabled), [!off.includes(id)], `${modId} 와 Iris: ${id}`);
+    }
+  }
 });
 
 test('Indium 은 1.20.1 에만 넣고, Sodium 을 따라 꺼지고 켜진다', async (t) => {
@@ -752,6 +927,24 @@ test('바꾸지 않은 Sodium 이 Indium 이 받는 판이 아니면 Indium 을 
   assert.deepEqual((await find('indium')).map((mod) => mod.enabled), [true]);
 });
 
+test('직접 넣은 Indium 이 지금의 Sodium 을 받지 않는 판이면, 쓰이고 있는 런처의 Indium 을 치우지 않는다', async (t) => {
+  const { put, ensure, find } = setup(t, '1.20.1');
+  // 진짜 조건: Iris 1.7.5 때문에 Sodium 0.5.11 을 바꿀 수 없고, Indium 1.0.32 는 0.5.9 와 0.5.10 만 받는다.
+  put('my-sodium.jar', { id: 'sodium', name: 'Sodium', version: '0.5.11+mc1.20.1' });
+  put('iris.jar', { id: 'iris', name: 'Iris', version: '1.7.5+mc1.20.1', depends: { sodium: ['0.5.10', '0.5.11'] } });
+  await ensure();
+  const state = async () => (await find('indium')).map((mod) => [mod.version, mod.enabled]).sort();
+  assert.deepEqual(await state(), [['1.0.36+mc1.20.1', true]]);
+  put('my-indium.jar', { id: 'indium', name: 'Indium', version: '1.0.32+mc1.20.1', depends: { sodium: ['0.5.9', '0.5.10'] } });
+  assert.deepEqual(await ensure(), NOTHING);
+  assert.deepEqual(await state(), [['1.0.32+mc1.20.1', true], ['1.0.36+mc1.20.1', true]]);
+
+  // 받는 판이면 그것을 쓰고 런처의 것은 치운다.
+  put('my-indium.jar', { id: 'indium', name: 'Indium', version: '1.0.34+mc1.20.1', depends: { sodium: '~0.5.10' } });
+  assert.deepEqual(await ensure(), NOTHING);
+  assert.deepEqual(await state(), [['1.0.34+mc1.20.1', true]]);
+});
+
 test('Sodium 을 두 판 켜 두었으면 Indium 은 다른 모드와 맞아서 실제로 쓰이는 판을 따른다', async (t) => {
   const { manager, put, ensure, find } = setup(t, '1.20.1');
   // 진짜 조건: Iris 1.7.0 은 Sodium 0.5.8 만, Indium 1.0.36 은 0.5.11 부터 받는다. 0.5.11 이 켜져 있다고 Indium 까지 켜면 맞는 판이 없어서 게임이 켜지지 않는다.
@@ -775,13 +968,16 @@ test('Sodium 을 두 판 켜 두었으면 Indium 은 다른 모드와 맞아서 
   await followNeeds(manager);
 
   // 잠겨서 읽지 못한 모드가 있어 어느 판이 쓰일지 알 수 없으면 켜고 꺼 둔 대로 둔다.
-  const { read } = manager.metadata;
-  t.mock.method(manager.metadata, 'read', function (file, stat) {
-    return file.includes('iris.jar') ? Promise.resolve({ unreadable: true }) : read.call(this, file, stat);
-  });
+  const locked = lock(t, manager, 'iris.jar');
   await manager.setEnabled('iris.jar.disabled', true);
   await followNeeds(manager);
   assert.deepEqual(await indium(), [[true, null]]);
+  locked.restore();
+  await followNeeds(manager);
+  assert.deepEqual(await indium(), [[false, 'Sodium']]);
+  lock(t, manager, 'iris.jar');
+  await followNeeds(manager);
+  assert.deepEqual(await indium(), [[false, 'Sodium']]);
 });
 
 test('사용자의 Fabric API 가 Indium 이 받는 것보다 옛 판이면 Indium 을 꺼 두고, 새 판이 되면 켠다', async (t) => {
@@ -865,7 +1061,7 @@ function setupReleases(t, versions, minecraft = MINECRAFT) {
     asked.push([projectId, game]);
     return versions;
   };
-  return { ...env, asked, fetched, ensure: () => env.ensure({ download, listVersions }) };
+  return { ...env, asked, fetched, ensure: (options) => env.ensure({ download, listVersions, ...options }) };
 }
 
 test('켜 둔 다른 모드가 다른 판을 필요로 하면 그 판을 쓰고, 고정한 판도 받게 되면 고정한 판으로 돌아온다', async (t) => {
@@ -889,9 +1085,33 @@ test('켜 둔 다른 모드가 다른 판을 필요로 하면 그 판을 쓰고,
   assert.deepEqual(await ensure(), NOTHING);
   assert.deepEqual([asked.length, fetched.length], [1, 1], '맞는 판이 이미 있으면 다시 묻지도 받지도 않는다');
 
+  // 그 모드가 잠겨서 읽히지 않는다고 고정한 판으로 돌아가면, 잠금이 풀린 뒤 켜지는 게임이 켜지지 않는다.
+  const locked = lock(t, manager, 'extra.jar');
+  assert.deepEqual(await ensure(), NOTHING);
+  assert.deepEqual([asked.length, fetched.length], [1, 1]);
+  locked.restore();
+
   put('extra.jar', { id: 'extra', name: 'Extra', version: '2', depends: { sodium: ['>=0.6.13'] } });
   assert.deepEqual(await ensure(), NOTHING);
   assert.deepEqual(names(), [...pinned(), 'extra.jar'].sort());
+});
+
+test('같은 모드를 두 판 켜 두었는데 고정한 판이 둘 다와 맞지 않으면, 둘 다 받는 판을 먼저 찾는다', async (t) => {
+  const versions = ['0.5.13', '0.5.12', '0.5.11', '0.5.8'].map((version) => sodiumRelease(`${version}+mc1.20.1`));
+
+  for (const [conditions, expected] of [
+    // 진짜 조건: Iris 1.7.5 는 0.5.10 과 0.5.11 만 받고, 1.6.7 은 아무것도 적지 않았다. 고정한 0.5.13 은 1.7.6 보다 옛 Iris 를 모두 거절한다.
+    [[undefined, { sodium: ['0.5.10', '0.5.11'] }], '0.5.11+mc1.20.1'],
+    // 둘 다 받는 판이 없으면 어느 한쪽이 받는 가장 새 판
+    [[{ sodium: '0.5.8' }, { sodium: '0.5.11' }], '0.5.11+mc1.20.1'],
+    [[{ sodium: '0.5.x' }, { sodium: '0.7.0' }], '0.5.13+mc1.20.1'],
+  ]) {
+    const { put, ensure, find, asked } = setupReleases(t, versions, '1.20.1');
+    ['1.6.7', '1.7.5'].forEach((version, index) => put(`iris-${version}.jar`, { id: 'iris', name: 'Iris', version, depends: conditions[index] }));
+    await ensure();
+    assert.deepEqual((await find('sodium')).map((mod) => [mod.version, mod.enabled]), [[expected, true]]);
+    assert.equal(asked.length, 1, '목록은 한 번만 묻는다');
+  }
 });
 
 test('1.20.1: 켜져 있는 Indium 이 받지 않는 판이어도, 다른 모드가 필요로 하는 Sodium 으로 바꾸고 Indium 은 꺼 둔다', async (t) => {
@@ -981,6 +1201,20 @@ test('설치 복구는 내용이 다른 파일을 다시 받고, 꺼 둔 것은 
   assert.deepEqual(await ensure({ repair: true }), NOTHING);
   assert.deepEqual(downloads.sort(), Object.keys(PINS).sort());
   assert.deepEqual(names(), pinned('sodium'));
+
+  // 다른 모드에 맞춰 넣은 판은 고정한 해시가 없으므로 Modrinth 에 물어 견준다. 더 새 판이 있어도 그 판을 다시 받고, 물을 수 없으면 그대로 둔다.
+  const releases = ['0.6.15', '0.6.14'].map((version) => sodiumRelease(`${version}+mc1.21.4`));
+  const fitted = setupReleases(t, releases.slice(1));
+  fitted.put('extra.jar', { id: 'extra', name: 'Extra', version: '1', depends: { sodium: '>=0.6.14' } });
+  await fitted.ensure();
+  const file = path.join(fitted.manager.modsDir, 'sodium-fabric-0.6.14+mc1.21.4.jar');
+  fs.writeFileSync(file, '깨진 파일');
+  fitted.fetched.length = 0;
+  await fitted.ensure({ repair: true, listVersions: async () => null });
+  assert.equal(fs.readFileSync(file, 'utf8'), '깨진 파일');
+  await fitted.ensure({ repair: true, listVersions: async () => releases });
+  assert.deepEqual(fitted.fetched.filter((name) => name.startsWith('sodium')), ['sodium-fabric-0.6.14+mc1.21.4.jar']);
+  assert.deepEqual((await fitted.find('sodium')).map((mod) => [mod.version, mod.performance.modId]), [['0.6.14+mc1.21.4', 'sodium']]);
 
   // 충돌로 꺼 둔 것도 다시 받는다. Embeddium 과의 충돌은 Sodium 의 jar 에 적혀 있지 않고 런처의 목록에만 있다.
   const clashing = setup(t, '1.20.1');

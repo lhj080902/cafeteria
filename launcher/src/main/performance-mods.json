@@ -7,7 +7,10 @@
       "clashes": {
         "vulkanmod": "*",
         "embeddium": "*"
-      }
+      },
+      "carriedBy": [
+        "embeddium"
+      ]
     },
     "lithium": {
       "title": "Lithium",
