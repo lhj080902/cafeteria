@@ -352,10 +352,10 @@ async function main() {
   const text = (selector) => ui.locator(selector).innerText();
   const waitForText = (selector, expected) => ui.locator(selector, { hasText: expected }).first().waitFor({ timeout: 60_000 });
   const nav = (view) => page.locator(`.nav-item[data-view="${view}"]`).click();
-  /** 알림이 사라지기를 기다린다. 오류 알림은 저절로 사라지지 않으므로 [닫기] 를 누르고, 마우스가 놓인 알림도 남으므로 마우스를 치운다. */
+  /** 알림이 사라지기를 기다린다. 오래 떠 있는 오류와 경고는 눌러서 닫고, 마우스가 놓인 알림은 남으므로 마우스를 치운다. */
   const toastGone = async () => {
     await ui.mouse.move(1, 1);
-    await ui.evaluate(() => document.querySelectorAll('.toast.error .toast-close').forEach((button) => button.click()));
+    await ui.evaluate(() => document.querySelectorAll('.toast.error .toast-close, .toast.warn').forEach((target) => target.click()));
     await ui.locator('.toast').first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
   };
   /**
@@ -860,25 +860,47 @@ async function main() {
     assert.equal(await text('#profile-picker-name'), '1.21.4 Fabric');
     assert.equal(await text('#profile-picker-kind'), '1.21.4 · Fabric');
 
-    // ── 알림: 오류는 닫을 때까지 남고 복사할 수 있다. 나머지는 저절로 사라지되 마우스를 올린 동안은 남는다 ──
+    // ── 알림: 모두 몇 초 뒤에 서서히 사라진다(오류와 경고는 더 오래 떠 있다). 마우스를 올린 동안과 창이 보이지 않는 동안은 남는다. 오류는 복사할 수 있다 ──
     const errorToast = page.locator('.toast.error');
     await page.evaluate(() => {
       toast('검사용 오류\n둘째 줄', 'error');
+      notice(['검사용 경고']);
       toast('검사용 알림');
     });
-    await page.locator('.toast.info').hover();
-    await page.waitForTimeout(7_000);
-    assert.equal(await page.locator('.toast.info').count(), 1, '마우스를 올린 동안은 사라지지 않는다');
-    await page.locator('#hero-subtitle').hover();
-    await page.locator('.toast.info').waitFor({ state: 'detached', timeout: 7_000 });
-    await page.waitForTimeout(4_000);
-    assert.equal(await errorToast.count(), 1, '오류 알림은 15초가 지나도 남아 있다');
+    // [복사] 를 누르면 그 버튼에 포커스가 남지만, 그래도 사라져야 한다.
     await errorToast.locator('.button', { hasText: '복사' }).click();
     await waitForText('.toast.error .button', '복사했습니다');
     assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), '검사용 오류\n둘째 줄');
+    await page.locator('.toast.info').hover();
+    await page.waitForTimeout(6_500);
+    assert.equal(await page.locator('.toast').count(), 3, '마우스를 올린 알림은 5초가 지나도 남고, 오류와 경고는 더 오래 떠 있다');
+    await page.locator('#hero-subtitle').hover();
+    // 저절로 사라질 때는 눌러서 닫을 때(--motion-out)보다 서서히 흐려진다. 다른 검사는 움직임을 끄고 돌므로 이때만 켠다.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const fading = (kind) => page.waitForFunction((selector) => {
+      const node = document.querySelector(selector);
+      return node && getComputedStyle(node).transitionDuration;
+    }, `.toast.${kind}.leaving`, { timeout: 12_000 }).then((handle) => handle.jsonValue());
+    const fades = await Promise.all(['error', 'warn', 'info'].map(fading));
+    assert.deepEqual(fades, ['0.7s', '0.7s', '0.7s']);
+    await page.waitForFunction(() => document.querySelectorAll('.toast').length === 0);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    // 창이 보이지 않는 동안에는 세지 않는다. 다시 보이면 그때부터 센다. 오류는 [닫기] 로 바로 닫을 수도 있다.
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      toast('숨은 창의 알림');
+    });
+    await page.waitForTimeout(6_500);
+    assert.equal(await page.locator('.toast.info').count(), 1, '창이 보이지 않는 동안에는 사라지지 않는다');
+    await page.evaluate(() => {
+      delete document.hidden;
+      toast('바로 닫는 오류', 'error');
+    });
     await errorToast.locator('.toast-close').click();
-    await errorToast.waitFor({ state: 'detached' });
-    // 같은 글은 하나로 합치고 많아야 셋만 둔다. 넘으면 저절로 사라지는 것을 먼저, 그다음 오래된 것을 지운다.
+    await errorToast.waitFor({ state: 'detached', timeout: 2_000 });
+    // 아래 알림을 닫으면 위의 것이 가만히 있는 마우스 밑으로 내려온다. 그래도 사라진다.
+    await page.locator('.toast.info').waitFor({ state: 'detached', timeout: 7_000 });
+    // 같은 글은 하나로 합치고 많아야 셋만 둔다. 넘으면 오류와 경고가 아닌 것을 먼저, 그다음 오래된 것을 지운다.
     const toastTexts = () => page.locator('.toast .toast-text').allInnerTexts();
     await page.evaluate(() => ['오류 1', '오류 2', '오류 1'].forEach((message) => toast(message, 'error')));
     assert.deepEqual(await toastTexts(), ['오류 2', '오류 1']);
@@ -1086,7 +1108,7 @@ async function main() {
     const markerReduced = await tabMarker();
     assert.deepEqual(markerReduced.slice(0, 2), markerReduced.slice(2), '움직임을 꺼도 선택 표시는 선택한 탭에 있다');
 
-    // ── 알림은 플레이 버튼과 프로필 고르기를 가리지 않는다. 닫을 때까지 남는 알림이 가리면 플레이를 누를 수 없다 ──
+    // ── 알림은 플레이 버튼과 프로필 고르기를 가리지 않는다. 가리면 알림이 사라질 때까지 플레이를 누를 수 없다 ──
     await page.evaluate(() => {
       notice(['‘1.21.4 Fabric’에 설정을 가져왔습니다: 조작키', '옮기지 못한 모드: 알림이 두 줄이 되게 하는 이름이 긴 모드 (모드 사이트에 없음)']);
       toast('런처 검사에서 띄운 알림', 'error');
@@ -1495,14 +1517,12 @@ async function main() {
     assert.equal(await text('#import-part-mods-note'), 'Minecraft 26.4에 맞는 파일로 바꿔서 옮깁니다');
     await shot('settings-import-mods-other-version');
 
-    // ② 1.21.4 → 26.4: Modrinth 에 없는 모드는 옮기지 못하고, 남는 알림이 사용자가 누를 때까지 떠 있는다
+    // ② 1.21.4 → 26.4: Modrinth 에 없는 모드는 옮기지 못하고, 경고 알림으로 알린다. 누르면 바로 닫힌다
     await page.locator('#settings-import-run').click();
     await settingsImportDialog.waitFor({ state: 'hidden' });
     await waitForText('.toast.success', '모드 0개');
     await waitForText('.toast.warn', '옮기지 못한 모드: 직접 만든 모드 (모드 사이트에 없음)');
     assert.deepEqual(modFiles(newerTarget.id), [], '옮기지 못한 모드는 받는 쪽에 놓이지 않는다');
-    await page.waitForTimeout(6000);
-    assert.equal(await page.locator('.toast.warn').count(), 1, '남는 알림은 저절로 사라지지 않는다');
     await shot('settings-import-mods-notice');
     await page.locator('.toast.warn').click();
     await page.locator('.toast.warn').waitFor({ state: 'detached' });
@@ -3053,7 +3073,7 @@ async function main() {
     assert.equal(await page.locator('#mods-list .chip.warn').count(), 2, '맞는 모드에는 표시가 없다');
     await modRow('old-game-1.0.jar').scrollIntoViewIfNeeded();
     await shot('mods-problems');
-    await page.locator('.toast.warn').click();
+    await toastGone();
 
     for (const fileName of ['bulk-a-1.0.jar', 'bulk-c-1.0.jar', 'old-game-1.0.jar', 'forge-only-1.0.jar']) {
       fs.rmSync(path.join(modsDir, fileName));
