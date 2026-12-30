@@ -7,7 +7,10 @@
       "clashes": {
         "vulkanmod": "*",
         "embeddium": "*"
-      }
+      },
+      "carriedBy": [
+        "embeddium"
+      ]
     },
     "lithium": {
       "title": "Lithium",
@@ -55,7 +58,32 @@
         "url": "https://cdn.modrinth.com/data/AANobbMI/versions/OihdIimA/sodium-fabric-0.5.13%2Bmc1.20.1.jar",
         "size": 971552,
         "sha1": "bcdbf37d9494e405cba210d7a80ed58e756297b5",
-        "sha512": "81c64f9c2d3402dfa43ee54d8f5a054f5243bfb08984e3addcab9fe885073c79c43c1c8c41e8f30b625d26a656f82a8e5f370bbbbf222ff1c08f4b324edb7ea4"
+        "sha512": "81c64f9c2d3402dfa43ee54d8f5a054f5243bfb08984e3addcab9fe885073c79c43c1c8c41e8f30b625d26a656f82a8e5f370bbbbf222ff1c08f4b324edb7ea4",
+        "breaks": {
+          "optifabric": "*",
+          "canvas": "*",
+          "sodium-blendingregistry": "*",
+          "ocrenderfix_sodium": "*",
+          "betterfpsdist": "<1.20.1-3.8",
+          "bobby": "<5.0.1",
+          "cauldron_dyeing": "<1.0.11",
+          "cullleaves": "<=3.1.0",
+          "custom_hud": "<=3.1.0+1.20",
+          "dashloader": "<5.0.0-beta.2",
+          "farsight": "<1.20.1-4.0",
+          "fluidvoidfading": "<1.1.2",
+          "iceberg": "<1.1.14",
+          "iris": "<1.7.6",
+          "immersive_portals": "<=5.1.3",
+          "indium": "<1.0.36",
+          "notenoughcrashes": "<4.4.6",
+          "noxesium": "<1.0.2",
+          "rayon": "<=1.7.2+1.20.1",
+          "reeses-sodium-options": "<1.7.1",
+          "sodium-extra": "<0.5.4",
+          "sspb": "<3.2.0",
+          "supplementaries": "<=1.20-2.7.32"
+        }
       },
       "lithium": {
         "version": "mc1.20.1-0.11.4-fabric",
@@ -66,7 +94,10 @@
         "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/iEcXOkz4/lithium-fabric-mc1.20.1-0.11.4.jar",
         "size": 691483,
         "sha1": "048227ed60a3005cf9fa55880dfe0cf20b0ba680",
-        "sha512": "31938b7e849609892ffa1710e41f2e163d11876f824452540658c4b53cd13c666dbdad8d200989461932bd9952814c5943e64252530c72bdd5d8641775151500"
+        "sha512": "31938b7e849609892ffa1710e41f2e163d11876f824452540658c4b53cd13c666dbdad8d200989461932bd9952814c5943e64252530c72bdd5d8641775151500",
+        "breaks": {
+          "optifabric": "*"
+        }
       },
       "ferritecore": {
         "version": "6.0.1",
@@ -77,7 +108,10 @@
         "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/unerR5MN/ferritecore-6.0.1-fabric.jar",
         "size": 125197,
         "sha1": "8fa3b84fc5860dbc30fdf8cced02af68dffcf3fa",
-        "sha512": "9b7dc686bfa7937815d88c7bbc6908857cd6646b05e7a96ddbdcada328a385bd4ba056532cd1d7df9d2d7f4265fd48bd49ff683f217f6d4e817177b87f6bc457"
+        "sha512": "9b7dc686bfa7937815d88c7bbc6908857cd6646b05e7a96ddbdcada328a385bd4ba056532cd1d7df9d2d7f4265fd48bd49ff683f217f6d4e817177b87f6bc457",
+        "breaks": {
+          "hydrogen": "<=0.3"
+        }
       },
       "immediatelyfast": {
         "version": "1.5.7+1.20.4-fabric",
@@ -88,7 +122,12 @@
         "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/m9DLVqQ4/ImmediatelyFast-Fabric-1.5.7%2B1.20.4.jar",
         "size": 347773,
         "sha1": "5a3abaf2362d0daa27c64d5254282c62a71c5b80",
-        "sha512": "0fcc74a30a650255696172f3d45aa2be1370febb20aa629a67345bb53c2da191aead4a50f493091ff01e816c080f926749de962e612634ba03b717711705128d"
+        "sha512": "0fcc74a30a650255696172f3d45aa2be1370febb20aa629a67345bb53c2da191aead4a50f493091ff01e816c080f926749de962e612634ba03b717711705128d",
+        "breaks": {
+          "optifabric": "*",
+          "vulkanmod": "*",
+          "memoryleakfix": "<=1.1.1"
+        }
       },
       "entityculling": {
         "version": "1.12.3",
@@ -99,7 +138,10 @@
         "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/UwqQdksx/entityculling-fabric-1.12.3-mc1.20.1.jar",
         "size": 1534591,
         "sha1": "1b40f512aceca84f457312460b1d8f5ab54f69fa",
-        "sha512": "c24065afacec6612e251171f4d2625ff3a75e6b916fa8482b48fce77b1fba3688c85bd939b4d113cdeb1fa7560ce160267cff38ad42a4c58c706ebdf61f4a47b"
+        "sha512": "c24065afacec6612e251171f4d2625ff3a75e6b916fa8482b48fce77b1fba3688c85bd939b4d113cdeb1fa7560ce160267cff38ad42a4c58c706ebdf61f4a47b",
+        "breaks": {
+          "tlskincape": "*"
+        }
       },
       "indium": {
         "version": "1.0.36+mc1.20.1",
@@ -123,7 +165,33 @@
         "url": "https://cdn.modrinth.com/data/AANobbMI/versions/c3YkZvne/sodium-fabric-0.6.13%2Bmc1.21.4.jar",
         "size": 1306799,
         "sha1": "c881d2db971207c396b5629632437f1520c0c478",
-        "sha512": "2c72ca2ddfd27e29ff6c24fccdf6f3d80857bd1014c707017f96cb4a424f94918e53ba21d85f22e3c9171803f8d2c12c99ae857d38d8e85546cc65960b95a2f1"
+        "sha512": "2c72ca2ddfd27e29ff6c24fccdf6f3d80857bd1014c707017f96cb4a424f94918e53ba21d85f22e3c9171803f8d2c12c99ae857d38d8e85546cc65960b95a2f1",
+        "breaks": {
+          "embeddium": "*",
+          "optifabric": "*",
+          "canvas": "*",
+          "vulkanmod": "*",
+          "sodium-blendingregistry": "*",
+          "ocrenderfix_sodium": "*",
+          "betterfpsdist": "<=1.21-4.5",
+          "bobby": "<5.2.4",
+          "chunksfadein": "<2.0.2-1.21.2",
+          "cull-less-leaves": "<=1.3.0",
+          "cullleaves": "<=3.4.0-fabric",
+          "custom_hud": "<3.4.2",
+          "farsight": "<=1.21-4.3",
+          "iceberg": "<1.2.7",
+          "iris": "<1.8.7",
+          "movingelevators": "<=1.4.7",
+          "notenoughcrashes": "<4.4.8",
+          "noxesium": "<2.3.3",
+          "reeses-sodium-options": "<1.8.0",
+          "sodium-extra": "<0.6.0",
+          "sspb": "<4.0.0",
+          "moreculling": "<1.2.4",
+          "simply-no-shading": "<7.6.2",
+          "betterend": "<=21.0.11"
+        }
       },
       "lithium": {
         "version": "mc1.21.4-0.15.3-fabric",
@@ -134,7 +202,10 @@
         "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/u8pHPXJl/lithium-fabric-0.15.3%2Bmc1.21.4.jar",
         "size": 797555,
         "sha1": "b7100505d1178b0f9a1dac4a24472ad1293b890c",
-        "sha512": "b8b541c0e968571c8972872b342e34b92573bc9210d455dc1349589f30a67a90d930dbfd99b176ab9b110350ceb53e11118378dc13a35e83a9090826627bdac0"
+        "sha512": "b8b541c0e968571c8972872b342e34b92573bc9210d455dc1349589f30a67a90d930dbfd99b176ab9b110350ceb53e11118378dc13a35e83a9090826627bdac0",
+        "breaks": {
+          "optifabric": "*"
+        }
       },
       "ferritecore": {
         "version": "7.1.3-fabric",
@@ -145,7 +216,10 @@
         "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/7KqeXPRS/ferritecore-7.1.3-fabric.jar",
         "size": 109879,
         "sha1": "7b08d3c7242b18c9e15c11d365d368dde6955a9c",
-        "sha512": "74487d6efa6e973914665d0fdf366156c47e26a0e52a492ec5d5b68d7ea331535fa2cb46eb95a8846e3b2f0318bbcfdff3885df0bfce1bc83696b211d95e9863"
+        "sha512": "74487d6efa6e973914665d0fdf366156c47e26a0e52a492ec5d5b68d7ea331535fa2cb46eb95a8846e3b2f0318bbcfdff3885df0bfce1bc83696b211d95e9863",
+        "breaks": {
+          "hydrogen": "<=0.3"
+        }
       },
       "immediatelyfast": {
         "version": "1.8.9+1.21.4-fabric",
@@ -167,7 +241,10 @@
         "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/9ZHqxyOt/entityculling-fabric-1.12.3-mc1.21.4.jar",
         "size": 1538987,
         "sha1": "2d0d5f2a25bb11039832374db3374dd012c6e659",
-        "sha512": "1c5971ec43ff0a71af31ba14f60fc0ed35b839bea08b038cf3d03fed327b918f172e1bbb6f93d33746fc0fe950e84587067166574388db73b65ef176442400e8"
+        "sha512": "1c5971ec43ff0a71af31ba14f60fc0ed35b839bea08b038cf3d03fed327b918f172e1bbb6f93d33746fc0fe950e84587067166574388db73b65ef176442400e8",
+        "breaks": {
+          "tlskincape": "*"
+        }
       }
     },
     "26.3": {
@@ -180,7 +257,42 @@
         "url": "https://cdn.modrinth.com/data/AANobbMI/versions/WpLMZKBh/sodium-fabric-0.9.4%2Bmc26.3.jar",
         "size": 1918734,
         "sha1": "861d8a780378d6b4ee7aa0ec4b15a41ae8ef9d72",
-        "sha512": "d606baea4b347afd1b210e0d27a465946e0ca0a78af61dd25b620c54637e68bdb5bd2075ad9d58b14f859e7ed837babffd746ee3b51fe4e02c00aa09650d0c3b"
+        "sha512": "d606baea4b347afd1b210e0d27a465946e0ca0a78af61dd25b620c54637e68bdb5bd2075ad9d58b14f859e7ed837babffd746ee3b51fe4e02c00aa09650d0c3b",
+        "breaks": {
+          "embeddium": "*",
+          "optifabric": "*",
+          "canvas": "*",
+          "vulkanmod": "*",
+          "optimalaim": "<2.0.0",
+          "sodium-blendingregistry": "*",
+          "ocrenderfix_sodium": "*",
+          "betterfpsdist": "<=26.2-6.2",
+          "bobby": "<5.2.4",
+          "chunksfadein": "<2.0.2-1.21.2",
+          "cull-less-leaves": "<=1.3.0",
+          "cullleaves": "<=3.4.0-fabric",
+          "custom_hud": "<3.4.2",
+          "farsight": "<=1.21-4.3",
+          "iceberg": "<1.2.7",
+          "iris": "<=1.12.0",
+          "movingelevators": "<=1.4.7",
+          "notenoughcrashes": "<4.4.8",
+          "noxesium": "<2.3.3",
+          "reeses-sodium-options": "<=2.2.0",
+          "fabric-api": "<0.145.1",
+          "sodium-extra": "<0.8.0",
+          "audio_engine_tweaks": "<1.2.12",
+          "sspb": "<6.0.0",
+          "moreculling": "<1.9.2",
+          "simply-no-shading": "<7.6.2",
+          "betterend": "<=21.0.11",
+          "enchanteds_sodium_options": "<1.0.1",
+          "betterblockentities": "<=1.4.0",
+          "fusion": "<=1.3.16",
+          "polytone": "<=26.3-6.8.6",
+          "jsmacros": "<2.2.2",
+          "bigwater": "<1.2.1-fabric"
+        }
       },
       "lithium": {
         "version": "mc26.3-0.26.6-fabric",
@@ -191,7 +303,10 @@
         "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/W9og9eYF/lithium-fabric-0.26.6%2Bmc26.3.jar",
         "size": 924614,
         "sha1": "c76412bbfb645652ca53e5d44c9419b431f18cd0",
-        "sha512": "4c607a6088867b424d3b1ada329dc073090c617f85ca4eb8311bf415e57a499d4c0b02d6fbe3a54cadbe57b36cca6e16871371982dc4316bf37075fa95558403"
+        "sha512": "4c607a6088867b424d3b1ada329dc073090c617f85ca4eb8311bf415e57a499d4c0b02d6fbe3a54cadbe57b36cca6e16871371982dc4316bf37075fa95558403",
+        "breaks": {
+          "optifabric": "*"
+        }
       },
       "ferritecore": {
         "version": "9.0.0-fabric",
@@ -202,7 +317,10 @@
         "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/d5ddUdiB/ferritecore-9.0.0-fabric.jar",
         "size": 72677,
         "sha1": "eac76ff0f3753422c61b2c44487d0d195d88d4bc",
-        "sha512": "d81fa97e11784c19d42f89c2f433831d007603dd7193cee45fa177e4a6a9c52b384b198586e04a0f7f63cd996fed713322578bde9a8db57e1188854ae5cbe584"
+        "sha512": "d81fa97e11784c19d42f89c2f433831d007603dd7193cee45fa177e4a6a9c52b384b198586e04a0f7f63cd996fed713322578bde9a8db57e1188854ae5cbe584",
+        "breaks": {
+          "hydrogen": "<=0.3"
+        }
       },
       "immediatelyfast": {
         "version": "1.17.2+26.3-fabric",
@@ -224,7 +342,10 @@
         "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/GhNW7PQ9/entityculling-fabric-1.12.3-mc26.3.jar",
         "size": 1525400,
         "sha1": "c16a0d4d72857fe7a19dafc9aea51421d0ebe06d",
-        "sha512": "a24630490778a954c48965e5ded3fe9f095389cd5617b839bb95365cd6fdb2b0cf371df693cd9f71d1e9027fefcbd6161f748d959981ebdd4e6b66b3eeeb41e4"
+        "sha512": "a24630490778a954c48965e5ded3fe9f095389cd5617b839bb95365cd6fdb2b0cf371df693cd9f71d1e9027fefcbd6161f748d959981ebdd4e6b66b3eeeb41e4",
+        "breaks": {
+          "tlskincape": "*"
+        }
       }
     },
     "26.4": {
@@ -237,7 +358,42 @@
         "url": "https://cdn.modrinth.com/data/AANobbMI/versions/Q5eO2uNw/sodium-fabric-0.9.4%2Bmc26.4.jar",
         "size": 2228088,
         "sha1": "db5d21e783f2cf8d8beaaca2e4e41acf39368463",
-        "sha512": "e4dea8840af5397584f0b665b6acc551ce0170e41f47428b11f18755269203c7ab3133d89e171ea28af14dfdad279e328252246e7d1d137315e258df6cb3f391"
+        "sha512": "e4dea8840af5397584f0b665b6acc551ce0170e41f47428b11f18755269203c7ab3133d89e171ea28af14dfdad279e328252246e7d1d137315e258df6cb3f391",
+        "breaks": {
+          "embeddium": "*",
+          "optifabric": "*",
+          "canvas": "*",
+          "vulkanmod": "*",
+          "optimalaim": "<2.0.0",
+          "sodium-blendingregistry": "*",
+          "ocrenderfix_sodium": "*",
+          "betterfpsdist": "<=26.2-6.2",
+          "bobby": "<5.2.4",
+          "chunksfadein": "<2.0.2-1.21.2",
+          "cull-less-leaves": "<=1.3.0",
+          "cullleaves": "<=3.4.0-fabric",
+          "custom_hud": "<3.4.2",
+          "farsight": "<=1.21-4.3",
+          "iceberg": "<1.2.7",
+          "iris": "<=1.12.0",
+          "movingelevators": "<=1.4.7",
+          "notenoughcrashes": "<4.4.8",
+          "noxesium": "<2.3.3",
+          "reeses-sodium-options": "<=2.2.0",
+          "fabric-api": "<0.145.1",
+          "sodium-extra": "<0.8.0",
+          "audio_engine_tweaks": "<1.2.12",
+          "sspb": "<6.0.0",
+          "moreculling": "<1.9.2",
+          "simply-no-shading": "<7.6.2",
+          "betterend": "<=21.0.11",
+          "enchanteds_sodium_options": "<1.0.1",
+          "betterblockentities": "<=1.4.0",
+          "fusion": "<=1.3.16",
+          "polytone": "<=26.3-6.8.6",
+          "jsmacros": "<2.2.2",
+          "bigwater": "<1.2.1-fabric"
+        }
       },
       "lithium": {
         "version": "mc26.4-0.27.1-fabric",
@@ -248,7 +404,10 @@
         "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/lithium-fabric-0.27.1%2Bmc26.4.jar",
         "size": 926695,
         "sha1": "990e22075068ae96cbf3c2f4400fd8e1fc893f64",
-        "sha512": "fa48f8b2626f7186eb8764dd29e946f489e0b158696e69e1626a204b0036d1d95964f50f774ab18097ed4b71ffeafd6b9d1b1fb8ca10eaa1eec10d1ca2b2599a"
+        "sha512": "fa48f8b2626f7186eb8764dd29e946f489e0b158696e69e1626a204b0036d1d95964f50f774ab18097ed4b71ffeafd6b9d1b1fb8ca10eaa1eec10d1ca2b2599a",
+        "breaks": {
+          "optifabric": "*"
+        }
       },
       "ferritecore": {
         "version": "9.0.0-fabric",
@@ -259,7 +418,10 @@
         "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/d5ddUdiB/ferritecore-9.0.0-fabric.jar",
         "size": 72677,
         "sha1": "eac76ff0f3753422c61b2c44487d0d195d88d4bc",
-        "sha512": "d81fa97e11784c19d42f89c2f433831d007603dd7193cee45fa177e4a6a9c52b384b198586e04a0f7f63cd996fed713322578bde9a8db57e1188854ae5cbe584"
+        "sha512": "d81fa97e11784c19d42f89c2f433831d007603dd7193cee45fa177e4a6a9c52b384b198586e04a0f7f63cd996fed713322578bde9a8db57e1188854ae5cbe584",
+        "breaks": {
+          "hydrogen": "<=0.3"
+        }
       },
       "immediatelyfast": {
         "version": "1.18.1+26.4.1-fabric",
@@ -281,7 +443,10 @@
         "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/kPeEL9g4/entityculling-fabric-1.12.3-mc26.4.jar",
         "size": 1525850,
         "sha1": "e4125a71ac38e06a85d3bef9e2dc0f18558dbebb",
-        "sha512": "5daf2bded02d9c6648bea87febe9d2d5a870b66c36057543126bfb16efe10201ade14fd86a0627c4216f080c2f1cee405217205595d0cba51ef593e5de39d44f"
+        "sha512": "5daf2bded02d9c6648bea87febe9d2d5a870b66c36057543126bfb16efe10201ade14fd86a0627c4216f080c2f1cee405217205595d0cba51ef593e5de39d44f",
+        "breaks": {
+          "tlskincape": "*"
+        }
       }
     },
     "26.4.1": {
@@ -294,7 +459,42 @@
         "url": "https://cdn.modrinth.com/data/AANobbMI/versions/Q5eO2uNw/sodium-fabric-0.9.4%2Bmc26.4.jar",
         "size": 2228088,
         "sha1": "db5d21e783f2cf8d8beaaca2e4e41acf39368463",
-        "sha512": "e4dea8840af5397584f0b665b6acc551ce0170e41f47428b11f18755269203c7ab3133d89e171ea28af14dfdad279e328252246e7d1d137315e258df6cb3f391"
+        "sha512": "e4dea8840af5397584f0b665b6acc551ce0170e41f47428b11f18755269203c7ab3133d89e171ea28af14dfdad279e328252246e7d1d137315e258df6cb3f391",
+        "breaks": {
+          "embeddium": "*",
+          "optifabric": "*",
+          "canvas": "*",
+          "vulkanmod": "*",
+          "optimalaim": "<2.0.0",
+          "sodium-blendingregistry": "*",
+          "ocrenderfix_sodium": "*",
+          "betterfpsdist": "<=26.2-6.2",
+          "bobby": "<5.2.4",
+          "chunksfadein": "<2.0.2-1.21.2",
+          "cull-less-leaves": "<=1.3.0",
+          "cullleaves": "<=3.4.0-fabric",
+          "custom_hud": "<3.4.2",
+          "farsight": "<=1.21-4.3",
+          "iceberg": "<1.2.7",
+          "iris": "<=1.12.0",
+          "movingelevators": "<=1.4.7",
+          "notenoughcrashes": "<4.4.8",
+          "noxesium": "<2.3.3",
+          "reeses-sodium-options": "<=2.2.0",
+          "fabric-api": "<0.145.1",
+          "sodium-extra": "<0.8.0",
+          "audio_engine_tweaks": "<1.2.12",
+          "sspb": "<6.0.0",
+          "moreculling": "<1.9.2",
+          "simply-no-shading": "<7.6.2",
+          "betterend": "<=21.0.11",
+          "enchanteds_sodium_options": "<1.0.1",
+          "betterblockentities": "<=1.4.0",
+          "fusion": "<=1.3.16",
+          "polytone": "<=26.3-6.8.6",
+          "jsmacros": "<2.2.2",
+          "bigwater": "<1.2.1-fabric"
+        }
       },
       "lithium": {
         "version": "mc26.4-0.27.1-fabric",
@@ -305,7 +505,10 @@
         "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/lithium-fabric-0.27.1%2Bmc26.4.jar",
         "size": 926695,
         "sha1": "990e22075068ae96cbf3c2f4400fd8e1fc893f64",
-        "sha512": "fa48f8b2626f7186eb8764dd29e946f489e0b158696e69e1626a204b0036d1d95964f50f774ab18097ed4b71ffeafd6b9d1b1fb8ca10eaa1eec10d1ca2b2599a"
+        "sha512": "fa48f8b2626f7186eb8764dd29e946f489e0b158696e69e1626a204b0036d1d95964f50f774ab18097ed4b71ffeafd6b9d1b1fb8ca10eaa1eec10d1ca2b2599a",
+        "breaks": {
+          "optifabric": "*"
+        }
       },
       "ferritecore": {
         "version": "9.0.0-fabric",
@@ -316,7 +519,10 @@
         "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/d5ddUdiB/ferritecore-9.0.0-fabric.jar",
         "size": 72677,
         "sha1": "eac76ff0f3753422c61b2c44487d0d195d88d4bc",
-        "sha512": "d81fa97e11784c19d42f89c2f433831d007603dd7193cee45fa177e4a6a9c52b384b198586e04a0f7f63cd996fed713322578bde9a8db57e1188854ae5cbe584"
+        "sha512": "d81fa97e11784c19d42f89c2f433831d007603dd7193cee45fa177e4a6a9c52b384b198586e04a0f7f63cd996fed713322578bde9a8db57e1188854ae5cbe584",
+        "breaks": {
+          "hydrogen": "<=0.3"
+        }
       },
       "immediatelyfast": {
         "version": "1.18.1+26.4.1-fabric",
@@ -338,7 +544,10 @@
         "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/kPeEL9g4/entityculling-fabric-1.12.3-mc26.4.jar",
         "size": 1525850,
         "sha1": "e4125a71ac38e06a85d3bef9e2dc0f18558dbebb",
-        "sha512": "5daf2bded02d9c6648bea87febe9d2d5a870b66c36057543126bfb16efe10201ade14fd86a0627c4216f080c2f1cee405217205595d0cba51ef593e5de39d44f"
+        "sha512": "5daf2bded02d9c6648bea87febe9d2d5a870b66c36057543126bfb16efe10201ade14fd86a0627c4216f080c2f1cee405217205595d0cba51ef593e5de39d44f",
+        "breaks": {
+          "tlskincape": "*"
+        }
       }
     }
   }

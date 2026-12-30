@@ -10,6 +10,7 @@ const { exists, writeFileAtomic } = require('./fs-util');
 const http = require('./http');
 const { describeTarget, stageForVersion, transferNotice } = require('./mod-transfer');
 const { baseName, performanceOf, sha1OfFile } = require('./mods');
+const { files: PERFORMANCE_FILES } = require('./performance-mods.json');
 const { LIMITS, PROFILE_EXTENSION, RESERVED_MOD_IDS, forbiddenModIds, packProfile, parseProfile, readProfile, readJarModId } = require('./profile-file');
 const { entryFor } = require('./versions');
 
@@ -597,7 +598,7 @@ function createJournal(rename) {
  *
  * @returns {Promise<{installed: string[], replaced: {old: string, new: string}[], disabled: string[]}>}
  */
-async function swapMods({ items, existing, modsDir, temporary, disableOthers, keepHashes = new Set(), journal }) {
+async function swapMods({ items, existing, modsDir, temporary, minecraft, disableOthers, keepHashes = new Set(), journal }) {
   const changes = { installed: [], replaced: [], disabled: [] };
   const profileHashes = new Set(items.map((item) => item.mod.sha1));
   // 원래 자리를 떠난 기존 파일 (치워 둔 것, 이름을 바꾼 것)
@@ -670,8 +671,9 @@ async function swapMods({ items, existing, modsDir, temporary, disableOthers, ke
 
   if (disableOthers) {
     // 프로필 모드와 모드 id 가 같은 다른 파일은 위에서 이미 자리를 내줬거나 꺼졌다. 남은 것은 프로필과 상관없는 모드다.
-    // 성능 모드는 모드팩에 넣지 않으므로(exportProfile) 없다고 끄지 않는다.
-    const managed = (file) => BUILTIN_MOD_IDS.includes(file.modId) || file.performance;
+    // 성능 모드는 모드팩에 넣지 않으므로(exportProfile) 없다고 끄지 않는다. 사용자가 직접 넣은 같은 모드도 끄지 않는다:
+    // 플레이할 때 런처의 것으로 바뀌는데, 꺼 두면 꺼진 채 바뀌어서 그것이 꼭 필요한 모드팩의 모드(Iris 등) 때문에 게임이 켜지지 않는다.
+    const managed = (file) => BUILTIN_MOD_IDS.includes(file.modId) || file.performance || Object.hasOwn(PERFORMANCE_FILES[minecraft], file.modId);
 
     for (const file of existing) {
       if (file.enabled && !moved.has(file) && !profileHashes.has(file.sha1) && !keepHashes.has(file.sha1) && !managed(file)) {
@@ -798,7 +800,7 @@ async function applyProfile({
     let settingsApplied = false;
 
     try {
-      changes = await swapMods({ items, existing, modsDir, temporary, disableOthers, keepHashes: other ? other.keepHashes : undefined, journal });
+      changes = await swapMods({ items, existing, modsDir, temporary, minecraft, disableOthers, keepHashes: other ? other.keepHashes : undefined, journal });
 
       // 설정은 맨 마지막에 쓴다. 쓰지 못하면 모드도 되돌린다.
       if (applySettings && profile.settings) {

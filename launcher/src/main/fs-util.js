@@ -28,12 +28,16 @@ async function writeFileAtomic(file, content) {
   }
 }
 
-/** 이름을 바꿔 대상 파일을 갈아 끼운다. 누가(백신, 이 런처의 다른 요청) 대상을 읽는 동안에는 Windows 가 거절하므로, 0.2초쯤까지는 다시 해 본다. */
-async function renameOver(from, to) {
+/** 이름을 바꿔 대상 파일을 갈아 끼운다. */
+function renameOver(from, to) {
+  return whenFree(() => fsp.rename(from, to));
+}
+
+/** 누가(백신, 이 런처의 다른 요청) 그 파일을 잡고 있는 동안에는 Windows 가 거절하므로, 0.2초쯤까지는 다시 해 본다. */
+async function whenFree(task) {
   for (let wait = 1; ; wait += 1) {
     try {
-      await fsp.rename(from, to);
-      return;
+      return await task();
     } catch (error) {
       if (wait > 20 || !IN_USE_CODES.includes(error.code)) {
         throw error;
@@ -45,12 +49,17 @@ async function renameOver(from, to) {
   }
 }
 
-async function readJson(file, fallback) {
+/** JSON 파일을 읽는다. 없거나 깨졌거나 끝내 읽을 수 없으면 fallback 을 준다. throwIfLocked 면 다른 프로그램이 잡고 있어서 읽지 못한 것은 던진다. */
+async function readJson(file, fallback, { throwIfLocked = false } = {}) {
   try {
-    return JSON.parse(await fsp.readFile(file, 'utf8'));
-  } catch {
+    return JSON.parse(await whenFree(() => fsp.readFile(file, 'utf8')));
+  } catch (error) {
+    if (throwIfLocked && IN_USE_CODES.includes(error.code)) {
+      throw error;
+    }
+
     return fallback;
   }
 }
 
-module.exports = { exists, writeFileAtomic, readJson };
+module.exports = { exists, writeFileAtomic, readJson, renameOver };

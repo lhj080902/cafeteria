@@ -66,12 +66,12 @@ test('목록에서 사라진 파일의 정보는 버리고, 다른 프로필 폴
   assert.equal(metadata.reads, 4, '다른 폴더의 정보는 그대로 있다');
 });
 
-test('읽지 못한 파일은 빈 정보로 답하되 담아 두지 않아서 다음에 다시 읽는다', async (t) => {
+test('읽지 못한 파일은 읽지 못했다고만 답하고, 담아 두지 않아서 다음에 다시 읽는다', async (t) => {
   const metadata = new ModMetadataCache();
   const file = path.join(tempDir(t), 'a.jar');
   // 다른 프로그램이 잡고 있어서 열리지 않는 파일처럼, 있다고 들은 파일이 열리지 않는다.
   const stat = { size: 100, mtimeMs: 1000 };
-  assert.deepEqual(await metadata.read(file, stat), {});
+  assert.deepEqual(await metadata.read(file, stat), { unreadable: true });
 
   makeJar(file, { id: 'a' });
   assert.equal((await metadata.read(file, stat)).id, 'a');

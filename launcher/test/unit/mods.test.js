@@ -100,6 +100,25 @@ test('모드를 끄면 .jar.disabled 로, 켜면 .jar 로 이름이 바뀐다', 
   assert.equal(await manager.setEnabled('sodium.jar', true), 'sodium.jar');
 });
 
+test('켜거나 끌 이름을 다른 파일이 쓰고 있으면 그 파일은 지우지 않고 휴지통으로 보낸다', async (t) => {
+  for (const [from, twin, enabled] of [['a.jar', 'a.jar.disabled', false], ['a.jar.disabled', 'a.jar', true], ['a.jar', 'A.jar.disabled', false]]) {
+    const { manager, modsDir, bin } = setup(t);
+    makeJar(path.join(modsDir, from), { id: 'a', version: '2' });
+    makeJar(path.join(modsDir, twin), { id: 'a', version: '1' });
+    await manager.record('a.jar', { source: 'modrinth', projectId: 'AAA' });
+    await manager.setEnabled(from, enabled);
+    assert.deepEqual([(await manager.list()).map((mod) => [mod.version, mod.enabled]), fs.readdirSync(bin)], [[['2', enabled]], [twin]]);
+    assert.deepEqual([...(await manager.installedProjects('modrinth'))], ['AAA'], '출처 기록은 남은 것의 것이다');
+  }
+
+  // 보내지 못하면 둘 다 그대로 둔다.
+  const { gameDir, manager, modsDir } = setupWithoutBin(t);
+  makeJar(path.join(modsDir, 'a.jar'), { id: 'a' });
+  makeJar(path.join(modsDir, 'a.jar.disabled'), { id: 'a' });
+  await assert.rejects(manager.setEnabled('a.jar', false), trashFailed(gameDir));
+  assert.deepEqual(fs.readdirSync(modsDir), ['a.jar', 'a.jar.disabled']);
+});
+
 test('모드를 삭제하면 파일은 휴지통으로 가고 출처 기록이 함께 지워진다', async (t) => {
   const { manager, modsDir, bin } = setup(t);
   makeJar(path.join(modsDir, 'sodium.jar'), { id: 'sodium', name: 'Sodium' });
@@ -369,6 +388,39 @@ test('출처를 한꺼번에 여러 개 적어도 하나도 잃지 않는다', a
   const names = Array.from({ length: 20 }, (_, i) => `mod-${i}.jar`);
   await Promise.all(names.map((name) => new ModManager(path.dirname(modsDir)).record(name, { source: 'local' })));
   assert.deepEqual(Object.keys((await manager.readIndex()).files).sort(), [...names].sort());
+});
+
+test('출처 기록을 다른 프로그램이 잡고 있어서 읽지 못하면 비었다고 보고 덮어쓰지 않는다', async (t) => {
+  const { manager } = setup(t);
+  await manager.record('a.jar', { source: 'modrinth', projectId: 'AAA' });
+  const { readFile } = fsp;
+  let failures;
+  t.mock.method(fsp, 'readFile', async (...args) => {
+    if (failures > 0) {
+      failures -= 1;
+      throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    }
+
+    return readFile(...args);
+  });
+
+  // 잠깐이면 기다렸다 읽는다.
+  failures = 3;
+  await manager.record('b.jar', { source: 'local' });
+  assert.deepEqual(Object.keys((await manager.readIndex()).files), ['a.jar', 'b.jar']);
+  failures = 3;
+  assert.deepEqual(Object.keys((await manager.readIndex()).files), ['a.jar', 'b.jar']);
+
+  failures = 1000;
+  await assert.rejects(manager.record('c.jar', { source: 'local' }), { code: 'EBUSY' });
+  assert.deepEqual((await manager.readIndex()).files, {}, '목록은 기록 없이라도 보여 준다');
+  failures = 0;
+  assert.deepEqual(Object.keys((await manager.readIndex()).files), ['a.jar', 'b.jar']);
+
+  // 깨진 기록은 다시 읽어도 같으므로 새로 쓴다.
+  fs.writeFileSync(manager.indexFile, '{ 깨진');
+  await manager.record('c.jar', { source: 'local' });
+  assert.deepEqual(Object.keys((await manager.readIndex()).files), ['c.jar']);
 });
 
 test('Modrinth 에 연결하지 못하면 기록하지 않고 다음에 다시 찾는다', async (t) => {

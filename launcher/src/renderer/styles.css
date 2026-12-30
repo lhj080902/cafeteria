@@ -1055,6 +1055,13 @@ input:focus-visible {
   gap: 8px;
 }
 
+/* 아직 성능 모드가 들어가지 않은 프로필의 안내 (app.js 의 renderMods) */
+.mods-hint {
+  margin: 0 2px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 .row {
   display: flex;
   align-items: center;

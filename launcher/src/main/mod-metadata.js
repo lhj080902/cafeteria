@@ -19,6 +19,7 @@ const MAX_ICON_BYTES = 256 * 1024;
  * @property {Record<string, unknown>} [depends] 있어야 한다고 적은 모드 id 와 버전 조건 (없으면 Fabric 이 게임을 켜 주지 않는다)
  * @property {Record<string, unknown>} [breaks] 함께 켤 수 없다고 적은 모드 id 와 버전 조건 (맞으면 Fabric 이 게임을 켜 주지 않는다)
  * @property {true} [notFabric] fabric.mod.json 이 없는 파일 (Forge 모드, 모드가 아닌 jar, 깨진 파일). 이때 나머지는 모두 없다
+ * @property {true} [unreadable] 다른 프로그램이 잠가서 읽지 못한 파일. 이때 나머지는 모두 없다
  */
 
 /**
@@ -36,7 +37,7 @@ class ModMetadataCache {
   /**
    * @param {string} file jar 파일의 경로
    * @param {import('node:fs').Stats} stat 그 파일의 크기와 수정 시각
-   * @returns {Promise<Metadata>} 읽을 수 없는 파일은 빈 정보
+   * @returns {Promise<Metadata>} 읽지 못한 파일은 unreadable 만 있다
    */
   read(file, stat) {
     const key = `${stat.size}|${stat.mtimeMs}`;
@@ -54,7 +55,7 @@ class ModMetadataCache {
         this.entries.delete(file);
       }
 
-      return {};
+      return { unreadable: true };
     });
     this.entries.set(file, entry);
     return entry.metadata;

@@ -701,6 +701,13 @@ test('런처가 넣은 성능 모드는 모드팩에 넣지 않고, 묶음에 �
   receiver.jar('delta-1.0.jar', { id: 'delta', name: 'Delta', version: '1.0' });
   assert.deepEqual((await applyTo(receiver, sender, { disableOthers: true })).disabled, ['delta-1.0.jar']);
   assert.ok(fs.existsSync(path.join(receiver.modsDir, 'sodium.jar')));
+
+  // 아직 플레이하지 않아 사용자가 직접 넣은 것인 채여도 같다. 꺼 두면 플레이할 때 꺼진 채 런처의 것으로 바뀌어서, Sodium 이 꼭 필요한 Iris 가 든 모드팩은 켜지지 않는다.
+  const own = receiverWorld(t);
+  own.jar('my-sodium.jar', { id: 'sodium', name: 'Sodium', version: '1' });
+  // 그 Minecraft 버전에 런처가 넣지 않는 것은 보통 모드다.
+  own.jar('my-indium.jar', { id: 'indium', name: 'Indium', version: '1' });
+  assert.deepEqual((await applyTo(own, sender, { disableOthers: true })).disabled, ['my-indium.jar']);
 });
 
 test('모드팩에 든 성능 모드는 런처가 넣은 것을 대신해 사용자의 모드가 된다', async (t) => {
