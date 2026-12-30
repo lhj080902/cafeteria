@@ -1005,12 +1005,15 @@ Claude Code 클라우드 세션에서 만든 작업을 로컬(Claude Code CLI)�
 
 사용자 결정(2026-12-29): Flint 처럼 다른 사람들이 만든 성능 모드를 런처가 알아서 넣되, "혹시나 오류가 나거나 모드끼리 충돌이 날수 있으니 모드쪽에 표시가 되어있고 삭제는 불가능하지만 on/off는 가능하게". 이어서 "Java 25도 넣으면 좋을듯 메모리는 쓸모없는 메모리 사용을 줄이면 줄일수록 좋으니까".
 
-- **어떤 모드인가** (`performance-mods.json` 의 `mods`): Sodium, Lithium, FerriteCore, ImmediatelyFast, Entity Culling. 다섯 버전 모두에 정식판이 있고, 서로와 Fabric API 의 `breaks` 에 걸리지 않는다 (`performance-mods.test.js` 가 실제 파일을 받아서 본다).
+- **어떤 모드인가** (`performance-mods.json` 의 `mods`): Sodium, Lithium, FerriteCore, ImmediatelyFast, Entity Culling. 1.20.1 에만 Indium 을 더한다 (아래). 다섯 버전 모두에 정식판이 있고, 서로와 Fabric API 의 `breaks` 에 걸리지 않는다 (`performance-mods.test.js` 가 실제 파일을 받아서 본다).
 - **Dynamic FPS 는 일부러 뺐다**: 게임 창이 뒤에 있을 때 1 FPS 와 소리 25% 로 낮추는 모드라, 게임을 하는 동안의 FPS 는 오르지 않고 멘션 알림 소리가 작아진다.
 - **파일을 나눠 주지 않는다**: Sodium(Polyform Shield)과 Entity Culling(tr7zw Protective License)은 다시 나눠 주는 데 조건이 있다. 그래서 고정한 주소와 해시만 저장소에 두고 사용자의 런처가 그 모드의 Modrinth 페이지 파일을 받는다.
 - **판을 고정하는 까닭**: 사용자가 받는 조합을 CI(네 게임 테스트 워크플로의 `performance` 작업, Windows 의 `launch-smoke`)가 먼저 켜 본다. 최신판을 그때그때 받으면 어느 날 갑자기 모두의 게임이 켜지지 않을 수 있다. 올릴 때는 `node scripts/pin-performance-mods.js`.
 - **판 하나만 받는 모드**: 26.x 의 Sodium Extra 와 Reese's Sodium Options 는 Sodium 의 정해진 판 하나만 받는다 (`"sodium": "0.9.4+mc26.3"`). 고정한 판을 올린 런처 업데이트가 잘 되던 게임을 못 켜게 만들 수 있어서, 켜 둔 모드의 `depends` 에 맞는 판이 이미 있으면 그것을 두고, 없으면 Modrinth 의 정식판 가운데 맞는 것을 찾는다. 버전은 파일 이름에서 읽는다 (Modrinth 의 목록에는 `fabric.mod.json` 의 버전이 없다).
-- **알 수 없는 충돌**: 모드가 `breaks` 에 적지 않은 충돌은 게임을 켜 봐야 안다. 게임이 오류로 꺼졌다는 홈의 안내에 "모드끼리 충돌했을 수 있습니다. ‘내 모드’에서 모드를 꺼 보세요." 를 더했다.
+- **1.20.1 의 Indium**: Sodium 0.5.13 은 `fabric-renderer-api-v1:contains_renderer` 를 적어 두어 Fabric API 의 렌더러(Indigo)가 꺼지는데, 제 렌더러는 등록하지 않는다. 그래서 그 렌더러로 그리는 모드가 제대로 보이지 않는다. 릴리스 전에 1.20.1 의 배포용 jar 를 성능 모드 전부, 그리고 그런 모드와 함께 CI 에서 켜 봤다 (실행 `52705167962`, `52706251408`): **Continuity 는 유리가 이어지지 않고(게임이 꺼지지는 않는다), AE2 는 모델 122개를 만들지 못한다. Indium 을 넣으면 둘 다 제대로 된다.** Sodium 0.6 부터(1.21.4 이상)는 Sodium 에 들어 있다 (`provides: ["indium"]`).
+- **적어 두지 않은 충돌** (`clashes`): 모드가 `breaks` 에 적지 않은 충돌은 게임을 켜 봐야 안다. 알고 있는 것만 목록에 적어 플레이하기 전에 성능 모드 쪽을 끈다. **Embeddium**(1.20.1)은 Sodium 0.5.13 과 함께 켜면 게임이 시작하다 꺼진다 (위의 `52705167962` 에서 봤다). **VulkanMod** 는 그 위키가 Sodium·Indium·ImmediatelyFast 와 함께 쓸 수 없다고 적어 둔 것을 옮겼다 (켜 보지는 않았다). 나머지는 게임이 오류로 꺼졌다는 홈의 안내에 "모드끼리 충돌했을 수 있습니다. ‘내 모드’에서 모드를 꺼 보세요." 와 **[성능 모드 끄기]** 를 둔다. 누르면 켜져 있는 성능 모드를 모두 끄고, 알림에서 되돌릴 수 있다.
+- **받다가 멈추면**: 모두 합쳐 20초 동안 한 바이트도 오지 않으면 그만 받고 플레이를 잇는다 (`STALL_MS`. 진짜 Electron 의 `net.fetch` 로 멈춘 서버에 대고 확인했다). 이 한도를 `http.download` 에 두지 않은 까닭: 게임 파일 수천 개를 한 연결로 나란히 받을 때는 느린 인터넷에서 파일 하나가 오래 기다리는 것이 정상이다.
+- **인기 모드와 견주기** (2026-12-30): 버전마다 Modrinth 에서 많이 받는 Fabric 모드 200개의 `fabric.mod.json` 을 고정한 성능 모드와 견줬다. 적어 둔 충돌, 겹치는 `provides`, 맞지 않는 판이 하나도 없었다. 조건을 읽는 `versionMeets` 는 진짜 Fabric Loader 0.20.1 과 469,260 쌍을 견줘 어긋난 답이 없었다.
 - **이미 Sodium 등을 쓰던 사람**: 그 파일은 그대로 두고 표시도 붙지 않는다 (삭제와 업데이트도 전처럼 된다). 삭제하면 다음 플레이에 런처의 것이 들어온다.
 - **CurseForge 의 같은 모드**는 프로젝트 번호를 확인하지 못해(API 키가 없다) 설치 전에 가려내지 않는다. 설치하면 사용자의 모드가 되고, 다음 플레이에 모드 id 로 알아보고 런처의 것을 치운다.
 - **`-XX:+UseCompactObjectHeaders`** (JDK 25 의 JEP 519 부터 정식 옵션): 객체마다 붙는 머리를 12바이트에서 8바이트로 줄인다. Java 25 를 쓰는 26.x 에만 켠다. 메모리가 얼마나 주는지 Minecraft 에서 재지는 않았다.

@@ -13,7 +13,7 @@
   --radius: 10px;
   --titlebar-height: 38px;
   --sidebar-width: 190px;
-  /* 움직임의 길이: 나타날 때(ease-out)와 사라질 때(ease-in). 누른 것에 대한 대답만 움직이고, 200ms 를 넘는 것은 없다 (test/unit/motion.test.js). */
+  /* 움직임의 길이: 나타날 때(ease-out)와 사라질 때(ease-in). 누른 것에 대한 대답만 움직이고, 시간이 지난 알림(--motion-fade) 말고는 200ms 를 넘지 않는다 (test/unit/motion.test.js). */
   --motion-in: 160ms;
   --motion-out: 110ms;
   /* 시간이 지난 알림이 서서히 사라지는 시간 */

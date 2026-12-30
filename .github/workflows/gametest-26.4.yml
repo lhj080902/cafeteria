@@ -275,7 +275,7 @@ jobs:
       - name: 성능 모드가 모두 올라갔는지 확인
         if: matrix.extra_mods == 'performance'
         run: |
-          for id in $(node -p 'Object.keys(require("../launcher/src/main/performance-mods.json").mods).join(" ")'); do
+          for id in $(node -p 'Object.keys(require("../launcher/src/main/performance-mods.json").files[process.env.ORG_GRADLE_PROJECT_minecraft_version]).join(" ")'); do
             grep -E -- "- $id [0-9]" gametest-output.log
           done
 

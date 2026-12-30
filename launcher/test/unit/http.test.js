@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const { createServer } = require('node:http');
 const path = require('node:path');
 const { Writable } = require('node:stream');
 const { afterEach, test } = require('node:test');
@@ -138,6 +139,26 @@ test('본문을 받다가 끊기면 NETWORK 오류다', async (t) => {
   }));
 
   await assert.rejects(http.download(URL_OK, path.join(directory, 'mod.jar'), { allowedHosts: HOSTS }), { code: 'NETWORK' });
+  assert.deepEqual(fs.readdirSync(directory), []);
+});
+
+test('받는 도중에 취소하면 NETWORK 오류로 그만 받고 파일을 남기지 않는다', async (t) => {
+  // 조금 보내고 멈춘 서버. 진짜 fetch 로 받아야 취소가 본문까지 끊는지 볼 수 있다.
+  const server = createServer((request, response) => {
+    response.writeHead(200, { 'content-length': '1000' });
+    response.write('조금');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  http.setFetch((url, options) => fetch(`http://127.0.0.1:${server.address().port}/`, options));
+
+  const directory = tempDir(t);
+  const stop = new AbortController();
+  const options = { allowedHosts: [...HOSTS, '127.0.0.1'], signal: stop.signal, onProgress: () => stop.abort() };
+  await assert.rejects(http.download(URL_OK, path.join(directory, 'mod.jar'), options), { code: 'NETWORK' });
   assert.deepEqual(fs.readdirSync(directory), []);
 });
 

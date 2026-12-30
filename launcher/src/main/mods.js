@@ -368,7 +368,7 @@ class ModManager {
         await fsp.rm(target, { force: true });
         await fsp.rename(current, target);
       });
-      await this.forgetClash(fileName);
+      await this.forgetTurnedOff(fileName);
     }
 
     return path.basename(target);
@@ -454,11 +454,11 @@ class ModManager {
     return this.readMetadata(file, await fsp.stat(file));
   }
 
-  /** 다른 모드와 함께 켤 수 없어서 런처가 꺼 두었다는 표시를 지운다. 켜거나 끄면 그때부터는 사용자가 정한 것이다. */
-  async forgetClash(fileName) {
-    const { clash, ...info } = (await this.readIndex()).files[baseName(fileName)] || {};
+  /** 런처가 꺼 두었다는 표시(clash, needs)를 지운다. 켜거나 끄면 그때부터는 사용자가 정한 것이다. */
+  async forgetTurnedOff(fileName) {
+    const { clash, needs, ...info } = (await this.readIndex()).files[baseName(fileName)] || {};
 
-    if (clash) {
+    if (clash || needs) {
       await this.record(fileName, info);
     }
   }
@@ -534,11 +534,12 @@ function baseName(fileName) {
 /**
  * 출처 기록이 런처가 넣은 성능 모드(performance-mods.js)의 것이면 그 정보. 사용자가 직접 넣은 같은 모드는 아니다.
  *
- * @returns {{modId: string, does: string, clash: string | null} | null} does: 하는 일, clash: 함께 켤 수 없어서 런처가 이것을 끄게 한 모드의 이름
+ * @returns {{modId: string, does: string, clash: string | null, needs: string | null} | null} does: 하는 일. 런처가 꺼 둔 것이면 그 까닭이
+ *   clash: 함께 켤 수 없는 모드의 이름, needs: 있어야 하는데 켜져 있지 않은 성능 모드의 이름
  */
 function performanceOf(info) {
   return info && info.source === 'performance' && Object.hasOwn(PERFORMANCE_MODS, info.modId)
-    ? { modId: info.modId, does: PERFORMANCE_MODS[info.modId].does, clash: info.clash || null }
+    ? { modId: info.modId, does: PERFORMANCE_MODS[info.modId].does, clash: info.clash || null, needs: info.needs || null }
     : null;
 }
 

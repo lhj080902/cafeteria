@@ -2160,6 +2160,18 @@ async function main() {
     await waitForText('.toast.success', '설치를 복구했습니다.');
     await waitForText('#home-notice .button', '설치 복구');
     await toastGone();
+    // 성능 모드가 까닭인지 가려 보게 한꺼번에 끄고, 알림에서 되돌린다. 더 끌 것이 없으면 그렇게 알린다.
+    const turnOffPerformance = page.locator('#home-notice .button', { hasText: '성능 모드 끄기' });
+    await turnOffPerformance.click();
+    await waitForText('.toast', '모드 5개를 껐습니다');
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), managedMods(...Object.values(performanceFiles)));
+    await shot('home-performance-off');
+    await turnOffPerformance.click();
+    await waitForText('.toast', '켜져 있는 성능 모드가 없습니다.');
+    await page.locator('.toast .button', { hasText: '되돌리기' }).click();
+    await waitForText('.toast', '모드 5개를 켰습니다');
+    assert.deepEqual(fs.readdirSync(modsDir).sort(), managedMods());
+    await toastGone();
     // 그사이 다른 프로필을 골랐으면 버튼을 두지 않는다 (로그 폴더와 설치 복구는 고른 프로필에 일한다).
     await gameEnded('p-other000');
     await page.waitForFunction(() => document.querySelectorAll('#home-notice .button').length === 0);
