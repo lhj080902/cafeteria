@@ -84,7 +84,7 @@ final class WorldStore {
 
 	/** 서버가 보낸 청크. 어느 월드인지 알아보는 데 쓰고, 알면 저장한다. 믿는 월드가 달라져서 내줄 수 있는 것이 바뀌었으면 true. */
 	boolean received(int x, int z, ChunkRecord record) {
-		long at = at(x, z);
+		long at = ChunkArea.at(x, z);
 		World before = current();
 		int verdict = fresh.add(at) ? compare(x, z, at, record) : 0;
 		World world = current();
@@ -116,7 +116,7 @@ final class WorldStore {
 
 	/** 저장본. 없거나 어느 월드인지 모르면 null. onlyFresh 면 이번에 받은 것만 준다. */
 	ChunkRecord find(int x, int z, boolean onlyFresh) {
-		long at = at(x, z);
+		long at = ChunkArea.at(x, z);
 
 		if (onlyFresh && !fresh.contains(at)) {
 			return null;
@@ -250,7 +250,7 @@ final class WorldStore {
 		}
 
 		for (Map.Entry<Long, ChunkRecord> entry : waiting.entrySet()) {
-			save(world, (int) (long) entry.getKey(), (int) (entry.getKey() >> 32), entry.getValue());
+			save(world, ChunkArea.x(entry.getKey()), ChunkArea.z(entry.getKey()), entry.getValue());
 		}
 
 		if (writable) {
@@ -383,10 +383,6 @@ final class WorldStore {
 		} catch (IOException e) {
 			CafeteriaClient.LOGGER.warn("[청크 기억] 저장한 파일을 닫지 못했습니다: {}", MemoryFolder.reason(e));
 		}
-	}
-
-	private static long at(int x, int z) {
-		return x & 0xFFFFFFFFL | (long) z << 32;
 	}
 
 	/** 저장한 월드 하나 (폴더 w1, w2 …). */

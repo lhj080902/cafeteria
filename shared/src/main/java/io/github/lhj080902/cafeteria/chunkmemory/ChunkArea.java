@@ -4,9 +4,21 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/** 서버가 청크를 보내 주는 자리 (시야 한가운데의 청크와 시야 거리로 정해진다). */
+/** 청크의 자리를 long 하나에 담는 법과, 서버가 청크를 보내 주는 자리 (시야 한가운데의 청크와 시야 거리로 정해진다). */
 final class ChunkArea {
 	private ChunkArea() {
+	}
+
+	static long at(int x, int z) {
+		return x & 0xFFFFFFFFL | (long) z << 32;
+	}
+
+	static int x(long at) {
+		return (int) at;
+	}
+
+	static int z(long at) {
+		return (int) (at >> 32);
 	}
 
 	/**
