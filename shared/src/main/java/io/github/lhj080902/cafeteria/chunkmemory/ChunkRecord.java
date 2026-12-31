@@ -19,8 +19,8 @@ import java.io.IOException;
 record ChunkRecord(long savedAt, long contentHash, long blocksHash, long[] heights, byte[] payload) {
 	/** 형식의 번호. 모양을 바꾸면 올린다. 번호가 다른 레코드는 없는 것으로 본다. */
 	private static final int FORMAT = 1;
-	/** 바닐라가 청크 패킷에서 받는 가장 큰 블록 내용과 같다. */
-	static final int MAX_PAYLOAD = 2 * 1024 * 1024;
+	/** 이보다 큰 청크는 저장하지 않는다. RegionFile 은 압축해도 1 MB 가 넘는 것을 따로 파일로 빼고 경고를 남긴다. */
+	static final int MAX_PAYLOAD = 1_000_000;
 	/** 열 256개를 32비트씩 담아도 128개다. */
 	private static final int MAX_HEIGHTS = 128;
 
