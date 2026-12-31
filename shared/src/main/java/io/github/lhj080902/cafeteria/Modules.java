@@ -23,6 +23,7 @@ import io.github.lhj080902.cafeteria.module.ChatAnimationModule;
 import io.github.lhj080902.cafeteria.module.ChatCopyModule;
 import io.github.lhj080902.cafeteria.module.ChatSearchModule;
 import io.github.lhj080902.cafeteria.module.ChatTimeModule;
+import io.github.lhj080902.cafeteria.module.ChunkMemoryModule;
 import io.github.lhj080902.cafeteria.module.ContainerPreviewModule;
 import io.github.lhj080902.cafeteria.module.FastPackModule;
 import io.github.lhj080902.cafeteria.module.FreelookModule;
@@ -90,6 +91,7 @@ public final class Modules {
 	/** 3D 모델 빨리 그리기 (ItemModelsModule). 26.x 에만 있고, 없는 판에서는 null 이다 (Features.itemModels, present). */
 	public static final Module ITEM_MODELS = Features.itemModels();
 	public static final BackgroundSaverModule BACKGROUND_SAVER = new BackgroundSaverModule();
+	public static final ChunkMemoryModule CHUNK_MEMORY = new ChunkMemoryModule();
 	public static final FastPackModule FASTPACK = new FastPackModule();
 
 	public static final FpsHud FPS = new FpsHud(LEFT, LEFT_TOP);
@@ -116,7 +118,7 @@ public final class Modules {
 	public static final ChatSearchHud CHAT_SEARCH_BAR = new ChatSearchHud();
 
 	/** 설정 화면의 "기능" 묶음. 이 판에 없는 모듈(null)은 넣지 않는다. */
-	public static final List<Module> FEATURES = present(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, CHAT_COPY, CHAT_SEARCH, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, HOTBAR_CYCLE, ELYTRA_SWAP, ITEM_MODELS, BACKGROUND_SAVER, SERVER_LIST, FASTPACK);
+	public static final List<Module> FEATURES = present(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, CHAT_COPY, CHAT_SEARCH, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, HOTBAR_CYCLE, ELYTRA_SWAP, ITEM_MODELS, BACKGROUND_SAVER, CHUNK_MEMORY, SERVER_LIST, FASTPACK);
 	/** 설정 화면의 "HUD" 묶음이자 화면에 그리는 순서. */
 	public static final List<HudElement> HUD = List.of(FPS, CPS, PING, COORDINATES, KEYSTROKES, ARMOR, POTIONS, COMBO, REACH, INVENTORY, CLOCK, TITLE, SCOREBOARD, BOSSBAR, CHAT);
 	public static final List<Module> ALL;

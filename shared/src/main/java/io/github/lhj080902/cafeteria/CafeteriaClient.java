@@ -1,5 +1,6 @@
 package io.github.lhj080902.cafeteria;
 
+import io.github.lhj080902.cafeteria.chunkmemory.ChunkMemory;
 import io.github.lhj080902.cafeteria.compat.Game;
 import io.github.lhj080902.cafeteria.compat.Hooks;
 import io.github.lhj080902.cafeteria.compat.Keys;
@@ -85,6 +86,7 @@ public class CafeteriaClient implements ClientModInitializer {
 		KeyState.track(hotbarCycleKey);
 		Jamsucraft.registerKey();
 		ConfigManager.load();
+		ClientTickEvents.START_CLIENT_TICK.register(ChunkMemory::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(CafeteriaClient::tick);
 		AttackEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
 			Minecraft minecraft = Minecraft.getInstance();
@@ -119,11 +121,15 @@ public class CafeteriaClient implements ClientModInitializer {
 				Modules.CHAT_SEARCH.beforeInit(screen);
 			}
 		});
-		ClientLifecycleEvents.CLIENT_STARTED.register(minecraft -> Jamsucraft.start());
+		ClientLifecycleEvents.CLIENT_STARTED.register(minecraft -> {
+			Jamsucraft.start();
+			ChunkMemory.start();
+		});
 		ClientLifecycleEvents.CLIENT_STOPPING.register(minecraft -> {
 			ConfigManager.save();
-			// 길면 3초 걸린다. 그동안은 게임이 켜져 있는 것이므로 표지를 지우기 전에 한다.
+			// 길면 5초 걸린다 (3초, 2초). 그동안은 게임이 켜져 있는 것이므로 표지를 지우기 전에 한다.
 			Jamsucraft.stop();
+			ChunkMemory.stop();
 			// 런처는 표지가 없어지면 게임이 꺼졌다고 보고 설정 파일을 바꿀 수 있다. 그 순간에는 설정 저장이 끝나 있어야 하므로 저장 다음에 지운다.
 			RunningMarker.stop();
 		});

@@ -9,6 +9,7 @@
 		"ChatComponentMixin",
 		"ChatScreenAccessor",
 		"ChatScreenMixin",
+		"ClientPacketListenerMixin",
 		"CommandSuggestionsMixin",
 		"ConnectScreenMixin",
 		"DownloadedPackSourceMixin",

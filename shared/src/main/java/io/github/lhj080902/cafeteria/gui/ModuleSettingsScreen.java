@@ -144,22 +144,27 @@ public class ModuleSettingsScreen extends PanelScreen {
 			}
 
 			int x = left;
+			Component again = Component.translatable("cafeteria.screen.reset_again");
 
 			for (ModuleAction action : actions) {
-				int buttonWidth = Math.min(width, font.width(action.label()) + ACTION_PADDING * 2);
+				int textWidth = Math.max(font.width(action.label()), action.confirm() ? font.width(again) : 0);
+				int buttonWidth = Math.min(width, textWidth + ACTION_PADDING * 2);
 
 				if (x > left && x + buttonWidth > controlRight) {
 					x = left;
 					top += ROW;
 				}
 
-				addToBodyAt(0, top, Button.builder(action.label(), button -> {
+				Runnable press = () -> {
 					action.run().run();
 					// 동작이 설정값을 바꿨을 수 있으므로(예: 시계 기본 형식) 위젯을 다시 만든다. 다른 화면으로 넘어갔으면 그대로 둔다.
 					if (Game.screen() == this) {
 						rebuildWidgets();
 					}
-				}).bounds(x, 0, buttonWidth, 20).build());
+				};
+				addToBodyAt(0, top, action.confirm()
+					? new ConfirmButton(x, 0, buttonWidth, 20, action.label(), again, press)
+					: Button.builder(action.label(), button -> press.run()).bounds(x, 0, buttonWidth, 20).build());
 				x += buttonWidth + ACTION_GAP;
 			}
 

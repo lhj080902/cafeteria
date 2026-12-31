@@ -31,17 +31,6 @@ final class Visit<P> {
 		void ask(long[] wanted, boolean fresh);
 	}
 
-	/**
-	 * @param received  서버가 보낸 청크
-	 * @param late      그 가운데 늦게 온 것
-	 * @param filled    저장본으로 채운 것
-	 * @param filledNow 지금 저장본으로 채워져 있는 것
-	 * @param dropped   서버가 보냈는데 게임이 시야 밖이라며 버린 것
-	 * @param revived   그 가운데 되살린 것
-	 */
-	record Stats(int received, int late, int filled, int filledNow, int dropped, int revived) {
-	}
-
 	private final Client<P> client;
 	/** 서버가 보낸 자리. 서버가 치우라고 한 것은 뺀다. */
 	private final LongOpenHashSet sent = new LongOpenHashSet();
@@ -219,8 +208,8 @@ final class Visit<P> {
 		return filled.containsKey(ChunkArea.at(x, z));
 	}
 
-	Stats stats() {
-		return new Stats(received, late, filledTotal, filled.size(), dropped, revived);
+	VisitStats stats() {
+		return new VisitStats(world, received, late, filledTotal, filled.size(), dropped, revived);
 	}
 
 	/** 로그에 남길 한 줄. */
