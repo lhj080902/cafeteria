@@ -77,19 +77,21 @@ public class ChunkMemoryTest implements FabricClientGameTest {
 		context.runOnClient(minecraft -> Modules.CHUNK_MEMORY.setEnabled(true));
 
 		try (TestDedicatedServerContext server = context.worldBuilder().createServer(new Properties())) {
-			build(server, 0, "magenta_concrete");
+			build(server, 0, 0, "magenta_concrete");
 			firstVisit(context, server);
 			SlowServer.allow(SLOW);
 			switchedOff(context, server);
-			build(server, 0, "orange_concrete");
+			build(server, 0, 0, "orange_concrete");
+			leaveWhileFilling(context, server);
 			slowServer(context, server);
 			droppedChunk(context, server);
 			SlowServer.allow(SLOW);
-			build(server, 1, "cyan_concrete");
+			build(server, 1, 1, "cyan_concrete");
 			otherWorld(context, server);
-			build(server, 0, "orange_concrete");
+			build(server, 0, 0, "orange_concrete");
 			backAndClear(context, server);
 			afterClear(context, server);
+			sameSpawn(context, server);
 		} finally {
 			SlowServer.allowAll();
 			context.runOnClient(minecraft -> {
@@ -135,6 +137,16 @@ public class ChunkMemoryTest implements FabricClientGameTest {
 			check(stats(context).received() == 0, "꺼 두었는데 청크를 받고 있습니다");
 		});
 		context.runOnClient(minecraft -> Modules.CHUNK_MEMORY.setEnabled(true));
+	}
+
+	/** 채우는 도중에 나간다. 게임은 접속을 끊을 때 밀린 일을 버리는데, 찾아 둔 저장본을 넣을 차례도 거기에 있다. 그래도 다음에 들어가면(slowServer) 다시 채워야 한다. */
+	private static void leaveWhileFilling(ClientGameTestContext context, TestDedicatedServerContext server) {
+		visit(context, server, connection -> {
+			context.waitFor(minecraft -> ChunkMemory.stats().filled() > 0, TIMEOUT);
+			// 테스트가 이러고 있는 동안 게임은 멈춰 있다. 그사이 워커가 나머지를 찾아서 넣을 차례를 잡는다.
+			Thread.sleep(200);
+			check(stats(context).filledNow() < MANY, "다 채운 뒤에 나가고 있습니다: " + stats(context));
+		});
 	}
 
 	/** 느린 서버에서는 저장본이 먼저 보이고, 내 둘레에는 채우지 않고, 진짜가 오면 바뀐다. */
@@ -238,6 +250,29 @@ public class ChunkMemoryTest implements FabricClientGameTest {
 		});
 	}
 
+	/** 스폰이 똑같은 두 월드를 다 가 보았다. 스폰만 왔을 때는 어느 쪽인지 알 수 없으므로, 두 월드가 다른 자리는 비워 둔다. */
+	private static void sameSpawn(ClientGameTestContext context, TestDedicatedServerContext server) {
+		SlowServer.allowAll();
+		visit(context, server, connection -> {
+			waitForWorld(context, "w1");
+			waitForTerrain(connection, true);
+		});
+		build(server, 0, 2, "cyan_concrete");
+		visit(context, server, connection -> {
+			waitForWorld(context, "w2");
+			waitForTerrain(connection, true);
+		});
+		SlowServer.allow(SLOW);
+		visit(context, server, connection -> {
+			context.waitFor(minecraft -> ChunkMemory.stats().world() != null, TIMEOUT);
+			pass(context, 2000);
+			waitForTerrain(connection, false);
+			Picture picture = look(context, "chunk-memory-same-spawn");
+			check(picture.magenta == 0 && picture.orange == 0, "스폰이 똑같은 다른 월드의 저장본이 보입니다: " + picture);
+			check(stats(context).filledNow() == 0, "어느 월드인지 모르는데 저장본을 채웠습니다: " + stats(context));
+		});
+	}
+
 	private static void visit(ClientGameTestContext context, TestDedicatedServerContext server, Body body) {
 		try (AutoCloseable connection = server.connect()) {
 			body.run(connection);
@@ -251,8 +286,14 @@ public class ChunkMemoryTest implements FabricClientGameTest {
 		context.waitTicks(20);
 	}
 
-	/** 청크마다 탑을 하나씩 세운다. 높이는 청크마다 다르고, seed 가 다르면 모든 청크의 높이가 다르다. far 는 느린 서버가 보내지 않는 자리의 탑이다. */
-	private static void build(TestDedicatedServerContext server, int seed, String far) {
+	/**
+	 * 청크마다 탑을 하나씩 세운다. 높이는 청크마다 다르고, 번호가 다르면 모든 청크의 높이가 다르다.
+	 *
+	 * @param near 느린 서버도 보내는 둘레의 번호
+	 * @param far  그 바깥의 번호
+	 * @param name 그 바깥의 탑을 만들 블록
+	 */
+	private static void build(TestDedicatedServerContext server, int near, int far, String name) {
 		server.runOnServer(minecraft -> {
 			ServerLevel level = minecraft.overworld();
 			BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -260,8 +301,8 @@ public class ChunkMemoryTest implements FabricClientGameTest {
 
 			for (int x = -AREA; x <= AREA; x++) {
 				for (int z = -AREA; z <= AREA; z++) {
-					BlockState tower = block(inside(x, z) ? "stone" : far);
-					int height = 3 + Math.floorMod(x * 5 + z * 11 + seed * 3, 9) + (inside(x, z) ? 0 : 8);
+					BlockState tower = block(inside(x, z) ? "stone" : name);
+					int height = 3 + Math.floorMod(x * 5 + z * 11 + (inside(x, z) ? near : far) * 3, 9) + (inside(x, z) ? 0 : 8);
 
 					for (int i = 0; i < 6 * 6 * 20; i++) {
 						pos.set(x * 16 + 5 + i % 6, GROUND + i / 36, z * 16 + 5 + i / 6 % 6);

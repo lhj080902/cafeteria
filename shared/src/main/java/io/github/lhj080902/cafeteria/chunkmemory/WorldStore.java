@@ -20,6 +20,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -28,6 +29,8 @@ import java.util.stream.Stream;
  *
  * <p>같은 주소에 이름까지 같은 월드가 여럿일 수 있어서 월드마다 폴더(w1, w2 …)를 따로 두고, 서버가 보내는 청크를 저장본과 견주어 지금 있는 월드가 어느 것인지 알아본다 (WorldMatch).
  * 알아내기 전에는 저장본을 내주지 않는다. 다른 월드로 보이는 청크가 이어지면 그만 믿는다.
+ *
+ * <p>여럿을 함께 믿을 때도 있다. 스폰만 똑같은 다른 월드들이거나(새 시즌, 형제 서버), 한 월드가 두 폴더에 있는 것이다(가 본 적 없는 곳으로 들어갔다). 저장본끼리 어긋나면 앞의 것이고, 그때는 모두 똑같이 저장한 자리만 내준다.
  */
 final class WorldStore {
 	static final int MAX_WORLDS = 12;
@@ -50,10 +53,16 @@ final class WorldStore {
 	private final Path folder;
 	/** 번호 순서. */
 	private final List<World> worlds = new ArrayList<>();
-	/** 아직 저장하지 않은 청크: 어느 월드인지 모를 때 받은 것과, 믿는 월드의 저장본과 전혀 달라서 정말 그 월드인지 두고 보는 것. */
+	/** 아직 저장하지 않은 청크: 어느 월드인지 모를 때 받은 것과, 지금 있는 월드의 저장본과 전혀 달라서 정말 그 월드인지 두고 보는 것. */
 	private final LinkedHashMap<Long, ChunkRecord> waiting = new LinkedHashMap<>();
-	/** 이번에 받은 자리. 그때 받은 내용이 waiting 이나 믿는 월드에 있다. */
+	/** 이번에 받은 자리. 그때 받은 내용이 waiting 이나 home 에 있다. */
 	private final LongOpenHashSet fresh = new LongOpenHashSet();
+	/** 그 가운데 home 에 처음 저장한 자리. 알고 보니 다른 월드였으면 도로 지운다. */
+	private final LongOpenHashSet added = new LongOpenHashSet();
+	/** 이번에 받은 것을 저장한 월드. 그만 믿게 되어도, 다음에 믿을 월드로 옮길 때까지는 여기에 있다 (settle). */
+	private World home;
+	/** 함께 믿는 월드들의 저장본이 서로 어긋난다. */
+	private boolean contradict;
 	/** 높이로 알아볼 수 없는 청크의 블록 내용(해시)을 본 자리. */
 	private final Long2LongOpenHashMap blocksAt = new Long2LongOpenHashMap();
 	private final LinkedHashMap<Path, RegionFile> open = new LinkedHashMap<>(16, 0.75F, true);
@@ -82,16 +91,20 @@ final class WorldStore {
 		worlds.sort(Comparator.comparingInt(world -> world.number));
 	}
 
-	/** 서버가 보낸 청크. 어느 월드인지 알아보는 데 쓰고, 알면 저장한다. 믿는 월드가 달라져서 내줄 수 있는 것이 바뀌었으면 true. */
-	boolean received(int x, int z, ChunkRecord record) {
+	/** 서버가 보낸 청크. 어느 월드인지 알아보는 데 쓰고, 알면 저장한다. */
+	void received(int x, int z, ChunkRecord record) {
 		long at = ChunkArea.at(x, z);
 		World before = current();
+		String known = world();
 		int verdict = fresh.add(at) ? compare(x, z, at, record) : 0;
 		World world = current();
+		hold(at, record);
+
+		if (!Objects.equals(world(), known)) {
+			contradict = false;
+		}
 
 		if (world == null) {
-			hold(at, record);
-
 			if (before != null) {
 				informative = 0;
 			}
@@ -99,50 +112,70 @@ final class WorldStore {
 			if (writable && informative >= (worlds.isEmpty() ? TRUST : NEW_WORLD_AFTER)) {
 				world = create();
 			}
-		} else if (verdict < 0 || !writable) {
+		}
+
+		if (world == null || !writable) {
+			return;
+		}
+
+		if (world != home || before == null) {
+			settle(world);
+		} else if (verdict >= 0) {
 			// 전혀 다르면 그 자리가 새로 지어졌거나, 사실은 다른 월드다. 저장본을 덮어쓰지 않고 두고 보다가 나갈 때도 이 월드로 보이면 그때 쓴다 (close).
-			hold(at, record);
-		} else {
 			waiting.remove(at);
 			save(world, x, z, record);
 		}
-
-		if (world != null && world != before) {
-			flush(world);
-		}
-
-		return world != before;
 	}
 
-	/** 저장본. 없거나 어느 월드인지 모르면 null. onlyFresh 면 이번에 받은 것만 준다. */
+	/** 저장본. 없거나 어느 월드의 것인지 모르면 null. onlyFresh 면 이번에 받은 것만 준다. 이것을 부르면 world() 가 바뀔 수 있다. */
 	ChunkRecord find(int x, int z, boolean onlyFresh) {
 		long at = ChunkArea.at(x, z);
 
-		if (onlyFresh && !fresh.contains(at)) {
+		if (fresh.contains(at)) {
+			ChunkRecord held = waiting.get(at);
+			return held != null || home == null ? held : home.read(x, z, false);
+		}
+
+		if (onlyFresh) {
 			return null;
 		}
 
-		ChunkRecord found = waiting.get(at);
-
-		if (found != null) {
-			return found;
-		}
+		ChunkRecord found = null;
+		boolean agreed = true;
 
 		for (World world : worlds) {
-			ChunkRecord record = world.trusted ? world.read(x, z, false) : null;
+			if (!world.trusted) {
+				continue;
+			}
 
-			if (record != null && (found == null || record.savedAt() > found.savedAt())) {
+			ChunkRecord record = world.read(x, z, false);
+
+			if (record == null) {
+				agreed = false;
+			} else if (found == null) {
 				found = record;
+			} else {
+				int score = WorldMatch.compare(found.heights(), record.heights());
+				contradict |= score < 0;
+				agreed &= score > 0 || found.blocksHash() == record.blocksHash();
+				found = record.savedAt() > found.savedAt() ? record : found;
 			}
 		}
 
-		return found;
+		return contradict && !agreed ? null : found;
 	}
 
-	/** 지금 있는 월드의 이름 (w1 …). 모르면 null. */
+	/** 믿는 월드들의 이름 (w1 …). 모르면 null. 이것이 달라지면 그때까지 내준 것은 다른 월드의 것일 수 있다. */
 	String world() {
-		World world = current();
-		return world == null ? null : "w" + world.number;
+		String names = null;
+
+		for (World world : worlds) {
+			if (world.trusted) {
+				names = (names == null ? "" : names + "+") + "w" + world.number;
+			}
+		}
+
+		return names == null || !contradict ? names : names + "?";
 	}
 
 	/** 새로 저장한 청크의 수. */
@@ -165,8 +198,12 @@ final class WorldStore {
 		open.clear();
 	}
 
-	/** 지금 있는 월드. 믿는 것이 여럿이면(같은 곳을 둘로 저장한 적이 있다) 번호가 작은 것이다. 모르면 null. */
+	/** 지금 있는 월드. 믿는 것이 여럿이면 먼저 믿은 것이고, 함께 믿었으면 번호가 작은 것이다. 모르면 null. */
 	private World current() {
+		if (home != null && home.trusted) {
+			return home;
+		}
+
 		for (World world : worlds) {
 			if (world.trusted) {
 				return world;
@@ -244,6 +281,36 @@ final class WorldStore {
 		}
 	}
 
+	/**
+	 * 이제부터 이 월드에 저장한다. 이번에 받은 것은 모두 이 월드의 것이므로, 다른 월드인 줄 알고 저장한 것도 옮긴다.
+	 * 똑같은 스폰이 두 월드에 다 있어야 다음에 스폰에서 둘 다 알아보고, 남의 것이 남지 않아야 그 월드에서 엉뚱한 지형이 나오지 않는다.
+	 */
+	private void settle(World world) {
+		World wrong = home;
+		home = world;
+
+		if (wrong != null && wrong != world) {
+			LongOpenHashSet notThere = new LongOpenHashSet(added);
+			added.clear();
+
+			for (long at : fresh) {
+				int x = ChunkArea.x(at);
+				int z = ChunkArea.z(at);
+				ChunkRecord mine = waiting.containsKey(at) ? null : wrong.read(x, z, false);
+
+				if (mine != null) {
+					save(world, x, z, mine);
+				}
+
+				if (notThere.contains(at)) {
+					wrong.remove(x, z);
+				}
+			}
+		}
+
+		flush(world);
+	}
+
 	private void flush(World world) {
 		if (!writable) {
 			return;
@@ -278,6 +345,10 @@ final class WorldStore {
 			saved++;
 		} catch (IOException e) {
 			cannotWrite(e);
+		}
+
+		if (old == null) {
+			added.add(ChunkArea.at(x, z));
 		}
 	}
 
@@ -431,6 +502,18 @@ final class WorldStore {
 				return Files.getLastModifiedTime(folder.resolve(USED)).toMillis();
 			} catch (IOException e) {
 				return 0;
+			}
+		}
+
+		void remove(int x, int z) {
+			RegionFile region = region(this, x, z, false);
+
+			if (region != null) {
+				try {
+					region.clear(new ChunkPos(x, z));
+				} catch (IOException e) {
+					cannotWrite(e);
+				}
 			}
 		}
 

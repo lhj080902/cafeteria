@@ -14,7 +14,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -30,11 +30,11 @@ class WorldStoreTest {
 		WorldStore store = new WorldStore(folder);
 
 		assertNull(store.find(5, 5, false));
-		assertFalse(store.received(0, 0, chunk("도시", 0, 0)));
-		assertFalse(store.received(1, 0, chunk("도시", 1, 0)));
+		store.received(0, 0, chunk("도시", 0, 0));
+		store.received(1, 0, chunk("도시", 1, 0));
 		assertNull(store.find(5, 5, false));
 		assertNull(store.world());
-		assertTrue(store.received(2, 0, chunk("도시", 2, 0)));
+		store.received(2, 0, chunk("도시", 2, 0));
 		assertEquals("w1", store.world());
 		assertChunk("도시", 5, 5, store.find(5, 5, false));
 		assertNull(store.find(50, 50, false));
@@ -89,7 +89,7 @@ class WorldStoreTest {
 
 			for (int x = 0; x < 20; x++) {
 				for (int z = 0; z < 20; z++) {
-					assertFalse(store.received(x, z, ChunkRecord.of(1L, WorldMatchTest.Terrain.flat(64), bytes("평지"), bytes("평지 " + x + "," + z))));
+					store.received(x, z, ChunkRecord.of(1L, WorldMatchTest.Terrain.flat(64), bytes("평지"), bytes("평지 " + x + "," + z)));
 				}
 			}
 
@@ -177,6 +177,101 @@ class WorldStoreTest {
 		again.close();
 	}
 
+	/** 스폰이 똑같은 두 월드(새 시즌, 형제 서버)를 다 가 보았다. 스폰에서는 어느 쪽인지 알 수 없으므로, 두 월드가 다른 자리는 내주지 않는다. */
+	@Test
+	void worldsWithTheSameSpawnAreNotMixedUp() {
+		visitSharingSpawn("도시", 7);
+		visitSharingSpawn("행사장", 7);
+
+		for (String name : new String[] {"행사장", "도시", "행사장"}) {
+			WorldStore store = new WorldStore(folder);
+
+			for (int x = 0; x < 6; x++) {
+				store.received(x, 0, chunk("스폰", x, 0));
+			}
+
+			assertChunk("스폰", 6, 1, store.find(6, 1, false));
+			String before = store.world();
+
+			for (int z = 2; z < 7; z++) {
+				assertNull(store.find(3, z, false));
+			}
+
+			// 그 전에 내준 것도 믿을 수 없다. 이름이 달라져야 치운다 (Visit).
+			assertNotEquals(before, store.world());
+
+			for (int x = 0; x < 4; x++) {
+				store.received(x, 2, chunk(name, x, 2));
+			}
+
+			assertEquals(name.equals("도시") ? "w1" : "w2", store.world());
+			assertChunk(name, 3, 6, store.find(3, 6, false));
+			store.close();
+		}
+	}
+
+	/** 앞 월드인 줄 알고 저장한 것을 앞 월드에 남기지 않는다. 남으면 그 월드의 가 본 적 없는 곳에 이 월드의 지형이 나온다. */
+	@Test
+	void takesBackWhatWentIntoTheWrongWorld() {
+		visitSharingSpawn("도시", 4);
+		WorldStore store = new WorldStore(folder);
+
+		for (int x = 0; x < 4; x++) {
+			store.received(x, 0, chunk("스폰", x, 0));
+		}
+
+		// 도시에서는 가 본 적 없는 자리라, 아직 도시로 안다.
+		store.received(10, 0, chunk("행사장", 10, 0));
+		assertEquals("w1", store.world());
+
+		for (int x = 0; x < 4; x++) {
+			for (int z = 2; z < 7; z++) {
+				store.received(x, z, chunk("행사장", x, z));
+			}
+		}
+
+		assertEquals("w2", store.world());
+		assertChunk("행사장", 10, 0, store.find(10, 0, false));
+		store.close();
+
+		for (String name : new String[] {"도시", "행사장"}) {
+			WorldStore again = new WorldStore(folder);
+
+			for (int x = 0; x < 4; x++) {
+				again.received(x, 3, chunk(name, x, 3));
+			}
+
+			ChunkRecord found = again.find(10, 0, false);
+			assertEquals(name.equals("도시") ? null : "행사장 10,0", found == null ? null : content(found));
+			assertChunk("스폰", 2, 0, again.find(2, 0, false));
+			again.close();
+		}
+	}
+
+	/** 가 본 적 없는 곳으로 들어가면 아는 월드도 새 칸에 저장된다. 두 칸이 어긋나지 않으면 양쪽 것을 다 내준다. */
+	@Test
+	void oneWorldInTwoPlacesIsGivenOutAsOne() {
+		visit("도시", 4);
+		WorldStore far = new WorldStore(folder);
+
+		for (int x = 0; x < 16; x++) {
+			far.received(100 + x, 0, chunk("도시", 100 + x, 0));
+		}
+
+		far.close();
+		assertEquals(List.of("w1", "w2"), worlds());
+		WorldStore store = new WorldStore(folder);
+
+		for (int x = 0; x < 3; x++) {
+			store.received(x, 0, chunk("도시", x, 0));
+			store.received(100 + x, 0, chunk("도시", 100 + x, 0));
+		}
+
+		assertChunk("도시", 3, 3, store.find(3, 3, false));
+		assertChunk("도시", 115, 0, store.find(115, 0, false));
+		store.close();
+	}
+
 	/** 같은 월드의 한 구역이 새로 지어졌다. 다음에는 새 모습을 내준다. */
 	@Test
 	void rebuiltChunksAreUpdated() {
@@ -230,6 +325,26 @@ class WorldStoreTest {
 		store.received(9, 9, chunk("로비", 9, 9));
 		assertNull(store.world());
 		assertChunk("로비", 9, 9, store.find(9, 9, true));
+		store.close();
+	}
+
+	/** 그 월드가 아닌 줄 알게 된 뒤에도, 거기에 저장한 것은 이번에 받은 것이다. */
+	@Test
+	void givesOutThisVisitAfterLosingTrust() {
+		visitSharingSpawn("도시", 7);
+		WorldStore store = new WorldStore(folder);
+
+		for (int x = 0; x < 7; x++) {
+			store.received(x, 0, chunk("스폰", x, 0));
+		}
+
+		for (int x = 0; x < 4; x++) {
+			store.received(x, 2, chunk("행사장", x, 2));
+		}
+
+		assertNull(store.world());
+		assertChunk("스폰", 5, 0, store.find(5, 0, true));
+		assertNull(store.find(5, 1, true));
 		store.close();
 	}
 

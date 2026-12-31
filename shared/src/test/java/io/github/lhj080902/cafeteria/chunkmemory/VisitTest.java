@@ -21,7 +21,7 @@ class VisitTest {
 
 	@BeforeEach
 	void enter() {
-		visit.center(0, 0);
+		visit.center(0, 0, RADIUS);
 	}
 
 	@Test
@@ -117,7 +117,7 @@ class VisitTest {
 	void clearsWhatIsNoLongerInView() {
 		fillEverything();
 		real(-5, 0, 2000);
-		visit.center(3, 0);
+		visit.center(3, 0, RADIUS);
 		assertFalse(client.loaded.contains("-4,0"));
 		assertTrue(client.loaded.contains("4,0"));
 		// 서버가 보낸 것은 서버가 치우라고 할 때 치운다.
@@ -130,6 +130,15 @@ class VisitTest {
 		visit.tick(2000, "w1", 3, 0, 0);
 		assertFalse(client.loaded.contains("5,0"));
 		assertTrue(client.loaded.contains("3,0"));
+	}
+
+	/** 시야 거리와 한가운데가 같은 틱에 바뀌었다. 좁아진 시야 밖의 저장본은 지금 치워야 한다: 한가운데가 옮겨 가면 게임이 치우지 못한다. */
+	@Test
+	void clearsForTheNewDistanceBeforeTheCentreMoves() {
+		fillEverything();
+		visit.center(-1, 0, 3);
+		assertFalse(client.loaded.contains("4,0"));
+		assertTrue(client.loaded.contains("2,0"));
 	}
 
 	/** 알고 보니 다른 월드였다. 앞 월드의 것은 하나도 남기지 않는다. */
@@ -174,7 +183,7 @@ class VisitTest {
 		real(11, 0, 10);
 		client.accepts = true;
 		assertEquals(1, visit.stats().dropped());
-		visit.center(10, 0);
+		visit.center(10, 0, RADIUS);
 		tick(50, null, 10, 0);
 		assertEquals(List.of("11,0"), client.askedFresh);
 		answerAll(null);
@@ -196,6 +205,21 @@ class VisitTest {
 		assertFalse(client.asked.contains("4,0"));
 		tick(50 + Visit.LATE_MS, "w1", 0, 0);
 		assertTrue(client.asked.contains("4,0"));
+	}
+
+	/** 바닐라 서버는 죽은 사람에게 시야를 벗어난 청크를 알리지 않는다. 그것을 아직 받은 것으로 알면, 돌아왔을 때 내 발밑을 저장본으로 채운다. */
+	@Test
+	void whatLeftTheViewHasToBeSentAgain() {
+		tick(0, "w1", 0, 0);
+		real(0, 0, 10);
+		visit.center(40, 0, RADIUS);
+		client.loaded.remove("0,0");
+		tick(50, "w1", 40, 0);
+		visit.center(0, 0, RADIUS);
+		tick(100, "w1", 0, 0);
+		tick(1000, "w1", 0, 0);
+		assertEquals(List.of(), client.askedFresh);
+		assertFalse(client.asked.contains("0,0"));
 	}
 
 	/** 게임이 저장본을 받지 않으면 다시 넣으려 하지 않는다. */

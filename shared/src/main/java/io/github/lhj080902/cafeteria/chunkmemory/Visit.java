@@ -64,8 +64,17 @@ final class Visit<P> {
 		this.client = client;
 	}
 
-	/** 서버가 시야의 한가운데를 옮긴다. 게임이 옮기기 전에 불러야 한다: 게임은 옮긴 뒤의 시야에서 먼 청크를 치우지 못한다. */
-	void center(int x, int z) {
+	/**
+	 * 서버가 시야의 한가운데를 옮긴다. 게임이 옮기기 전에 불러야 한다: 게임은 옮긴 뒤의 시야에서 먼 청크를 치우지 못한다.
+	 *
+	 * @param radius 시야 거리. 한가운데와 같은 틱에 바뀌었을 수 있다
+	 */
+	void center(int x, int z, int radius) {
+		int before = this.radius;
+		// 시야를 벗어난 것은 서버가 다시 보내야 한다. 벗어났다고 알려 주지 않을 때도 있다 (바닐라 서버는 죽은 사람에게 알리지 않는다).
+		// 아직 시야에 든 적이 없는 것은 남긴다: 한가운데보다 먼저 보낸 것이고, 게임이 버렸으면 되살려야 한다.
+		sent.removeIf((LongPredicate) at -> inSquare(centerX, centerZ, before, at) && !inSquare(x, z, radius, at));
+		setRadius(radius);
 		centerX = x;
 		centerZ = z;
 		centered = true;
@@ -86,18 +95,21 @@ final class Visit<P> {
 			clear(at -> true);
 		}
 
-		if (radius != this.radius) {
-			this.radius = radius;
-			offsets = ChunkArea.offsets(radius);
-			leave();
-		}
-
+		setRadius(radius);
 		this.ownX = ownX;
 		this.ownZ = ownZ;
 		clear(this::near);
 
 		if (centered) {
 			askForGaps(now);
+		}
+	}
+
+	private void setRadius(int radius) {
+		if (radius != this.radius) {
+			this.radius = radius;
+			offsets = ChunkArea.offsets(radius);
+			leave();
 		}
 	}
 
@@ -244,6 +256,11 @@ final class Visit<P> {
 
 	private boolean inView(long at) {
 		return ChunkArea.contains(centerX, centerZ, radius, ChunkArea.x(at), ChunkArea.z(at));
+	}
+
+	/** 모서리를 얼마나 보내는지는 서버마다 다르다. 이 네모는 어느 서버가 보내는 것이든 다 품는다. */
+	private static boolean inSquare(int centerX, int centerZ, int radius, long at) {
+		return Math.abs(ChunkArea.x(at) - centerX) <= radius + 1 && Math.abs(ChunkArea.z(at) - centerZ) <= radius + 1;
 	}
 
 	/** 내가 선 청크와 둘레 여덟. 서버가 보내지 않은 청크 안에서 움직이거나 블록을 누르면 안티치트가 의심하므로 채우지 않는다. */

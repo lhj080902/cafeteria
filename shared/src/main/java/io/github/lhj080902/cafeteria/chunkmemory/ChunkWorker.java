@@ -150,9 +150,8 @@ final class ChunkWorker {
 				return;
 			}
 
-			if (shelf.store.received(ChunkPackets.x(packet), ChunkPackets.z(packet), record)) {
-				shelf.world = shelf.store.world();
-			}
+			shelf.store.received(ChunkPackets.x(packet), ChunkPackets.z(packet), record);
+			shelf.world = shelf.store.world();
 
 			if (++seen % MEASURE_EVERY == 0) {
 				bytes = folder.size();
@@ -180,7 +179,12 @@ final class ChunkWorker {
 	}
 
 	private ClientboundLevelChunkWithLightPacket read(Shelf shelf, long at, boolean fresh) {
-		ChunkRecord record = shelf.store == null ? null : shelf.store.find(ChunkArea.x(at), ChunkArea.z(at), fresh);
+		if (shelf.store == null) {
+			return null;
+		}
+
+		ChunkRecord record = shelf.store.find(ChunkArea.x(at), ChunkArea.z(at), fresh);
+		shelf.world = shelf.store.world();
 
 		if (record == null) {
 			return null;

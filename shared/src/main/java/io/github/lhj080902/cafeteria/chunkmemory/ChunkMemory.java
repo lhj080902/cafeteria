@@ -25,6 +25,7 @@ public final class ChunkMemory {
 	private static final long REST_NANOS = 3_000_000;
 
 	private static final ChunkWorker WORKER = new ChunkWorker(FabricLoader.getInstance().getGameDir().resolve("cafeteria-chunks"), () -> applyLater(0), ChunkMemory::fail);
+	/** 찾아 둔 것을 넣을 차례를 게임에 잡아 두었는지. */
 	private static final AtomicBoolean APPLY_POSTED = new AtomicBoolean();
 	private static Session session;
 	/** 서버가 마지막으로 알린 시야의 한가운데와 그 월드. 도중에 켜도 알 수 있게 꺼 둔 동안에도 적는다. */
@@ -86,7 +87,7 @@ public final class ChunkMemory {
 			Session session = session(listener);
 
 			if (session != null) {
-				session.visit.center(x, z);
+				session.visit.center(x, z, radius());
 			}
 		});
 	}
@@ -107,7 +108,7 @@ public final class ChunkMemory {
 			Session session = listener == null || minecraft.player == null ? null : session(listener);
 
 			if (session != null) {
-				session.visit.tick(now(), session.shelf.world(), minecraft.options.getEffectiveRenderDistance(), minecraft.player.getBlockX() >> 4, minecraft.player.getBlockZ() >> 4);
+				session.visit.tick(now(), session.shelf.world(), radius(), minecraft.player.getBlockX() >> 4, minecraft.player.getBlockZ() >> 4);
 			}
 		});
 	}
@@ -156,7 +157,7 @@ public final class ChunkMemory {
 				session = new Session(listener, level, server);
 
 				if (centerLevel == level) {
-					session.visit.center(centerX, centerZ);
+					session.visit.center(centerX, centerZ, radius());
 				}
 			}
 		}
@@ -166,6 +167,9 @@ public final class ChunkMemory {
 
 	/** 월드를 떠나거나 끈다. 월드가 그대로면 채워 둔 것을 치운다. */
 	private static void end() {
+		// 접속을 끊을 때 게임은 밀린 일을 버린다 (Minecraft.dropAllTasks). 잡아 둔 차례도 버려졌을 수 있어서, 그대로 믿으면 게임을 끌 때까지 아무것도 넣지 못한다.
+		APPLY_POSTED.set(false);
+		WORKER.answers.clear();
 		Session ending = session;
 
 		if (ending == null) {
@@ -207,6 +211,11 @@ public final class ChunkMemory {
 		if (APPLY_POSTED.compareAndSet(false, true)) {
 			CompletableFuture.delayedExecutor(nanos, TimeUnit.NANOSECONDS, Minecraft.getInstance()).execute(ChunkMemory::apply);
 		}
+	}
+
+	/** 서버가 청크를 보내 주는 거리: 내 설정과 서버의 설정 가운데 작은 쪽. */
+	private static int radius() {
+		return Minecraft.getInstance().options.getEffectiveRenderDistance();
 	}
 
 	private static long now() {
