@@ -61,6 +61,10 @@ final class PairHelpers {
 		((TestServerConnection) connection).waitForChunksRender(all);
 	}
 
+	/** 26.x 의 테스트 도구는 보낸 패킷을 세지 않는다 (까닭은 shared-1x 의 같은 이름에). */
+	static void forgetLostPackets() {
+	}
+
 	static List<String> readChat(Minecraft minecraft) {
 		ChatComponent chat = minecraft.gui.hud.getChat();
 		List<String> messages = new ArrayList<>();
