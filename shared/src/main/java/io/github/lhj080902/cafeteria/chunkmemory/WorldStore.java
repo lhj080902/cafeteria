@@ -272,6 +272,8 @@ final class WorldStore {
 		}
 
 		try (DataOutputStream out = region.getChunkDataOutputStream(new ChunkPos(x, z))) {
+			out.writeInt(x);
+			out.writeInt(z);
 			record.write(out);
 			saved++;
 		} catch (IOException e) {
@@ -432,7 +434,7 @@ final class WorldStore {
 			}
 		}
 
-		/** 저장본을 읽는다. 없거나 깨졌으면 null. */
+		/** 저장본을 읽는다. 없거나 깨졌으면 null. 쓰다가 꺼진 파일은 표가 다른 자리의 청크를 가리킬 수 있어서 자리도 본다. */
 		ChunkRecord read(int x, int z, boolean headOnly) {
 			RegionFile region = region(this, x, z, false);
 
@@ -441,7 +443,7 @@ final class WorldStore {
 			}
 
 			try (DataInputStream in = region.getChunkDataInputStream(new ChunkPos(x, z))) {
-				if (in == null) {
+				if (in == null || in.readInt() != x || in.readInt() != z) {
 					return null;
 				}
 

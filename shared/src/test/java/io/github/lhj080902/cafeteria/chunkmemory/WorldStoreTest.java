@@ -266,6 +266,25 @@ class WorldStoreTest {
 		again.close();
 	}
 
+	/** 쓰다가 꺼지면 파일 앞의 표가 다른 청크를 가리킬 수 있다. 그것을 내주면 남의 자리에 지형이 놓인다. */
+	@Test
+	void chunksOfOtherPlacesAreNothing() throws IOException {
+		visit("도시", 6);
+		Path file = folder.resolve("w1/r.0.0.mca");
+		byte[] saved = Files.readAllBytes(file);
+		// 표는 청크마다 4바이트다: (5, 5) 의 것을 (4, 5) 의 것으로 바꾼다.
+		System.arraycopy(saved, (4 + 5 * 32) * 4, saved, (5 + 5 * 32) * 4, 4);
+		Files.write(file, saved);
+
+		WorldStore store = new WorldStore(folder);
+		store.received(0, 0, chunk("도시", 0, 0));
+		store.received(1, 0, chunk("도시", 1, 0));
+		store.received(2, 0, chunk("도시", 2, 0));
+		assertChunk("도시", 4, 5, store.find(4, 5, false));
+		assertNull(store.find(5, 5, false));
+		store.close();
+	}
+
 	@Test
 	void oldestWorldMakesRoom() throws IOException {
 		for (int i = 1; i <= WorldStore.MAX_WORLDS; i++) {
