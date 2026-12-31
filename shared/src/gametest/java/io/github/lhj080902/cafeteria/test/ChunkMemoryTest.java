@@ -252,6 +252,8 @@ public class ChunkMemoryTest implements FabricClientGameTest {
 
 	/** 스폰이 똑같은 두 월드를 다 가 보았다. 스폰만 왔을 때는 어느 쪽인지 알 수 없으므로, 두 월드가 다른 자리는 비워 둔다. */
 	private static void sameSpawn(ClientGameTestContext context, TestDedicatedServerContext server) {
+		// 앞의 검사는 둘레만 저장해 두었다. 1.20.1 의 서버는 서쪽 줄부터 보내서, 그대로 들어가면 모르는 청크가 먼저 와 같은 월드가 새 폴더에 한 벌 더 저장된다.
+		context.runOnClient(minecraft -> ChunkMemory.clear());
 		SlowServer.allowAll();
 		visit(context, server, connection -> {
 			waitForWorld(context, "w1");
