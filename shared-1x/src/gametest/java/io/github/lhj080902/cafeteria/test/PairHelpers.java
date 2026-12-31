@@ -8,7 +8,9 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
+import net.fabricmc.fabric.impl.client.gametest.threading.NetworkSynchronizer;
 import net.minecraft.Util;
 import net.minecraft.util.TimeSource;
 import net.minecraft.client.Camera;
@@ -48,6 +50,19 @@ import static io.github.lhj080902.cafeteria.test.WorldTests.*;
  */
 final class PairHelpers {
 	private PairHelpers() {
+	}
+
+	/** 받은 지형을 다 그릴 때까지 기다린다. all 이면 시야 안의 청크가 다 올 때까지도 기다린다. connection 은 전용 서버의 connect() 가 준 것이다. */
+	static void waitForTerrain(AutoCloseable connection, boolean all) {
+		((TestServerConnection) connection).getClientWorld().waitForChunksRender(all);
+	}
+
+	/**
+	 * 가짜 서버에 보낸 패킷은 아무도 처리하지 않는다. 테스트 도구는 보낸 패킷이 모두 처리되기를 기다리므로,
+	 * 세어 둔 것을 지우지 않으면 다음에 켜는 서버가 10초를 기다리다 멈춘다 (Network synchronizer in invalid state).
+	 */
+	static void forgetLostPackets() {
+		NetworkSynchronizer.SERVERBOUND.reset();
 	}
 
 	static List<String> readChat(Minecraft minecraft) {

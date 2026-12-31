@@ -9,6 +9,7 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.util.Util;
 import net.minecraft.client.Camera;
@@ -53,6 +54,15 @@ import static io.github.lhj080902.cafeteria.test.WorldTests.*;
  */
 final class PairHelpers {
 	private PairHelpers() {
+	}
+
+	/** 받은 지형을 다 그릴 때까지 기다린다. all 이면 시야 안의 청크가 다 올 때까지도 기다린다. connection 은 전용 서버의 connect() 가 준 것이다. */
+	static void waitForTerrain(AutoCloseable connection, boolean all) {
+		((TestServerConnection) connection).waitForChunksRender(all);
+	}
+
+	/** 26.x 의 테스트 도구는 보낸 패킷을 세지 않는다 (까닭은 shared-1x 의 같은 이름에). */
+	static void forgetLostPackets() {
 	}
 
 	static List<String> readChat(Minecraft minecraft) {

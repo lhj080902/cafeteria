@@ -9,7 +9,8 @@
 		"fabric-client-gametest": [
 			"io.github.lhj080902.cafeteria.test.CafeteriaClientGameTest",
 			"io.github.lhj080902.cafeteria.test.ServerResourcePackTest",
-			"io.github.lhj080902.cafeteria.test.PackLoadingTest"
+			"io.github.lhj080902.cafeteria.test.PackLoadingTest",
+			"io.github.lhj080902.cafeteria.test.ChunkMemoryTest"
 		]
 	},
 	"mixins": [

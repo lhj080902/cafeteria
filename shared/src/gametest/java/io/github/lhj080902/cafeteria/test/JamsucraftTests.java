@@ -159,11 +159,12 @@ final class JamsucraftTests {
 			throw new AssertionError("가짜 사이트를 켜지 못했습니다", e);
 		} finally {
 			finish(context);
+			forgetLostPackets();
 		}
 	}
 
 	/**
-	 * 진짜 전용 서버에 들어가고 나온다 (ServerResourcePackTest 의 마지막 실행이 부른다. 다른 검사에서는 전용 서버를 켜지 않는다):
+	 * 진짜 전용 서버에 들어가고 나온다 (ServerResourcePackTest 의 마지막 실행이 부른다):
 	 * 잠수를 이어받고, 플레이 중임을 알리고, 나오면 잠수를 다시 켜고, 다른 곳에서 잠수를 켜면 게임이 서버에서 나온다.
 	 */
 	static void testPlaying(ClientGameTestContext context, int port, Function<String, ServerData> serverData) {

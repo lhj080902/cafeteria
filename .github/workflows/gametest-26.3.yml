@@ -222,6 +222,7 @@ jobs:
         run: |
           grep -q "CAFETERIA GAMETEST: 모든 검사를 통과했습니다" gametest-output.log
           grep -q "CAFETERIA GAMETEST: 리소스팩 읽기 검사를 통과했습니다" gametest-output.log
+          grep -q "CAFETERIA GAMETEST: 청크 기억 검사를 통과했습니다" gametest-output.log
 
       # 단위 테스트가 하나도 돌지 않았는데(테스트 소스를 찾지 못하는 등) 성공으로 끝나는 일을 막는다.
       - name: 단위 테스트가 실제로 돌았는지 확인
