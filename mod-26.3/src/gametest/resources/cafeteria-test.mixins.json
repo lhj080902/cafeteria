@@ -1,0 +1,11 @@
+{
+	"required": true,
+	"package": "io.github.lhj080902.cafeteria.test.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"mixins": [
+		"PlayerChunkSenderTestMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

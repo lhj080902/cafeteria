@@ -231,6 +231,7 @@ jobs:
         run: |
           grep -q "CAFETERIA GAMETEST: 모든 검사를 통과했습니다" gametest-output.log
           grep -q "CAFETERIA GAMETEST: 리소스팩 읽기 검사를 통과했습니다" gametest-output.log
+          grep -q "CAFETERIA GAMETEST: 청크 기억 검사를 통과했습니다" gametest-output.log
 
       # 버전이 Gradle 에 넘어가지 않아서 26.4.1 작업이 26.4 로 돌고 통과로 끝나는 일을 막는다 (Fabric Loader 가 올린 모드 목록의 minecraft 줄).
       - name: 이 버전의 게임으로 돌았는지 확인
