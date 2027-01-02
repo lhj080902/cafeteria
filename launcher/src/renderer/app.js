@@ -5135,8 +5135,11 @@ async function repairInstall(button) {
 /** 설치·다운로드 진행 상황을 그 일을 시작한 버튼과 문구에 쓴다. 런처 창과 설정 창(설치 복구)이 받는다. */
 function showProgress(progress) {
   if (progress.scope === 'play') {
-    $('#play-message').textContent = [progress.message, remainingText(progress.remainingSeconds)].filter(Boolean).join(' · ');
-    setPlayProgress(progress.fraction);
+    // 플레이의 답보다 늦게 닿은 것은 버린다. 알림과 답은 보낸 차례대로 닿는다는 보장이 없어서, 쓰면 결과 문구를 덮는다.
+    if (state.playing) {
+      $('#play-message').textContent = [progress.message, remainingText(progress.remainingSeconds)].filter(Boolean).join(' · ');
+      setPlayProgress(progress.fraction);
+    }
   } else if (progress.scope === 'repair') {
     if (state.repairButton) {
       state.repairButton.textContent = `복구 중... ${Math.round(progress.fraction * 100)}%`;

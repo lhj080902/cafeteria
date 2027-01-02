@@ -2047,8 +2047,13 @@ async function main() {
       app.evaluate(({ BrowserWindow }, seconds) => {
         BrowserWindow.getAllWindows()[0].webContents.send('progress', { scope: 'play', message: '게임 파일을 내려받는 중... 120.5 / 630.1MB', fraction: 0.23, remainingSeconds: seconds });
       }, remainingSeconds);
+    // 플레이가 끝난 뒤에 늦게 닿은 진행 상황은 결과 문구를 덮지 않는다.
+    await downloading(170);
+    await page.waitForTimeout(300);
+    assert.equal(await text('#play-message'), '플레이를 준비하지 못했습니다.');
     await page.evaluate(() => {
       document.querySelector('#play-progress').hidden = false;
+      state.playing = true;
     });
 
     for (const [seconds, expected] of [[170, ' · 약 3분 남음'], [59, ' · 1분 안에 끝납니다'], [null, '']]) {
@@ -2064,6 +2069,7 @@ async function main() {
     await resizeWindow(...playedSize);
     await page.evaluate(() => {
       document.querySelector('#play-progress').hidden = true;
+      state.playing = false;
       state.playMessageFor = null;
       renderPlayButton();
     });
