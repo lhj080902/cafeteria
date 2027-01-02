@@ -6,6 +6,7 @@ import io.github.lhj080902.cafeteria.hud.BossbarHud;
 import io.github.lhj080902.cafeteria.hud.ChatHud;
 import io.github.lhj080902.cafeteria.hud.ChatSearchHud;
 import io.github.lhj080902.cafeteria.hud.ClockHud;
+import io.github.lhj080902.cafeteria.hud.CombatTracker;
 import io.github.lhj080902.cafeteria.hud.ComboHud;
 import io.github.lhj080902.cafeteria.hud.CoordinatesHud;
 import io.github.lhj080902.cafeteria.hud.CpsHud;
@@ -103,7 +104,8 @@ public final class Modules {
 	public static final ArmorHud ARMOR = new ArmorHud(0.81, 0.995);
 	public static final KeystrokesHud KEYSTROKES = new KeystrokesHud(RIGHT, 0.93);
 	public static final ComboHud COMBO = new ComboHud(0.5, 0.62);
-	public static final ReachHud REACH = new ReachHud(0.5, 0.68);
+	public static final ReachHud REACH = new ReachHud("reach", 0.5, 0.68, CombatTracker::reach);
+	public static final ReachHud REACH_TAKEN = new ReachHud("reach_taken", 0.5, 0.74, CombatTracker::reachTaken);
 	public static final ClockHud CLOCK = new ClockHud(0.5, 0.075);
 	public static final InventoryHud INVENTORY = new InventoryHud(RIGHT, 0.005);
 	/** 바닐라가 그리는 HUD. 기본 자리는 바닐라가 정하고, 옮기거나 크기를 바꿨을 때만 손을 댄다. */
@@ -120,7 +122,7 @@ public final class Modules {
 	/** 설정 화면의 "기능" 묶음. 이 판에 없는 모듈(null)은 넣지 않는다. */
 	public static final List<Module> FEATURES = present(FREELOOK, ZOOM, HITBOX, FULLBRIGHT, LOW_FIRE, NO_FOG, NO_TUTORIAL, MENU_BACKGROUND, CHAT_TIME, INFINITE_CHAT, CHAT_COPY, CHAT_SEARCH, MENTION, SCREENSHOT, CONTAINER_PREVIEW, HEALTH_BAR, KEEP_SPRINT, RAIN, TAB_PING, CHAT_ANIMATION, KOREAN_CHAT, MACRO, HOTBAR_CYCLE, ELYTRA_SWAP, ITEM_MODELS, BACKGROUND_SAVER, CHUNK_MEMORY, SERVER_LIST, FASTPACK);
 	/** 설정 화면의 "HUD" 묶음이자 화면에 그리는 순서. */
-	public static final List<HudElement> HUD = List.of(FPS, CPS, PING, COORDINATES, KEYSTROKES, ARMOR, POTIONS, COMBO, REACH, INVENTORY, CLOCK, TITLE, SCOREBOARD, BOSSBAR, CHAT);
+	public static final List<HudElement> HUD = List.of(FPS, CPS, PING, COORDINATES, KEYSTROKES, ARMOR, POTIONS, COMBO, REACH, REACH_TAKEN, INVENTORY, CLOCK, TITLE, SCOREBOARD, BOSSBAR, CHAT);
 	public static final List<Module> ALL;
 
 	static {

@@ -21,6 +21,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.Interaction;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Marker;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -32,10 +33,13 @@ import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import io.github.lhj080902.cafeteria.compat.Game;
@@ -385,10 +389,6 @@ final class WorldTests {
 	}
 
 	/**
-	 * 커서에 물건이 들려 있으면 (화면은 닫힌 채 인벤토리 메뉴의 커서에 물건) 키를 누른 채 돌린 휠도 바닐라대로 선택 칸을 옮기고,
-	 * 줄과 배치는 그대로이며 클릭을 보내지 않는다. 들린 물건이 있는 채로 칸을 바꾸는 클릭을 섞지 않으려는 조건이다.
-	 */
-	/**
 	 * 키를 누른 채 숫자 키 1~4 를 누르면 그 번호의 핫바로 곧장 간다: 1 은 제자리(줄 3), 2 는 바로 위(줄 2), 3 은 줄 1, 4 는 맨 윗줄(줄 0).
 	 * 번호는 자리의 이름이고 지금 줄에서부터 세지 않는다. 이미 2번이면 2 를 눌러도 그대로이고, 휠을 오르내린 뒤에도, 한 틱에 휠과 숫자가 섞여도 같다.
 	 * 줄을 바꾼 숫자 키는 바닐라에 가지 않는다 (선택 칸이 그대로다: cycleHotbarWith). 선택 칸이 움직이면 알아볼 수 있게 일곱째 칸을 골라 두고 한다.
@@ -624,6 +624,10 @@ final class WorldTests {
 		check(context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis()) >= before, when + " 누른 숫자 " + number + " 에 줄 표시가 뜨지 않았습니다");
 	}
 
+	/**
+	 * 커서에 물건이 들려 있으면 (화면은 닫힌 채 인벤토리 메뉴의 커서에 물건) 키를 누른 채 돌린 휠도 바닐라대로 선택 칸을 옮기고,
+	 * 줄과 배치는 그대로이며 클릭을 보내지 않는다. 들린 물건이 있는 채로 칸을 바꾸는 클릭을 섞지 않으려는 조건이다.
+	 */
 	static void testHotbarCycleCursorItem(ClientGameTestContext context, TestInput input, TestServerContext server) {
 		HotbarCycleStart start = startHotbarCycle(context, server);
 		context.runOnClient(minecraft -> {
@@ -1596,6 +1600,113 @@ final class WorldTests {
 		setHold(context, 3.0, 3.0);
 	}
 
+	/**
+	 * 맞은 거리 표시: 마지막으로 나를 때린 상대가 얼마나 멀리 있었는지 (상대의 눈에서 내 몸의 가장 가까운 곳까지).
+	 *  1) 앞에 선 주민이 때린 것으로 한다 (/damage … by). 서버가 보낸 것만으로 알아내고, 거리는 서버가 잰 것과 같다. 맞고 밀려난 뒤의 자리로 재지 않는다.
+	 *  2) 때린 상대가 없는 피해(낙하), 가시 갑옷에 되돌려 받은 피해, 내가 나에게 준 피해는 세지 않는다: 앞의 거리가 그대로 떠 있다.
+	 *  3) 움직이는 상대는 화면에서 몇 틱 늦게 따라온다. 그 자리가 아니라 서버가 마지막으로 알려 준 자리로 잰다.
+	 *  4) 무언가를 탄 상대는 그 자리를 따로 알려 주지 않으므로 화면의 자리로 잰다.
+	 *  5) 유지 시간이 지나면 사라진다.
+	 */
+	static void testReachTaken(ClientGameTestContext context, TestServerContext server) {
+		check(!Modules.REACH_TAKEN.isEnabled(), "맞은 거리 표시는 기본으로 꺼져 있어야 합니다");
+		GameType mode = context.computeOnClient(minecraft -> minecraft.gameMode.getPlayerMode());
+		String difficulty = context.computeOnClient(minecraft -> minecraft.level.getDifficulty().getSerializedName());
+		double[] home = context.computeOnClient(minecraft -> new double[] {minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ(), minecraft.player.getYRot(), minecraft.player.getXRot()});
+		context.runOnClient(minecraft -> Modules.REACH_TAKEN.setEnabled(true));
+		server.runCommand("gamemode survival @a");
+		// 평화로움에서는 주민이 때려도 피해가 없다.
+		server.runCommand("difficulty easy");
+		context.waitFor(minecraft -> minecraft.gameMode.getPlayerMode() == GameType.SURVIVAL);
+
+		try {
+			check(!context.computeOnClient(Modules.REACH_TAKEN::hasContent), "아직 맞지 않았는데 맞은 거리가 떠 있습니다");
+
+			// 1) 주민이 때린다.
+			double hit = serverReachTaken(server, "minecraft:villager");
+			server.runCommand("execute as @a at @s run damage @s 1 minecraft:mob_attack by @e[type=minecraft:villager,sort=nearest,limit=1]");
+			context.waitFor(minecraft -> Modules.REACH_TAKEN.hasContent(minecraft), 40);
+			checkReachTaken(context, hit, "주민에게 맞은 뒤");
+			context.takeScreenshot("reach-taken");
+			context.waitTicks(15);
+			double pushed = serverReachTaken(server, "minecraft:villager");
+			check(Math.abs(pushed - hit) > 0.1, "맞고 밀려나지 않아서 맞은 순간의 자리로 재는지 볼 수 없습니다 (이 검사의 전제): " + hit + " → " + pushed);
+			checkReachTaken(context, hit, "맞고 밀려난 뒤에도");
+
+			// 2) 세지 않는 피해. 지금은 밀려나 있으므로 세었으면 거리가 바뀐다.
+			context.runOnClient(minecraft -> minecraft.player.handleDamageEvent(minecraft.level.damageSources().fall()));
+			context.waitTick();
+			checkReachTaken(context, hit, "떨어져서 다친 뒤에도");
+			context.runOnClient(minecraft -> minecraft.player.handleDamageEvent(minecraft.level.damageSources().thorns(nearestOfType(minecraft.player, "minecraft:villager"))));
+			context.waitTick();
+			checkReachTaken(context, hit, "주민의 가시 갑옷에 다친 뒤에도");
+			context.runOnClient(minecraft -> minecraft.player.handleDamageEvent(minecraft.level.damageSources().playerAttack(minecraft.player)));
+			context.waitTick();
+			checkReachTaken(context, hit, "내가 나를 다치게 한 뒤에도");
+
+			// 3) 주민이 1.5칸 물러났다고 서버가 알려 왔지만 화면의 주민은 아직 그대로다.
+			double moving = context.computeOnClient(minecraft -> {
+				Entity villager = nearestOfType(minecraft.player, "minecraft:villager");
+				Vec3 told = villager.position().add(0.0, 0.0, 1.5);
+				villager.getPositionCodec().setBase(told);
+				minecraft.player.handleDamageEvent(minecraft.level.damageSources().mobAttack((LivingEntity) villager));
+				return Math.sqrt(minecraft.player.getBoundingBox().distanceToSqr(told.add(0.0, villager.getEyeHeight(), 0.0)));
+			});
+			context.waitTick();
+			checkReachTaken(context, moving, "움직이는 주민에게 맞은 뒤");
+			context.runOnClient(minecraft -> {
+				Entity villager = nearestOfType(minecraft.player, "minecraft:villager");
+				villager.getPositionCodec().setBase(villager.position());
+			});
+
+			// 4) 돼지를 탄 좀비. 태운 뒤에 돼지를 옮기면 좀비의 자리는 따로 오지 않는다.
+			server.runCommand("execute as @a at @s run summon minecraft:pig ~-4 ~ ~ {NoAI:1b,Silent:1b,Tags:[\"reach_taken\"],Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Tags:[\"reach_taken\"]}]}");
+			context.waitFor(minecraft -> nearestOfType(minecraft.player, "minecraft:zombie") != null, 40);
+			context.waitTicks(5);
+			server.runCommand("execute as @e[type=minecraft:pig,tag=reach_taken] at @s run tp @s ~1.5 ~ ~");
+			context.waitTicks(10);
+			double riding = serverReachTaken(server, "minecraft:zombie");
+			server.runCommand("execute as @a at @s run damage @s 1 minecraft:mob_attack by @e[type=minecraft:zombie,tag=reach_taken,limit=1]");
+			context.waitFor(minecraft -> Math.abs(Modules.REACH_TAKEN.shown() - moving) > 0.1, 40);
+			checkReachTaken(context, riding, "돼지를 탄 좀비에게 맞은 뒤");
+
+			// 5) 유지 시간 (기본 3초).
+			context.waitTicks(45);
+			check(context.computeOnClient(Modules.REACH_TAKEN::hasContent), "맞은 지 2초 남짓인데 맞은 거리가 사라졌습니다 (유지 시간의 기본은 3초)");
+			context.waitTicks(20);
+			check(!context.computeOnClient(Modules.REACH_TAKEN::hasContent), "맞은 지 3초(유지 시간의 기본)가 지났는데 맞은 거리가 떠 있습니다");
+		} finally {
+			// 죽이면 물건이 떨어지므로 땅 밑으로 보내서 없앤다.
+			server.runCommand("execute as @e[tag=reach_taken] at @s run tp @s ~ -200 ~");
+			server.runCommand("effect give @a minecraft:instant_health 1 10");
+			server.runCommand("difficulty " + difficulty);
+			server.runCommand("gamemode " + mode.getName() + " @a");
+			server.runCommand(String.format(Locale.ROOT, "tp @a %.6f %.6f %.6f %.3f %.3f", home[0], home[1], home[2], home[3], home[4]));
+			context.waitFor(minecraft -> minecraft.gameMode.getPlayerMode() == mode);
+			context.waitTicks(5);
+			context.runOnClient(minecraft -> Modules.REACH_TAKEN.setEnabled(false));
+		}
+	}
+
+	/** 그 종류의 엔티티 가운데 player 에게서 가장 가까운 것 (16칸 안). 없으면 null. */
+	static Entity nearestOfType(Entity player, String type) {
+		return player.level().getEntities(player, player.getBoundingBox().inflate(16.0), entity -> BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString().equals(type))
+			.stream().min(Comparator.comparingDouble(player::distanceToSqr)).orElse(null);
+	}
+
+	/** 서버가 잰 거리: 그 종류의 가장 가까운 엔티티의 눈에서 플레이어의 몸까지. */
+	static double serverReachTaken(TestServerContext server, String type) {
+		return server.computeOnServer(minecraftServer -> {
+			Entity player = minecraftServer.getPlayerList().getPlayers().get(0);
+			return Math.sqrt(player.getBoundingBox().distanceToSqr(nearestOfType(player, type).getEyePosition()));
+		});
+	}
+
+	static void checkReachTaken(ClientGameTestContext context, double expected, String when) {
+		double shown = context.computeOnClient(minecraft -> Modules.REACH_TAKEN.shown());
+		check(Math.abs(shown - expected) < 0.02, when + " 맞은 거리가 다릅니다: " + shown + " (기대 " + expected + ")");
+	}
+
 	/** 콤보와 리치의 유지 시간(초)을 정한다. */
 	static void setHold(ClientGameTestContext context, double combo, double reach) {
 		context.runOnClient(minecraft -> {
@@ -1619,29 +1730,34 @@ final class WorldTests {
 		check(context.computeOnClient(Modules.REACH::hasContent) == reach, when + " 리치가 " + (reach ? "떠 있지 않습니다" : "떠 있습니다"));
 	}
 
-	/** 월드에서 나가기 직전에 콤보와 리치를 무기한 띄워 둔다. 주민이 어디 있든 되게 나를 때려 맞은 것으로 꾸민다. 나간 뒤에 testCombatClearedAfterLeaving 이 확인한다. */
+	/** 월드에서 나가기 직전에 콤보와 리치, 맞은 거리를 무기한 띄워 둔다. 주민이 어디 있든 되게 나를 때려 맞은 것으로 꾸민다. 나간 뒤에 testCombatClearedAfterLeaving 이 확인한다. */
 	static void prepareCombatClearedAfterLeaving(ClientGameTestContext context) {
 		setHold(context, Modules.COMBO.hold.max(), Modules.REACH.hold.max());
 		context.runOnClient(minecraft -> {
+			Modules.REACH_TAKEN.hold.set(Modules.REACH_TAKEN.hold.max());
 			minecraft.player.hurtTime = 0;
 			CombatTracker.onAttack(minecraft, minecraft.player);
-			minecraft.player.hurtTime = 10;
+			// 내가 나를 때린 것은 맞은 거리로 세지 않으므로, 때린 쪽은 갑옷 거치대로 한다.
+			minecraft.player.handleDamageEvent(minecraft.level.damageSources().mobAttack(new ArmorStand(minecraft.level, minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ() + 2.0)));
 		});
 		context.waitTick();
-		check(context.computeOnClient(minecraft -> Modules.COMBO.shown()) == 1 && context.computeOnClient(Modules.REACH::hasContent), "나가기 전에 콤보와 리치를 띄우지 못했습니다 (이 검사의 전제)");
+		check(context.computeOnClient(minecraft -> Modules.COMBO.shown()) == 1 && context.computeOnClient(Modules.REACH::hasContent) && context.computeOnClient(Modules.REACH_TAKEN::hasContent),
+			"나가기 전에 콤보와 리치, 맞은 거리를 띄우지 못했습니다 (이 검사의 전제)");
 	}
 
-	/** 월드(서버)에서 나가면 무기한 띄워 둔 콤보와 리치도 지워진다: 다음 서버에 앞 서버의 것이 떠 있지 않는다. */
+	/** 월드(서버)에서 나가면 무기한 띄워 둔 콤보와 리치, 맞은 거리도 지워진다: 다음 서버에 앞 서버의 것이 떠 있지 않는다. */
 	static void testCombatClearedAfterLeaving(ClientGameTestContext context) {
 		checkCombatCleared(context, "월드에서 나갔는데");
 	}
 
-	/** 무기한 띄워 둔 콤보와 리치가 지워졌는지. 유지 시간은 기본으로 되돌린다. */
+	/** 무기한 띄워 둔 콤보와 리치, 맞은 거리가 지워졌는지. 유지 시간은 기본으로 되돌린다. */
 	static void checkCombatCleared(ClientGameTestContext context, String when) {
 		int combo = context.computeOnClient(minecraft -> Modules.COMBO.shown());
 		double reach = context.computeOnClient(minecraft -> Modules.REACH.shown());
+		double taken = context.computeOnClient(minecraft -> Modules.REACH_TAKEN.shown());
 		setHold(context, 3.0, 3.0);
-		check(combo == 0 && reach < 0.0, when + " 콤보나 리치가 떠 있습니다: 콤보 " + combo + ", 리치 " + reach);
+		context.runOnClient(minecraft -> Modules.REACH_TAKEN.hold.reset());
+		check(combo == 0 && reach < 0.0 && taken < 0.0, when + " 콤보나 리치, 맞은 거리가 떠 있습니다: 콤보 " + combo + ", 리치 " + reach + ", 맞은 거리 " + taken);
 	}
 
 	/** 낮은 화염: 불이 붙은 상태에서 켜기 전/후 화면을 남긴다. */

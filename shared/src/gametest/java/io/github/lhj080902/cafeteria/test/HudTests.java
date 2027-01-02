@@ -137,9 +137,9 @@ final class HudTests {
 		return context.computeOnClient(minecraft -> Set.copyOf(((HudEditScreen) Game.screen()).selection()));
 	}
 
-	/** HUD 요소가 기본으로 켜져 있는지. 좌표·콤보·리치·인벤토리만 꺼져 있고 나머지는 켜져 있다. */
+	/** HUD 요소가 기본으로 켜져 있는지. 좌표·콤보·리치·맞은 거리·인벤토리·시계만 꺼져 있고 나머지는 켜져 있다. */
 	static boolean defaultHudEnabled(HudElement element) {
-		return element != Modules.COORDINATES && element != Modules.COMBO && element != Modules.REACH && element != Modules.INVENTORY && element != Modules.CLOCK;
+		return element != Modules.COORDINATES && element != Modules.COMBO && element != Modules.REACH && element != Modules.REACH_TAKEN && element != Modules.INVENTORY && element != Modules.CLOCK;
 	}
 
 	/** 배치 화면에서 요소를 고르고 Delete 를 누르면 그 요소가 꺼진다 (채팅창은 꺼지지 않는다). */
