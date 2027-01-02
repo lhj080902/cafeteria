@@ -138,13 +138,15 @@ public final class CombatTracker {
 
 	/** 콤보와 리치, 맞은 거리를 모두 지운다: 플레이어가 없을 때(위의 tick)와 서버에 들어갔을 때. */
 	public static void reset() {
+		LocalPlayer player = Minecraft.getInstance().player;
 		targetId = -1;
 		combo = 0;
 		lastCombo = 0;
 		reach = -1.0;
 		ownHurtTime = 0;
 		reachTaken = -1.0;
-		lastDamage = null;
+		// 1.20.1 은 프록시가 다른 서버로 옮겨 줄 때 플레이어를 그대로 써서 앞 서버에서 마지막으로 맞은 것도 남아 있다. 이미 본 것으로 적어 두지 않으면 새로 맞은 것으로 센다.
+		lastDamage = player == null ? null : player.getLastDamageSource();
 	}
 
 	/** 지금 세고 있는 콤보. 화면은 lastCombo 를 보여 준다. (게임 테스트용) */
