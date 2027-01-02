@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * 바꿔 둔 모습을 서버마다 적어 두는 파일: {@code {"servers": {"<주소>": {"looks": {"<원래 모습>": "<바꾼 모습>"}}}}}.
@@ -48,23 +49,16 @@ final class LookFile {
 	}
 
 	/**
-	 * 하나를 바꾸고 바로 저장한다.
+	 * 이 서버에서 바꿔 둔 것을 통째로 갈아 끼우고 바로 저장한다.
 	 *
-	 * @param to 바꿀 모습. null 이거나 원래 모습이면 바꾼 것을 지운다
 	 * @throws IOException 저장하지 못했다. 그래도 게임을 끌 때까지는 바꾼 대로 있다
 	 */
-	void set(String server, String from, String to) throws IOException {
+	void set(String server, Map<String, String> looks) throws IOException {
 		JsonObject servers = child(root(), "servers");
 		JsonObject entry = child(servers, server);
-		JsonObject looks = child(entry, "looks");
-
-		if (to == null || to.equals(from)) {
-			looks.remove(from);
-		} else {
-			looks.addProperty(from, to);
-		}
-
-		put(entry, "looks", looks);
+		JsonObject changed = new JsonObject();
+		new TreeMap<>(looks).forEach(changed::addProperty);
+		put(entry, "looks", changed);
 		put(servers, server, entry);
 		put(root(), "servers", servers);
 		save();
