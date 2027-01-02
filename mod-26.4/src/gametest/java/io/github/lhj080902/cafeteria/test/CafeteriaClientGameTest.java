@@ -116,6 +116,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 				Modules.CHAT_ANIMATION.setEnabled(false);
 				Modules.BACKGROUND_SAVER.setEnabled(false);
 			});
+			Red.run(context, input, server);
 			logKeyConflicts(context);
 			testWindowTitle(context);
 			testTutorialOff(context);
@@ -124,6 +125,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testZoomKeepsHand(context, input, server);
 			testFreelook(context, input);
 			testCombat(context, input);
+			testReachTaken(context, server);
 			testStatusHuds(context, server);
 			testEveryHudElementVisible(context, server);
 			testKeysWorkDespiteConflicts(context, input);
@@ -250,6 +252,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHotbarCycleKeyReleasedSameTick(context, input, server);
 			testHotbarCycleVanillaWhenOff(context, input, server);
 			testHotbarCycleTrackpad(context, input, server);
+			testHotbarCycleNumbers(context, input, server);
+			testHotbarCycleNumberKeysVanilla(context, input, server);
 			testHotbarCycleCursorItem(context, input, server);
 			testHotbarCycleZoomFirst(context, input, server);
 			testHotbarCycleSlide(context, input, server);
@@ -262,6 +266,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHotbarCycleFreelookToggleScreen(context, input, server);
 			testHotbarCycleServerRevert(context, input, server);
 			testHotbarCycleTransientPrefix(context, input, server);
+			testHotbarCycleNumberAfterRevert(context, input, server);
 			// 겉날개 스왑의 기억(마지막으로 벗긴 흉갑·겉날개)은 검사 사이에 남는다. 검사의 기대값이 이 순서를 전제로 하므로 순서를 바꾸지 않는다.
 			testElytraSwapDefaults();
 			testElytraSwapFromHotbar(context, input, server);

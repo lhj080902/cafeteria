@@ -21,6 +21,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.Interaction;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Marker;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -32,10 +33,13 @@ import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import io.github.lhj080902.cafeteria.compat.Game;
@@ -382,6 +386,242 @@ final class WorldTests {
 
 		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 휠 반 칸 두 번에 줄이 한 번 바뀜 (줄 2, SWAP 9번)");
 		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 키를 누른 채 숫자 키 1~4 를 누르면 그 번호의 핫바로 곧장 간다: 1 은 제자리(줄 3), 2 는 바로 위(줄 2), 3 은 줄 1, 4 는 맨 윗줄(줄 0).
+	 * 번호는 자리의 이름이고 지금 줄에서부터 세지 않는다. 이미 2번이면 2 를 눌러도 그대로이고, 휠을 오르내린 뒤에도, 한 틱에 휠과 숫자가 섞여도 같다.
+	 * 줄을 바꾼 숫자 키는 바닐라에 가지 않는다 (선택 칸이 그대로다: cycleHotbarWith). 선택 칸이 움직이면 알아볼 수 있게 일곱째 칸을 골라 두고 한다.
+	 */
+	static void testHotbarCycleNumbers(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		int slot = selectedSlot(context);
+		input.pressKey(options -> options.keyHotbarSlots[6]);
+		check(selectedSlot(context) == 6, "숫자 7 로 일곱째 칸을 고르지 못했습니다 (이 검사의 전제): " + selectedSlot(context));
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			cycleHotbarWith(context, server, clicks, "숫자 2", () -> tapHotbarNumber(input, 2), true, 2, new int[] {0, 1, 3, 2}, 2);
+			context.takeScreenshot("hotbar-cycle-number-2");
+			checkHotbarNumberStays(context, input, server, clicks, 2, 2, new int[] {0, 1, 3, 2}, "이미 2번인데");
+
+			// 휠을 오르내려 2번으로 돌아왔어도 2 는 2번이다: 위 2칸(줄 0), 아래 1칸(줄 1), 아래 1칸(줄 2).
+			cycleHotbar(context, input, server, clicks, 2, 0, new int[] {3, 1, 2, 0}, 2, 0);
+			cycleHotbar(context, input, server, clicks, -1, 1, new int[] {0, 3, 2, 1}, 0, 1);
+			cycleHotbar(context, input, server, clicks, -1, 2, new int[] {0, 1, 3, 2}, 1, 2);
+			checkHotbarNumberStays(context, input, server, clicks, 2, 2, new int[] {0, 1, 3, 2}, "휠을 오르내려 2번에 있는데");
+
+			// 몇 줄을 건너뛰어도 한 묶음으로 곧장 간다.
+			cycleHotbarWith(context, server, clicks, "숫자 4", () -> tapHotbarNumber(input, 4), true, 0, new int[] {3, 1, 2, 0}, 2, 0);
+			cycleHotbarWith(context, server, clicks, "숫자 3", () -> tapHotbarNumber(input, 3), false, 1, new int[] {0, 3, 2, 1}, 0, 1);
+			cycleHotbarWith(context, server, clicks, "숫자 1", () -> tapHotbarNumber(input, 1), false, 3, new int[] {0, 1, 2, 3}, 1);
+			checkHotbarNumberStays(context, input, server, clicks, 1, 3, new int[] {0, 1, 2, 3}, "이미 1번인데");
+
+			// 한 틱 안에 섞여도 숫자는 휠이 옮긴 줄에서부터 세지 않는다. 숫자 다음에 돌린 휠은 그 번호에서부터 센다.
+			cycleHotbarWith(context, server, clicks, "휠 위 1칸과 숫자 2", () -> {
+				input.scroll(1.0);
+				tapHotbarNumber(input, 2);
+			}, true, 2, new int[] {0, 1, 3, 2}, 2);
+			cycleHotbarWith(context, server, clicks, "숫자 1 과 숫자 4", () -> {
+				tapHotbarNumber(input, 1);
+				tapHotbarNumber(input, 4);
+			}, true, 0, new int[] {3, 1, 2, 0}, 2, 0);
+			cycleHotbarWith(context, server, clicks, "숫자 1 과 휠 위 1칸", () -> {
+				tapHotbarNumber(input, 1);
+				input.scroll(1.0);
+			}, false, 2, new int[] {0, 1, 3, 2}, 0, 2);
+
+			// 터치패드로 모으던 반 칸은 숫자를 누르면 버린다: 반 칸, 숫자 1, 반 칸이면 1번에 머문다.
+			cycleHotbarWith(context, server, clicks, "휠 반 칸과 숫자 1 과 휠 반 칸", () -> {
+				input.scroll(0.5);
+				tapHotbarNumber(input, 1);
+				input.scroll(0.5);
+			}, false, 3, new int[] {0, 1, 2, 3}, 2);
+		}
+
+		input.releaseKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+		input.pressKey(options -> options.keyHotbarSlots[slot]);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 숫자 1~4 는 늘 그 번호의 핫바로 감 (이미 그 번호면 그대로, 휠과 섞여도 같음)");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 숫자 키가 바닐라 그대로인 때: 키를 누르지 않았거나, 모듈이 꺼져 있거나, 5 부터의 숫자이거나, 핫바 빠른 변경의 키 자체가 그 숫자일 때는 그 칸을 고르고 줄은 그대로다.
+	 * 줄을 바꾼 숫자 키를 누르고 있으면 되풀이해서 들어오는 입력은 키(Alt)를 먼저 떼어도 바닐라에 가지 않는다 (가면 줄을 바꾼 뒤에 칸까지 바뀐다). 떼었다 다시 누르면 칸을 고른다.
+	 */
+	static void testHotbarCycleNumberKeysVanilla(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		int slot = selectedSlot(context);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			input.holdKey(CafeteriaClient.hotbarCycleKey);
+			input.pressKey(options -> options.keyHotbarSlots[1]);
+			check(selectedSlot(context) == 1, "모듈이 꺼져 있는데 키를 누른 채 누른 숫자 2 가 둘째 칸을 고르지 않았습니다: " + selectedSlot(context));
+			checkHotbarCycleUnchanged(context, server, clicks, "모듈이 꺼져 있을 때 숫자 2 를 눌렀는데");
+
+			context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+			input.pressKey(options -> options.keyHotbarSlots[4]);
+			check(selectedSlot(context) == 4, "키를 누른 채 누른 숫자 5 가 다섯째 칸을 고르지 않았습니다: " + selectedSlot(context));
+			checkHotbarCycleUnchanged(context, server, clicks, "키를 누른 채 숫자 5 를 눌렀는데");
+			input.releaseKey(CafeteriaClient.hotbarCycleKey);
+			context.waitTick();
+
+			input.pressKey(options -> options.keyHotbarSlots[2]);
+			check(selectedSlot(context) == 2, "키를 누르지 않고 누른 숫자 3 이 셋째 칸을 고르지 않았습니다: " + selectedSlot(context));
+			checkHotbarCycleUnchanged(context, server, clicks, "키를 누르지 않고 숫자 3 을 눌렀는데");
+
+			// 줄을 바꾼 숫자 키를 계속 누르고 있고 키(Alt)만 먼저 뗀다.
+			int number = context.computeOnClient(minecraft -> Keys.bound(minecraft.options.keyHotbarSlots[1]).getValue());
+			input.holdKey(CafeteriaClient.hotbarCycleKey);
+			context.waitTick();
+			input.holdKey(options -> options.keyHotbarSlots[1]);
+			repeatKey(context, number);
+			context.waitTick();
+			input.releaseKey(CafeteriaClient.hotbarCycleKey);
+			context.waitTick();
+			repeatKey(context, number);
+			context.waitTicks(2);
+			int[] rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 2 && selectedSlot(context) == 2,
+				"줄을 바꾼 숫자 2 를 누르고 있는 동안 되풀이된 입력이 줄이나 선택 칸을 바꿨습니다: 줄 " + Arrays.toString(rows) + " (기대 2), 선택 칸 " + selectedSlot(context) + " (기대 2)");
+			input.releaseKey(options -> options.keyHotbarSlots[1]);
+			input.pressKey(options -> options.keyHotbarSlots[1]);
+			check(selectedSlot(context) == 1, "줄을 바꾼 숫자 2 를 떼고 다시 눌렀는데 둘째 칸을 고르지 않았습니다: " + selectedSlot(context));
+			flickHotbarRow(context, input, -1.0, 3);
+			clicks.take();
+
+			// 핫바 빠른 변경의 키를 숫자 2 로 정했으면 2 를 누르는 것은 그 키를 누르는 것이다.
+			InputConstants.Key cycleKey = context.computeOnClient(minecraft -> Keys.bound(CafeteriaClient.hotbarCycleKey));
+			context.runOnClient(minecraft -> {
+				CafeteriaClient.hotbarCycleKey.setKey(Keys.bound(minecraft.options.keyHotbarSlots[1]));
+				KeyMapping.resetMapping();
+			});
+
+			try {
+				input.pressKey(options -> options.keyHotbarSlots[1]);
+				context.waitTicks(2);
+				rows = cycleRows(context);
+				check(rows[0] == 3 && rows[1] == 3 && clicks.take().isEmpty(), "핫바 빠른 변경의 키로 정한 숫자 2 를 눌렀는데 줄을 바꿨습니다: " + Arrays.toString(rows));
+			} finally {
+				context.runOnClient(minecraft -> {
+					CafeteriaClient.hotbarCycleKey.setKey(cycleKey);
+					KeyMapping.resetMapping();
+				});
+			}
+		}
+
+		input.pressKey(options -> options.keyHotbarSlots[slot]);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 키 없이 누른 숫자, 5 부터의 숫자, 모듈이 꺼져 있을 때의 숫자는 바닐라대로 칸을 고름");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 숫자로 고른 번호는 서버가 줄 바꾸기를 되돌려도 그 번호다 (서버가 되돌리는 것은 testHotbarCycleTransientPrefix 처럼 흉내 낸다).
+	 *  1) 서버가 숫자 2 의 묶음을 모두 되돌렸고, 모듈이 그것을 확인하는 동안 2 를 다시 누른다 → 확인이 끝나면 2번으로 다시 간다 (휠처럼 "이미 2번" 으로 보고 버리지 않는다).
+	 *  2) 서버가 앞의 5번만 받아서 열마다 줄이 다르다 → 2 를 누르면 어긋난 네 열만 바꿔서 모두 2번이 된다.
+	 *  3) 확인하는 동안 2 를 누르고 인벤토리를 열면 휠처럼 취소된다.
+	 * 그리고 키가 같은 토글 방식 프리룩은, 휠로 줄을 바꾼 누름처럼, 숫자로 줄을 바꾼 누름에서도 바뀌지 않는다.
+	 */
+	static void testHotbarCycleNumberAfterRevert(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> {
+			Modules.HOTBAR_CYCLE.setEnabled(true);
+			Modules.FREELOOK.mode.set("toggle");
+		});
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			List<ItemStack> home = serverStacks(server);
+			List<ItemStack> full = swappedStacks(home, 2);
+			flickHotbarNumber(context, input, 2);
+			checkFreelook(context, false, start.camera(), "토글 방식에서 키를 누른 채 숫자로 줄을 바꾸고 뗐는데");
+			checkStacksBothSides(context, server, full, "1) 숫자 2 뒤");
+			check(clicks.take().equals(swapClicks(2)), "1) 숫자 2 에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			sendInventory(server, home);
+			context.waitFor(minecraft -> sameStacks(minecraft.player.getInventory(), home));
+			// 다음 틱의 모듈이 되돌아온 배치를 처음 본다. 3틱과 150 ms 동안 그대로인지 확인하는 중에 다시 누른다.
+			context.waitTick();
+			flickHotbarNumber(context, input, 2);
+			check(clicks.take().isEmpty(), "1) 되돌아온 배치를 확인하는 동안 묶음을 보냈습니다");
+			checkStacksBothSides(context, server, full, "1) 서버가 되돌린 뒤 숫자 2 를 다시 누르고 확인이 끝난 뒤");
+			int[] rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 2, "1) 서버가 되돌린 뒤 숫자 2 를 다시 눌렀는데 줄이 2 가 아닙니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			check(clicks.take().equals(swapClicks(2)), "1) 서버가 되돌린 뒤 다시 누른 숫자 2 에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+
+			// 2) 앞의 5번만 받은 배치가 남는다.
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			flickHotbarNumber(context, input, 1);
+			checkStacksBothSides(context, server, home, "2) 숫자 1 뒤");
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			flickHotbarNumber(context, input, 2);
+			checkStacksBothSides(context, server, full, "2) 숫자 2 뒤");
+			List<ItemStack> prefix = swappedStacks(home, 2, 2, 2, 2, 2, 3, 3, 3, 3);
+			sendInventory(server, prefix);
+			context.waitFor(minecraft -> sameStacks(minecraft.player.getInventory(), prefix));
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			checkStacksBothSides(context, server, prefix, "2) 서버가 뒤의 네 번을 되돌린 뒤");
+			clicks.take();
+			flickHotbarNumber(context, input, 2);
+			checkStacksBothSides(context, server, full, "2) 열마다 줄이 다를 때 숫자 2 뒤");
+			List<String> sent = clicks.take();
+			check(sent.equals(swapClicks(2).subList(5, 9)), "2) 열마다 줄이 다를 때 숫자 2 에 보낸 클릭이 어긋난 네 열이 아닙니다: " + sent);
+
+			// 3) 되돌아온 배치를 확인하는 동안 숫자를 누르고 인벤토리를 열었다 닫는다.
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			flickHotbarNumber(context, input, 1);
+			checkStacksBothSides(context, server, home, "3) 숫자 1 뒤");
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			flickHotbarNumber(context, input, 2);
+			checkStacksBothSides(context, server, full, "3) 숫자 2 뒤");
+			clicks.take();
+			sendInventory(server, home);
+			context.waitFor(minecraft -> sameStacks(minecraft.player.getInventory(), home));
+			context.waitTick();
+			input.holdKey(CafeteriaClient.hotbarCycleKey);
+			tapHotbarNumber(input, 2);
+			input.releaseKey(CafeteriaClient.hotbarCycleKey);
+			input.pressKey(options -> options.keyInventory);
+			check(context.computeOnClient(minecraft -> Game.screen() instanceof InventoryScreen), "3) 인벤토리 키를 눌렀는데 그 틱에 인벤토리가 열리지 않았습니다");
+			context.setScreen(() -> null);
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			context.waitTicks(3);
+			checkHotbarCycleUnchanged(context, server, clicks, "3) 확인하는 동안 숫자 2 를 누르고 인벤토리를 열었다 닫았는데");
+		} finally {
+			context.runOnClient(minecraft -> Modules.FREELOOK.mode.set("hold"));
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 서버가 되돌리거나 앞부분만 받아도 숫자로 고른 번호로 감 (화면을 열면 취소), 토글 방식 프리룩은 그대로");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/** 핫바 번호 number 의 숫자 키를 눌렀다 뗀다 (틱은 보내지 않는다). */
+	static void tapHotbarNumber(TestInput input, int number) {
+		input.holdKey(options -> options.keyHotbarSlots[number - 1]);
+		input.releaseKey(options -> options.keyHotbarSlots[number - 1]);
+	}
+
+	/** 키를 누르고 숫자 키를 누른 뒤 그 틱이 끝나기 전에 둘 다 떼고 그 틱을 보낸다 (flickHotbarRow 처럼). */
+	static void flickHotbarNumber(ClientGameTestContext context, TestInput input, int number) {
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		tapHotbarNumber(input, number);
+		input.releaseKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+	}
+
+	/** 이미 그 번호의 핫바일 때 숫자 키를 누르면: 줄·배치·선택 칸이 그대로이고 클릭을 보내지 않는다. 지금 몇 번인지 보이게 줄 표시만 다시 뜬다. */
+	static void checkHotbarNumberStays(ClientGameTestContext context, TestInput input, TestServerContext server, ClickRecorder clicks, int number, int row, int[] layout, String when) {
+		int slot = selectedSlot(context);
+		long before = context.computeOnClient(minecraft -> Game.millis());
+		tapHotbarNumber(input, number);
+		context.waitTicks(3);
+		int[] rows = cycleRows(context);
+		List<String> sent = clicks.take();
+		check(rows[0] == row && rows[1] == row && Arrays.equals(clientLayout(context), layout) && Arrays.equals(serverLayout(server), layout) && sent.isEmpty(),
+			when + " 숫자 " + number + " 를 누르자 핫바가 움직였습니다: 줄(지금, 가고 싶은) " + Arrays.toString(rows) + " (기대 " + row + "), 클라이언트 " + Arrays.toString(clientLayout(context)) + ", 클릭 " + sent);
+		check(selectedSlot(context) == slot, when + " 누른 숫자 " + number + " 가 핫바 선택 칸을 옮겼습니다: " + slot + " → " + selectedSlot(context));
+		check(context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis()) >= before, when + " 누른 숫자 " + number + " 에 줄 표시가 뜨지 않았습니다");
 	}
 
 	/**
@@ -1360,6 +1600,113 @@ final class WorldTests {
 		setHold(context, 3.0, 3.0);
 	}
 
+	/**
+	 * 맞은 거리 표시: 마지막으로 나를 때린 상대가 얼마나 멀리 있었는지 (상대의 눈에서 내 몸의 가장 가까운 곳까지).
+	 *  1) 앞에 선 주민이 때린 것으로 한다 (/damage … by). 서버가 보낸 것만으로 알아내고, 거리는 서버가 잰 것과 같다. 맞고 밀려난 뒤의 자리로 재지 않는다.
+	 *  2) 때린 상대가 없는 피해(낙하), 가시 갑옷에 되돌려 받은 피해, 내가 나에게 준 피해는 세지 않는다: 앞의 거리가 그대로 떠 있다.
+	 *  3) 움직이는 상대는 화면에서 몇 틱 늦게 따라온다. 그 자리가 아니라 서버가 마지막으로 알려 준 자리로 잰다.
+	 *  4) 무언가를 탄 상대는 그 자리를 따로 알려 주지 않으므로 화면의 자리로 잰다.
+	 *  5) 유지 시간이 지나면 사라진다.
+	 */
+	static void testReachTaken(ClientGameTestContext context, TestServerContext server) {
+		check(!Modules.REACH_TAKEN.isEnabled(), "맞은 거리 표시는 기본으로 꺼져 있어야 합니다");
+		GameType mode = context.computeOnClient(minecraft -> minecraft.gameMode.getPlayerMode());
+		String difficulty = context.computeOnClient(minecraft -> minecraft.level.getDifficulty().getSerializedName());
+		double[] home = context.computeOnClient(minecraft -> new double[] {minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ(), minecraft.player.getYRot(), minecraft.player.getXRot()});
+		context.runOnClient(minecraft -> Modules.REACH_TAKEN.setEnabled(true));
+		server.runCommand("gamemode survival @a");
+		// 평화로움에서는 주민이 때려도 피해가 없다.
+		server.runCommand("difficulty easy");
+		context.waitFor(minecraft -> minecraft.gameMode.getPlayerMode() == GameType.SURVIVAL);
+
+		try {
+			check(!context.computeOnClient(Modules.REACH_TAKEN::hasContent), "아직 맞지 않았는데 맞은 거리가 떠 있습니다");
+
+			// 1) 주민이 때린다.
+			double hit = serverReachTaken(server, "minecraft:villager");
+			server.runCommand("execute as @a at @s run damage @s 1 minecraft:mob_attack by @e[type=minecraft:villager,sort=nearest,limit=1]");
+			context.waitFor(minecraft -> Modules.REACH_TAKEN.hasContent(minecraft), 40);
+			checkReachTaken(context, hit, "주민에게 맞은 뒤");
+			context.takeScreenshot("reach-taken");
+			context.waitTicks(15);
+			double pushed = serverReachTaken(server, "minecraft:villager");
+			check(Math.abs(pushed - hit) > 0.1, "맞고 밀려나지 않아서 맞은 순간의 자리로 재는지 볼 수 없습니다 (이 검사의 전제): " + hit + " → " + pushed);
+			checkReachTaken(context, hit, "맞고 밀려난 뒤에도");
+
+			// 2) 세지 않는 피해. 지금은 밀려나 있으므로 세었으면 거리가 바뀐다.
+			context.runOnClient(minecraft -> minecraft.player.handleDamageEvent(minecraft.level.damageSources().fall()));
+			context.waitTick();
+			checkReachTaken(context, hit, "떨어져서 다친 뒤에도");
+			context.runOnClient(minecraft -> minecraft.player.handleDamageEvent(minecraft.level.damageSources().thorns(nearestOfType(minecraft.player, "minecraft:villager"))));
+			context.waitTick();
+			checkReachTaken(context, hit, "주민의 가시 갑옷에 다친 뒤에도");
+			context.runOnClient(minecraft -> minecraft.player.handleDamageEvent(minecraft.level.damageSources().playerAttack(minecraft.player)));
+			context.waitTick();
+			checkReachTaken(context, hit, "내가 나를 다치게 한 뒤에도");
+
+			// 3) 주민이 1.5칸 물러났다고 서버가 알려 왔지만 화면의 주민은 아직 그대로다.
+			double moving = context.computeOnClient(minecraft -> {
+				Entity villager = nearestOfType(minecraft.player, "minecraft:villager");
+				Vec3 told = villager.position().add(0.0, 0.0, 1.5);
+				villager.getPositionCodec().setBase(told);
+				minecraft.player.handleDamageEvent(minecraft.level.damageSources().mobAttack((LivingEntity) villager));
+				return Math.sqrt(minecraft.player.getBoundingBox().distanceToSqr(told.add(0.0, villager.getEyeHeight(), 0.0)));
+			});
+			context.waitTick();
+			checkReachTaken(context, moving, "움직이는 주민에게 맞은 뒤");
+			context.runOnClient(minecraft -> {
+				Entity villager = nearestOfType(minecraft.player, "minecraft:villager");
+				villager.getPositionCodec().setBase(villager.position());
+			});
+
+			// 4) 돼지를 탄 좀비. 태운 뒤에 돼지를 옮기면 좀비의 자리는 따로 오지 않는다.
+			server.runCommand("execute as @a at @s run summon minecraft:pig ~-4 ~ ~ {NoAI:1b,Silent:1b,Tags:[\"reach_taken\"],Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Tags:[\"reach_taken\"]}]}");
+			context.waitFor(minecraft -> nearestOfType(minecraft.player, "minecraft:zombie") != null, 40);
+			context.waitTicks(5);
+			server.runCommand("execute as @e[type=minecraft:pig,tag=reach_taken] at @s run tp @s ~1.5 ~ ~");
+			context.waitTicks(10);
+			double riding = serverReachTaken(server, "minecraft:zombie");
+			server.runCommand("execute as @a at @s run damage @s 1 minecraft:mob_attack by @e[type=minecraft:zombie,tag=reach_taken,limit=1]");
+			context.waitFor(minecraft -> Math.abs(Modules.REACH_TAKEN.shown() - moving) > 0.1, 40);
+			checkReachTaken(context, riding, "돼지를 탄 좀비에게 맞은 뒤");
+
+			// 5) 유지 시간 (기본 3초).
+			context.waitTicks(45);
+			check(context.computeOnClient(Modules.REACH_TAKEN::hasContent), "맞은 지 2초 남짓인데 맞은 거리가 사라졌습니다 (유지 시간의 기본은 3초)");
+			context.waitTicks(20);
+			check(!context.computeOnClient(Modules.REACH_TAKEN::hasContent), "맞은 지 3초(유지 시간의 기본)가 지났는데 맞은 거리가 떠 있습니다");
+		} finally {
+			// 죽이면 물건이 떨어지므로 땅 밑으로 보내서 없앤다.
+			server.runCommand("execute as @e[tag=reach_taken] at @s run tp @s ~ -200 ~");
+			server.runCommand("effect give @a minecraft:instant_health 1 10");
+			server.runCommand("difficulty " + difficulty);
+			server.runCommand("gamemode " + mode.getName() + " @a");
+			server.runCommand(String.format(Locale.ROOT, "tp @a %.6f %.6f %.6f %.3f %.3f", home[0], home[1], home[2], home[3], home[4]));
+			context.waitFor(minecraft -> minecraft.gameMode.getPlayerMode() == mode);
+			context.waitTicks(5);
+			context.runOnClient(minecraft -> Modules.REACH_TAKEN.setEnabled(false));
+		}
+	}
+
+	/** 그 종류의 엔티티 가운데 player 에게서 가장 가까운 것 (16칸 안). 없으면 null. */
+	static Entity nearestOfType(Entity player, String type) {
+		return player.level().getEntities(player, player.getBoundingBox().inflate(16.0), entity -> BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString().equals(type))
+			.stream().min(Comparator.comparingDouble(player::distanceToSqr)).orElse(null);
+	}
+
+	/** 서버가 잰 거리: 그 종류의 가장 가까운 엔티티의 눈에서 플레이어의 몸까지. */
+	static double serverReachTaken(TestServerContext server, String type) {
+		return server.computeOnServer(minecraftServer -> {
+			Entity player = minecraftServer.getPlayerList().getPlayers().get(0);
+			return Math.sqrt(player.getBoundingBox().distanceToSqr(nearestOfType(player, type).getEyePosition()));
+		});
+	}
+
+	static void checkReachTaken(ClientGameTestContext context, double expected, String when) {
+		double shown = context.computeOnClient(minecraft -> Modules.REACH_TAKEN.shown());
+		check(Math.abs(shown - expected) < 0.02, when + " 맞은 거리가 다릅니다: " + shown + " (기대 " + expected + ")");
+	}
+
 	/** 콤보와 리치의 유지 시간(초)을 정한다. */
 	static void setHold(ClientGameTestContext context, double combo, double reach) {
 		context.runOnClient(minecraft -> {
@@ -1383,29 +1730,34 @@ final class WorldTests {
 		check(context.computeOnClient(Modules.REACH::hasContent) == reach, when + " 리치가 " + (reach ? "떠 있지 않습니다" : "떠 있습니다"));
 	}
 
-	/** 월드에서 나가기 직전에 콤보와 리치를 무기한 띄워 둔다. 주민이 어디 있든 되게 나를 때려 맞은 것으로 꾸민다. 나간 뒤에 testCombatClearedAfterLeaving 이 확인한다. */
+	/** 월드에서 나가기 직전에 콤보와 리치, 맞은 거리를 무기한 띄워 둔다. 주민이 어디 있든 되게 나를 때려 맞은 것으로 꾸민다. 나간 뒤에 testCombatClearedAfterLeaving 이 확인한다. */
 	static void prepareCombatClearedAfterLeaving(ClientGameTestContext context) {
 		setHold(context, Modules.COMBO.hold.max(), Modules.REACH.hold.max());
 		context.runOnClient(minecraft -> {
+			Modules.REACH_TAKEN.hold.set(Modules.REACH_TAKEN.hold.max());
 			minecraft.player.hurtTime = 0;
 			CombatTracker.onAttack(minecraft, minecraft.player);
-			minecraft.player.hurtTime = 10;
+			// 내가 나를 때린 것은 맞은 거리로 세지 않으므로, 때린 쪽은 갑옷 거치대로 한다.
+			minecraft.player.handleDamageEvent(minecraft.level.damageSources().mobAttack(new ArmorStand(minecraft.level, minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ() + 2.0)));
 		});
 		context.waitTick();
-		check(context.computeOnClient(minecraft -> Modules.COMBO.shown()) == 1 && context.computeOnClient(Modules.REACH::hasContent), "나가기 전에 콤보와 리치를 띄우지 못했습니다 (이 검사의 전제)");
+		check(context.computeOnClient(minecraft -> Modules.COMBO.shown()) == 1 && context.computeOnClient(Modules.REACH::hasContent) && context.computeOnClient(Modules.REACH_TAKEN::hasContent),
+			"나가기 전에 콤보와 리치, 맞은 거리를 띄우지 못했습니다 (이 검사의 전제)");
 	}
 
-	/** 월드(서버)에서 나가면 무기한 띄워 둔 콤보와 리치도 지워진다: 다음 서버에 앞 서버의 것이 떠 있지 않는다. */
+	/** 월드(서버)에서 나가면 무기한 띄워 둔 콤보와 리치, 맞은 거리도 지워진다: 다음 서버에 앞 서버의 것이 떠 있지 않는다. */
 	static void testCombatClearedAfterLeaving(ClientGameTestContext context) {
 		checkCombatCleared(context, "월드에서 나갔는데");
 	}
 
-	/** 무기한 띄워 둔 콤보와 리치가 지워졌는지. 유지 시간은 기본으로 되돌린다. */
+	/** 무기한 띄워 둔 콤보와 리치, 맞은 거리가 지워졌는지. 유지 시간은 기본으로 되돌린다. */
 	static void checkCombatCleared(ClientGameTestContext context, String when) {
 		int combo = context.computeOnClient(minecraft -> Modules.COMBO.shown());
 		double reach = context.computeOnClient(minecraft -> Modules.REACH.shown());
+		double taken = context.computeOnClient(minecraft -> Modules.REACH_TAKEN.shown());
 		setHold(context, 3.0, 3.0);
-		check(combo == 0 && reach < 0.0, when + " 콤보나 리치가 떠 있습니다: 콤보 " + combo + ", 리치 " + reach);
+		context.runOnClient(minecraft -> Modules.REACH_TAKEN.hold.reset());
+		check(combo == 0 && reach < 0.0 && taken < 0.0, when + " 콤보나 리치, 맞은 거리가 떠 있습니다: 콤보 " + combo + ", 리치 " + reach + ", 맞은 거리 " + taken);
 	}
 
 	/** 낮은 화염: 불이 붙은 상태에서 켜기 전/후 화면을 남긴다. */

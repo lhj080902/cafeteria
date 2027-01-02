@@ -2082,10 +2082,11 @@ final class ScreenTests {
 		context.setScreen(() -> null);
 	}
 
-	/** 콤보와 리치의 유지 시간 슬라이더: 왼쪽 끝은 0.5초, 오른쪽 끝은 무기한이고 그 바로 앞이 10초다. 무기한은 저장했다가 읽어도 무기한이다. */
+	/** 콤보와 리치, 맞은 거리의 유지 시간 슬라이더: 왼쪽 끝은 0.5초, 오른쪽 끝은 무기한이고 그 바로 앞이 10초다. 무기한은 저장했다가 읽어도 무기한이다. */
 	static void testHoldSliders(ClientGameTestContext context, TestInput input) {
 		checkHoldSlider(context, input, Modules.COMBO, Modules.COMBO.hold);
 		checkHoldSlider(context, input, Modules.REACH, Modules.REACH.hold);
+		checkHoldSlider(context, input, Modules.REACH_TAKEN, Modules.REACH_TAKEN.hold);
 	}
 
 	static void checkHoldSlider(ClientGameTestContext context, TestInput input, HudElement element, HoldSetting hold) {

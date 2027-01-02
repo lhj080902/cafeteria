@@ -24,7 +24,7 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 public final class Jamsucraft {
 	private static final String STANDALONE_ID = "jamsucraft";
 	/** 내장한 연동 모드의 버전. 우리 서버에 보내는 이름(User-Agent)에 들어간다 */
-	private static final String VERSION = "1.0.1";
+	private static final String VERSION = "1.0.2";
 
 	/** 게임이 다 켜지기 전이거나 켜다가 오류가 났거나 독립 모드가 있으면 null. 그동안 아무 일도 하지 않는다 */
 	private static Jamsu jamsu;

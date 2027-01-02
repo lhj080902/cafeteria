@@ -121,4 +121,9 @@ public final class CombatTracker {
 	public static double reach(int ticks) {
 		return tick - reachTick <= ticks ? reach : -1.0;
 	}
+
+	/** 마지막으로 맞은 공격의 거리(블록). 그 뒤 ticks 틱이 지났거나 맞은 적이 없으면 음수. */
+	public static double reachTaken(int ticks) {
+		return -1.0;
+	}
 }
