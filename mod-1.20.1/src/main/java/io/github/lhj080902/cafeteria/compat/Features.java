@@ -19,4 +19,9 @@ public final class Features {
 	public static Module itemModels() {
 		return null;
 	}
+
+	/** 아이템 모습 바꾸기 모듈 (Modules.ITEM_LOOKS). 26.x 에만 있어서 null. */
+	public static Module itemLooks() {
+		return null;
+	}
 }

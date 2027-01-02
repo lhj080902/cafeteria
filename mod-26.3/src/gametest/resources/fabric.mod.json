@@ -11,7 +11,8 @@
 			"io.github.lhj080902.cafeteria.test.ServerResourcePackTest",
 			"io.github.lhj080902.cafeteria.test.PackLoadingTest",
 			"io.github.lhj080902.cafeteria.test.ChunkMemoryTest",
-			"io.github.lhj080902.cafeteria.test.ItemModelTest"
+			"io.github.lhj080902.cafeteria.test.ItemModelTest",
+			"io.github.lhj080902.cafeteria.test.ItemLookTest"
 		]
 	},
 	"mixins": [

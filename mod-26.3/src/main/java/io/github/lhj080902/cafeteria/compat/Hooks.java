@@ -5,6 +5,7 @@ import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.Modules;
 import io.github.lhj080902.cafeteria.gui.ContainerPreviewTooltip;
 import io.github.lhj080902.cafeteria.hud.HudRenderer;
+import io.github.lhj080902.cafeteria.itemlooks.ItemLookCommand;
 import io.github.lhj080902.cafeteria.render.HealthBarRenderer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
@@ -42,6 +43,7 @@ public final class Hooks {
 					Modules.SCREENSHOT.copyByName(StringArgumentType.getString(context, "file"));
 					return 1;
 				}))))));
+		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> ItemLookCommand.register(dispatcher));
 		// 컨테이너 미리보기가 툴팁에 넣은 자료를 실제로 그리는 쪽과 이어 준다.
 		ClientTooltipComponentCallback.EVENT.register(data -> data instanceof ContainerPreviewTooltip preview ? new ContainerPreviewTooltip.Renderer(preview) : null);
 		// 멘션 알림에 받은 채팅 줄과, 내가 채팅이나 명령어를 보낸 때를 알려 준다.

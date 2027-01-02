@@ -1,6 +1,7 @@
 package io.github.lhj080902.cafeteria.compat;
 
 import io.github.lhj080902.cafeteria.module.ElytraSwapModule;
+import io.github.lhj080902.cafeteria.module.ItemLooksModule;
 import io.github.lhj080902.cafeteria.module.ItemModelsModule;
 import io.github.lhj080902.cafeteria.module.Module;
 
@@ -20,5 +21,10 @@ public final class Features {
 	/** 3D 모델 빨리 그리기 모듈 (Modules.ITEM_MODELS). 이 판에 없으면 null. */
 	public static Module itemModels() {
 		return new ItemModelsModule();
+	}
+
+	/** 아이템 모습 바꾸기 모듈 (Modules.ITEM_LOOKS). 이 판에 없으면 null. */
+	public static Module itemLooks() {
+		return new ItemLooksModule();
 	}
 }
