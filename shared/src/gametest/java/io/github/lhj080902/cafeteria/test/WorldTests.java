@@ -388,6 +388,242 @@ final class WorldTests {
 	 * 커서에 물건이 들려 있으면 (화면은 닫힌 채 인벤토리 메뉴의 커서에 물건) 키를 누른 채 돌린 휠도 바닐라대로 선택 칸을 옮기고,
 	 * 줄과 배치는 그대로이며 클릭을 보내지 않는다. 들린 물건이 있는 채로 칸을 바꾸는 클릭을 섞지 않으려는 조건이다.
 	 */
+	/**
+	 * 키를 누른 채 숫자 키 1~4 를 누르면 그 번호의 핫바로 곧장 간다: 1 은 제자리(줄 3), 2 는 바로 위(줄 2), 3 은 줄 1, 4 는 맨 윗줄(줄 0).
+	 * 번호는 자리의 이름이고 지금 줄에서부터 세지 않는다. 이미 2번이면 2 를 눌러도 그대로이고, 휠을 오르내린 뒤에도, 한 틱에 휠과 숫자가 섞여도 같다.
+	 * 줄을 바꾼 숫자 키는 바닐라에 가지 않는다 (선택 칸이 그대로다: cycleHotbarWith). 선택 칸이 움직이면 알아볼 수 있게 일곱째 칸을 골라 두고 한다.
+	 */
+	static void testHotbarCycleNumbers(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		int slot = selectedSlot(context);
+		input.pressKey(options -> options.keyHotbarSlots[6]);
+		check(selectedSlot(context) == 6, "숫자 7 로 일곱째 칸을 고르지 못했습니다 (이 검사의 전제): " + selectedSlot(context));
+		context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			cycleHotbarWith(context, server, clicks, "숫자 2", () -> tapHotbarNumber(input, 2), true, 2, new int[] {0, 1, 3, 2}, 2);
+			context.takeScreenshot("hotbar-cycle-number-2");
+			checkHotbarNumberStays(context, input, server, clicks, 2, 2, new int[] {0, 1, 3, 2}, "이미 2번인데");
+
+			// 휠을 오르내려 2번으로 돌아왔어도 2 는 2번이다: 위 2칸(줄 0), 아래 1칸(줄 1), 아래 1칸(줄 2).
+			cycleHotbar(context, input, server, clicks, 2, 0, new int[] {3, 1, 2, 0}, 2, 0);
+			cycleHotbar(context, input, server, clicks, -1, 1, new int[] {0, 3, 2, 1}, 0, 1);
+			cycleHotbar(context, input, server, clicks, -1, 2, new int[] {0, 1, 3, 2}, 1, 2);
+			checkHotbarNumberStays(context, input, server, clicks, 2, 2, new int[] {0, 1, 3, 2}, "휠을 오르내려 2번에 있는데");
+
+			// 몇 줄을 건너뛰어도 한 묶음으로 곧장 간다.
+			cycleHotbarWith(context, server, clicks, "숫자 4", () -> tapHotbarNumber(input, 4), true, 0, new int[] {3, 1, 2, 0}, 2, 0);
+			cycleHotbarWith(context, server, clicks, "숫자 3", () -> tapHotbarNumber(input, 3), false, 1, new int[] {0, 3, 2, 1}, 0, 1);
+			cycleHotbarWith(context, server, clicks, "숫자 1", () -> tapHotbarNumber(input, 1), false, 3, new int[] {0, 1, 2, 3}, 1);
+			checkHotbarNumberStays(context, input, server, clicks, 1, 3, new int[] {0, 1, 2, 3}, "이미 1번인데");
+
+			// 한 틱 안에 섞여도 숫자는 휠이 옮긴 줄에서부터 세지 않는다. 숫자 다음에 돌린 휠은 그 번호에서부터 센다.
+			cycleHotbarWith(context, server, clicks, "휠 위 1칸과 숫자 2", () -> {
+				input.scroll(1.0);
+				tapHotbarNumber(input, 2);
+			}, true, 2, new int[] {0, 1, 3, 2}, 2);
+			cycleHotbarWith(context, server, clicks, "숫자 1 과 숫자 4", () -> {
+				tapHotbarNumber(input, 1);
+				tapHotbarNumber(input, 4);
+			}, true, 0, new int[] {3, 1, 2, 0}, 2, 0);
+			cycleHotbarWith(context, server, clicks, "숫자 1 과 휠 위 1칸", () -> {
+				tapHotbarNumber(input, 1);
+				input.scroll(1.0);
+			}, false, 2, new int[] {0, 1, 3, 2}, 0, 2);
+
+			// 터치패드로 모으던 반 칸은 숫자를 누르면 버린다: 반 칸, 숫자 1, 반 칸이면 1번에 머문다.
+			cycleHotbarWith(context, server, clicks, "휠 반 칸과 숫자 1 과 휠 반 칸", () -> {
+				input.scroll(0.5);
+				tapHotbarNumber(input, 1);
+				input.scroll(0.5);
+			}, false, 3, new int[] {0, 1, 2, 3}, 2);
+		}
+
+		input.releaseKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+		input.pressKey(options -> options.keyHotbarSlots[slot]);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 숫자 1~4 는 늘 그 번호의 핫바로 감 (이미 그 번호면 그대로, 휠과 섞여도 같음)");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 숫자 키가 바닐라 그대로인 때: 키를 누르지 않았거나, 모듈이 꺼져 있거나, 5 부터의 숫자이거나, 핫바 빠른 변경의 키 자체가 그 숫자일 때는 그 칸을 고르고 줄은 그대로다.
+	 * 줄을 바꾼 숫자 키를 누르고 있으면 되풀이해서 들어오는 입력은 키(Alt)를 먼저 떼어도 바닐라에 가지 않는다 (가면 줄을 바꾼 뒤에 칸까지 바뀐다). 떼었다 다시 누르면 칸을 고른다.
+	 */
+	static void testHotbarCycleNumberKeysVanilla(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		int slot = selectedSlot(context);
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			input.holdKey(CafeteriaClient.hotbarCycleKey);
+			input.pressKey(options -> options.keyHotbarSlots[1]);
+			check(selectedSlot(context) == 1, "모듈이 꺼져 있는데 키를 누른 채 누른 숫자 2 가 둘째 칸을 고르지 않았습니다: " + selectedSlot(context));
+			checkHotbarCycleUnchanged(context, server, clicks, "모듈이 꺼져 있을 때 숫자 2 를 눌렀는데");
+
+			context.runOnClient(minecraft -> Modules.HOTBAR_CYCLE.setEnabled(true));
+			input.pressKey(options -> options.keyHotbarSlots[4]);
+			check(selectedSlot(context) == 4, "키를 누른 채 누른 숫자 5 가 다섯째 칸을 고르지 않았습니다: " + selectedSlot(context));
+			checkHotbarCycleUnchanged(context, server, clicks, "키를 누른 채 숫자 5 를 눌렀는데");
+			input.releaseKey(CafeteriaClient.hotbarCycleKey);
+			context.waitTick();
+
+			input.pressKey(options -> options.keyHotbarSlots[2]);
+			check(selectedSlot(context) == 2, "키를 누르지 않고 누른 숫자 3 이 셋째 칸을 고르지 않았습니다: " + selectedSlot(context));
+			checkHotbarCycleUnchanged(context, server, clicks, "키를 누르지 않고 숫자 3 을 눌렀는데");
+
+			// 줄을 바꾼 숫자 키를 계속 누르고 있고 키(Alt)만 먼저 뗀다.
+			int number = context.computeOnClient(minecraft -> Keys.bound(minecraft.options.keyHotbarSlots[1]).getValue());
+			input.holdKey(CafeteriaClient.hotbarCycleKey);
+			context.waitTick();
+			input.holdKey(options -> options.keyHotbarSlots[1]);
+			repeatKey(context, number);
+			context.waitTick();
+			input.releaseKey(CafeteriaClient.hotbarCycleKey);
+			context.waitTick();
+			repeatKey(context, number);
+			context.waitTicks(2);
+			int[] rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 2 && selectedSlot(context) == 2,
+				"줄을 바꾼 숫자 2 를 누르고 있는 동안 되풀이된 입력이 줄이나 선택 칸을 바꿨습니다: 줄 " + Arrays.toString(rows) + " (기대 2), 선택 칸 " + selectedSlot(context) + " (기대 2)");
+			input.releaseKey(options -> options.keyHotbarSlots[1]);
+			input.pressKey(options -> options.keyHotbarSlots[1]);
+			check(selectedSlot(context) == 1, "줄을 바꾼 숫자 2 를 떼고 다시 눌렀는데 둘째 칸을 고르지 않았습니다: " + selectedSlot(context));
+			flickHotbarRow(context, input, -1.0, 3);
+			clicks.take();
+
+			// 핫바 빠른 변경의 키를 숫자 2 로 정했으면 2 를 누르는 것은 그 키를 누르는 것이다.
+			InputConstants.Key cycleKey = context.computeOnClient(minecraft -> Keys.bound(CafeteriaClient.hotbarCycleKey));
+			context.runOnClient(minecraft -> {
+				CafeteriaClient.hotbarCycleKey.setKey(Keys.bound(minecraft.options.keyHotbarSlots[1]));
+				KeyMapping.resetMapping();
+			});
+
+			try {
+				input.pressKey(options -> options.keyHotbarSlots[1]);
+				context.waitTicks(2);
+				rows = cycleRows(context);
+				check(rows[0] == 3 && rows[1] == 3 && clicks.take().isEmpty(), "핫바 빠른 변경의 키로 정한 숫자 2 를 눌렀는데 줄을 바꿨습니다: " + Arrays.toString(rows));
+			} finally {
+				context.runOnClient(minecraft -> {
+					CafeteriaClient.hotbarCycleKey.setKey(cycleKey);
+					KeyMapping.resetMapping();
+				});
+			}
+		}
+
+		input.pressKey(options -> options.keyHotbarSlots[slot]);
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 키 없이 누른 숫자, 5 부터의 숫자, 모듈이 꺼져 있을 때의 숫자는 바닐라대로 칸을 고름");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/**
+	 * 숫자로 고른 번호는 서버가 줄 바꾸기를 되돌려도 그 번호다 (서버가 되돌리는 것은 testHotbarCycleTransientPrefix 처럼 흉내 낸다).
+	 *  1) 서버가 숫자 2 의 묶음을 모두 되돌렸고, 모듈이 그것을 확인하는 동안 2 를 다시 누른다 → 확인이 끝나면 2번으로 다시 간다 (휠처럼 "이미 2번" 으로 보고 버리지 않는다).
+	 *  2) 서버가 앞의 5번만 받아서 열마다 줄이 다르다 → 2 를 누르면 어긋난 네 열만 바꿔서 모두 2번이 된다.
+	 *  3) 확인하는 동안 2 를 누르고 인벤토리를 열면 휠처럼 취소된다.
+	 * 그리고 키가 같은 토글 방식 프리룩은, 휠로 줄을 바꾼 누름처럼, 숫자로 줄을 바꾼 누름에서도 바뀌지 않는다.
+	 */
+	static void testHotbarCycleNumberAfterRevert(ClientGameTestContext context, TestInput input, TestServerContext server) {
+		HotbarCycleStart start = startHotbarCycle(context, server);
+		context.runOnClient(minecraft -> {
+			Modules.HOTBAR_CYCLE.setEnabled(true);
+			Modules.FREELOOK.mode.set("toggle");
+		});
+
+		try (ClickRecorder clicks = new ClickRecorder(context)) {
+			List<ItemStack> home = serverStacks(server);
+			List<ItemStack> full = swappedStacks(home, 2);
+			flickHotbarNumber(context, input, 2);
+			checkFreelook(context, false, start.camera(), "토글 방식에서 키를 누른 채 숫자로 줄을 바꾸고 뗐는데");
+			checkStacksBothSides(context, server, full, "1) 숫자 2 뒤");
+			check(clicks.take().equals(swapClicks(2)), "1) 숫자 2 에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+			sendInventory(server, home);
+			context.waitFor(minecraft -> sameStacks(minecraft.player.getInventory(), home));
+			// 다음 틱의 모듈이 되돌아온 배치를 처음 본다. 3틱과 150 ms 동안 그대로인지 확인하는 중에 다시 누른다.
+			context.waitTick();
+			flickHotbarNumber(context, input, 2);
+			check(clicks.take().isEmpty(), "1) 되돌아온 배치를 확인하는 동안 묶음을 보냈습니다");
+			checkStacksBothSides(context, server, full, "1) 서버가 되돌린 뒤 숫자 2 를 다시 누르고 확인이 끝난 뒤");
+			int[] rows = cycleRows(context);
+			check(rows[0] == 2 && rows[1] == 2, "1) 서버가 되돌린 뒤 숫자 2 를 다시 눌렀는데 줄이 2 가 아닙니다 (지금 줄, 가고 싶은 줄): " + Arrays.toString(rows));
+			check(clicks.take().equals(swapClicks(2)), "1) 서버가 되돌린 뒤 다시 누른 숫자 2 에 보낸 클릭이 줄 2 묶음(9번)이 아닙니다");
+
+			// 2) 앞의 5번만 받은 배치가 남는다.
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			flickHotbarNumber(context, input, 1);
+			checkStacksBothSides(context, server, home, "2) 숫자 1 뒤");
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			flickHotbarNumber(context, input, 2);
+			checkStacksBothSides(context, server, full, "2) 숫자 2 뒤");
+			List<ItemStack> prefix = swappedStacks(home, 2, 2, 2, 2, 2, 3, 3, 3, 3);
+			sendInventory(server, prefix);
+			context.waitFor(minecraft -> sameStacks(minecraft.player.getInventory(), prefix));
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			checkStacksBothSides(context, server, prefix, "2) 서버가 뒤의 네 번을 되돌린 뒤");
+			clicks.take();
+			flickHotbarNumber(context, input, 2);
+			checkStacksBothSides(context, server, full, "2) 열마다 줄이 다를 때 숫자 2 뒤");
+			List<String> sent = clicks.take();
+			check(sent.equals(swapClicks(2).subList(5, 9)), "2) 열마다 줄이 다를 때 숫자 2 에 보낸 클릭이 어긋난 네 열이 아닙니다: " + sent);
+
+			// 3) 되돌아온 배치를 확인하는 동안 숫자를 누르고 인벤토리를 열었다 닫는다.
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			flickHotbarNumber(context, input, 1);
+			checkStacksBothSides(context, server, home, "3) 숫자 1 뒤");
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			flickHotbarNumber(context, input, 2);
+			checkStacksBothSides(context, server, full, "3) 숫자 2 뒤");
+			clicks.take();
+			sendInventory(server, home);
+			context.waitFor(minecraft -> sameStacks(minecraft.player.getInventory(), home));
+			context.waitTick();
+			input.holdKey(CafeteriaClient.hotbarCycleKey);
+			tapHotbarNumber(input, 2);
+			input.releaseKey(CafeteriaClient.hotbarCycleKey);
+			input.pressKey(options -> options.keyInventory);
+			check(context.computeOnClient(minecraft -> Game.screen() instanceof InventoryScreen), "3) 인벤토리 키를 눌렀는데 그 틱에 인벤토리가 열리지 않았습니다");
+			context.setScreen(() -> null);
+			context.waitFor(minecraft -> !Modules.HOTBAR_CYCLE.checking(), 100);
+			context.waitTicks(3);
+			checkHotbarCycleUnchanged(context, server, clicks, "3) 확인하는 동안 숫자 2 를 누르고 인벤토리를 열었다 닫았는데");
+		} finally {
+			context.runOnClient(minecraft -> Modules.FREELOOK.mode.set("hold"));
+		}
+
+		CafeteriaClient.LOGGER.info("CAFETERIA GAMETEST: 핫바 빠른 변경 — 서버가 되돌리거나 앞부분만 받아도 숫자로 고른 번호로 감 (화면을 열면 취소), 토글 방식 프리룩은 그대로");
+		finishHotbarCycle(context, input, server, start);
+	}
+
+	/** 핫바 번호 number 의 숫자 키를 눌렀다 뗀다 (틱은 보내지 않는다). */
+	static void tapHotbarNumber(TestInput input, int number) {
+		input.holdKey(options -> options.keyHotbarSlots[number - 1]);
+		input.releaseKey(options -> options.keyHotbarSlots[number - 1]);
+	}
+
+	/** 키를 누르고 숫자 키를 누른 뒤 그 틱이 끝나기 전에 둘 다 떼고 그 틱을 보낸다 (flickHotbarRow 처럼). */
+	static void flickHotbarNumber(ClientGameTestContext context, TestInput input, int number) {
+		input.holdKey(CafeteriaClient.hotbarCycleKey);
+		tapHotbarNumber(input, number);
+		input.releaseKey(CafeteriaClient.hotbarCycleKey);
+		context.waitTick();
+	}
+
+	/** 이미 그 번호의 핫바일 때 숫자 키를 누르면: 줄·배치·선택 칸이 그대로이고 클릭을 보내지 않는다. 지금 몇 번인지 보이게 줄 표시만 다시 뜬다. */
+	static void checkHotbarNumberStays(ClientGameTestContext context, TestInput input, TestServerContext server, ClickRecorder clicks, int number, int row, int[] layout, String when) {
+		int slot = selectedSlot(context);
+		long before = context.computeOnClient(minecraft -> Game.millis());
+		tapHotbarNumber(input, number);
+		context.waitTicks(3);
+		int[] rows = cycleRows(context);
+		List<String> sent = clicks.take();
+		check(rows[0] == row && rows[1] == row && Arrays.equals(clientLayout(context), layout) && Arrays.equals(serverLayout(server), layout) && sent.isEmpty(),
+			when + " 숫자 " + number + " 를 누르자 핫바가 움직였습니다: 줄(지금, 가고 싶은) " + Arrays.toString(rows) + " (기대 " + row + "), 클라이언트 " + Arrays.toString(clientLayout(context)) + ", 클릭 " + sent);
+		check(selectedSlot(context) == slot, when + " 누른 숫자 " + number + " 가 핫바 선택 칸을 옮겼습니다: " + slot + " → " + selectedSlot(context));
+		check(context.computeOnClient(minecraft -> Modules.HOTBAR_CYCLE.indicatorAtMillis()) >= before, when + " 누른 숫자 " + number + " 에 줄 표시가 뜨지 않았습니다");
+	}
+
 	static void testHotbarCycleCursorItem(ClientGameTestContext context, TestInput input, TestServerContext server) {
 		HotbarCycleStart start = startHotbarCycle(context, server);
 		context.runOnClient(minecraft -> {

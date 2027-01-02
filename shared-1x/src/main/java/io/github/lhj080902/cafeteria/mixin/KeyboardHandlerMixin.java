@@ -40,7 +40,8 @@ public abstract class KeyboardHandlerMixin {
 				Modules.MACRO.onKeyPressed(minecraft, keyCode, modifiers);
 			}
 
-			if (KeyState.heldPress(minecraft.screen, new KeyPress(keyCode, scanCode, modifiers))) {
+			// 핫바 빠른 변경: 키를 누른 채 누른 숫자 키는 핫바를 그 번호로 옮기고, 바닐라의 칸 고르기로는 가지 않는다.
+			if (Modules.HOTBAR_CYCLE.onKey(key, action) || KeyState.heldPress(minecraft.screen, new KeyPress(keyCode, scanCode, modifiers))) {
 				ci.cancel();
 			}
 		}

@@ -251,6 +251,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHotbarCycleVanillaWhenOff(context, input, server);
 			testHotbarCycleTrackpad(context, input, server);
 			testHotbarCycleCursorItem(context, input, server);
+			testHotbarCycleNumbers(context, input, server);
+			testHotbarCycleNumberKeysVanilla(context, input, server);
 			testHotbarCycleZoomFirst(context, input, server);
 			testHotbarCycleSlide(context, input, server);
 			testHotbarCycleRenderSettles(context, input, server);
@@ -263,6 +265,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHotbarCycleServerRevert(context, input, server);
 			testHotbarCycleTransientPrefix(context, input, server);
 			// 겉날개 스왑의 기억(마지막으로 벗긴 흉갑·겉날개)은 검사 사이에 남는다. 검사의 기대값이 이 순서를 전제로 하므로 순서를 바꾸지 않는다.
+			testHotbarCycleNumberAfterRevert(context, input, server);
 			testElytraSwapDefaults();
 			testElytraSwapFromHotbar(context, input, server);
 			testElytraSwapFromInventory(context, input, server);

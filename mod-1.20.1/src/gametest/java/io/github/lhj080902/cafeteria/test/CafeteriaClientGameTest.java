@@ -314,6 +314,8 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHotbarCycleVanillaWhenOff(context, input, server);
 			testHotbarCycleTrackpad(context, input, server);
 			testHotbarCycleCursorItem(context, input, server);
+			testHotbarCycleNumbers(context, input, server);
+			testHotbarCycleNumberKeysVanilla(context, input, server);
 			testHotbarCycleZoomFirst(context, input, server);
 			testHotbarCycleSlide(context, input, server);
 			testHotbarCycleRenderSettles(context, input, server);
@@ -326,6 +328,7 @@ public class CafeteriaClientGameTest implements FabricClientGameTest {
 			testHotbarCycleServerRevert(context, input, server);
 			testHotbarCycleTransientPrefix(context, input, server);
 			testRain(context);
+			testHotbarCycleNumberAfterRevert(context, input, server);
 			testClock(context);
 			testKeepSprint(context);
 			testServerList(context);

@@ -1,9 +1,11 @@
 package io.github.lhj080902.cafeteria.module;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import io.github.lhj080902.cafeteria.CafeteriaClient;
 import io.github.lhj080902.cafeteria.KeyState;
 import io.github.lhj080902.cafeteria.compat.Canvas;
 import io.github.lhj080902.cafeteria.compat.Game;
+import io.github.lhj080902.cafeteria.compat.Keys;
 import io.github.lhj080902.cafeteria.compat.Stacks;
 import io.github.lhj080902.cafeteria.util.MathUtil;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -19,16 +21,18 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * 핫바 빠른 변경. 키(기본 왼쪽 Alt)를 누른 채 휠을 돌리면 인벤토리는 그대로 두고 핫바가 위·아래 줄로 옮겨 간다.
+ * 핫바 빠른 변경. 키(기본 왼쪽 Alt)를 누른 채 휠을 돌리거나 숫자 키를 누르면 인벤토리는 그대로 두고 핫바가 다른 줄로 옮겨 간다.
  * 줄 번호는 위에서부터 0·1·2 (인벤토리 칸 9–17, 18–26, 27–35)이고 3 이 핫바 자리(36–44)다. 핫바가 줄 r 로 가면 핫바와 줄 r 의 물건만
  * 서로 바뀌고 다른 줄은 그대로다. 3 으로 돌아오면 처음 배치가 된다. 물건을 따라다니지 않고 자리로만 센다 (접속·리스폰·월드가 바뀌면 그때 놓인 상태가 3).
- * 휠(MouseHandlerMixin)은 가고 싶은 줄만 옮기고, 실제 자리 바꾸기는 틱 끝(tick)에서 한 틱에 한 번, 지금 줄에서 가고 싶은 줄로 곧장 한다.
+ * 휠은 위·아래로 한 줄씩이고, 숫자 키는 번호가 곧 자리다: 1 은 핫바 자리(줄 3), 2 는 바로 위(줄 2), 3 은 줄 1, 4 는 맨 윗줄(줄 0).
+ * 번호는 지금 줄에서부터 세지 않으므로, 이미 그 줄이면 휠을 몇 번 돌려 왔든 그대로다.
+ * 휠(MouseHandlerMixin)과 숫자 키(KeyboardHandlerMixin)는 가고 싶은 줄만 정하고, 실제 자리 바꾸기는 틱 끝(tick)에서 한 틱에 한 번, 지금 줄에서 가고 싶은 줄로 곧장 한다.
  * 그래서 휠을 빨리 여러 칸 돌려도 클릭이 쌓이지 않는다. 자리 바꾸기는 인벤토리 화면에서 칸에 커서를 두고 숫자 키를 누른 것과 같은 SWAP 클릭으로 서버에 보낸다.
  * 핫바의 열마다 지금 와 있는 줄을 따로 센다 (columnRows, 보통 모두 같다). 줄을 바꿀 때는 열마다 그 열의 줄에서 가고 싶은 줄로 간다.
  * 보낸 뒤 CHECK_TICKS 동안 서버가 클릭을 그대로 받아들였는지 본다 (checkPending). 서버가 묶음을 모두나 뒷부분을 되돌렸으면 (클릭 도중 GUI 가 열림,
  * 플러그인·안티치트가 클릭을 취소하거나 막음) 열마다의 줄을 실제에 맞춘다. 되돌리려고 클릭을 더 보내지는 않는다.
  * 되돌린 것 같은 배치는 SETTLE_TICKS 틱 동안, 그리고 SETTLE_MILLIS 가 지나도록 그대로여야 맞추고, 그동안에는 묶음을 보내지 않는다
- * (휠은 가고 싶은 줄을 계속 옮기고, 화면이 열리는 등 바꿀 수 없게 되면 되돌린다).
+ * (휠과 숫자 키는 가고 싶은 줄을 계속 정하고, 화면이 열리는 등 바꿀 수 없게 되면 되돌린다).
  */
 public class HotbarCycleModule extends Module {
 	/** 핫바 자리의 줄 번호. */
@@ -57,15 +61,19 @@ public class HotbarCycleModule extends Module {
 	private double scroll;
 	/** 지난번 자리 바꾸기 뒤로 휠을 돌린 칸 수의 합 (위 +). 다음 자리 바꾸기의 방향이 된다. */
 	private int steps;
-	/** 휠을 가져간 횟수 (wheelTakes). */
-	private int wheelTakes;
+	/** 숫자 키로 고르고 아직 처리하지 않은 줄인지. 번호가 정한 자리이므로 지금 줄과 같아도, 서버가 줄 바꾸기를 되돌렸어도 그 줄로 간다. */
+	private boolean chosen;
+	/** 줄을 고른 숫자 키. 뗄 때까지 되풀이해서 들어오는 입력을 바닐라에 넘기지 않는다 (onKey). 없으면 null. */
+	private InputConstants.Key takenKey;
+	/** 휠이나 숫자 키를 가져간 횟수 (takes). */
+	private int takes;
 	/** 지난 틱의 플레이어와 월드. 새로 만들어졌으면(접속·리스폰·차원 이동) 줄을 3 으로 되돌린다. */
 	private LocalPlayer lastPlayer;
 	private ClientLevel lastLevel;
 	private final ItemStack[] previous = new ItemStack[Inventory.getSelectionSize()];
 	private long switchedAtMillis = Long.MIN_VALUE;
 	private int switchDirection;
-	/** 줄 표시를 마지막으로 띄운 시각 (Util.getMillis). 줄을 바꿀 때와, 서버가 줄 바꾸기를 되돌린 것을 알아챘을 때 띄운다. */
+	/** 줄 표시를 마지막으로 띄운 시각 (Util.getMillis). 줄을 바꿀 때, 숫자 키로 이미 와 있는 줄을 골랐을 때, 서버가 줄 바꾸기를 되돌린 것을 알아챘을 때 띄운다. */
 	private long indicatorAtMillis = Long.MIN_VALUE;
 	/** 핫바의 열마다 지금 와 있는 줄 (0~2, 3 제자리). 보통 모두 row 와 같고, 서버가 묶음의 앞부분만 받아들이면 열마다 다를 수 있다. */
 	private final int[] columnRows = new int[Inventory.getSelectionSize()];
@@ -106,17 +114,17 @@ public class HotbarCycleModule extends Module {
 		return row;
 	}
 
-	/** 휠로 고른 줄. 다음 틱 끝에 (앞부분만 받은 것 같은 배치가 자리 잡기를 기다리는 중이면 그 뒤에) 그 줄로 바꾸고, 그때 바꿀 수 없으면 지금 줄로 돌아간다. */
+	/** 휠이나 숫자 키로 고른 줄. 다음 틱 끝에 (앞부분만 받은 것 같은 배치가 자리 잡기를 기다리는 중이면 그 뒤에) 그 줄로 바꾸고, 그때 바꿀 수 없으면 지금 줄로 돌아간다. */
 	public int targetRow() {
 		return targetRow;
 	}
 
 	/**
-	 * 휠을 가져간 횟수. onScroll 이 휠을 가져갈 때(true 를 돌려줄 때)마다 1씩 는다.
-	 * 프리룩(FreelookModule)이 같은 키를 누르고 있는 동안 휠을 가져갔는지 보려고, 누를 때와 뗄 때의 값을 비교한다.
+	 * 휠이나 숫자 키를 가져간 횟수. onScroll 이 휠을, onKey 가 새로 누른 숫자 키를 가져갈 때마다 1씩 는다.
+	 * 프리룩(FreelookModule)이 같은 키를 누르고 있는 동안 가져갔는지 보려고, 누를 때와 뗄 때의 값을 비교한다.
 	 */
-	public int wheelTakes() {
-		return wheelTakes;
+	public int takes() {
+		return takes;
 	}
 
 	/** 마지막으로 줄을 바꾸기 직전 핫바 column 번 칸의 물건 (복사본이지만 고치지 말 것). 바꾼 적이 없으면 빈 물건. */
@@ -147,7 +155,7 @@ public class HotbarCycleModule extends Module {
 		return tentative >= 0 || !pending.isEmpty() && CHECK_TICKS - checkTicks < ticks;
 	}
 
-	/** 마지막으로 줄을 바꾼 방향: -1 위, +1 아래. 휠을 돌린 방향이라서 0 → 3 처럼 끝에서 넘어가도 위로 돌렸으면 -1 이다. 바꾼 적이 없으면 0. */
+	/** 마지막으로 줄을 바꾼 방향: -1 위, +1 아래. 휠은 돌린 방향이라서 0 → 3 처럼 끝에서 넘어가도 위로 돌렸으면 -1 이고, 숫자 키는 고른 줄이 있는 쪽이다. 바꾼 적이 없으면 0. */
 	public int switchDirection() {
 		return switchDirection;
 	}
@@ -217,8 +225,46 @@ public class HotbarCycleModule extends Module {
 		// 휠 위(+) = 위 줄 (3→2→1→0→3), 아래(-) = 아래 줄 (0→1→2→3→0).
 		targetRow = Math.floorMod(targetRow - notches, ROWS);
 		steps += notches;
-		wheelTakes++;
+		takes++;
 		return true;
+	}
+
+	/**
+	 * 키보드 입력 (KeyboardHandlerMixin, 클라이언트 스레드). 핫바 빠른 변경의 키를 누르고 있고 줄을 바꿀 수 있을 때(canSwitch) 바닐라의 핫바 칸 키 1~4 를 누르면
+	 * 그 번호의 줄을 고르고 true 를 돌려준다. 그때 그 입력은 바닐라에 가지 않아서 핫바 선택 칸이 움직이지 않는다. 그 키를 누르고 있어서 되풀이된 입력도
+	 * 뗄 때까지 가져간다: 바닐라는 되풀이된 입력에도 칸을 고르므로, 넘기면 핫바 빠른 변경의 키를 먼저 뗀 순간 칸까지 바뀐다.
+	 * 다섯째 칸 키부터와 핫바 빠른 변경의 키 자체로 정한 숫자는 가져가지 않는다.
+	 */
+	public boolean onKey(InputConstants.Key key, int action) {
+		if (action == Keys.REPEAT) {
+			return key.equals(takenKey);
+		}
+
+		// 떼었거나, 떼는 것을 놓쳤다가 새로 눌렀다.
+		if (key.equals(takenKey)) {
+			takenKey = null;
+		}
+
+		Minecraft minecraft = Minecraft.getInstance();
+
+		if (action != Keys.PRESS || !KeyState.isHeld(CafeteriaClient.hotbarCycleKey) || Keys.matches(CafeteriaClient.hotbarCycleKey, key) || !canSwitch(minecraft)) {
+			return false;
+		}
+
+		for (int slot = 0; slot < ROWS; slot++) {
+			if (Keys.matches(minecraft.options.keyHotbarSlots[slot], key)) {
+				targetRow = HOTBAR_ROW - slot;
+				chosen = true;
+				// 그때까지 돌린 휠은 이 번호에 지워진다. 이 뒤에 돌린 휠은 이 번호에서부터 센다.
+				scroll = 0.0;
+				steps = 0;
+				takes++;
+				takenKey = key;
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	@Override
@@ -233,6 +279,7 @@ public class HotbarCycleModule extends Module {
 			targetRow = HOTBAR_ROW;
 			Arrays.fill(columnRows, HOTBAR_ROW);
 			steps = 0;
+			chosen = false;
 			switchedAtMillis = Long.MIN_VALUE;
 			indicatorAtMillis = Long.MIN_VALUE;
 			pending.clear();
@@ -249,22 +296,31 @@ public class HotbarCycleModule extends Module {
 			checkPending(player.getInventory(), player.inventoryMenu.getStateId());
 		}
 
-		if (targetRow == row) {
+		if (targetRow == row && !chosen) {
 			steps = 0;
 			return;
 		}
 
-		// 휠을 돌린 뒤 이 틱 안에 (자리 잡기를 기다리는 동안이면 그 사이에) 화면이 열렸거나(인벤토리 등) 해서 지금은 바꿀 수 없으면,
-		// 클릭하지 않고 가고 싶은 줄을 되돌린다. 키를 뗀 것은 되돌릴 이유가 아니다 (키는 휠을 가져갈 때 이미 봤다).
+		// 휠을 돌리거나 숫자 키를 누른 뒤 이 틱 안에 (자리 잡기를 기다리는 동안이면 그 사이에) 화면이 열렸거나(인벤토리 등) 해서 지금은 바꿀 수 없으면,
+		// 클릭하지 않고 가고 싶은 줄을 되돌린다. 키를 뗀 것은 되돌릴 이유가 아니다 (키는 휠이나 숫자 키를 가져갈 때 이미 봤다).
 		if (!canSwitch(minecraft)) {
 			targetRow = row;
 			steps = 0;
+			chosen = false;
 			return;
 		}
 
-		// 앞부분만 받은 것 같은 배치가 자리 잡기를 기다리는 동안에는 묶음을 보내지 않는다. 휠로 옮긴 가고 싶은 줄은 남겨 두었다가
+		// 앞부분만 받은 것 같은 배치가 자리 잡기를 기다리는 동안에는 묶음을 보내지 않는다. 휠이나 숫자 키로 정한 가고 싶은 줄은 남겨 두었다가
 		// 자리 잡기가 끝나면 (고치거나 버리거나) 그 줄로 간다.
 		if (tentative >= 0) {
+			return;
+		}
+
+		// 숫자 키로 고른 줄에 모든 열이 이미 와 있다: 보낼 것이 없고, 지금 어느 줄인지 줄 표시만 띄운다.
+		if (targetRow == row && allSame(columnRows)) {
+			steps = 0;
+			chosen = false;
+			indicatorAtMillis = Game.millis();
 			return;
 		}
 
@@ -308,17 +364,18 @@ public class HotbarCycleModule extends Module {
 		Arrays.fill(columnRows, targetRow);
 		trimPending();
 		checkTicks = CHECK_TICKS;
-		switchDirection = steps > 0 ? -1 : 1;
+		switchDirection = (chosen ? row - targetRow : steps) > 0 ? -1 : 1;
 		switchedAtMillis = Game.millis();
 		indicatorAtMillis = switchedAtMillis;
 		row = targetRow;
 		steps = 0;
+		chosen = false;
 	}
 
 	/**
 	 * 지금 줄을 바꿀 수 있는지: 켜짐, 화면 없음, 살아 있고 관전 모드가 아닌 플레이어, 열린 메뉴가 플레이어 인벤토리이고 커서에 든 물건 없음,
 	 * 인벤토리 36칸에 최대 개수보다 많이 쌓인 물건 없음 (hasOversizedStack).
-	 * 아니면 휠은 바닐라대로 가고, 이미 고른 줄로도 바꾸지 않는다. 키는 보지 않는다 (휠을 가져갈 때 onScroll 이 본다).
+	 * 아니면 휠과 숫자 키는 바닐라대로 가고, 이미 고른 줄로도 바꾸지 않는다. 키는 보지 않는다 (가져갈 때 onScroll 과 onKey 가 본다).
 	 */
 	private boolean canSwitch(Minecraft minecraft) {
 		LocalPlayer player = minecraft.player;
@@ -436,10 +493,10 @@ public class HotbarCycleModule extends Module {
 
 	/**
 	 * 서버가 확인 중인 클릭 가운데 앞의 accepted 번만 받아들였다: 열마다의 줄을 그만큼으로 고치고 확인을 끝낸다 (checkPending).
-	 * 자리 잡기를 기다리는 동안 휠로 가고 싶은 줄을 옮겼으면 그 줄은 그대로 두어서, 이번 틱에 고친 줄에서부터 그 줄로 간다.
+	 * 자리 잡기를 기다리는 동안 휠이나 숫자 키로 가고 싶은 줄을 정했으면 그 줄은 그대로 두어서, 이번 틱에 고친 줄에서부터 그 줄로 간다.
 	 */
 	private void accept(int accepted) {
-		boolean moved = targetRow != row;
+		boolean moved = targetRow != row || chosen;
 		System.arraycopy(baseColumnRows, 0, columnRows, 0, columnRows.length);
 
 		for (int i = 0; i < accepted; i++) {
@@ -454,7 +511,7 @@ public class HotbarCycleModule extends Module {
 			indicatorAtMillis = Game.millis();
 		}
 
-		// 휠을 돌리지 않았으면 받아들여지지 않은 줄 바꾸기를 다시 보내지 않는다.
+		// 그동안 줄을 고르지 않았으면 받아들여지지 않은 줄 바꾸기를 다시 보내지 않는다.
 		if (!moved) {
 			targetRow = row;
 			steps = 0;
